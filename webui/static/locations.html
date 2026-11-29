@@ -173,7 +173,7 @@
     <dialog class="entry-dialog" id="zonesDialog" aria-labelledby="zonesTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
       <div class="dialog-header"><h2 id="zonesTitle">Drone zones</h2><button type="button" onclick="$('zonesDialog').close()">Close</button></div>
       <p id="zonesNow" style="margin:0"></p>
-      <p class="mute" style="font-size:13px">Download the zone file (JSON, ED-269) from <a href="https://www.government.nl/faq/aviation/where-can-i-fly-a-drone" target="_blank" rel="noopener">Where can I fly a drone? ↗</a> and import it here. It replaces the zones on the Locations and Plan flight maps; Plan flight warns when a flight area or its buffer reaches a zone. Import the new file when the government publishes one.</p>
+      <p class="mute" style="font-size:13px">Download the newest zone file (JSON, ED-318 or ED-269) from the ministry's <a href="https://www.nieuwsienw.nl/home_old1717146098/2647026.aspx?t=drone-zones-" target="_blank" rel="noopener">Drone Zones ↗</a> page and import it here. It replaces the zones on the Locations and Plan flight maps; Plan flight warns when a flight area or its buffer reaches a zone. Import the new file when the government publishes one.</p>
       <p class="dialog-error" id="zonesError" role="alert"></p>
       <div class="dialog-fields"><label class="field">Zone file<input id="zonesFile" type="file" accept=".json,application/json"></label></div>
       <p style="display:flex;gap:8px;margin:14px 0 0"><button type="button" class="primary" onclick="importZones()">Import</button>
@@ -722,7 +722,7 @@ async function importPlaces(preview) {
     }
   } catch (error) { $('importPlacesError').textContent = 'Import failed: ' + error.message; }
 }
-// Drone zones (uas_zones.py): an administrator imports the government's ED-269 JSON file; it replaces the zones in use.
+// Drone zones (uas_zones.py): an administrator imports the government's ED-318 or ED-269 JSON file; it replaces the zones in use.
 async function openZones() {
   const d = await UasZones.load(true);
   $('zonesNow').innerHTML = d.info ? `In use: <b>${esc(d.info.title)}</b> (${d.info.count} zones), imported ${esc(d.info.uploaded_at.slice(0, 10))}${d.info.uploaded_by ? ' by ' + esc(d.info.uploaded_by) : ''}.`

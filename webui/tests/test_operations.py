@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import db
 import operations
+import uas_zones
 import weather
 from .test_historical import AppTests
 
@@ -264,6 +265,32 @@ class OperationsTests(AppTests):
         self.assertEqual(self.client.delete("/api/admin/uas-zones").status_code, 200)
         self.assertEqual(self.client.get("/api/uas-zones").json["info"], None)
         self.assertIsNone(prepare())
+
+    def test_drone_zones_ed318(self):
+        # an ED-318 (layered GeoJSON) file: a circle as a Point with a Circle extent, a polygon with a hole, in feet
+        layer = lambda uom, upper: {"upper": upper, "upperReference": "AGL", "lower": 0, "lowerReference": "AGL", "uom": uom}  # noqa: E731
+        ring = [[4.0, 52.0], [4.01, 52.0], [4.01, 52.01], [4.0, 52.0]]
+        hole = [[4.004, 52.002], [4.006, 52.002], [4.006, 52.004], [4.004, 52.002]]
+        doc = {"type": "FeatureCollection", "name": "UASGeoZones NL", "metadata": {"issued": "2026-11-18T11:12:17Z"},
+               "features": [
+                   {"type": "Feature", "geometry": {"type": "Point", "coordinates": [5.0, 53.0], "layer": layer("m", 120),
+                                                    "extent": {"subType": "Circle", "radius": 3000.0}},
+                    "properties": {"identifier": "3.qq", "type": "REQ_AUTHORIZATION", "reason": ["AIR_TRAFFIC"],
+                                   "name": [{"text": "Nabij vliegveld", "lang": "nl-NL"}],
+                                   "message": [{"text": "Niet in OPEN", "lang": "nl-NL"},
+                                               {"text": "Not in OPEN", "lang": "en-GB"}]}},
+                   {"type": "Feature", "geometry": {"type": "Polygon", "coordinates": [ring, hole], "layer": layer("ft", 394)},
+                    "properties": {"identifier": "2.a", "type": "CONDITIONAL"}}]}
+        title, zones = uas_zones.parse(json.dumps(doc).encode())
+        self.assertEqual((title, len(zones)), ("UASGeoZones NL 2026-11-18", 2))
+        self.assertEqual(zones[0], dict(id="3.qq", name="Nabij vliegveld", restriction="REQ_AUTHORISATION",
+                                        reasons=["AIR_TRAFFIC"], message="Not in OPEN", lower_m=0, upper_m=120,
+                                        lower_ref="AGL", upper_ref="AGL",
+                                        shapes=[{"type": "circle", "center": [53.0, 5.0], "radius_m": 3000.0}]))
+        self.assertEqual((zones[1]["upper_m"], zones[1]["name"], len(zones[1]["shapes"][0]["points"])), (120, "Zone 2.a", 3))
+        bad = {"features": [{"geometry": {"type": "LineString", "coordinates": [[4, 52], [5, 52]]}}]}
+        with self.assertRaises(uas_zones.ZoneError):
+            uas_zones.parse(json.dumps(bad).encode())
 
     def test_several_aircraft(self):
         self.con.execute("INSERT INTO drones(id,name,unique_id,status,created_at) VALUES (2,'Other','UID2','Repair','now')")

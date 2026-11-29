@@ -1871,8 +1871,9 @@ lists teams that waited and were decided (`kind=operation`).
 
 #### Drone zones
 
-`uas_zones.py`: the geographical UAS zones of a country from an ED-269 JSON file (the Dutch file from government.nl,
-*Where can I fly a drone?*, about 750 zones). An administrator imports it on Locations (**Manage ▾** → *Drone zones…*;
+`uas_zones.py`: the geographical UAS zones of a country from an ED-318 or ED-269 JSON file (the Dutch files are on the
+ministry's *Drone Zones* page on nieuwsienw.nl, the newest as ED-318, about 760 zones; ED-318 spells
+`REQ_AUTHORIZATION`, stored as `REQ_AUTHORISATION` like ED-269; a polygon's holes are left out, so it warns on the safe side). An administrator imports it on Locations (**Manage ▾** → *Drone zones…*;
 `POST /api/admin/uas-zones` with the form field `file`, at most 20 MiB, `admin` scope for keys); the server never
 downloads it itself. Each import is a row in `uas_zones` (title from the file, the zones normalised to
 `{id, name, restriction, reasons, message, lower_m, upper_m, lower_ref, upper_ref, shapes}` with shapes like a
