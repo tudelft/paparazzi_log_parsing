@@ -83,6 +83,7 @@
       hint();
     });
     map.on(L.Draw.Event.DRAWSTOP, () => { drawer = drawing = null; hint(); });
+    if (typeof UasZones !== "undefined") UasZones.attach(map, {popups: () => !drawing});  // the drone zones under the area
   }
   const circleShape = c => ({type: 'circle', center: round(c.getLatLng()), radius_m: Math.round(c.getRadius() * 10) / 10});
   // Lines of "lat, lon" (comma, semicolon, space or tab between them) -> points, or an error message.

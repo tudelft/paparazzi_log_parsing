@@ -211,9 +211,9 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   review list after saving.
 - **Drone zones**: admins import the government's newest zone file (JSON, from the ministry's
   [Drone Zones](https://www.nieuwsienw.nl/home_old1717146098/2647026.aspx?t=drone-zones-) page) with **Manage ▾** →
-  *Drone zones…*. The zones then show on the Locations and Plan flight maps (switch them off in the map's corner; click
-  the map to see the zones at that point), and Plan flight lists the zones the flight area or its buffer reaches. Import
-  the new file when the government publishes one. Details: [technical guide](TECHNICAL.md#drone-zones).
+  *Drone zones…*. The zones then show on the Locations, Plan flight and flight maps and in the area editor (switch them
+  off in the map's corner; click the map to see the zones at that point), and Plan flight lists the zones the flight
+  area or its buffer reaches. Import the new file when the government publishes one. Details: [technical guide](TECHNICAL.md#drone-zones).
 
 - The **Logbook** looks the same for everyone; what you may change is offered where it applies. Tick one or more
   rows for the **selection bar** at the bottom: copy numbers, MATLAB, and, when you may change all ticked entries,

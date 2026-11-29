@@ -240,6 +240,7 @@
   </form>
 </dialog>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/uas_zones.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -1001,6 +1002,7 @@ function initMap() {
   map = L.map('map', {maxZoom: 23}).setView([52, 4.4], 6);
   L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxNativeZoom: 19, maxZoom: 23,
     attribution: '© OpenStreetMap contributors'}).addTo(map);
+  UasZones.attach(map);
   const source = pathSource();
   $('pathSource').hidden = !hasInsPath() || !hasGpsPath();
   $('pathSource').value = source;
