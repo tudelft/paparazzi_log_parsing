@@ -1879,7 +1879,7 @@ downloads it itself. Each import is a row in `uas_zones` (title from the file, t
 `{id, name, restriction, reasons, message, lower_m, upper_m, lower_ref, upper_ref, shapes}` with shapes like a
 location's, feet converted to metres); the newest is used unless it was removed (`DELETE /api/admin/uas-zones`; older
 imports do not come back). `GET /api/uas-zones` gives `{info, zones}` to everyone signed in. `static/uas_zones.js` draws
-them (canvas, under every other layer) on the Locations and Plan flight maps, with an on/off switch remembered per
+them (canvas, under every other layer) on the Locations, Plan flight and flight (Path & charts) maps and in the area editor (no popups while drawing), with an on/off switch remembered per
 browser and a popup listing the zones at a clicked point. `POST /api/operations/prepare` returns `zones`
 (`{title, zones}`, null without an import): the zones the flight area with its buffer reaches, most restrictive first,
 `in_area` false when only the buffer reaches one; a zone starting above the planned height (AGL) is left out. It only

@@ -1,5 +1,6 @@
 // Drone (UAS) zones (uas_zones.py) on a Leaflet map: a layer below everything else with an on/off switch in the map's
-// corner (remembered per browser), and a click on the map lists the zones at that point. Used by Locations and Plan flight.
+// corner (remembered per browser), and a click on the map lists the zones at that
+// point. Used by Locations, Plan flight, the area editor and a flight's Path & charts.
 const UasZones = (() => {
   const LABELS = {PROHIBITED: 'Prohibited', REQ_AUTHORISATION: 'Requires authorisation', CONDITIONAL: 'Conditional', NO_RESTRICTION: 'No restriction'};
   const COLORS = {PROHIBITED: '#cf222e', REQ_AUTHORISATION: '#bc4c00', CONDITIONAL: '#8250df', NO_RESTRICTION: '#1a7f37'};
@@ -27,8 +28,9 @@ const UasZones = (() => {
     ? ll.distanceTo(s.center) <= s.radius_m : inside(ll.lat, ll.lng, s.points)));
   const zoneHTML = z => `<div class="uas-zone" title="${escape(z.message)}"><b style="color:${color(z.restriction)}">${escape(label(z.restriction))}</b>
     ${limits(z) ? `<span class="uas-lim">${escape(limits(z))}</span>` : ''}<br>${escape(z.name)}</div>`;
-  // Add the zones to map m (once). Returns a promise of the data ({info, zones}).
-  function attach(m) {
+  // Add the zones to map m (once). Returns a promise of the data ({info, zones}). popups(): whether a click on the map
+  // may list the zones there now (an editor says no while drawing).
+  function attach(m, {popups = () => true} = {}) {
     if (m._uasZones) return m._uasZones;
     // a map gets its view later (Plan flight fits it to the area): draw only once it has one
     return m._uasZones = load().then(d => new Promise(ready => m.whenReady(() => ready(d)))).then(d => {
@@ -48,7 +50,7 @@ const UasZones = (() => {
       L.control.layers(null, {[name]: group}, {collapsed: false, position: 'topright'}).addTo(m);
       m.on('overlayadd overlayremove', e => { if (e.layer === group) remember(e.type === 'overlayremove'); });
       m.on('click', e => {
-        if (!m.hasLayer(group)) return;
+        if (!m.hasLayer(group) || !popups()) return;
         const here = at(d.zones, e.latlng);
         L.popup({maxWidth: 320, className: 'uas-popup'}).setLatLng(e.latlng).setContent(here.length
           ? here.map(zoneHTML).join('') + `<div class="uas-src">${escape(d.info.title)}</div>`
