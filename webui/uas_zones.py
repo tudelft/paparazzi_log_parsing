@@ -1,8 +1,9 @@
-"""Drone (UAS) zones: the geographical zones of a country, imported by an administrator from an ED-269 JSON file.
+"""Drone (UAS) zones: the geographical zones of a country, imported by an administrator from an ED-318 or ED-269
+JSON file.
 
-The Dutch government publishes its zones as such a file ("download the zones as a JSON file" on government.nl,
-Where can I fly a drone?). An administrator uploads it on Locations (Manage ▾ → Import drone zones); every import is
-kept (uas_zones), the newest is used unless it was removed. Everyone signed in sees the zones as a layer on the
+The Dutch Ministry of Infrastructure and Water Management publishes its zones as such files (the newest as ED-318 on
+its Drone Zones page on nieuwsienw.nl). An administrator uploads one on Locations (Manage ▾ → Drone zones…); every
+import is kept (uas_zones), the newest is used unless it was removed. Everyone signed in sees the zones as a layer on the
 Locations map and the Plan flight map, and Plan flight lists the zones its flight area with the ground risk buffer
 overlaps (a warning, never a block; see operations.py). The server never downloads the file itself.
 
@@ -74,17 +75,70 @@ def _shape(projection, scale, what):
     raise ZoneError(f"{what}: unknown shape {kind!r} (Circle or Polygon).")
 
 
+def _restriction(value):
+    restriction = _text(value, 40).upper()
+    return "REQ_AUTHORISATION" if restriction == "REQ_AUTHORIZATION" else restriction  # ED-318 spells it with z
+
+
+def _texts(value, limit):
+    """ED-318 text: a list of {text, lang}; the English one, else the first."""
+    if not isinstance(value, list):
+        return _text(value, limit)
+    texts = [t for t in value if isinstance(t, dict) and _text(t.get("text"), limit)]
+    english = [t for t in texts if str(t.get("lang", "")).lower().startswith("en")]
+    return _text((english or texts or [{}])[0].get("text"), limit)
+
+
+def _ed318_zone(f, n):
+    """A zone from an ED-318 (layered GeoJSON) feature: one geometry with its layer, the rest in properties."""
+    p = f.get("properties") if isinstance(f.get("properties"), dict) else {}
+    geometry = f["geometry"]
+    what = f"Zone {_text(p.get('identifier'), 40) or n}"
+    layer = geometry.get("layer") if isinstance(geometry.get("layer"), dict) else {}
+    unit = str(layer.get("uom") or "m").lower()
+    if unit not in ("m", "ft"):
+        raise ZoneError(f"{what}: unknown unit {unit!r} (m or ft).")
+    scale = FEET if unit == "ft" else 1.0
+    kind, extent = geometry.get("type"), geometry.get("extent")
+    if kind == "Point" and isinstance(extent, dict) and extent.get("subType") == "Circle":
+        projection = {"type": "Circle", "center": geometry.get("coordinates"), "radius": extent.get("radius")}
+        shapes = [_shape(projection, scale, what)]
+    elif kind == "Polygon":
+        shapes = [_shape(geometry, scale, what)]
+    elif kind == "MultiPolygon" and isinstance(geometry.get("coordinates"), list) and geometry["coordinates"]:
+        shapes = [_shape({"type": "Polygon", "coordinates": c}, scale, what) for c in geometry["coordinates"]]
+    else:
+        raise ZoneError(f"{what}: unknown shape {kind!r} (Polygon, MultiPolygon or a Point with a Circle extent).")
+    limit = lambda key: None if layer.get(key) is None else round(_number(layer[key], what) * scale)  # noqa: E731
+    reasons = p.get("reason") if isinstance(p.get("reason"), list) else []
+    return dict(id=_text(p.get("identifier"), 40), name=_texts(p.get("name"), 300) or what,
+                restriction=_restriction(p.get("type")),
+                reasons=[_text(r, 40) for r in reasons if _text(r, 40)][:10],
+                message=_texts(p.get("message"), 1000), lower_m=limit("lower"), upper_m=limit("upper"),
+                lower_ref=_text(layer.get("lowerReference"), 10), upper_ref=_text(layer.get("upperReference"), 10),
+                shapes=shapes)
+
+
+def _ed318_title(doc):
+    meta = doc.get("metadata") if isinstance(doc.get("metadata"), dict) else {}
+    title = _text(doc.get("name"), 160) or "UAS zones"
+    issued = _text(meta.get("issued"), 10)
+    return f"{title} {issued}".strip() if issued else title
+
+
 def parse(data):
-    """(title, zones) from the bytes of an ED-269 JSON file; ZoneError when it is not one."""
+    """(title, zones) from the bytes of an ED-269 or ED-318 JSON file; ZoneError when it is neither."""
     try:
         doc = json.loads(data.decode("utf-8-sig"))
     except (UnicodeDecodeError, ValueError):
         raise ZoneError("The file is not JSON.") from None
     features = doc.get("features") if isinstance(doc, dict) else None
     if not isinstance(features, list) or not features:
-        raise ZoneError("This is not a UAS zone file (ED-269 JSON with a list of features).")
+        raise ZoneError("This is not a UAS zone file (ED-269 or ED-318 JSON with a list of features).")
     if len(features) > MAX_ZONES:
         raise ZoneError(f"The file has more than {MAX_ZONES} zones.")
+    if all(isinstance(f, dict) and isinstance(f.get("geometry"), dict) for f in features):
+        return _ed318_title(doc), [_ed318_zone(f, n) for n, f in enumerate(features, 1)]
     zones = []
     for n, f in enumerate(features, 1):
         what = f"Zone {n}"
@@ -106,7 +160,7 @@ def parse(data):
             refs = refs or (_text(volume.get("lowerVerticalReference"), 10), _text(volume.get("upperVerticalReference"), 10))
         reasons = f.get("reason") if isinstance(f.get("reason"), list) else []
         zones.append(dict(id=_text(f.get("identifier"), 40), name=_text(f.get("name"), 300) or what,
-                          restriction=_text(f.get("restriction"), 40).upper(),
+                          restriction=_restriction(f.get("restriction")),
                           reasons=[_text(r, 40) for r in reasons if _text(r, 40)][:10],
                           message=_text(f.get("message"), 1000),
                           lower_m=round(min(lower)) if lower else None, upper_m=round(max(upper)) if upper else None,
@@ -220,7 +274,7 @@ def register(app, connection, admin_required):
 
     @app.post("/api/admin/uas-zones")
     def admin_import_uas_zones():
-        """Import an ED-269 JSON file of drone zones; it replaces the zones in use (older imports are kept)."""
+        """Import an ED-269 or ED-318 JSON file of drone zones; it replaces the zones in use (older imports are kept)."""
         admin_required()
         uploaded = request.files.get("file")
         if not uploaded or not uploaded.filename:
