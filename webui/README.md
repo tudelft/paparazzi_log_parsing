@@ -322,7 +322,8 @@ and the PIC are qualified for). A map shows the flight area with its ground risk
 as wide as the maximum height; the location's area and height unless you draw your own or fly lower) and warns when
 the buffer leaves the location; admins set each location's area and height in Locations. The buffer is red, and bolder when it crosses the boundary. Drawing an area opens a map over the whole window, with the corners as
 latitude, longitude lines that you can also type or paste. It also shows the weather forecast, red/green
-checks of the qualifications and the aircraft for that day, and the NOTAM check; these are saved with your team. Other
+checks of the qualifications and the aircraft for that day and of the slot against the daylight period (UDP: 15 minutes
+before sunrise to 15 minutes after sunset, one time for the Netherlands), and the NOTAM check; these are saved with your team. Other
 teams **Join** a slot instead of booking their own (one booking, a shared field), also a second team of the same PIC
 for another project or aircraft; the slot goes when its last team
 leaves. Flights uploaded later at that location and time, by a team's PIC, crew or aircraft, appear in the slot (link or
