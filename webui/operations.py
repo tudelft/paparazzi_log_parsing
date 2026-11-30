@@ -11,7 +11,7 @@ teams (in the agenda and the People approval queue) and book without approval.
 Plan flight shows the flight area with its ground risk buffer (ground_risk.py, 1:1: as wide as the planned maximum
 height; the location's default area and maximum height unless the team draws or sets its own; a warning when it does
 not stay inside the location; the drone zones it overlaps, uas_zones.py), the weather forecast for the slot, red/green checks of the crew's qualifications and
-the aircraft on that date, and a NOTAM check (a link from LOGDB_NOTAM_URL, a tick and a reference); these are stored
+the aircraft on that date, whether the slot lies in the Dutch daylight period (UDP, daylight.py), and a NOTAM check (a link from LOGDB_NOTAM_URL, a tick and a reference); these are stored
 with the team
 as they were when it booked (operation_teams.preparation). The slot itself is a bookings row: its status stays
 'approved' while a team has not been rejected (team approval is separate), so the ordinary booking queue never lists
@@ -26,6 +26,7 @@ from flask import abort, g, jsonify, request
 import bookings
 import categories
 import choices
+import daylight
 import db
 import ground_risk
 import home
@@ -405,6 +406,14 @@ def zone():
         return ZoneInfo("UTC")
 
 
+def udp_checks(start, end):
+    """The daylight (UDP) check row for a slot of local times, when the agenda's time zone is Dutch; else none."""
+    if zone_country() != "NL":
+        return []
+    parse = lambda t: datetime.datetime.strptime(t, bookings.TIME_FORMAT)  # noqa: E731
+    return [daylight.check(parse(start), parse(end), zone())]
+
+
 def zone_country():
     """The country (ISO code) of LOGDB_TIME_ZONE from the system's zone.tab, or None when it cannot be told."""
     import zoneinfo
@@ -734,7 +743,8 @@ def register(app, connection, require_session, logbook=None):
         area = area_plan(place_geometry(cid, place_id), team["height_m"], team["flight_area"])
         return dict(prepared_at=utc_now(), weather=forecast(cid, place_id, start, end), area=area,
                     zones=uas_zones.check(cid, area["area"], area["buffer_m"], area["height_m"]),
-                    checks=checks(cid, thing["id"], start[:10], team["pic_id"], crew, team["drones"]),
+                    checks=udp_checks(start, end) + checks(cid, thing["id"], start[:10], team["pic_id"], crew,
+                                                          team["drones"]),
                     notam=team["notam"], notam_url=env("NOTAM_URL") or None)
 
     def area_columns(prep):
@@ -880,7 +890,7 @@ def register(app, connection, require_session, logbook=None):
         plan_area = area_plan(geometry, height, area)
         return jsonify(weather=forecast(cid, place["id"], start, end), area=plan_area,
                        zones=uas_zones.check(cid, plan_area["area"], plan_area["buffer_m"], plan_area["height_m"]),
-                       checks=checks(cid, thing["id"], start[:10], pic, [c for c in crew if c != pic], list(dict.fromkeys(drones))),
+                       checks=udp_checks(start, end) + checks(cid, thing["id"], start[:10], pic, [c for c in crew if c != pic], list(dict.fromkeys(drones))),
                        slots=overlapping, notam_url=env("NOTAM_URL") or None)
 
     @app.post("/api/operations")

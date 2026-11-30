@@ -72,7 +72,9 @@ class OperationsTests(AppTests):
         prep = self.client.post("/api/operations/prepare", json={
             "place_id": 1, "start": f"{DAY}T10:00", "end": f"{DAY}T14:00", "drones": [1]}).json
         self.assertEqual((prep["weather"], prep["slots"], prep["notam_url"]), (FORECAST, [], "https://notam.example.org"))
-        self.assertEqual(prep["checks"], [{"who": "Drone", "what": "fleet status", "ok": True, "detail": "not set"}])
+        udp, drone = prep["checks"]
+        self.assertEqual((udp["what"], udp["ok"]), ("daylight (UDP)", True))
+        self.assertEqual(drone, {"who": "Drone", "what": "fleet status", "ok": True, "detail": "not set"})
         r = self.plan(crew=[3], drones=[1], goal="Wind tests", notam={"checked": True, "reference": "A1234/26"})
         self.assertEqual((r.status_code, r.json["status"]), (201, "approved"), r.json)
         slot = self.client.get(f"/api/operations/{r.json['id']}").json
@@ -140,7 +142,8 @@ class OperationsTests(AppTests):
         self.sign_in(2)
         checks = self.client.post("/api/operations/prepare", json={
             "place_id": 1, "start": f"{DAY}T10:00", "end": f"{DAY}T11:00"}).json["checks"]
-        self.assertEqual([(c["what"], c["ok"]) for c in checks], [("A1/A3", False), ("A1/A3 or A2", False)])
+        self.assertEqual([(c["what"], c["ok"]) for c in checks], [("daylight (UDP)", True), ("A1/A3", False),
+                                                                  ("A1/A3 or A2", False)])
 
     def test_join_and_leave(self):
         self.sign_in(2)
@@ -302,7 +305,8 @@ class OperationsTests(AppTests):
         self.assertEqual(r.status_code, 201, r.json)
         team, = self.client.get(f"/api/operations/{r.json['id']}").json["teams"]
         self.assertEqual([d["name"] for d in team["drones"]], ["Drone", "Other"])
-        self.assertEqual([(c["who"], c["ok"]) for c in team["preparation"]["checks"]], [("Other", False), ("Drone", True)])
+        self.assertEqual([(c["who"], c["ok"]) for c in team["preparation"]["checks"]], [("Time", True), ("Other", False),
+                                                                                         ("Drone", True)])
         self.assertEqual(self.client.put(f"/api/operations/teams/{team['id']}", json={"projects": [1], "drones": [2]}).status_code, 200)
         self.assertEqual([r[0] for r in self.con.execute("SELECT drone_id FROM operation_drones")], [2])
         # a team's one aircraft from before moves to operation_drones
@@ -572,6 +576,21 @@ class GroundRiskTests(unittest.TestCase):
         circle = {"type": "circle", "center": [52.0, 4.0], "radius_m": 500}
         self.assertAlmostEqual(ground_risk.margin([[52.0, 4.0], [52.001, 4.0], [52.0, 4.001]], circle), 388.8, delta=2)
         self.assertEqual(ground_risk.assess(None, 120, field)["inside"], None)
+
+
+class DaylightTests(unittest.TestCase):
+    def test_udp(self):
+        """15 minutes before sunrise until 15 minutes after sunset at De Bilt, in local time."""
+        import daylight
+        from zoneinfo import ZoneInfo
+        z = ZoneInfo("Europe/Amsterdam")
+        at = lambda t: datetime.datetime.fromisoformat(t)  # noqa: E731
+        self.assertEqual(daylight.udp(datetime.date(2026, 12, 21), z), (at("2026-12-21T08:31"), at("2026-12-21T16:44")))
+        self.assertEqual(daylight.udp(datetime.date(2026, 6, 21), z), (at("2026-06-21T05:04"), at("2026-06-21T22:18")))
+        self.assertTrue(daylight.check(at("2026-12-21T08:31"), at("2026-12-21T16:44"), z)["ok"])
+        late = daylight.check(at("2026-12-21T15:00"), at("2026-12-21T17:00"), z)
+        self.assertEqual((late["ok"], late["detail"]), (False, "UDP 08:31–16:44 · ends after it"))
+        self.assertFalse(daylight.check(at("2026-12-21T08:00"), at("2026-12-21T09:00"), z)["ok"])
 
 
 class ForecastWindowTests(unittest.TestCase):

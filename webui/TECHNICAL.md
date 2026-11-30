@@ -1780,6 +1780,10 @@ plan without approval and decide the rest. **Who sees it** (`qualification_for`)
 `viewing` (only who may plan, administrators and its approvers; `bookings.access`). In the agenda an item someone may
 not see has no tab.
 
+The checks start with **Time: daylight (UDP)** when `LOGDB_TIME_ZONE` is a Dutch zone (`daylight.py`): the slot must
+lie in the uniform daylight period, 15 minutes before sunrise to 15 minutes after sunset at De Bilt (one time for the
+whole country; NOAA approximation, rounded inwards to the minute). Outside it the row is red, as a warning only.
+
 Only locations with **Bookable for outdoor operations** (`places.bookable`, Locations, admins; default off; never
 indoors) can be planned. A booking of the item is a *slot* (`operation_slots`: the booking and its place) shared by
 *teams* (`operation_teams`: PIC, project, optional aircraft, goal, approval status, and the preparation as JSON;
