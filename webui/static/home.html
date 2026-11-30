@@ -70,6 +70,18 @@
   .msg .close { position:absolute; top:6px; right:8px; width:28px; height:28px; padding:0; border:0; border-radius:6px;
     background:none; color:var(--mute); font-size:18px; line-height:1; cursor:pointer; }
   .msg .close:hover, .msg .close:focus-visible { background:var(--hover); color:var(--txt); }
+  .msg .body ul.labelled { list-style:none; padding:0; display:grid; grid-template-columns:max-content 1fr; gap:3px 16px; }
+  .msg .body ul.labelled li { display:contents; }
+  .msg .body .lbl { color:var(--mute); font-weight:600; font-size:13px; padding-top:1px; }
+  .msg .body a.page { background:var(--chip); border-radius:6px; padding:0 6px; }
+  .msg .body .foot { border-top:1px solid var(--line); padding-top:8px; color:var(--mute); font-size:13px; }
+  .msg .body .foot p { display:inline; margin:0; } .msg .body .foot p + p::before { content:' · '; }
+  /* the welcome message: tinted towards the accent, with a wave in front of its title */
+  .msg.welcome { border:1px solid color-mix(in srgb, var(--acc) 35%, var(--line)); padding:14px 48px 14px 18px;
+    background:linear-gradient(100deg, color-mix(in srgb, var(--acc) 12%, var(--card)), var(--card) 55%); }
+  .msg.welcome h3 { font-size:17px; align-items:center; gap:10px; margin-bottom:8px; }
+  .msg.welcome .wave { flex:none; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font-size:16px;
+    background:color-mix(in srgb, var(--acc) 22%, transparent); }
   .msg.notice { border-left-color:var(--warn); }
   .msg.fixed { padding-right:14px; }
   .msg .tag { font-size:11px; font-weight:600; border-radius:9px; padding:1px 7px; background:var(--warnbg); color:var(--warn); }
@@ -171,7 +183,7 @@
       <div id="coming"><span class="empty">Loading…</span></div>
     </section>
     <section class="card" id="weatherCard" data-card="weather">
-      <h3><span class="ellipsis">Today</span> <span class="end"><select id="placeSelect" aria-label="Weather location"></select></span></h3>
+      <h3>${m.kind === 'welcome' ? '<span class="wave" aria-hidden="true">👋</span>' : ''}<span class="ellipsis">Today</span> <span class="end"><select id="placeSelect" aria-label="Weather location"></select></span></h3>
       <div id="weather"><span class="empty">Loading…</span></div>
       <div class="today" id="flyingToday" hidden></div>
     </section>
@@ -239,7 +251,7 @@ async function api(url, options) {
 // new version shows again. ✕ dismisses it; a notice that cannot be closed has none.
 function paintMessages() {
   $('messages').innerHTML = (data.messages || []).map(m => `<section class="card msg ${esc(m.kind)}${m.dismissible ? '' : ' fixed'}" data-id="${esc(m.id)}" data-version="${m.version}">
-      <h3><span class="ellipsis" title="${esc(m.title)}">${esc(m.title)}</span>${m.dismissible ? ''
+      <h3>${m.kind === 'welcome' ? '<span class="wave" aria-hidden="true">👋</span>' : ''}<span class="ellipsis" title="${esc(m.title)}">${esc(m.title)}</span>${m.dismissible ? ''
         : ' <span class="tag" title="This notice stays until it ends or an administrator removes it">Notice</span>'}${m.until
         ? `<span class="until" title="Shown up to and including this day">until ${esc(m.until)}</span>` : ''}</h3><div class="body">${m.html}</div>
       ${m.dismissible ? `<button type="button" class="close" aria-label="Dismiss ${esc(m.title)}" title="Dismiss">✕</button>` : ''}</section>`).join('');

@@ -28,7 +28,8 @@ class WelcomeTests(AppTests):
         msg, = self.messages()
         self.assertEqual((msg["id"], msg["kind"], msg["version"], msg["title"], msg["dismissible"]),
                          ("welcome", "welcome", 1, "Welcome", True))
-        self.assertEqual(msg["html"], '<p>Hello lab.</p><p>Read <a href="/training">/training</a> first.</p>')
+        self.assertEqual(msg["html"], '<p>Hello lab.</p><p>Read <a class="page" href="/training" title="/training">Training</a>'
+                         ' first.</p>')
         self.assertEqual(self.client.get("/welcome").status_code, 302)  # the editor: admins only, others go Home
         self.assertNotIn("text", self.client.get("/api/welcome").json)  # the raw text: admins only
         self.assertNotIn("seen", self.client.get("/api/welcome").json)  # admins only
@@ -95,6 +96,17 @@ class WelcomeTests(AppTests):
         self.sign_in(1)
         self.assertEqual(self.client.get("/api/welcome").json["text"], text)
         self.assertIn("{end}", self.write("{if role: Staff}\nx").json["error"])
+
+    def test_labelled_bullets_page_names_and_footer(self):
+        import welcome
+        self.assertEqual(welcome.render("Hi.\n\n- **Licences:** upload under /documents.\n- **Safety:** see /safety/emergency\n\n"
+                                        "Questions? Mail lab@example.org.\n\nThe board"),
+                         '<p>Hi.</p><ul class="labelled"><li><span class="lbl">Licences</span><span>Upload under '
+                         '<a class="page" href="/documents" title="/documents">Documents</a>.</span></li>'
+                         '<li><span class="lbl">Safety</span><span>See <a class="page" href="/safety/emergency" '
+                         'title="/safety/emergency">Emergency</a></span></li></ul><div class="foot"><p>Questions? Mail '
+                         '<a href="mailto:lab@example.org">lab@example.org</a>.</p><p>The board</p></div>')
+        self.assertEqual(welcome.render("- **A:** one\n- two"), "<ul><li><strong>A:</strong> one</li><li>two</li></ul>")
 
     def test_only_admins_write_it(self):
         self.sign_in(3)

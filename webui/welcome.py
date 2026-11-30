@@ -47,8 +47,16 @@ def message(con):
 
 TAGS = ("{name}", "{email}", "{username}", "{department}", "{role}", "{supervisor}", "{end_date}")
 SITE_PATH = re.compile(r"(?<![\w/:.])/[a-z][\w\-/]*(?:\?[^\s<>\"]*[^\s<>\".,;:!?)\]'])?", re.I)
-LINK = re.compile(mail.URL.pattern + "|" + SITE_PATH.pattern, re.I)
+EMAIL = re.compile(r"(?<![\w.+-])[\w.+-]+@[\w-]+(?:\.[\w-]+)+")
+LINK = re.compile(mail.URL.pattern + "|" + EMAIL.pattern + "|" + SITE_PATH.pattern, re.I)
 TRAILING = ".,;:!?)]'"
+LABEL = re.compile(r"^<strong>([^<]{1,30}?):</strong>\s*(.+)$", re.S)
+
+
+def page_name(path):
+    """A site path's link text: its last part as a name (/safety/emergency → Emergency)."""
+    last = path.split("?")[0].rstrip("/").rsplit("/", 1)[-1]
+    return last.replace("-", " ").replace("_", " ").capitalize() or path
 
 
 def check(text):
@@ -70,8 +78,13 @@ def inline(text):
     def link(m):
         url = m[0].rstrip(TRAILING)
         rest = m[0][len(url):]
-        attrs = ' target="_blank" rel="noopener"' if url.startswith("http") else ""
-        return f'<a href="{html.escape(url, quote=True)}"{attrs}>{html.escape(url)}</a>{html.escape(rest)}'
+        if url.lower().startswith("http"):
+            return (f'<a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener">{html.escape(url)}</a>'
+                    f'{html.escape(rest)}')
+        if "@" in url:
+            return f'<a href="mailto:{html.escape(url, quote=True)}">{html.escape(url)}</a>{html.escape(rest)}'
+        return (f'<a class="page" href="{html.escape(url, quote=True)}" title="{html.escape(url, quote=True)}">'
+                f'{html.escape(page_name(url))}</a>{html.escape(rest)}')
     out, pos = [], 0
     for m in LINK.finditer(text):
         out.append(html.escape(text[pos:m.start()], quote=False))
@@ -81,8 +94,19 @@ def inline(text):
     return mail.BOLD.sub(r"<strong>\1</strong>", "".join(out))
 
 
+def bullet_list(bullets):
+    """Bullets that all start with a bold label ("**Licences:** upload ...") get the label in a column of its own."""
+    labelled = [LABEL.match(b) for b in bullets]
+    if not all(labelled):
+        return "<ul>" + "".join(f"<li>{b}</li>" for b in bullets) + "</ul>"
+    rows = (f'<li><span class="lbl">{m[1]}</span><span>{m[2][:1].upper() + m[2][1:]}</span></li>' for m in labelled)
+    return '<ul class="labelled">' + "".join(rows) + "</ul>"
+
+
 def render(text):
-    """The filled-in text as HTML, with the access mail's markup; everything typed is escaped."""
+    """The filled-in text as HTML, with the access mail's markup; everything typed is escaped. Site paths show as
+    page names, e-mail addresses become mail links, and the paragraphs after the last list (contact line, signature)
+    form a footer."""
     out = []
     for block in text.replace("\r\n", "\n").split("\n\n"):
         block = block.strip("\n").rstrip()
@@ -95,7 +119,7 @@ def render(text):
                 out.append("<p>" + "<br>".join(run) + "</p>")
                 run.clear()
             if bullets:
-                out.append("<ul>" + "".join(f"<li>{b}</li>" for b in bullets) + "</ul>")
+                out.append(bullet_list(bullets))
                 bullets.clear()
 
         for line in block.split("\n"):
@@ -111,6 +135,11 @@ def render(text):
                     flush()
                 run.append(inline(line.strip()))
         flush()
+    lists = [i for i, part in enumerate(out) if part.startswith("<ul")]
+    if lists:
+        tail = out[lists[-1] + 1:]
+        if tail and all(part.startswith("<p>") for part in tail):
+            out[lists[-1] + 1:] = ['<div class="foot">' + "".join(tail) + "</div>"]
     return "".join(out)
 
 
