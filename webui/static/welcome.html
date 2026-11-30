@@ -19,6 +19,12 @@
   #text ul { padding-left:22px; }
   #text li { margin:0 0 4px; }
   #text .indent { margin:0 0 6px 24px; }
+  #text ul.labelled { list-style:none; padding:0; display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; }
+  #text ul.labelled li { display:contents; }
+  #text .lbl { color:var(--mute); font-weight:600; font-size:13px; padding-top:1px; }
+  #text a.page { background:var(--chip); border-radius:6px; padding:0 6px; }
+  #text .foot { border-top:1px solid var(--line); padding-top:8px; color:var(--mute); font-size:13px; }
+  #text .foot p { display:inline; margin:0; } #text .foot p + p::before { content:' · '; }
   .hint { margin:4px 0 0; font-size:12px; color:var(--mute); }
   label.f { display:block; margin-top:12px; font-size:12px; color:var(--mute); }
   label.f > input, label.f > textarea { margin-top:4px; }

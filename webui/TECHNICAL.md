@@ -1691,7 +1691,11 @@ filled in per person on the server: the tags `{name} {email} {username} {departm
 (from the account and profile, `-` when unknown; other tags stay as typed), blocks per profile role
 (`{if role: A, B}` … `{elif role: C}` … `{else}` … `{end}`, each on its own line, checked when saving) and the same
 markup: `**bold**`, `- ` bullets, two leading spaces indent, an empty line starts a paragraph, and `https://`
-addresses and site paths (`/training`) become links. Everything typed is escaped. Saving a changed text keeps its version, so a
+addresses, e-mail addresses and site paths become links (a site path shows as its page name: `/training` →
+*Training*, `/safety/emergency` → *Emergency*, the path on hover). Bullets that all start with a bold label
+(`- **Licences:** upload …`) show the labels in a column of their own, and the paragraphs after the last list (a contact
+line, a signature) become a muted footer on one line; Home shows the welcome message tinted, with a 👋 before its title.
+Everything typed is escaped. Saving a changed text keeps its version, so a
 fixed typo is not shown again; *Show it again to everyone* raises the version. The first message, or one written
 after it was emptied, is new to everybody, including people who signed in before; an empty text means no message.
 An account merge keeps the newest version either account saw.
