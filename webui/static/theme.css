@@ -338,8 +338,10 @@ dialog.entry-dialog button.primary { background:var(--btn); color:#fff; border-c
 dialog.entry-dialog h2 { font-size:18px; margin:0; }
 .dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .dialog-header button { background:var(--sec); color:var(--txt); }
-dialog.entry-dialog form, dialog.entry-dialog .dialog-fields { display:grid !important; grid-template-columns:1fr; gap:12px; }
+dialog.entry-dialog form, dialog.entry-dialog .dialog-fields { display:grid !important; grid-template-columns:minmax(0,1fr); gap:12px; }
+/* fields never make a dialog wider than the screen (date and time fields do not shrink by themselves on phones) */
 dialog.entry-dialog input, dialog.entry-dialog select { max-width:100%; }
+dialog.entry-dialog input[type=datetime-local], dialog.entry-dialog input[type=date], dialog.entry-dialog input[type=time] { width:100%; min-width:0; box-sizing:border-box; }
 dialog.entry-dialog label.field { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--mute); }
 dialog.entry-dialog label.field input, dialog.entry-dialog label.field select { font-size:14px; color:var(--txt); }
 .dialog-error { color:var(--err); font-size:13px; }
