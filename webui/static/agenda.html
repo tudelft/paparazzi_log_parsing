@@ -111,7 +111,8 @@
   #tabs [role=tab].drop { box-shadow:inset 3px 0 0 var(--acc); }
   /* admins: Edit item and ⋯ for the open item at the end of the tabs, Manage ▾ in the toolbar */
   #tabs .tabs-end { display:flex; gap:6px; align-items:center; }
-  .two { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .two { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; }
+  @media (max-width:480px) { .two { grid-template-columns:minmax(0,1fr); } }  /* phones: Start above End */
   .check { display:flex; gap:6px; align-items:center; font-size:13px; }
   .flag-row { display:grid; grid-template-columns:1fr auto auto auto auto; gap:6px; align-items:center; }
   .flag-row input[type=text] { min-width:0; }
