@@ -43,6 +43,9 @@ import storage
 EXPORTER_VERSION = "5"
 MARGIN_S = 10.0
 MESSAGE_CLASSES = ("telemetry", "ground", "datalink", "alert")  # lookup order of message names
+# Module specific messages: carrier message -> class of the messages of the modules in the log's messages.xml,
+# whose message id is the module_id of the carrier (paparazzi/paparazzi#3835)
+MODULE_CARRIERS = {"MODULE_SPECIFIC": "module_telemetry", "MODULE_SPECIFIC_UP": "module_datalink"}
 TOKEN = re.compile(r'"(?:[^"\\]|\\.)*"|\S+')
 KEYWORDS = {"break", "case", "catch", "classdef", "continue", "else", "elseif", "end", "for", "function",
             "global", "if", "otherwise", "parfor", "persistent", "return", "spmd", "switch", "try", "while"}
@@ -105,6 +108,8 @@ def parse_protocol(log_text):
     for class_name in [c for c in MESSAGE_CLASSES if c in classes] + [c for c in classes if c not in MESSAGE_CLASSES]:
         for message in classes[class_name].iter("message"):
             name = _attr(message, "name")
+            if name and class_name == MODULE_CARRIERS["MODULE_SPECIFIC_UP"]:
+                name += "_UP"  # a module can have a message in each direction under the same name
             if not name or name in messages:
                 continue
             fields, taken = [], {"t"}
@@ -364,6 +369,119 @@ def read_manifest(path):
     return streams, arrays, raws, out
 
 
+# pprzlink field types of the module messages -> numpy (little endian); char is stored as its code
+PPRZ_TYPES = {"int8": "i1", "uint8": "u1", "int16": "<i2", "uint16": "<u2", "int32": "<i4", "uint32": "<u4",
+              "float": "<f4", "double": "<f8", "char": "u1"}
+
+
+def module_layout(definition, size):
+    """numpy dtype of a ``size``-byte module message payload (pprzlink encoding: little endian, a variable array
+    last with a uint8 length before it); None when the fields do not fit that size."""
+    fields, parts, used = definition["fields"], [], 0
+    for j, f in enumerate(fields):
+        m = re.fullmatch(r"([a-z0-9]+)(?:\[([0-9]*)\])?", f["type"].lower())
+        if not m or m.group(1) not in PPRZ_TYPES:
+            return None
+        code = PPRZ_TYPES[m.group(1)]
+        item = np.dtype(code).itemsize
+        if m.group(2) is None:
+            parts.append((f"f{j}", code))
+            used += item
+        elif m.group(2):
+            parts.append((f"f{j}", code, (int(m.group(2)),)))
+            used += int(m.group(2)) * item
+        else:
+            rest = size - used - 1
+            if j != len(fields) - 1 or rest < 0 or rest % item:
+                return None
+            parts += [("n", "u1"), (f"f{j}", code, (rest // item,))]
+            used = size
+    return np.dtype(parts) if used == size else None
+
+
+def split_module_messages(cols, messages, streams, arrays):
+    """Decode the module specific messages (MODULE_SPECIFIC / MODULE_SPECIFIC_UP): the rows of each carrier stream
+    become one stream per module, with the fields of the module's message in the log's own protocol (the module
+    ids differ per build), written as column files like the fastreader's (data.<MODULE>, data.<MODULE>_UP). The
+    carrier rows stay as they are. Returns warnings about rows that could not be decoded."""
+    defs = {(carrier, int(m["id"])): m for m in messages.values() for carrier, cls in MODULE_CARRIERS.items()
+            if m["msg_class"] == cls and m["id"].isdigit()}
+    if not defs:
+        return []  # a log from before module messages, or without modules that have them
+    taken = {(st["window"], st["ac"], st["msg"]) for st in streams.values()}
+    unknown, rejected = collections.Counter(), collections.Counter()
+    next_id = max(streams, default=-1) + 1
+    for st in list(streams.values()):
+        carrier = messages.get(st["msg"]) if st["msg"] in MODULE_CARRIERS else None
+        names = [f["name"] for f in carrier["fields"]] if carrier else []
+        scalar = [f["name"] for f in carrier["fields"] if f["kind"] in NUMERIC_DTYPE] if carrier else []
+        if "module_id" not in scalar or "data" not in names or carrier["fields"][names.index("data")]["kind"] != "array":
+            continue
+        stem, rows, j_data = cols / f"s{st['id']}", st["rows"], names.index("data")
+        table = np.fromfile(f"{stem}.f64", dtype=np.float64).reshape(rows, 1 + len(scalar))
+        lens = np.fromfile(f"{stem}_a{j_data}.len", dtype=np.uint32)[:rows].astype(np.int64)
+        values = np.fromfile(f"{stem}_a{j_data}.f64", dtype=np.float64)
+        starts = np.concatenate(([0], np.cumsum(lens)))
+        module_ids = table[:, 1 + scalar.index("module_id")]
+        for module_id in np.unique(module_ids):
+            sel_all = np.flatnonzero(module_ids == module_id)
+            m = defs.get((st["msg"], int(module_id)))
+            if m is None:
+                unknown[(st["msg"], int(module_id))] += len(sel_all)
+                continue
+            if (st["window"], st["ac"], m["name"]) in taken:  # rows logged decoded already
+                continue
+            groups = []  # (rows, decoded records) per payload size
+            for size in np.unique(lens[sel_all]):
+                sel = sel_all[lens[sel_all] == size]
+                dtype = module_layout(m, int(size))
+                if dtype is None:
+                    rejected[m["name"]] += len(sel)
+                    continue
+                raw = values[starts[sel][:, None] + np.arange(size)].astype(np.uint8)
+                rec = raw.view(dtype).ravel() if size else np.zeros(len(sel), dtype)
+                if "n" in dtype.names:  # the length byte of the variable array must match the payload
+                    ok = rec["n"] == dtype[dtype.names[-1]].shape[0]
+                    rejected[m["name"]] += int((~ok).sum())
+                    sel, rec = sel[ok], rec[ok]
+                if len(sel):
+                    groups.append((sel, rec))
+            if not groups:
+                continue
+            order = np.argsort(np.concatenate([g[0] for g in groups]), kind="stable")
+            n = len(order)
+            sid, next_id = next_id, next_id + 1
+            out = cols / f"s{sid}"
+            fields = m["fields"]
+            num = [j for j, f in enumerate(fields) if f["kind"] in NUMERIC_DTYPE]
+            block = np.empty((n, 1 + len(num)))
+            block[:, 0] = np.concatenate([table[g[0], 0] for g in groups])[order]
+            for k, j in enumerate(num, start=1):
+                block[:, k] = np.concatenate([g[1][f"f{j}"].astype(np.float64) for g in groups])[order]
+            block.tofile(f"{out}.f64")
+            for j, f in enumerate(fields):
+                if f["kind"] == "array":
+                    per = [g[1][f"f{j}"].astype(np.float64) for g in groups]  # n×width
+                    row_lens = np.concatenate([np.full(len(p), p.shape[1], dtype=np.int64) for p in per])
+                    flat = np.concatenate([p.ravel() for p in per])
+                    first = np.concatenate(([0], np.cumsum(row_lens)))[:-1][order]
+                    new_lens = row_lens[order]
+                    pos = np.repeat(first - np.concatenate(([0], np.cumsum(new_lens)))[:-1], new_lens)
+                    flat[pos + np.arange(flat.size)].tofile(f"{out}_a{j}.f64")
+                    new_lens.astype(np.uint32).tofile(f"{out}_a{j}.len")
+                    arrays[(sid, j)] = int(row_lens.max())
+                elif f["kind"] == "text":
+                    texts = [bytes(np.atleast_1d(v).astype(np.uint8)).decode("latin-1").replace("\n", " ")
+                             for g in groups for v in g[1][f"f{j}"]]
+                    with open(f"{out}_t{j}.txt", "w", encoding="utf-8", newline="\n") as tf:
+                        tf.writelines(texts[i] + "\n" for i in order)
+            streams[sid] = dict(id=sid, window=st["window"], ac=st["ac"], msg=m["name"], rows=n)
+    return ([f"{n} rows of {carrier} with module_id {module_id}: no module message with this id in the embedded "
+             "protocol; kept undecoded." for (carrier, module_id), n in sorted(unknown.items())] +
+            [f"{n} rows of {name}: module data did not match its fields; kept undecoded in the carrier message."
+             for name, n in sorted(rejected.items())])
+
+
 class Columns:
     """Writes MATLAB N×1 / N×k columns (stored transposed, k×N) as deflate-compressed chunks.
 
@@ -564,6 +682,7 @@ class DecodedLog:
         if proc.returncode != 0:
             raise ExportError("; ".join(errors)[-500:] or f"Column export failed (exit code {proc.returncode}).")
         self.streams, self.arrays, self.raws, self.extra = read_manifest(self.cols / "manifest.tsv")
+        self.module_warnings = split_module_messages(self.cols, self.messages, self.streams, self.arrays)
         self.versions = {}
         definition = self.messages.get("AUTOPILOT_VERSION")
         for ac, content in self.extra["versions"].items():
@@ -587,7 +706,7 @@ class DecodedLog:
             out.append(f"{n} rows of {name}: message not in the embedded protocol; kept as text in unparsed.")
         for name, n in sorted(extra["rejected"].items()):
             out.append(f"{n} rows of {name}: fields did not match the protocol; kept as text in unparsed.")
-        return out
+        return out + self.module_warnings
 
 
 class LogWriter:

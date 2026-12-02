@@ -200,6 +200,9 @@ reported), text cellstr. Enum
 fields stay numeric (`s.messages.<MSG>.enums.<field>{v + 1}` names value v). `ACTUATORS` stores each actuator as its
 own column (`ACTUATORS.FRONT_MOT`) when the airframe lists as many servos, else `values` (N×k). MATLAB keywords
 get a trailing `_`. Rows that do not match the protocol are in `unparsed` and counted in `s.log.warnings`.
+Module specific messages (`MODULE_SPECIFIC`, `MODULE_SPECIFIC_UP`) are also decoded with the module's message in
+the log's own protocol (classes `module_telemetry` / `module_datalink`, message id = `module_id`) into
+`data.<MODULE>` and `data.<MODULE>_UP`; the carrier rows stay as they are, undecodable ones are counted in the warnings.
 
 Example: `s = load('x.mat').s; a = s.aircraft(1); f = a.flights(3); act = f.data.ACTUATORS;`
 `plot(act.t, act.FRONT_MOT); a.settings.values.guidance_h_gains_p.value; a.config.flight_plan.waypoints.HOME.lat`.

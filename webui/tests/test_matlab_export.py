@@ -199,6 +199,60 @@ class MatlabExporterTests(unittest.TestCase):
         data = self.element(file, file["s"]["aircraft"], "data", 0)
         np.testing.assert_array_equal(column(data["AUTOPILOT_VERSION"]["sha1"]), list(range(171, 191)))
 
+    def test_module_specific_messages_are_decoded_with_the_log_protocol(self):
+        """MODULE_SPECIFIC rows (paparazzi/paparazzi#3835) become data.<MODULE> with the fields of the module message
+        in the log's messages.xml, found by module_id; the carrier rows stay as they are."""
+        import struct
+        protocol = PROTOCOL.replace("</msg_class>\n</protocol>", """</msg_class>
+<msg_class name="datalink" id="2">
+ <message name="MODULE_SPECIFIC_UP" id="161"><field name="ac_id" type="uint8"/><field name="module_id" type="uint16"/>
+  <field name="reserved" type="uint16"/><field name="data" type="uint8[]"/></message>
+</msg_class>
+<msg_class name="module_telemetry" id="13">
+ <message name="FOO" id="1"><field name="position" type="uint16"/><field name="cg" type="float[3]" unit="m"
+  alt_unit="cm" alt_unit_coef="100"/><field name="state" type="char"/><field name="values" type="int16[]"/></message>
+ <message name="WIND_ESTIMATOR" id="2"><field name="accel_ned" type="float[3]" unit="m/s2"/></message>
+</msg_class>
+<msg_class name="module_datalink" id="14">
+ <message name="FOO" id="1"><field name="mass" type="float" unit="kg"/></message>
+</msg_class>
+</protocol>""").replace('<message name="DL_VALUE"', '<message name="MODULE_SPECIFIC" id="225"><field name="module_id" '
+                        'type="uint16"/><field name="reserved" type="uint16"/><field name="data" type="uint8[]"/>'
+                        '</message>\n <message name="DL_VALUE"')
+
+        def row(t, carrier, prefix, payload):
+            return f"{t} 5 {carrier} {prefix} 0 {','.join(map(str, payload))}"
+        rows = ROWS + [
+            row(10.0, "MODULE_SPECIFIC", 1, struct.pack("<H3fcB2h", 300, 0.5, -1.0, 2.0, b"A", 2, -7, 8)),
+            row(11.0, "MODULE_SPECIFIC", 2, struct.pack("<3f", 0.25, 0.5, -9.75)),
+            row(12.0, "MODULE_SPECIFIC", 1, struct.pack("<H3fcB", 301, 1.0, 1.5, 2.5, b"B", 0)),  # no values
+            row(13.0, "MODULE_SPECIFIC", 1, struct.pack("<H3fcB3h", 302, 0, 0, 0, b"C", 3, 1, 2, 3)),
+            row(14.0, "MODULE_SPECIFIC", 1, struct.pack("<H3fcB", 303, 0, 0, 0, b"D", 2)),  # length byte wrong
+            row(15.0, "MODULE_SPECIFIC", 9, b"\x01"),  # module id not in this log's messages.xml
+            row(16.0, "MODULE_SPECIFIC_UP", "5 1", struct.pack("<f", 1.25))]
+        with patch.object(sys.modules[__name__], "PROTOCOL", protocol), \
+                patch.object(sys.modules[__name__], "ROWS", rows):
+            file, warnings, _ = self.export()
+        data = self.element(file, file["s"]["aircraft"], "data", 0)
+        foo = data["FOO"]
+        self.assertEqual(sorted(foo), ["cg", "position", "state", "t", "values"])
+        np.testing.assert_allclose(column(foo["t"]), 4294.967296 + np.array([10, 12, 13]))  # after the ROWS clock wrap
+        np.testing.assert_array_equal(column(foo["position"]), [300, 301, 302])
+        self.assertEqual(foo["position"].dtype, np.uint32)
+        np.testing.assert_allclose(foo["cg"][()].T, [[50, -100, 200], [100, 150, 250], [0, 0, 0]])  # cm
+        np.testing.assert_array_equal(foo["values"][()].T, [[-7, 8, np.nan], [np.nan] * 3, [1, 2, 3]])
+        self.assertEqual([text(file, r) for r in foo["state"][0, :]], ["A", "B", "C"])
+        np.testing.assert_allclose(data["WIND_ESTIMATOR"]["accel_ned"][()].T, [[0.25, 0.5, -9.75]])
+        np.testing.assert_allclose(column(data["FOO_UP"]["mass"]), [1.25])
+        np.testing.assert_array_equal(column(data["MODULE_SPECIFIC"]["module_id"]), [1, 2, 1, 1, 1, 9])
+        messages = file["s"]["messages"]
+        self.assertEqual(text(file, messages["FOO"]["class"].ref), "module_telemetry")
+        self.assertEqual(text(file, messages["FOO_UP"]["class"].ref), "module_datalink")
+        self.assertIn("1 rows of FOO: module data did not match its fields; kept undecoded in the carrier message.",
+                      warnings)
+        self.assertIn("1 rows of MODULE_SPECIFIC with module_id 9: no module message with this id in the embedded "
+                      "protocol; kept undecoded.", warnings)
+
     def test_flights_belong_to_their_aircraft_and_count_from_takeoff(self):
         windows = [dict(index=1, ac_id=5, takeoff_s=2.0, landing_s=6.0, takeoff_utc="2026-10-21T09:05:12Z",
                         landing_utc=None, assessment=dict(verdict="flight", reasons=["climb"])),
