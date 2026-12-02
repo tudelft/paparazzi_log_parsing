@@ -8572,7 +8572,8 @@ def submit_log_export(matlab_export, con, row, scope, flights, all_flights, limi
     windows = None if scope == "log" else [window(f) for f in flights]
     extras = dict(matlab_extras(con, row, days),
                   flights=[window(f) for f in all_flights] if scope == "log" else [])
-    identity = json.dumps([row["sha256"], scope, matlab_export.EXPORTER_VERSION, matlab_export.MARGIN_S,
+    identity = json.dumps([row["sha256"], scope, matlab_export.EXPORTER_VERSION, matlab_export.EXPORT_REVISION,
+                           matlab_export.MARGIN_S,
                            row["parser_version"], windows, extras], sort_keys=True, default=str)
     job_id = hashlib.sha256(identity.encode()).hexdigest()[:32]
     stem = posixpath.splitext(posixpath.basename(row["name"]))[0]

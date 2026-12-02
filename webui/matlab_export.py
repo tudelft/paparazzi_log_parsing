@@ -41,6 +41,8 @@ import numpy as np
 import storage
 
 EXPORTER_VERSION = "5"
+# Raised when the same log exports differently with the same file format (part of the cached export id)
+EXPORT_REVISION = 2  # 2: module specific messages decoded
 MARGIN_S = 10.0
 MESSAGE_CLASSES = ("telemetry", "ground", "datalink", "alert")  # lookup order of message names
 # Module specific messages: carrier message -> class of the messages of the modules in the log's messages.xml,
