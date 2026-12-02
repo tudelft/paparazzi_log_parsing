@@ -779,7 +779,8 @@ flights, all for a whole log; no telemetry of the other logs). The logbook data 
 changed comment or link gives a new export.
 These routes, the status and the download also accept API keys, read-only keys included (the requests are POSTs
 but only read); the bulk `.zip` needs a browser session. All re-check that the user may see the log. Jobs are identified by log hash, scope, flight windows,
-parser and exporter version, so the same request reuses a finished file. Finished files are published atomically
+parser and exporter version (plus `EXPORT_REVISION`, raised when the same log exports differently), so the same
+request reuses a finished file. Finished files are published atomically
 to `WEB_DATA/exports` (local disk) with a JSON side file and kept two weeks; above `LOGDB_EXPORT_MAX_BYTES`
 (50 GiB) the oldest go first. `LOGDB_EXPORT_WORKERS` (1) bounds concurrent exports (each also uses up to 8
 compression threads) and at most 20 may wait. A restart drops queued/running jobs (the page asks again) and
