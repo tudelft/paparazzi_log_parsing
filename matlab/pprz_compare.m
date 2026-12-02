@@ -41,7 +41,7 @@ function figs = pprz_compare(flights, varargin)
     if ~isempty(signals)
         figs(end + 1) = compare_signals(flights, signals, shift, colors, labels, opts.range);
     end
-    list = pprz_plots();
+    list = pprz_plots(flights);  % with the module message plots of these flights
     for name = names(~dotted)
         p = list(strcmp({list.name}, name{1}));
         if isempty(p)

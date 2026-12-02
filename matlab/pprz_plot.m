@@ -8,11 +8,11 @@ function figs = pprz_plot(f, varargin)
 %   or a list of those kinds such as {'mode', 'message'}; see pprz.markers), 'visible' (false: draw the figures
 %   hidden, e.g. to move their contents elsewhere), 'link' (false: leave the time axes unlinked, for a caller
 %   that links them itself, see pprz.link_x). Returns the figures.
-    list = pprz_plots();
     if nargin == 0
-        disp(struct2table(rmfield(list, 'fn')));
+        disp(struct2table(rmfield(pprz_plots(), 'fn')));
         return
     end
+    list = pprz_plots(f);  % with the plots of this flight's module messages
     names = {};
     opts = struct('modes', 'none', 'range', [], 'docked', false, 'events', false, 'visible', true, 'link', true);
     k = 1;
