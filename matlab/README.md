@@ -136,6 +136,8 @@ backgrounds), status, setting changes, navigation (flight plan block and stage),
 reference, wind, navigation sensors and GPS satellites, IMU and AHRS bias, actuators, commands, control
 allocation (WLS), ESC and servo telemetry, barometers, power, effectiveness, rotating wing, RC, bus errors,
 datalink and link statistics per node.
+Module specific messages get a plot each (group *Modules*, `module_<message>`, e.g. `pprz_plot(f, 'module_wind_estimator')`):
+`plot_module` draws every numeric field with its unit from the log's own protocol, as these fields differ per firmware.
 
 **Old and new logs.** Every plot and helper must work on logs from every pprzlink version, because old logs are
 analysed next to new ones. A message or field can be missing, renamed or replaced in either direction (e.g. `ESC`

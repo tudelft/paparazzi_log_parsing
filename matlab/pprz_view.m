@@ -186,6 +186,7 @@ function fig = pprz_view(logs, numbers)
         end
         fkey = key;
         f = pprz_flight(logs, r.log, r.aircraft, r.flight);
+        list = pprz_plots(f);  % the module message plots differ per log
         crew = f.aircraft.crew;
         text = sprintf('PIC %s · PAC %s · GCS %s', blank(crew.pic), blank(crew.pac), blank(crew.gcs));
         if isfield(f.summary, 'verdict')

@@ -135,6 +135,20 @@ function failures = check_message_versions()
     list = pprz_plots();
     failures = failures + check('pprz_plots', @() assert(all(ismember({'esc', 'servo', 'baro', 'link_stats', 'ekf2'}, ...
         {list.name}))));
+
+    % Module specific messages (newer logs only): fields from the log's own protocol, one plot per module
+    md.FOO = struct('t', t, 'position', (1:n)', 'cg', rand(n, 3), 'state', {repmat({'A'}, n, 1)}, 'mode', ones(n, 1));
+    md.FOO_UP = struct('t', t(1:3), 'mass', [1; 2; 3]);
+    fm = struct('data', md, 'title', 'x', 'messages', struct( ...
+        'FOO', struct('class', 'module_telemetry', 'fields', {{'position', 'cg', 'state', 'mode'}}, ...
+            'units', {{'', 'm', '', ''}}, 'enums', struct('mode', {{'OFF', 'ON'}})), ...
+        'FOO_UP', struct('class', 'module_datalink', 'fields', {{'mass'}}, 'units', {{'kg'}}), ...
+        'ATTITUDE', struct('class', 'telemetry', 'fields', {{'phi'}}, 'units', {{'rad'}})));
+    failures = failures + check('plot_module', @() plot_module(md, fm, 'FOO'), 5, 'cg(3)');
+    failures = failures + check('plot_module uplink', @() plot_module(md, fm, 'FOO_UP'), 1, 'mass');
+    mlist = pprz_plots(fm);
+    failures = failures + check('pprz_plots modules', @() assert(isequal(setdiff({mlist.name}, {list.name}), ...
+        {'module_foo', 'module_foo_up'})));
     fprintf('%d failure(s)\n', failures);
 end
 

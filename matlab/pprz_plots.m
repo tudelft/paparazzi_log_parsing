@@ -1,7 +1,9 @@
-function list = pprz_plots()
+function list = pprz_plots(flights)
 %PPRZ_PLOTS The plots pprz_plot and pprz_view offer, as a struct array with
 %   name (for pprz_plot), group, title, needs (messages, or 'MESSAGE.field' for a field newer logs added; any one is enough) and fn (called as fn(f.data, f)).
 %   Add a plot by writing plotters/plot_xxx.m and a line here.
+%   pprz_plots(flights) (one flight, or a struct or cell array) adds a plot per module specific message of those
+%   flights (group Modules, name module_<message>, plot_module), as their fields differ per log.
 %   The plotters/ folder next to this file is put on the path when it is not, so pprz_plot and pprz_view work
 %   whether or not the path was set with addpath(genpath(...)).
     plotters = fullfile(fileparts(mfilename('fullpath')), 'plotters');
@@ -60,4 +62,37 @@ function list = pprz_plots()
         p('datalink',       'Radio & errors',      'Datalink',                      {'DATALINK_REPORT'}, @(d, f) plot_datalink(d))
         p('link_stats',     'Radio & errors',      'Link statistics per node',      {'LINK_STATS'}, @(d, f) plot_link_stats(d))
         ];
+    if nargin > 0
+        list = [list; module_plots(flights)];
+    end
+end
+
+function extra = module_plots(flights)
+    % One plot per message of the module_telemetry / module_datalink classes in these flights (by message name).
+    extra = struct('name', {}, 'group', {}, 'title', {}, 'needs', {}, 'fn', {});
+    if ~iscell(flights)
+        flights = num2cell(flights);
+    end
+    keys = {};
+    for k = 1:numel(flights)
+        fl = flights{k};
+        if ~isstruct(fl) || ~isfield(fl, 'messages') || ~isstruct(fl.messages)
+            continue
+        end
+        for name = fieldnames(fl.messages)'
+            def = fl.messages.(name{1});
+            if isfield(def, 'class') && any(strcmp(def.class, {'module_telemetry', 'module_datalink'}))
+                keys{end + 1} = name{1}; %#ok<AGROW>
+            end
+        end
+    end
+    for key = reshape(unique(keys), 1, [])
+        msg = key{1};
+        label = ['Module ' msg];
+        if numel(msg) > 3 && strcmp(msg(end - 2:end), '_UP')
+            label = sprintf('Module %s (from the ground)', msg(1:end - 3));
+        end
+        extra(end + 1, 1) = struct('name', ['module_' lower(msg)], 'group', 'Modules', 'title', label, ...
+            'needs', {{msg}}, 'fn', @(d, f) plot_module(d, f, msg)); %#ok<AGROW>
+    end
 end
