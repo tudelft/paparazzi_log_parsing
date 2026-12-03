@@ -64,7 +64,7 @@
   .chip-series .sw { width:10px; height:10px; border-radius:2px; background:var(--c); }
   .chip-series button { background:none; padding:0 6px; color:var(--mute); line-height:1.2; }
   .chip-series button:hover { color:var(--err); }
-  .chartOpts select, #addChart { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
+  .chartOpts select, #addChart, #heightScale { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   .chartOpts .rm { margin-left:auto; font-size:12px; padding:2px 8px; }
   .tag { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; background:var(--chip); }
   .tag.flight { background:var(--flightbg); color:var(--ok); } .tag.uncertain { background:var(--uncertainbg); color:var(--warn); } .tag.ground { background:var(--groundbg); color:var(--err); }
@@ -189,6 +189,8 @@
     <div class="bar">
       <h2 style="margin:0">Flight path</h2>
       <span class="view-switch" role="group" aria-label="Map view"><button type="button" id="view2d" aria-pressed="true">Map</button><button type="button" id="view3d" aria-pressed="false" title="3D view of the path: drag to rotate, right-drag to pan, scroll to zoom">3D</button></span>
+      <select id="heightScale" hidden aria-label="Height exaggeration" title="Stretch heights in the 3D view, to see height changes of flat flights">
+        <option value="1">Height ×1</option><option value="2">Height ×2</option><option value="5">Height ×5</option><option value="10">Height ×10</option></select>
       <select id="pathSource" hidden title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
         <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select>
       <label><input type="checkbox" id="showPlan" checked> Show flight plan</label>
@@ -1154,12 +1156,24 @@ function setView3d(on) {
   $('view3d').setAttribute('aria-pressed', String(on));
   $('map').hidden = on;
   $('map3d').hidden = !on;
-  for (const id of ['showPlan', 'showHiddenWaypoints', 'showSectors']) $(id).parentElement.hidden = on;  // map only
+  for (const id of ['showHiddenWaypoints', 'showSectors']) $(id).parentElement.hidden = on;  // map only
+  $('heightScale').hidden = !on;
+  $('heightScale').value = String(heightScale());
   if (on) build3d();
   else { dispose3d(); map?.invalidateSize(); }
 }
 $('view2d').onclick = () => setView3d(false);
 $('view3d').onclick = () => setView3d(true);
+// Height exaggeration of the 3D view (?zx=5).
+const heightScale = () => [2, 5, 10].find(f => f === +new URLSearchParams(location.search).get('zx')) || 1;
+$('heightScale').onchange = () => {
+  const url = new URL(location.href);
+  $('heightScale').value === '1' ? url.searchParams.delete('zx') : url.searchParams.set('zx', $('heightScale').value);
+  history.replaceState(history.state, '', url);
+  build3d();
+};
+// Show flight plan also applies to the 3D view.
+$('showPlan').addEventListener('change', () => { if (view3d) build3d(); });
 function dispose3d() {
   if (!view3d) return;
   view3d.resize.disconnect();
@@ -1180,7 +1194,7 @@ function localTrack(path, position, at) {
   for (const p of path) {
     const q = position(p);
     if (!geographicPosition(q)) { piece = null; continue; }
-    const v = at(q.lat, q.lon, Math.max(0, (alt(p) ?? h0) - h0));
+    const v = at(q.lat, q.lon, Math.max(0, (alt(p) ?? h0) - h0) * heightScale());
     if (!piece || p.time_s - last > 5) pieces.push(piece = []);
     piece.push(v); samples.push({t: p.time_s, v}); last = p.time_s;
   }
@@ -1230,6 +1244,33 @@ function addGround(scene, box, ref, at, render) {
     img.src = `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
   }
 }
+// Flight-plan waypoints (not the hidden ones, named _...) at their altitude: the plan gives it above sea level, so it
+// is placed against this flight's first GPS altitude (on the ground without one), with a line down and the name.
+function addWaypoints(scene, at, size, ball) {
+  const first = D.path.find(p => p.position?.gps_alt_m != null && geographicPosition(mapPos(p)));
+  const h0 = first ? first.position.gps_alt_m : null;
+  const color = '#8250df', lines = [];
+  for (const w of (D.flight_plan?.waypoints || []).filter(geographicPosition)) {
+    if (typeof w.name === 'string' && w.name.startsWith('_')) continue;
+    const h = h0 != null && w.alt_m != null ? Math.max(0, w.alt_m - h0) * heightScale() : 0;
+    const v = at(w.lat, w.lon, h);
+    const dot = ball(color, size * .007); dot.position.copy(v); scene.add(dot);
+    if (h > 0) lines.push(v, new THREE.Vector3(v.x, 0, v.z));
+    const canvas = document.createElement('canvas'), g = canvas.getContext('2d'), text = String(w.name ?? '');
+    g.font = '600 36px system-ui';
+    canvas.width = Math.ceil(g.measureText(text).width) + 16; canvas.height = 48;
+    g.font = '600 36px system-ui'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.fillStyle = color; g.textBaseline = 'middle';
+    g.strokeText(text, 8, 24); g.fillText(text, 8, 24);
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(canvas), depthTest: false}));
+    const k = size * .03 / 48;
+    label.scale.set(canvas.width * k, canvas.height * k, 1);
+    label.position.set(v.x, v.y + size * .025, v.z);
+    scene.add(label);
+  }
+  if (lines.length) scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),
+    new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity: .6}))
+    .computeLineDistances());
+}
 async function build3d() {
   const run = ++build3dRun;
   try { await loadThree(); } catch { $('map3d').textContent = 'Could not load the 3D viewer.'; return; }
@@ -1271,6 +1312,7 @@ async function build3d() {
   const marker = ball('#ffd33d', size * .018);
   scene.add(marker);
   for (const o of others) { o.marker = ball(o.color, size * .015); scene.add(o.marker); }
+  if ($('showPlan').checked) addWaypoints(scene, at, size, ball);
   const center = box.getCenter(new THREE.Vector3());
   if (saved) { camera.position.copy(saved.position); controls.target.copy(saved.target); }
   else {
