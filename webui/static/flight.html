@@ -1381,9 +1381,7 @@ function initMap() {
     const borrowed = D.path_points_from_other_log || 0;
     if (borrowed) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}Includes ${borrowed} points from the other log of this flight (missing positions and gaps).`;
     const recovered = source === 'ins' ? 0 : path.filter(p => p.position.source === 'navigation').length;
-    if (source === 'ins') $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}${placedTrack()
-      ? `No GPS: the local position is drawn from the centre of ${D.track_origin.name}, without rotation (a rough location only).`
-      : 'Showing the INS position estimate (OptiTrack indoors) instead of GPS.'}`;
+    if (source === 'ins' && placedTrack()) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}No GPS: the local position is drawn from the centre of ${D.track_origin.name}, without rotation (a rough location only).`;
     if (recovered) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}Includes ${recovered} GPS-validated navigation positions; these have no GPS altitude.`;
   } else {
     $('mapMsg').textContent = D.path.length
