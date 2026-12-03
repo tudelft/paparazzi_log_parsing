@@ -648,7 +648,7 @@ function pathSource() {
   const asked = new URLSearchParams(location.search).get('path');
   if (!hasInsPath()) return 'gps';
   if (!hasGpsPath()) return 'ins';
-  return asked === 'gps' || asked === 'ins' ? asked : D.entry?.optitrack ? 'ins' : 'gps';
+  return asked === 'gps' || asked === 'ins' ? asked : 'ins';  // the INS path by default when there is one
 }
 const mapPos = p => pathSource() === 'ins' ? p.ins : p.position;
 // Geographic path pieces; a gap of more than 5 s starts a new piece.
@@ -1072,7 +1072,7 @@ async function loadOverlap(id) {
   if (overlapData.has(id)) return overlapData.get(id);
   const d = await fetch(`/api/flights/${id}/detail`).then(r => r.ok ? r.json() : null).catch(() => null);
   const points = (d?.path || []).map(p => {
-    const q = geographicPosition(p.position) ? p.position : geographicPosition(p.ins) ? p.ins : null;
+    const q = geographicPosition(p.ins) ? p.ins : geographicPosition(p.position) ? p.position : null;
     const t = p.utc ? Date.parse(p.utc) / 1000 : NaN;
     return q && Number.isFinite(t) ? {t, lat: q.lat, lon: q.lon} : null;
   }).filter(Boolean).sort((a, b) => a.t - b.t);
@@ -1296,7 +1296,7 @@ async function build3d() {
   const main = localTrack(D.path, mapPos, at);
   addTrack(scene, main, '#1f6feb');
   const others = items.filter(item => item.samples.length).map(item => {
-    const track = localTrack(item.samples, p => geographicPosition(p.position) ? p.position : p.ins, at);
+    const track = localTrack(item.samples, p => geographicPosition(p.ins) ? p.ins : p.position, at);
     addTrack(scene, track, item.color, .9);
     return {track, color: item.color};
   });

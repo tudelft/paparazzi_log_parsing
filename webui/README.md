@@ -111,7 +111,7 @@ Logbook has a **Pre-flight** column (hidden by default, under **Columns**), and 
   values as dashed lines in the charts (hover for both aircraft's values at that moment).
   Switch **Map / 3D** to see the path in 3D over a flat map, with the ticked overlapping flights, the flight-plan
   waypoints (**Show flight plan**) and a marker that follows the time slider; **Height ×2–×10** stretches heights.
-  OptiTrack flights show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
+  Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
   (see "INS path" in the [technical guide](TECHNICAL.md)). Logs without GPS but with a local position (motion
   capture, simulation) are drawn from a location: the project's default (Edit project) or **Track origin** in Edit
   flight ([details](TECHNICAL.md#track-origin)).
