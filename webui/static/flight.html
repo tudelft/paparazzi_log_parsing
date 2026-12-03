@@ -37,7 +37,13 @@
   .cols > div { min-width:260px; }
   h4 { margin:0 0 6px; }
   .actions { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
-  #map { height:520px; border-radius:6px; border:1px solid var(--line); }
+  #map, #map3d { height:520px; border-radius:6px; border:1px solid var(--line); }
+  #map3d { position:relative; overflow:hidden; background:var(--bg); }
+  #map3d canvas { display:block; }
+  #map3d .hint { position:absolute; left:8px; bottom:6px; font-size:12px; color:var(--mute); background:var(--card); padding:1px 6px; border-radius:4px; opacity:.9; pointer-events:none; }
+  .view-switch { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
+  .view-switch button { border:0; border-radius:0; padding:3px 10px; background:var(--card); color:var(--txt); }
+  .view-switch button[aria-pressed="true"] { background:var(--acc); color:#fff; }
   #readout { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:4px 16px; margin-top:8px; font-size:13px; }
   #readout b { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; font-weight:600; }
   #scrub { width:100%; }
@@ -129,7 +135,7 @@
     .cols { gap:20px; }
     .cols > div { min-width:0; width:100%; }
     .kv { grid-template-columns:minmax(90px, max-content) minmax(0, 1fr); overflow-wrap:anywhere; }
-    #map { height:360px; }
+    #map, #map3d { height:360px; }
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
@@ -182,6 +188,7 @@
   <section class="card" id="panel-path" role="tabpanel" aria-labelledby="tab-path" hidden>
     <div class="bar">
       <h2 style="margin:0">Flight path</h2>
+      <span class="view-switch" role="group" aria-label="Map view"><button type="button" id="view2d" aria-pressed="true">Map</button><button type="button" id="view3d" aria-pressed="false" title="3D view of the path: drag to rotate, right-drag to pan, scroll to zoom">3D</button></span>
       <select id="pathSource" hidden title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
         <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select>
       <label><input type="checkbox" id="showPlan" checked> Show flight plan</label>
@@ -192,6 +199,7 @@
       <span class="mute" id="mapMsg"></span>
     </div>
     <div id="map"></div>
+    <div id="map3d" hidden></div>
     <input type="range" id="scrub" min="0" max="0" value="0">
     <div id="charts"></div>
     <div class="bar">
@@ -1110,6 +1118,7 @@ async function drawOverlaps(added) {
   }
   moveOverlapMarkers(+$('scrub').value);
   drawChart(+$('scrub').value);
+  if (view3d) build3d();  // rebuild the 3D view with the chosen flights
 }
 // The chosen overlapping flights that are loaded, for the charts.
 const shownOverlaps = () => [...overlapShown()].map(id => overlapData.get(id)).filter(item => item?.samples.length);
@@ -1127,6 +1136,173 @@ function moveOverlapMarkers(i) {
     if (Math.abs(q.t - t) > 5) { item.marker.remove(); continue; }
     item.marker.setLatLng([q.lat, q.lon]).addTo(overlapLayer);
   }
+}
+
+// 3D view of the path (Map / 3D switch, ?view=3d): this flight and the chosen overlapping flights over a flat
+// OpenStreetMap ground, heights above each flight's first recorded height. three.js is loaded on first use.
+let threeLoad = null, view3d = null, build3dRun = 0;
+const loadScript = src => new Promise((ok, fail) => {
+  const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s); });
+const loadThree = () => threeLoad ||= loadScript('https://unpkg.com/three@0.147.0/build/three.min.js')
+  .then(() => loadScript('https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js'));
+const is3d = () => new URLSearchParams(location.search).get('view') === '3d';
+function setView3d(on) {
+  const url = new URL(location.href);
+  on ? url.searchParams.set('view', '3d') : url.searchParams.delete('view');
+  history.replaceState(history.state, '', url);
+  $('view2d').setAttribute('aria-pressed', String(!on));
+  $('view3d').setAttribute('aria-pressed', String(on));
+  $('map').hidden = on;
+  $('map3d').hidden = !on;
+  for (const id of ['showPlan', 'showHiddenWaypoints', 'showSectors']) $(id).parentElement.hidden = on;  // map only
+  if (on) build3d();
+  else { dispose3d(); map?.invalidateSize(); }
+}
+$('view2d').onclick = () => setView3d(false);
+$('view3d').onclick = () => setView3d(true);
+function dispose3d() {
+  if (!view3d) return;
+  view3d.resize.disconnect();
+  view3d.renderer.dispose();
+  view3d = null;
+  $('map3d').replaceChildren();
+}
+// Local metres around ref: x east, y up, z south (three.js is right-handed with y up).
+function localFrame(ref) {
+  const k = 111320, cos = Math.cos(ref.lat * Math.PI / 180);
+  return (lat, lon, h) => new THREE.Vector3((lon - ref.lon) * k * cos, h, -(lat - ref.lat) * k);
+}
+// Path pieces in local coordinates, with the sample times; a gap over 5 s starts a new piece.
+function localTrack(path, position, at) {
+  const first = path.find(p => geographicPosition(position(p)) && alt(p) != null), h0 = first ? alt(first) : 0;
+  const pieces = [], samples = [];
+  let piece = null, last = null;
+  for (const p of path) {
+    const q = position(p);
+    if (!geographicPosition(q)) { piece = null; continue; }
+    const v = at(q.lat, q.lon, Math.max(0, (alt(p) ?? h0) - h0));
+    if (!piece || p.time_s - last > 5) pieces.push(piece = []);
+    piece.push(v); samples.push({t: p.time_s, v}); last = p.time_s;
+  }
+  return {pieces, samples};
+}
+function addTrack(scene, track, color, opacity = 1) {
+  const c = new THREE.Color(color);
+  for (const piece of track.pieces) {
+    if (piece.length < 2) continue;
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(piece),
+      new THREE.LineBasicMaterial({color: c, transparent: opacity < 1, opacity})));
+    // Shadow on the ground and a thin curtain down to it, to read the height.
+    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(piece.map(v => new THREE.Vector3(v.x, 0.05, v.z))),
+      new THREE.LineBasicMaterial({color: 0x000000, transparent: true, opacity: .25})));
+    const step = Math.max(1, Math.round(piece.length / 120)), drops = [];
+    for (let i = 0; i < piece.length; i += step) drops.push(piece[i], new THREE.Vector3(piece[i].x, 0, piece[i].z));
+    scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(drops),
+      new THREE.LineBasicMaterial({color: c, transparent: true, opacity: .18})));
+  }
+}
+// Flat OpenStreetMap ground under box (local metres), at the zoom where a few tiles cover it.
+function addGround(scene, box, ref, at, render) {
+  const k = 111320, cos = Math.cos(ref.lat * Math.PI / 180);
+  const lat = z => ref.lat - z / k, lon = x => ref.lon + x / (k * cos);
+  const tx = (lo, z) => Math.floor((lo + 180) / 360 * 2 ** z);
+  const ty = (la, z) => Math.floor((1 - Math.log(Math.tan(la * Math.PI / 180) + 1 / Math.cos(la * Math.PI / 180)) / Math.PI) / 2 * 2 ** z);
+  const lon2 = (x, z) => x / 2 ** z * 360 - 180, lat2 = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
+  const [w, n, e, s] = [lon(box.min.x), lat(box.min.z), lon(box.max.x), lat(box.max.z)];
+  let z = 19;
+  while (z > 3 && (tx(e, z) - tx(w, z) > 4 || ty(s, z) - ty(n, z) > 4)) z--;
+  const x0 = tx(w, z), x1 = tx(e, z), y0 = ty(n, z), y1 = ty(s, z);
+  const canvas = document.createElement('canvas');
+  canvas.width = (x1 - x0 + 1) * 256; canvas.height = (y1 - y0 + 1) * 256;
+  const g = canvas.getContext('2d');
+  g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, canvas.width, canvas.height);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.anisotropy = 8;
+  const a = at(lat2(y0, z), lon2(x0, z), 0), b = at(lat2(y1 + 1, z), lon2(x1 + 1, z), 0);
+  const plane = new THREE.Mesh(new THREE.PlaneGeometry(b.x - a.x, b.z - a.z), new THREE.MeshBasicMaterial({map: texture}));
+  plane.rotation.x = -Math.PI / 2;
+  plane.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+  scene.add(plane);
+  for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
+    const img = new Image();
+    img.crossOrigin = 'anonymous';
+    img.onload = () => { g.drawImage(img, (x - x0) * 256, (y - y0) * 256); texture.needsUpdate = true; render(); };
+    img.src = `https://tile.openstreetmap.org/${z}/${x}/${y}.png`;
+  }
+}
+async function build3d() {
+  const run = ++build3dRun;
+  try { await loadThree(); } catch { $('map3d').textContent = 'Could not load the 3D viewer.'; return; }
+  const items = await Promise.all([...overlapShown()].map(loadOverlap));
+  if (run !== build3dRun || !is3d()) return;
+  const saved = view3d && {position: view3d.camera.position.clone(), target: view3d.controls.target.clone()};
+  dispose3d();
+  const el = $('map3d'), first = D.path.find(p => geographicPosition(mapPos(p)));
+  if (!first) { el.innerHTML = '<p class="mute" style="padding:12px">No positions to show in 3D.</p>'; return; }
+  const ref = mapPos(first), at = localFrame(ref);
+  const scene = new THREE.Scene();
+  const renderer = new THREE.WebGLRenderer({antialias: true});
+  renderer.setPixelRatio(devicePixelRatio || 1);
+  renderer.setSize(el.clientWidth, el.clientHeight);
+  scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f6f8fa');
+  el.replaceChildren(renderer.domElement);
+  el.insertAdjacentHTML('beforeend', '<span class="hint">Drag to rotate · right-drag to pan · scroll to zoom · height above the first recorded position</span>');
+  const camera = new THREE.PerspectiveCamera(45, el.clientWidth / el.clientHeight, 0.1, 1e6);
+  const controls = new THREE.OrbitControls(camera, renderer.domElement);
+  controls.maxPolarAngle = Math.PI / 2 - 0.02;  // stay above the ground
+  const render = () => view3d?.renderer === renderer && renderer.render(scene, camera);
+  controls.addEventListener('change', render);
+  const main = localTrack(D.path, mapPos, at);
+  addTrack(scene, main, '#1f6feb');
+  const others = items.filter(item => item.samples.length).map(item => {
+    const track = localTrack(item.samples, p => geographicPosition(p.position) ? p.position : p.ins, at);
+    addTrack(scene, track, item.color, .9);
+    return {track, color: item.color};
+  });
+  const box = new THREE.Box3().setFromPoints([...main.samples, ...others.flatMap(o => o.track.samples)].map(s => s.v));
+  const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, box.max.y, 40);
+  const ground = box.clone().expandByVector(new THREE.Vector3(size * .3, 0, size * .3));
+  addGround(scene, ground, ref, at, render);
+  const ball = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
+  for (const [s, color] of [[main.samples[0], '#1a7f37'], [main.samples[main.samples.length - 1], '#c62828']]) {
+    if (!s) continue;
+    const m = ball(color, size * .009); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
+  }
+  const marker = ball('#ffd33d', size * .018);
+  scene.add(marker);
+  for (const o of others) { o.marker = ball(o.color, size * .015); scene.add(o.marker); }
+  const center = box.getCenter(new THREE.Vector3());
+  if (saved) { camera.position.copy(saved.position); controls.target.copy(saved.target); }
+  else {
+    controls.target.set(center.x, box.max.y / 3, center.z);
+    camera.position.set(center.x + size * .9, Math.max(box.max.y, size * .2) + size * .7, center.z + size * 1.1);
+  }
+  controls.update();
+  const resize = new ResizeObserver(() => {
+    if (!el.clientWidth) return;
+    renderer.setSize(el.clientWidth, el.clientHeight);
+    camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); render();
+  });
+  resize.observe(el);
+  view3d = {renderer, camera, controls, render, main, others, marker, resize};
+  update3d(+$('scrub').value);
+}
+// Move the 3D markers to the time of this flight's path point i (overlapping flights by the same clock).
+function update3d(i) {
+  if (!view3d) return;
+  const t = D.path[i]?.time_s, nearest = samples => {
+    if (t == null || !samples.length) return null;
+    let lo = 0, hi = samples.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; samples[mid].t < t ? lo = mid : hi = mid; }
+    const s = Math.abs(samples[hi].t - t) < Math.abs(samples[lo].t - t) ? samples[hi] : samples[lo];
+    return Math.abs(s.t - t) <= 5 ? s : null;
+  };
+  for (const [marker, samples] of [[view3d.marker, view3d.main.samples], ...view3d.others.map(o => [o.marker, o.track.samples])]) {
+    const s = nearest(samples);
+    marker.visible = !!s;
+    if (s) marker.position.copy(s.v);
+  }
+  view3d.render();
 }
 
 function initMap() {
@@ -1241,6 +1417,7 @@ function initMap() {
   $('scrub').disabled = !D.path.length;
   renderOverlapMenu(); drawOverlaps();
   drawChart(); show(0);
+  setView3d(is3d());
 }
 
 function show(i) {
@@ -1251,6 +1428,7 @@ function show(i) {
     else marker.remove();
   }
   moveOverlapMarkers(i);
+  update3d(i);
   $('scrub').value = i;
   const a = alt(p), g = gs(p), m = p.flight_mode, n = p.nav, at = p.attitude?.euler_deg;
   const cell = (k, v) => v == null || v === '' ? '' : `<div><b>${k}</b>${v}</div>`;
