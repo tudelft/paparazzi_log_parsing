@@ -1148,10 +1148,12 @@ const loadScript = src => new Promise((ok, fail) => {
   const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s); });
 const loadThree = () => threeLoad ||= loadScript('https://unpkg.com/three@0.147.0/build/three.min.js')
   .then(() => loadScript('https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js'));
-const is3d = () => new URLSearchParams(location.search).get('view') === '3d';
+// 3D is the default view; ?view=map keeps the map. Without positions or WebGL the map is shown instead.
+let no3d = false;
+const is3d = () => !no3d && new URLSearchParams(location.search).get('view') !== 'map';
 function setView3d(on) {
   const url = new URL(location.href);
-  on ? url.searchParams.set('view', '3d') : url.searchParams.delete('view');
+  on ? url.searchParams.delete('view') : url.searchParams.set('view', 'map');
   history.replaceState(history.state, '', url);
   $('view2d').setAttribute('aria-pressed', String(!on));
   $('view3d').setAttribute('aria-pressed', String(on));
@@ -1236,7 +1238,7 @@ function addGround(scene, box, ref, at, render) {
   const lon2 = (x, z) => x / 2 ** z * 360 - 180, lat2 = (y, z) => Math.atan(Math.sinh(Math.PI * (1 - 2 * y / 2 ** z))) * 180 / Math.PI;
   const [w, n, e, s] = [lon(box.min.x), lat(box.min.z), lon(box.max.x), lat(box.max.z)];
   let z = 19;
-  while (z > 3 && (tx(e, z) - tx(w, z) > 4 || ty(s, z) - ty(n, z) > 4)) z--;
+  while (z > 3 && (tx(e, z) - tx(w, z) > 7 || ty(s, z) - ty(n, z) > 7)) z--;  // at most 8×8 tiles
   const x0 = tx(w, z), x1 = tx(e, z), y0 = ty(n, z), y1 = ty(s, z);
   const canvas = document.createElement('canvas');
   canvas.width = (x1 - x0 + 1) * 256; canvas.height = (y1 - y0 + 1) * 256;
@@ -1283,18 +1285,30 @@ function addWaypoints(scene, at, size, ball) {
     new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity: .6}))
     .computeLineDistances()));
 }
+// Show the map when 3D cannot be drawn (no positions, three.js or WebGL unavailable), keeping the URL.
+function fallbackToMap() {
+  if (no3d) return;
+  no3d = true;
+  dispose3d();
+  const url = location.href;
+  setView3d(false);
+  history.replaceState(history.state, '', url);
+  $('view3d').disabled = true;
+  $('view3d').title = 'No 3D view for this flight (no positions, or the 3D viewer could not start)';
+}
 async function build3d() {
   const run = ++build3dRun;
-  try { await loadThree(); } catch { $('map3d').textContent = 'Could not load the 3D viewer.'; return; }
+  try { await loadThree(); } catch { fallbackToMap(); return; }
   const items = await Promise.all([...overlapShown()].map(loadOverlap));
   if (run !== build3dRun || !is3d()) return;
   const saved = view3d && {position: view3d.camera.position.clone(), target: view3d.controls.target.clone()};
   dispose3d();
   const el = $('map3d'), first = D.path.find(p => geographicPosition(mapPos(p)));
-  if (!first) { el.innerHTML = '<p class="mute" style="padding:12px">No positions to show in 3D.</p>'; return; }
+  if (!first) { fallbackToMap(); return; }  // the map says why there is no path
   const ref = mapPos(first), at = localFrame(ref);
   const scene = new THREE.Scene();
-  const renderer = new THREE.WebGLRenderer({antialias: true});
+  let renderer;
+  try { renderer = new THREE.WebGLRenderer({antialias: true}); } catch { fallbackToMap(); return; }  // no WebGL
   renderer.setPixelRatio(devicePixelRatio || 1);
   renderer.setSize(el.clientWidth, el.clientHeight);
   scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f6f8fa');
@@ -1314,7 +1328,13 @@ async function build3d() {
   });
   const box = new THREE.Box3().setFromPoints([...main.samples, ...others.flatMap(o => o.track.samples)].map(s => s.v));
   const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, box.max.y, 40);
-  const ground = box.clone().expandByVector(new THREE.Vector3(size * .3, 0, size * .3));
+  // The ground covers the paths and the shown waypoints, with a wide margin around them (at least 150 m).
+  const ground = box.clone();
+  if ($('showPlan').checked) for (const w of (D.flight_plan?.waypoints || []).filter(geographicPosition)) {
+    if (!(typeof w.name === 'string' && w.name.startsWith('_'))) ground.expandByPoint(at(w.lat, w.lon, 0));
+  }
+  const margin = Math.max(size * .6, 150);
+  ground.expandByVector(new THREE.Vector3(margin, 0, margin));
   addGround(scene, ground, ref, at, render);
   const ball = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
   for (const [s, color] of [[main.samples[0], '#1a7f37'], [main.samples[main.samples.length - 1], '#c62828']]) {

@@ -109,7 +109,7 @@ Logbook has a **Pre-flight** column (hidden by default, under **Columns**), and 
   When other aircraft flew at the same time (formation flights, docking), **Overlapping flights ▾** lists them:
   tick one to draw its path in its own colour, with a marker that moves with this flight's time slider, and its
   values as dashed lines in the charts (hover for both aircraft's values at that moment).
-  Switch **Map / 3D** to see the path in 3D over a flat map, with the ticked overlapping flights, the flight-plan
+  The path opens in **3D** over a flat map (switch to **Map** for the 2D map), with the ticked overlapping flights, the flight-plan
   waypoints (**Show flight plan**) and a marker that follows the time slider; **Height ×2–×10** stretches heights;
   **Height lines** shows or hides the lines down to the ground.
   OptiTrack flights show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
