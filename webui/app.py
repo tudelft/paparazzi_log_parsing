@@ -7873,6 +7873,28 @@ def neighbour_flights(rows, entry):
     return (same[at - 1]["flight_id"] if at > 0 else None), (same[at + 1]["flight_id"] if at + 1 < len(same) else None)
 
 
+def overlapping_flights(rows, entry):
+    """Other flights in the air at the same time as this entry (takeoff to landing), among the logbook rows the user
+    may see: e.g. formation flights or docking. Paper records and flights without a trusted clock are left out."""
+    def span(r):
+        start = utc_epoch(r.get("takeoff_utc")) if r.get("date_ok") else None
+        if start is None:
+            return None
+        end = utc_epoch(r.get("landing_utc"))
+        return start, max(end if end is not None else start + (r.get("duration_s") or 0), start)
+    mine = span(entry)
+    if mine is None:
+        return []
+    out = []
+    for r in rows:
+        theirs = None if r.get("manual_id") or r.get("flight_id") is None or r is entry else span(r)
+        if theirs is None or r["flight_id"] == entry["flight_id"] or theirs[0] >= mine[1] or theirs[1] <= mine[0]:
+            continue
+        out.append({k: r.get(k) for k in ("flight_id", "aircraft", "drone_id", "takeoff_utc", "landing_utc",
+                                          "duration_s", "project_name", "simulation", "indoor")})
+    return sorted(out, key=lambda r: (r["takeoff_utc"] or "", r["flight_id"]))
+
+
 @app.get("/api/flights/<int:flight_id>/detail")
 def flight_detail(flight_id):
     """Everything for the flight page: the logbook entry (merged sources), this log's path, flight plan,
@@ -7916,6 +7938,7 @@ def flight_detail(flight_id):
         entry=entry, flight_id=flight_id, log_id=row["log_id"], log_type=_type_of(dict(row)),
         operation=operations.flight_operation(con, entry), time_zone=operations.zone().key,
         previous_flight_id=previous_flight_id, next_flight_id=next_flight_id,
+        overlapping_flights=overlapping_flights(rows, entry),
         aircraft_pk=row["aircraft_pk"],
         timing=log_timing(row),
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],

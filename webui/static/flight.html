@@ -45,6 +45,10 @@
   .chartHover { position:absolute; top:14px; height:126px; width:0; border-left:1px dashed var(--mute); pointer-events:none; display:none; }
   .chartTip { position:absolute; top:10px; z-index:5; pointer-events:none; display:none; padding:6px 8px; font-size:12px; line-height:1.5;
     background:var(--card); color:var(--txt); border:1px solid var(--line); border-radius:6px; box-shadow:0 2px 8px #0003; white-space:nowrap; }
+  #overlapMenu label { display:flex; align-items:center; gap:6px; padding:4px 6px; white-space:nowrap; }
+  #overlapMenu .name { overflow:hidden; text-overflow:ellipsis; max-width:200px; }
+  #overlapMenu .sw { width:10px; height:10px; border-radius:2px; background:var(--c); flex:none; }
+  #overlapMenu a { margin-left:auto; padding-left:8px; }
   .chartTip .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
   .chartTip b { font-weight:600; font-variant-numeric:tabular-nums; }
   .chartBlock canvas { width:100%; height:150px; display:block; cursor:crosshair; margin-top:6px; }
@@ -183,6 +187,8 @@
       <label><input type="checkbox" id="showPlan" checked> Show flight plan</label>
       <label><input type="checkbox" id="showHiddenWaypoints"> Show hidden waypoints</label>
       <label><input type="checkbox" id="showSectors" checked> Show sectors</label>
+      <button type="button" class="sec" id="overlapBtn" hidden aria-haspopup="true" aria-expanded="false"
+        title="Other aircraft in the air during this flight: show their paths on the map, moving with this flight's time">Overlapping flights ▾</button>
       <span class="mute" id="mapMsg"></span>
     </div>
     <div id="map"></div>
@@ -222,6 +228,7 @@
   </section>
 </main>
 <div id="moreMenu" class="ext-pop" role="menu" hidden></div>
+<div id="overlapMenu" class="ext-pop" hidden></div>
 <dialog class="entry-dialog" id="editDialog" aria-labelledby="editTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="editTitle">Edit flight</h2><button type="button" onclick="$('editDialog').close()">Close</button></div>
   <form id="editForm">
@@ -997,6 +1004,113 @@ function drawOperationArea(m) {
   return bounds;
 }
 
+// Other flights in the air at the same time (D.overlapping_flights), drawn on the map in their own colour; the ones
+// shown are kept in the URL (?with=12,34). Their marker follows this flight's scrubber by UTC time.
+// Not the path blue, takeoff green, landing red or flight-plan purple.
+const OVERLAP_COLORS = ['#e16f24', '#bf3989', '#0a7d8c', '#bf8700', '#6e40c9', '#57606a'];
+const overlapData = new Map();  // flight id → {color, points: [{t, lat, lon}], layer, marker}
+let overlapLayer = null;
+const overlapShown = () => new Set((new URLSearchParams(location.search).get('with') || '').split(',').map(Number)
+  .filter(id => (D.overlapping_flights || []).some(f => f.flight_id === id)));
+const localHM = iso => { try { return new Date(iso).toLocaleTimeString('en-GB', {timeZone: D.time_zone, hour: '2-digit', minute: '2-digit'}); } catch { return (iso || '').slice(11, 16); } };
+function renderOverlapMenu() {
+  const list = D.overlapping_flights || [], shown = overlapShown();
+  $('overlapBtn').hidden = !list.length;
+  $('overlapBtn').textContent = `Overlapping flights${shown.size ? ` (${shown.size}/${list.length})` : ` (${list.length})`} ▾`;
+  $('overlapMenu').innerHTML = list.map((f, i) => `<label title="${esc(f.aircraft || 'Unknown aircraft')}${f.project_name ? ' · ' + esc(f.project_name) : ''}">
+    <input type="checkbox" data-overlap="${f.flight_id}" ${shown.has(f.flight_id) ? 'checked' : ''}>
+    <span class="sw" style="--c:${OVERLAP_COLORS[i % OVERLAP_COLORS.length]}"></span>
+    <span class="name">${esc(f.aircraft || 'Unknown aircraft')}</span>
+    <span class="mute">${esc(localHM(f.takeoff_utc))}–${esc(f.landing_utc ? localHM(f.landing_utc) : '?')}</span>
+    <a href="/flight/${f.flight_id}#path" title="Open this flight">Open</a></label>`).join('');
+}
+function closeOverlap() { $('overlapMenu').hidden = true; $('overlapBtn').setAttribute('aria-expanded', 'false'); }
+$('overlapBtn').onclick = event => {
+  event.stopPropagation();
+  const open = $('overlapMenu').hidden;
+  $('overlapMenu').hidden = !open;
+  $('overlapBtn').setAttribute('aria-expanded', String(open));
+  if (open) {
+    const r = $('overlapBtn').getBoundingClientRect();
+    $('overlapMenu').style.top = `${r.bottom + scrollY + 6}px`;
+    $('overlapMenu').style.left = `${Math.max(8, Math.min(r.left + scrollX, innerWidth - $('overlapMenu').offsetWidth - 8))}px`;
+  }
+};
+document.addEventListener('click', event => { if (!event.target.closest('#overlapBtn, #overlapMenu')) closeOverlap(); });
+document.addEventListener('keydown', event => { if (event.key === 'Escape' && !$('overlapMenu').hidden) { closeOverlap(); $('overlapBtn').focus(); } });
+$('overlapMenu').onchange = event => {
+  const id = +event.target.dataset.overlap, shown = overlapShown();
+  event.target.checked ? shown.add(id) : shown.delete(id);
+  const url = new URL(location.href);
+  shown.size ? url.searchParams.set('with', [...shown].join(',')) : url.searchParams.delete('with');
+  history.replaceState(history.state, '', url);
+  renderOverlapMenu();
+  drawOverlaps(event.target.checked ? id : null);
+};
+async function loadOverlap(id) {
+  if (overlapData.has(id)) return overlapData.get(id);
+  const d = await fetch(`/api/flights/${id}/detail`).then(r => r.ok ? r.json() : null).catch(() => null);
+  const points = (d?.path || []).map(p => {
+    const q = geographicPosition(p.position) ? p.position : geographicPosition(p.ins) ? p.ins : null;
+    const t = p.utc ? Date.parse(p.utc) / 1000 : NaN;
+    return q && Number.isFinite(t) ? {t, lat: q.lat, lon: q.lon} : null;
+  }).filter(Boolean).sort((a, b) => a.t - b.t);
+  const index = D.overlapping_flights.findIndex(f => f.flight_id === id);
+  const item = {points, color: OVERLAP_COLORS[index % OVERLAP_COLORS.length], info: D.overlapping_flights[index]};
+  overlapData.set(id, item);
+  return item;
+}
+// Draws the chosen overlapping flights on the current map; `added` (a flight id) zooms to include its path.
+async function drawOverlaps(added) {
+  const m = map;
+  if (!m) return;
+  const shown = overlapShown(), items = await Promise.all([...shown].map(loadOverlap));
+  if (m !== map) return;  // the map was redrawn meanwhile
+  overlapLayer?.remove();
+  overlapLayer = L.featureGroup().addTo(map);
+  const missing = [];
+  for (const item of items) {
+    item.marker = null;
+    const label = esc(item.info.aircraft || 'Unknown aircraft');
+    if (!item.points.length) { missing.push(item.info.aircraft || 'Unknown aircraft'); continue; }
+    let segment = [];
+    const segments = [segment];
+    item.points.forEach((p, i) => {
+      if (i && p.t - item.points[i - 1].t > 5) segments.push(segment = []);
+      segment.push([p.lat, p.lon]);
+    });
+    const tip = `${label} <a href="/flight/${item.info.flight_id}#path">Open</a>`;
+    for (const s of segments) {
+      (s.length > 1 ? L.polyline(s, {color: item.color, weight: 3, opacity: .85}) : L.circleMarker(s[0], {radius: 3, color: item.color}))
+        .bindTooltip(label, {sticky: true}).bindPopup(tip).addTo(overlapLayer);
+    }
+    item.marker = L.circleMarker([0, 0], {radius: 7, color: '#000', weight: 2, fillColor: item.color, fillOpacity: 1})
+      .bindTooltip(label);
+  }
+  $('overlapBtn').title = missing.length ? 'No map path for: ' + missing.join(', ')
+    : 'Other aircraft in the air during this flight: show their paths on the map, moving with this flight\'s time';
+  if (added != null && overlapData.get(added)?.points.length) {
+    const b = overlapLayer.getBounds();
+    if (b.isValid() && !map.getBounds().contains(b)) map.fitBounds(b.extend(map.getBounds()));
+  }
+  moveOverlapMarkers(+$('scrub').value);
+}
+// Place each overlapping flight's marker at the time of this flight's point i (hidden outside its recorded path).
+function moveOverlapMarkers(i) {
+  const p = D.path?.[i], t = p?.utc ? Date.parse(p.utc) / 1000 : NaN;
+  for (const id of overlapShown()) {
+    const item = overlapData.get(id);
+    if (!item?.marker || !overlapLayer) continue;
+    const pts = item.points;
+    if (!Number.isFinite(t) || t < pts[0].t - 1 || t > pts[pts.length - 1].t + 1) { item.marker.remove(); continue; }
+    let lo = 0, hi = pts.length - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; pts[mid].t < t ? lo = mid : hi = mid; }
+    const q = Math.abs(pts[hi].t - t) < Math.abs(pts[lo].t - t) ? pts[hi] : pts[lo];
+    if (Math.abs(q.t - t) > 5) { item.marker.remove(); continue; }
+    item.marker.setLatLng([q.lat, q.lon]).addTo(overlapLayer);
+  }
+}
+
 function initMap() {
   // Tiles stop at zoom 19; beyond that they are scaled up so small indoor (OptiTrack) paths can be inspected.
   map = L.map('map', {maxZoom: 23}).setView([52, 4.4], 6);
@@ -1107,6 +1221,7 @@ function initMap() {
   $('scrub').max = Math.max(D.path.length - 1, 0);
   $('scrub').oninput = () => show(+$('scrub').value);
   $('scrub').disabled = !D.path.length;
+  renderOverlapMenu(); drawOverlaps();
   drawChart(); show(0);
 }
 
@@ -1117,6 +1232,7 @@ function show(i) {
     if (geographicPosition(mapPos(p))) marker.setLatLng([mapPos(p).lat, mapPos(p).lon]).addTo(map);
     else marker.remove();
   }
+  moveOverlapMarkers(i);
   $('scrub').value = i;
   const a = alt(p), g = gs(p), m = p.flight_mode, n = p.nav, at = p.attitude?.euler_deg;
   const cell = (k, v) => v == null || v === '' ? '' : `<div><b>${k}</b>${v}</div>`;

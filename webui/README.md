@@ -106,6 +106,8 @@ Logbook has a **Pre-flight** column (hidden by default, under **Columns**), and 
   boundaries independently of the flight-plan waypoint markers. Waypoint names appear above
   their dots with a subtle text halo; **Show flight plan** hides/shows both the dots and names. Waypoints whose names
   start with `_` are hidden by default; enable **Show hidden waypoints** to reveal them.
+  When other aircraft flew at the same time (formation flights, docking), **Overlapping flights ▾** lists them:
+  tick one to draw its path in its own colour, with a marker that moves with this flight's time slider.
   OptiTrack flights show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
   (see "INS path" in the [technical guide](TECHNICAL.md)). Logs without GPS but with a local position (motion
   capture, simulation) are drawn from a location: the project's default (Edit project) or **Track origin** in Edit
