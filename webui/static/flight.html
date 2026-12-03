@@ -46,7 +46,11 @@
   .view-switch button[aria-pressed="true"] { background:var(--acc); color:#fff; }
   #readout { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:4px 16px; margin-top:8px; font-size:13px; }
   #readout b { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; font-weight:600; }
-  #scrub { width:100%; }
+  #scrub { width:100%; min-width:0; flex:1; }
+  .playbar { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:13px; }
+  .playbar #play { min-width:34px; padding:2px 8px; }
+  .playbar select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
+  .playbar label { white-space:nowrap; }
   .chartCanvas { position: relative; }
   .chartHover { position:absolute; top:14px; height:126px; width:0; border-left:1px dashed var(--mute); pointer-events:none; display:none; }
   .chartTip { position:absolute; top:10px; z-index:5; pointer-events:none; display:none; padding:6px 8px; font-size:12px; line-height:1.5;
@@ -199,11 +203,20 @@
       <label><input type="checkbox" id="showSectors" checked> Show sectors</label>
       <button type="button" class="sec" id="overlapBtn" hidden aria-haspopup="true" aria-expanded="false"
         title="Other aircraft in the air during this flight: show their paths on the map, moving with this flight's time">Overlapping flights ▾</button>
+      <button type="button" class="sec" id="copyLink" title="Copy a link to exactly this view (path, overlapping flights, charts, zoom, time and 3D camera) to send to someone">Copy link</button>
       <span class="mute" id="mapMsg"></span>
     </div>
     <div id="map"></div>
     <div id="map3d" hidden></div>
-    <input type="range" id="scrub" min="0" max="0" value="0">
+    <div class="playbar">
+      <button type="button" class="sec" id="play" aria-label="Play" title="Play the flight">▶</button>
+      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time">
+      <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
+        <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
+      <label title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow"> Follow</label>
+      <select id="model3d" hidden aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
+        <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
+    </div>
     <div id="charts"></div>
     <div class="bar">
       <select id="addChart" aria-label="Add a chart"></select>
@@ -281,7 +294,7 @@ fetch('/api/me').then(r => r.json()).then(async d => {
   if (D) renderSummary();
 });
 
-let D, map, planLayer, marker, trail, chartGeom;
+let D, map, planLayer, marker, trail, chartGeom, playing = null;
 const flightId = +location.pathname.split('/').pop();
 // Files tab: list, search, category filter, Upload files and Edit, right here (attachments.js).
 AttachmentFiles.manage($('additionalFiles'), 'flight', flightId, {toolbar: $('filesTools'), onload: (d, count, shown) => {
@@ -320,6 +333,7 @@ function selectTab(name) {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
+  if (name !== 'path') stopPlay();
   if (name === 'path' && D) {
     if (!map) initMap();
     else { map.invalidateSize(); drawChart(+$('scrub').value); }
@@ -987,6 +1001,58 @@ $('addChart').onchange = () => {
 };
 addChart(CHART_DEFAULTS[0], false);
 addChart(CHART_DEFAULTS[1], false);
+// A link from Copy link carries the view once (charts, time, zoom, 3D camera, map layers, follow): read here and
+// removed from the address bar, so later changes are not mixed up with it.
+const SHARED_KEYS = ['charts', 't', 'zoom', 'cam', 'plan', 'wp', 'sectors', 'follow'];
+const shared = (() => {
+  const url = new URL(location.href), out = {};
+  for (const k of SHARED_KEYS) if (url.searchParams.has(k)) { out[k] = url.searchParams.get(k); url.searchParams.delete(k); }
+  if (Object.keys(out).length) history.replaceState(history.state, '', url);
+  return out;
+})();
+if (shared.plan) $('showPlan').checked = shared.plan !== '0';
+if (shared.wp) $('showHiddenWaypoints').checked = shared.wp === '1';
+if (shared.sectors) $('showSectors').checked = shared.sectors !== '0';
+if (shared.follow) $('follow').checked = shared.follow === '1';
+function applySharedCharts() {
+  if (shared.charts == null) return;
+  const specs = shared.charts.split(';').map(spec => spec.split(',').filter(k => SERIES[k])).slice(0, MAX_CHARTS);
+  delete shared.charts;
+  for (const ch of charts) ch.block.remove();
+  charts.length = 0;
+  specs.forEach((keys, i) => addChart(keys, i >= 2));
+  renderAddChart();
+}
+function applySharedTime() {
+  if (shared.zoom) { const [a, b] = shared.zoom.split(',').map(Number); if (Number.isFinite(a) && Number.isFinite(b)) setView(a, b); }
+  if (shared.t && D.path.length) { const t = Number(shared.t); if (Number.isFinite(t)) show(nearestIndex(t)); }
+  delete shared.zoom; delete shared.t;
+}
+const round = (v, d) => String(+v.toFixed(d));
+function shareLink() {
+  const url = new URL(location.href);
+  url.hash = 'path';
+  if (hasInsPath() && hasGpsPath()) url.searchParams.set('path', pathSource());
+  url.searchParams.set('charts', charts.map(ch => ch.keys.join(',')).join(';'));
+  const p = D.path[+$('scrub').value];
+  if (p) url.searchParams.set('t', round(p.time_s, 2));
+  if (viewT0 != null) url.searchParams.set('zoom', [viewT0, viewT1].map(v => round(v, 2)).join(','));
+  if (view3d) url.searchParams.set('cam', [...view3d.camera.position.toArray(), ...view3d.controls.target.toArray()]
+    .map(v => round(v, 1)).join(','));
+  if (!$('showPlan').checked) url.searchParams.set('plan', '0');
+  if ($('showHiddenWaypoints').checked) url.searchParams.set('wp', '1');
+  if (!$('showSectors').checked) url.searchParams.set('sectors', '0');
+  if ($('follow').checked) url.searchParams.set('follow', '1');
+  return url.href;
+}
+$('copyLink').onclick = async () => {
+  const link = shareLink(), button = $('copyLink');
+  try {
+    await navigator.clipboard.writeText(link);
+    button.textContent = 'Link copied';
+    setTimeout(() => { button.textContent = 'Copy link'; }, 1500);
+  } catch { prompt('Copy this link:', link); }  // no clipboard access (e.g. plain http)
+};
 function fmtAxis(v) {
   const a = Math.abs(v);
   return String(parseFloat(v.toFixed(a >= 100 ? 0 : a >= 10 ? 1 : 2)));  // 2.5, not 2.50
@@ -1162,6 +1228,8 @@ function setView3d(on) {
   for (const id of ['showHiddenWaypoints', 'showSectors']) $(id).parentElement.hidden = on;  // map only
   $('heightScale').hidden = !on;
   $('heightLinesBox').hidden = !on;
+  $('model3d').hidden = !on;
+  $('model3d').value = new URLSearchParams(location.search).get('model') || '';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') !== '0';
   $('heightScale').value = String(heightScale());
   if (on) build3d();
@@ -1186,6 +1254,44 @@ $('heightLines').onchange = () => {
   view3d?.scene.traverse(o => { if (o.userData.heightLine) o.visible = $('heightLines').checked; });
   view3d?.render();
 };
+// Aircraft model in 3D (?model=quad|plane|dot; default: a plane when the flight keeps an airspeed, else a quad).
+$('model3d').onchange = () => {
+  const url = new URL(location.href);
+  $('model3d').value ? url.searchParams.set('model', $('model3d').value) : url.searchParams.delete('model');
+  history.replaceState(history.state, '', url);
+  build3d();
+};
+function modelKind() {
+  const asked = $('model3d').value;
+  if (asked) return asked;
+  const as = (D.path || []).filter(p => p.time_s >= D.takeoff_time_s && p.time_s <= (D.landing_time_s ?? Infinity))
+    .map(p => p.airspeed?.eas_ms).filter(Number.isFinite).sort((a, b) => a - b);
+  return as.length > 20 && as[as.length >> 1] > 8 ? 'plane' : 'quad';
+}
+// A small aircraft (nose along -z, right wing +x, up +y), size r; front arms of the quad are red.
+function aircraftModel(kind, r) {
+  const g = new THREE.Group(), mat = color => new THREE.MeshLambertMaterial({color});
+  const box = (w, h, d, color, x = 0, y = 0, z = 0) => {
+    const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color)); m.position.set(x, y, z); g.add(m); return m; };
+  if (kind === 'plane') {
+    box(r * .35, r * .3, r * 2.2, '#ffd33d');                       // fuselage
+    box(r * 2.8, r * .06, r * .55, '#e6b800', 0, 0, -r * .15);      // wing
+    box(r * 1.1, r * .05, r * .3, '#e6b800', 0, 0, r * .95);        // tailplane
+    box(r * .05, r * .5, r * .35, '#e6b800', 0, r * .25, r * .95);  // fin
+    box(r * .36, r * .31, r * .12, '#cf222e', 0, 0, -r * 1.1);      // nose
+  } else {
+    box(r * .5, r * .2, r * .5, '#ffd33d');
+    for (const [x, z] of [[1, -1], [-1, -1], [1, 1], [-1, 1]]) {
+      const arm = box(r * 1.5, r * .08, r * .12, z < 0 ? '#cf222e' : '#57606a', x * r * .5, 0, z * r * .5);
+      arm.rotation.y = x * z > 0 ? -Math.PI / 4 : Math.PI / 4;
+      const rotor = new THREE.Mesh(new THREE.CylinderGeometry(r * .45, r * .45, r * .03, 24),
+        new THREE.MeshLambertMaterial({color: '#8c959f', transparent: true, opacity: .55}));
+      rotor.position.set(x * r * .9, r * .1, z * r * .9);
+      g.add(rotor);
+    }
+  }
+  return g;
+}
 // Show flight plan also applies to the 3D view.
 $('showPlan').addEventListener('change', () => { if (view3d) build3d(); });
 function dispose3d() {
@@ -1210,7 +1316,7 @@ function localTrack(path, position, at) {
     if (!geographicPosition(q)) { piece = null; continue; }
     const v = at(q.lat, q.lon, Math.max(0, (alt(p) ?? h0) - h0) * heightScale());
     if (!piece || p.time_s - last > 5) pieces.push(piece = []);
-    piece.push(v); samples.push({t: p.time_s, v}); last = p.time_s;
+    piece.push(v); samples.push({t: p.time_s, v, p}); last = p.time_s;
   }
   return {pieces, samples};
 }
@@ -1341,13 +1447,24 @@ async function build3d() {
     if (!s) continue;
     const m = ball(color, size * .009); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
   }
-  const marker = ball('#ffd33d', size * .018);
+  scene.add(new THREE.AmbientLight(0xffffff, .65));
+  const sun = new THREE.DirectionalLight(0xffffff, .6);
+  sun.position.set(1, 2, 1);
+  scene.add(sun);
+  const kind = modelKind();
+  const marker = kind === 'dot' ? ball('#ffd33d', size * .018) : aircraftModel(kind, Math.max(size * .02, 1));
+  marker.userData.attitude = kind !== 'dot';
   scene.add(marker);
   for (const o of others) { o.marker = ball(o.color, size * .015); scene.add(o.marker); }
   if ($('showPlan').checked) addWaypoints(scene, at, size, ball);
   const center = box.getCenter(new THREE.Vector3());
+  const cam = (shared.cam || '').split(',').map(Number);
+  delete shared.cam;
   if (saved) { camera.position.copy(saved.position); controls.target.copy(saved.target); }
-  else {
+  else if (cam.length === 6 && cam.every(Number.isFinite)) {  // from Copy link
+    camera.position.set(cam[0], cam[1], cam[2]);
+    controls.target.set(cam[3], cam[4], cam[5]);
+  } else {
     controls.target.set(center.x, box.max.y / 3, center.z);
     camera.position.set(center.x + size * .9, Math.max(box.max.y, size * .2) + size * .7, center.z + size * 1.1);
   }
@@ -1375,9 +1492,50 @@ function update3d(i) {
     const s = nearest(samples);
     marker.visible = !!s;
     if (s) marker.position.copy(s.v);
+    const e = s?.p.attitude?.euler_deg;
+    if (marker.userData.attitude && e) {  // yaw from north clockwise, pitch nose up, roll right wing down
+      const rad = Math.PI / 180;
+      marker.rotation.set((e.pitch || 0) * rad, -(e.yaw || 0) * rad, -(e.roll || 0) * rad, 'YXZ');
+    }
+  }
+  if ($('follow').checked && view3d.marker.visible) {  // keep the camera's offset to the aircraft
+    const move = view3d.marker.position.clone().sub(view3d.controls.target);
+    view3d.controls.target.add(move);
+    view3d.camera.position.add(move);
+    view3d.controls.update();
   }
   view3d.render();
 }
+
+// Play: moves the time slider in real time × the chosen speed; dragging the slider stops it.
+function stopPlay() {
+  if (!playing) return;
+  cancelAnimationFrame(playing.frame);
+  playing = null;
+  $('play').textContent = '▶';
+  $('play').setAttribute('aria-label', 'Play');
+}
+function startPlay() {
+  if (!D?.path?.length) return;
+  let i = +$('scrub').value;
+  if (i >= D.path.length - 1) i = 0;  // from the start again
+  playing = {t: D.path[i].time_s, last: performance.now()};
+  $('play').textContent = '⏸';
+  $('play').setAttribute('aria-label', 'Pause');
+  const end = D.path[D.path.length - 1].time_s;
+  const step = now => {
+    if (!playing) return;
+    playing.t += Math.min((now - playing.last) / 1000, .25) * +$('playSpeed').value;  // no jump after a hidden tab
+    playing.last = now;
+    const j = nearestIndex(Math.min(playing.t, end));
+    if (j !== +$('scrub').value) show(j);
+    if (playing.t >= end) { stopPlay(); return; }
+    playing.frame = requestAnimationFrame(step);
+  };
+  playing.frame = requestAnimationFrame(step);
+}
+$('play').onclick = () => playing ? stopPlay() : startPlay();
+$('follow').onchange = () => { if (D?.path?.length) show(+$('scrub').value); };
 
 function initMap() {
   // Tiles stop at zoom 19; beyond that they are scaled up so small indoor (OptiTrack) paths can be inspected.
@@ -1487,10 +1645,11 @@ function initMap() {
   $('showPlan').onchange = togglePlan;
   togglePlan(); fit();
   $('scrub').max = Math.max(D.path.length - 1, 0);
-  $('scrub').oninput = () => show(+$('scrub').value);
-  $('scrub').disabled = !D.path.length;
+  $('scrub').oninput = () => { stopPlay(); show(+$('scrub').value); };
+  $('scrub').disabled = $('play').disabled = !D.path.length;
   renderOverlapMenu(); drawOverlaps();
   drawChart(); show(0);
+  applySharedTime();
   setView3d(is3d());
 }
 
@@ -1498,8 +1657,10 @@ function show(i) {
   const p = pt(i);
   if (!p) { $('readout').innerHTML = ''; return; }
   if (marker) {
-    if (geographicPosition(mapPos(p))) marker.setLatLng([mapPos(p).lat, mapPos(p).lon]).addTo(map);
-    else marker.remove();
+    if (geographicPosition(mapPos(p))) {
+      marker.setLatLng([mapPos(p).lat, mapPos(p).lon]).addTo(map);
+      if ($('follow').checked && !view3d) map.panTo(marker.getLatLng(), {animate: false});
+    } else marker.remove();
   }
   moveOverlapMarkers(i);
   update3d(i);
@@ -1737,6 +1898,7 @@ function pickTime(e, el) {
   let best = 0;
   D.path.forEach((p, i) => { if (Math.abs(p.time_s - t) < Math.abs(D.path[best].time_s - t)) best = i; });
   show(best);
+  if (playing) playing.t = D.path[best].time_s;
 }
 $('resetZoom').onclick = resetZoom;
 addEventListener('resize', () => D && activeTab === 'path' && drawChart(+$('scrub').value));
@@ -1833,7 +1995,7 @@ fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.rej
   D = d;
   deriveGroundspeed(D.path || []);
   $('matlabMenu').innerHTML = logDownloadButtons(D.entry.sources) + IndiflightOpen.button(D.entry.sources) + MatlabExport.button(D.entry.sources);
-  setAvailableSeries(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
+  setAvailableSeries(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
   paintEditButton(); paintMore(); loadLogInfo();
   $('allChanges').onchange = () => { listPages.changes = 0; renderLists(); };
   $('allMsgs').onchange = () => { listPages.msgs = 0; renderLists(); };
