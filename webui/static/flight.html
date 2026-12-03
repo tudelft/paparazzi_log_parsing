@@ -195,7 +195,7 @@
       <span class="view-switch" role="group" aria-label="Map view"><button type="button" id="view2d" aria-pressed="true">Map</button><button type="button" id="view3d" aria-pressed="false" title="3D view of the path: drag to rotate, right-drag to pan, scroll to zoom">3D</button></span>
       <select id="heightScale" hidden aria-label="Height exaggeration" title="Stretch heights in the 3D view, to see height changes of flat flights">
         <option value="1">Height ×1</option><option value="2">Height ×2</option><option value="5">Height ×5</option><option value="10">Height ×10</option></select>
-      <label id="heightLinesBox" hidden title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines" checked> Height lines</label>
+      <label id="heightLinesBox" hidden title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
       <select id="pathSource" hidden title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
         <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select>
       <label><input type="checkbox" id="showPlan" checked> Show flight plan</label>
@@ -1230,7 +1230,7 @@ function setView3d(on) {
   $('heightLinesBox').hidden = !on;
   $('model3d').hidden = !on;
   $('model3d').value = new URLSearchParams(location.search).get('model') || '';
-  $('heightLines').checked = new URLSearchParams(location.search).get('lines') !== '0';
+  $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
   $('heightScale').value = String(heightScale());
   if (on) build3d();
   else { dispose3d(); map?.invalidateSize(); }
@@ -1245,11 +1245,11 @@ $('heightScale').onchange = () => {
   history.replaceState(history.state, '', url);
   build3d();
 };
-// Height lines in the 3D view (?lines=0 hides them): shown or hidden without rebuilding the scene.
+// Height lines in the 3D view, off by default (?lines=1 shows them): shown or hidden without rebuilding the scene.
 const heightLine = line => { line.userData.heightLine = true; line.visible = $('heightLines').checked; return line; };
 $('heightLines').onchange = () => {
   const url = new URL(location.href);
-  $('heightLines').checked ? url.searchParams.delete('lines') : url.searchParams.set('lines', '0');
+  $('heightLines').checked ? url.searchParams.set('lines', '1') : url.searchParams.delete('lines');
   history.replaceState(history.state, '', url);
   view3d?.scene.traverse(o => { if (o.userData.heightLine) o.visible = $('heightLines').checked; });
   view3d?.render();
