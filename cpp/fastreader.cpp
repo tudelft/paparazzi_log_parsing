@@ -110,6 +110,14 @@ struct LinkSample {
   double uplink_lost_s = NAN;  // DATALINK_REPORT of the aircraft: seconds since its last uplink frame
 };
 
+// What the autopilot asked for at one moment: the attitude setpoint and where the position target is, relative to the
+// measured position in the same local frame (so no origin is needed). NaN = not logged or not recent.
+struct Setpoint {
+  bool raw_rad_or_deg = false;            // STAB_ATTITUDE: the message has no unit, decided per aircraft at output
+  double roll = NAN, pitch = NAN, yaw = NAN;  // degrees (or raw STAB_ATTITUDE values, see above)
+  double east = NAN, north = NAN, up = NAN;   // target minus measured position [m]
+};
+
 struct PathPoint {
   double t, lat, lon, alt;
   double distance_m;       // cumulative horizontal distance flown along the path [m]
@@ -130,6 +138,7 @@ struct PathPoint {
   double gndspeed = 0;  // GPS 2D ground speed [m/s]
   bool navigation_position = false;
   LinkSample link{};
+  Setpoint sp{};
 };
 
 struct Range {
@@ -467,6 +476,11 @@ struct AircraftState {
   double qi = 0, qx = 0, qy = 0, qz = 0;
   int ap_mode = -1, h_mode = -1, v_mode = -1, block = -1, stage = -1;
   std::string_view actuators_raw;  // latest ACTUATORS payload, parsed lazily when a path point is stored
+  Setpoint att_sp, pos_sp;          // latest attitude and position setpoints, and when they were received
+  double att_sp_time = -1, pos_sp_time = -1;
+  double stab_att_max = 0;          // largest |roll|, |pitch| in STAB_ATTITUDE.att: above 3.5 the message is in degrees
+  bool has_nav_pos = false;         // fixed wing NAVIGATION position (local, metres from the navigation reference)
+  double nav_x = 0, nav_y = 0;
   double lat = 0, lon = 0, alt = 0;
   Wind wind;
   InsState ins;
@@ -1323,7 +1337,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.16.1";
+constexpr const char *PARSER_VERSION = "1.17.0";
 
 struct GpsClock {
   size_t count = 0;
@@ -1739,7 +1753,8 @@ int main(int argc, char *argv[])
   const MsgFields ins_f = resolve_fields(hdr, "INS", {"ins_x", "ins_y", "ins_z", "ins_xd", "ins_yd", "ins_zd",
                                                       "ins_xdd", "ins_ydd", "ins_zdd"});
   enum { Q_I, Q_X, Q_Y, Q_Z };
-  const MsgFields quat_f = resolve_fields(hdr, "AHRS_REF_QUAT", {"body_qi", "body_qx", "body_qy", "body_qz"});
+  const MsgFields quat_f = resolve_fields(hdr, "AHRS_REF_QUAT", {"body_qi", "body_qx", "body_qy", "body_qz",
+                                                                   "ref_qi?", "ref_qx?", "ref_qy?", "ref_qz?"});
   enum { AD_PRESS, AD_DIFF_P, AD_AMSL, AD_AIRSPEED, AD_TAS, AD_WIND, AD_TEMP };
   const MsgFields air_f = resolve_fields(hdr, "AIR_DATA", {"pressure", "diff_p?", "amsl_baro", "airspeed?", "tas?",
                                                            "wind?", "temp?"});
@@ -1781,6 +1796,21 @@ int main(int argc, char *argv[])
   const MsgFields lidar_f = resolve_fields(hdr, "LIDAR", {"distance"});
   const MsgFields compact_f = resolve_fields(hdr, "ROTORCRAFT_FP_MIN", {"east", "north", "up", "gspeed?"});
   const MsgFields position_f = resolve_fields(hdr, "ROTORCRAFT_FP", {"east", "north", "up", "veast?", "vnorth?"});
+  // Setpoints for the 3D ghost. Older and newer stabilisation messages; whichever the log has.
+  const MsgFields carrot_f = resolve_fields(hdr, "ROTORCRAFT_FP", {"east", "north", "up", "carrot_east", "carrot_north",
+                                                                   "carrot_up"});
+  const MsgFields stab_f = hdr.telemetry.count("STAB_ATTITUDE")
+      ? resolve_fields(hdr, "STAB_ATTITUDE", {"att", "att_des?", "att_ref?"}) : MsgFields{};
+  const MsgFields stab_int_f = hdr.telemetry.count("STAB_ATTITUDE_INT")
+      ? resolve_fields(hdr, "STAB_ATTITUDE_INT", {"sp_phi", "sp_theta", "sp_psi"}) : MsgFields{};
+  const MsgFields stab_ref_int_f = hdr.telemetry.count("STAB_ATTITUDE_REF_INT")
+      ? resolve_fields(hdr, "STAB_ATTITUDE_REF_INT", {"sp_phi", "sp_theta", "sp_psi"}) : MsgFields{};
+  const MsgFields stab_float_f = hdr.telemetry.count("STAB_ATTITUDE_FLOAT")
+      ? resolve_fields(hdr, "STAB_ATTITUDE_FLOAT", {"ref_phi", "ref_theta", "ref_psi"}) : MsgFields{};
+  const MsgFields stab_ref_float_f = hdr.telemetry.count("STAB_ATTITUDE_REF_FLOAT")
+      ? resolve_fields(hdr, "STAB_ATTITUDE_REF_FLOAT", {"sp_phi", "sp_theta", "sp_psi"}) : MsgFields{};
+  const MsgFields desired_f = hdr.telemetry.count("DESIRED")
+      ? resolve_fields(hdr, "DESIRED", {"roll", "pitch", "course?", "x?", "y?", "altitude?"}) : MsgFields{};
   const MsgFields origin_f = resolve_fields(hdr, "INS_REF", {"ecef_x0", "ecef_y0", "ecef_z0", "lat0", "lon0", "alt0", "hmsl0"});
   const auto status_units = hdr.units.find("ROTORCRAFT_STATUS");
   const double voltage_scale = status_units != hdr.units.end() && status_units->second.count("vsupply") &&
@@ -1874,6 +1904,15 @@ int main(int argc, char *argv[])
                                         parse_int_list(s.actuators_raw), s.wind, s.ins, s.has_gs, s.gndspeed,
                                         navigation});
     s.flights.back().path.back().link = s.link_at(t);
+    Setpoint &sp = s.flights.back().path.back().sp;
+    constexpr double SETPOINT_MAX_AGE_S = 2.0;
+    if (s.att_sp_time >= 0 && t - s.att_sp_time <= SETPOINT_MAX_AGE_S) {
+      sp.raw_rad_or_deg = s.att_sp.raw_rad_or_deg;
+      sp.roll = s.att_sp.roll; sp.pitch = s.att_sp.pitch; sp.yaw = s.att_sp.yaw;
+    }
+    if (s.pos_sp_time >= 0 && t - s.pos_sp_time <= SETPOINT_MAX_AGE_S) {
+      sp.east = s.pos_sp.east; sp.north = s.pos_sp.north; sp.up = s.pos_sp.up;
+    }
   };
   // Without a recent position (no GPS fix, no motion capture), still store sensor samples at the path rate so the
   // flight page can chart barometer, attitude and battery. Such points have no latitude/longitude.
@@ -2128,6 +2167,19 @@ int main(int argc, char *argv[])
       case 'R':
         if (name == "ROTORCRAFT_FP" || name == "ROTORCRAFT_FP_MIN") {
           const bool compact = name == "ROTORCRAFT_FP_MIN";
+          if (!compact && carrot_f.split) {  // before the attitude, which can store a sample
+            const Picked f = pick(carrot_f, q, eol);
+            int32_t v[6];
+            bool ok = true;
+            for (int k = 0; k < 6 && ok; k++) { ok = to_num(f[k], v[k]); }
+            if (ok) {
+              AircraftState &s = touch(ac, t);
+              s.pos_sp.east = (v[3] - v[0]) / 256.0;
+              s.pos_sp.north = (v[4] - v[1]) / 256.0;
+              s.pos_sp.up = (v[5] - v[2]) / 256.0;
+              s.pos_sp_time = t;
+            }
+          }
           if (!compact && fp_f.split) {
             const Picked f = pick(fp_f, q, eol);
             int32_t phi, theta, psi;
@@ -2287,6 +2339,7 @@ int main(int argc, char *argv[])
           NavReference &ref = nav_references[ac];
           const Picked pos = pick(fw_pos_f, q, eol);
           double east, north, lat, lon;
+          if (to_num(pos[0], east) && to_num(pos[1], north)) { s.has_nav_pos = true; s.nav_x = east; s.nav_y = north; }
           if (!ref.zone || !to_num(pos[0], east) || !to_num(pos[1], north) ||
               !std::isfinite(east) || !std::isfinite(north) ||
               std::hypot(east, north) > 100000 ||
@@ -2434,7 +2487,24 @@ int main(int argc, char *argv[])
         }
         break;
       case 'D':
-        if (name == "DATALINK_REPORT") {
+        if (name == "DESIRED") {
+          if (!desired_f.split) { break; }
+          const Picked f = pick(desired_f, q, eol);
+          double roll, pitch, course, x, y, altitude;
+          if (!to_num(f[0], roll) || !to_num(f[1], pitch)) { break; }
+          AircraftState &s = touch(ac, t);
+          constexpr double d = 180.0 / M_PI;
+          s.att_sp = Setpoint{};
+          s.att_sp.roll = roll * d; s.att_sp.pitch = pitch * d;
+          if (to_num(f[2], course)) { s.att_sp.yaw = course * d; }
+          s.att_sp_time = t;
+          if (s.has_nav_pos && to_num(f[3], x) && to_num(f[4], y)) {
+            s.pos_sp = Setpoint{};
+            s.pos_sp.east = x - s.nav_x; s.pos_sp.north = y - s.nav_y;
+            if (to_num(f[5], altitude) && s.has_gps) { s.pos_sp.up = altitude - s.alt; }
+            s.pos_sp_time = t;
+          }
+        } else if (name == "DATALINK_REPORT") {
           if (!uplink_f.split) { break; }
           const Picked f = pick(uplink_f, q, eol);
           double lost, msgs, err, ovrn;
@@ -2459,6 +2529,41 @@ int main(int argc, char *argv[])
               parsed.ptr != value.data() + value.size()) { break; }
           AircraftState &s = touch(ac, t);
           s.setting_samples.push_back({t, idx, val, s.in_flight});
+        }
+        break;
+      case 'S':
+        if (name == "STAB_ATTITUDE") {
+          if (!stab_f.split) { break; }
+          const Picked f = pick(stab_f, q, eol);
+          double att[3], sp[3];
+          if (parse_vector(f[0], att, 3) >= 2) {
+            AircraftState &s = touch(ac, t);
+            for (int k = 0; k < 2; k++) {
+              if (std::isfinite(att[k])) { s.stab_att_max = std::max(s.stab_att_max, std::fabs(att[k])); }
+            }
+          }
+          // att_des is the requested attitude; older versions only have the reference model output att_ref
+          if (parse_vector(f[1], sp, 3) < 2 && parse_vector(f[2], sp, 3) < 2) { break; }
+          AircraftState &s = touch(ac, t);
+          s.att_sp = Setpoint{};
+          s.att_sp.raw_rad_or_deg = true;
+          s.att_sp.roll = sp[0]; s.att_sp.pitch = sp[1];
+          if (parse_vector(f[1], sp, 3) >= 3 || parse_vector(f[2], sp, 3) >= 3) { s.att_sp.yaw = sp[2]; }
+          s.att_sp_time = t;
+        } else if (name == "STAB_ATTITUDE_INT" || name == "STAB_ATTITUDE_REF_INT" ||
+                   name == "STAB_ATTITUDE_FLOAT" || name == "STAB_ATTITUDE_REF_FLOAT") {
+          const bool is_int = name.size() > 4 && name.substr(name.size() - 4) == "_INT";
+          const MsgFields &m = name == "STAB_ATTITUDE_INT" ? stab_int_f : name == "STAB_ATTITUDE_REF_INT" ? stab_ref_int_f
+              : name == "STAB_ATTITUDE_FLOAT" ? stab_float_f : stab_ref_float_f;
+          if (!m.split) { break; }
+          const Picked f = pick(m, q, eol);
+          double v[3];
+          if (!to_num(f[0], v[0]) || !to_num(f[1], v[1]) || !to_num(f[2], v[2])) { break; }
+          const double k = 180.0 / M_PI / (is_int ? 4096.0 : 1.0);
+          AircraftState &s = touch(ac, t);
+          s.att_sp = Setpoint{};
+          s.att_sp.roll = v[0] * k; s.att_sp.pitch = v[1] * k; s.att_sp.yaw = v[2] * k;
+          s.att_sp_time = t;
         }
         break;
       case 'E':
@@ -2558,6 +2663,21 @@ int main(int argc, char *argv[])
           // body quaternion: int32 with 15 fractional bits
           const Picked f = pick(quat_f, q, eol);
           int32_t b[4];
+          // reference (requested) quaternion: the attitude setpoint for the 3D ghost
+          if (to_num(f[Q_I + 4], b[0]) && to_num(f[Q_X + 4], b[1]) && to_num(f[Q_Y + 4], b[2]) && to_num(f[Q_Z + 4], b[3])) {
+            double qi = b[0] / 32768.0, qx = b[1] / 32768.0, qy = b[2] / 32768.0, qz = b[3] / 32768.0;
+            const double norm = std::sqrt(qi * qi + qx * qx + qy * qy + qz * qz);
+            if (norm > 0.5 && norm < 1.5) {
+              qi /= norm; qx /= norm; qy /= norm; qz /= norm;
+              constexpr double d = 180.0 / M_PI;
+              AircraftState &s = touch(ac, t);
+              s.att_sp = Setpoint{};
+              s.att_sp.roll = std::atan2(2 * (qi * qx + qy * qz), 1 - 2 * (qx * qx + qy * qy)) * d;
+              s.att_sp.pitch = std::asin(std::clamp(2 * (qi * qy - qz * qx), -1.0, 1.0)) * d;
+              s.att_sp.yaw = std::atan2(2 * (qi * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)) * d;
+              s.att_sp_time = t;
+            }
+          }
           if (!to_num(f[Q_I], b[0]) || !to_num(f[Q_X], b[1]) || !to_num(f[Q_Y], b[2]) || !to_num(f[Q_Z], b[3])) {
             break;
           }
@@ -2975,6 +3095,31 @@ int main(int argc, char *argv[])
           o << "null";
         }
         o << "}";
+        // setpoints: requested attitude and position target relative to the measured position
+        {
+          const Setpoint &sp = pt.sp;
+          const double k = sp.raw_rad_or_deg && s.stab_att_max <= 3.5 ? 180.0 / M_PI : 1.0;
+          auto val = [&](double v, double scale, const char *fmt) {
+            if (!std::isfinite(v)) { return std::string("null"); }
+            snprintf(buf, sizeof(buf), fmt, v * scale);
+            return std::string(buf);
+          };
+          const bool att = std::isfinite(sp.roll) || std::isfinite(sp.pitch);
+          const bool pos = std::isfinite(sp.east) && std::isfinite(sp.north);
+          if (att || pos) {
+            o << ",\n             \"setpoint\": {\"euler_deg\": ";
+            if (att) {
+              o << "{\"roll\": " << val(sp.roll, k, "%.2f") << ", \"pitch\": " << val(sp.pitch, k, "%.2f")
+                << ", \"yaw\": " << val(sp.yaw, k, "%.2f") << "}";
+            } else { o << "null"; }
+            o << ", \"offset_m\": ";
+            if (pos) {
+              o << "{\"east\": " << val(sp.east, 1, "%.2f") << ", \"north\": " << val(sp.north, 1, "%.2f")
+                << ", \"up\": " << val(sp.up, 1, "%.2f") << "}";
+            } else { o << "null"; }
+            o << "}";
+          }
+        }
         // air data and battery
         o << ",\n             \"airspeed\": ";
         if (pt.has_as) {

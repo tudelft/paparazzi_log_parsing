@@ -216,6 +216,7 @@
       <label title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow"> Follow</label>
       <select id="model3d" hidden aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
         <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
+      <label id="ghostBox" hidden title="An orange outline of the aircraft at the requested attitude, and at the position target when it was logged"><input type="checkbox" id="ghost"> Setpoint</label>
     </div>
     <div id="charts"></div>
     <div class="bar">
@@ -1232,6 +1233,8 @@ function setView3d(on) {
   $('model3d').value = new URLSearchParams(location.search).get('model') || '';
   $('model3d').options[0].textContent = D?.aircraft_model_3d ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
+  $('ghostBox').hidden = !on || !(D?.path || []).some(p => p.setpoint);
+  $('ghost').checked = new URLSearchParams(location.search).get('ghost') === '1';
   $('heightScale').value = String(heightScale());
   if (on) build3d();
   else { dispose3d(); map?.invalidateSize(); }
@@ -1262,6 +1265,26 @@ $('model3d').onchange = () => {
   history.replaceState(history.state, '', url);
   build3d();
 };
+// Setpoint ghost, off by default (?ghost=1): the requested attitude and position target, from the parser's setpoint.
+$('ghost').onchange = () => {
+  const url = new URL(location.href);
+  $('ghost').checked ? url.searchParams.set('ghost', '1') : url.searchParams.delete('ghost');
+  history.replaceState(history.state, '', url);
+  if (view3d) update3d(+$('scrub').value);
+};
+// The ghost: the same model as an orange outline over faint faces (as the PprzGCS attitude panel draws its setpoint).
+function ghostOf(model) {
+  const g = new THREE.Group(), color = '#f0a020';
+  model.updateMatrixWorld(true);
+  model.traverse(o => {
+    if (!o.isMesh) return;
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({color, depthTest: false}));
+    const face = new THREE.Mesh(o.geometry, new THREE.MeshBasicMaterial({color, transparent: true, opacity: .15, depthWrite: false}));
+    for (const part of [edges, face]) { part.position.copy(o.position); part.rotation.copy(o.rotation); g.add(part); }
+  });
+  g.scale.setScalar(1.04);  // just outside the model when both agree
+  return g;
+}
 function modelKind() {
   const asked = $('model3d').value || D.aircraft_model_3d;  // chosen here, else set on the aircraft (Edit aircraft)
   if (asked) return asked;
@@ -1456,6 +1479,13 @@ async function build3d() {
   const marker = kind === 'dot' ? ball('#ffd33d', size * .018) : aircraftModel(kind, Math.max(size * .02, 1));
   marker.userData.attitude = kind !== 'dot';
   scene.add(marker);
+  const ghost = ghostOf(marker);
+  ghost.visible = false;
+  scene.add(ghost);
+  const ghostLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+    new THREE.LineDashedMaterial({color: '#f0a020', dashSize: size * .01, gapSize: size * .01}));
+  ghostLine.visible = false;
+  scene.add(ghostLine);
   for (const o of others) { o.marker = ball(o.color, size * .015); scene.add(o.marker); }
   if ($('showPlan').checked) addWaypoints(scene, at, size, ball);
   const center = box.getCenter(new THREE.Vector3());
@@ -1476,7 +1506,7 @@ async function build3d() {
     camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); render();
   });
   resize.observe(el);
-  view3d = {renderer, scene, camera, controls, render, main, others, marker, resize};
+  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, ghostLine, resize};
   update3d(+$('scrub').value);
 }
 // Move the 3D markers to the time of this flight's path point i (overlapping flights by the same clock).
@@ -1499,6 +1529,7 @@ function update3d(i) {
       marker.rotation.set((e.pitch || 0) * rad, -(e.yaw || 0) * rad, -(e.roll || 0) * rad, 'YXZ');
     }
   }
+  placeGhost(nearest(view3d.main.samples));
   if ($('follow').checked && view3d.marker.visible) {  // keep the camera's offset to the aircraft
     const move = view3d.marker.position.clone().sub(view3d.controls.target);
     view3d.controls.target.add(move);
@@ -1506,6 +1537,25 @@ function update3d(i) {
     view3d.controls.update();
   }
   view3d.render();
+}
+
+// The ghost at the requested attitude (missing yaw: the measured one), moved by the position target's offset when known.
+function placeGhost(s) {
+  const {ghost, ghostLine, marker} = view3d, sp = s?.p.setpoint;
+  ghost.visible = ghostLine.visible = false;
+  if (!$('ghost').checked || !sp || !marker.visible) return;
+  const e = sp.euler_deg, m = s.p.attitude?.euler_deg, o = sp.offset_m, rad = Math.PI / 180;
+  ghost.position.copy(s.v);
+  if (o && Number.isFinite(o.east) && Number.isFinite(o.north)) {
+    ghost.position.add(new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north));
+    ghostLine.geometry.setFromPoints([s.v, ghost.position]);
+    ghostLine.computeLineDistances();
+    ghostLine.visible = true;
+  }
+  if (e && marker.userData.attitude) {
+    ghost.rotation.set((e.pitch ?? 0) * rad, -(e.yaw ?? m?.yaw ?? 0) * rad, -(e.roll ?? 0) * rad, 'YXZ');
+  } else ghost.rotation.copy(marker.rotation);
+  ghost.visible = true;
 }
 
 // Play: moves the time slider in real time × the chosen speed; dragging the slider stops it.
