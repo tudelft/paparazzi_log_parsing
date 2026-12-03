@@ -988,6 +988,11 @@ def note_failure(key):
         _failures.setdefault(key, []).append(time.time())
 
 
+def password_ended(u):
+    """True when the person's local password sign-in has passed its end date (users.password_until, inclusive, UTC)."""
+    return bool(u["password_until"]) and u["password_until"] < now()[:10]
+
+
 def user_public(u):
     return {"id": u["id"], "username": u["username"], "display_name": u["display_name"] or u["username"],
             "is_admin": bool(u["is_admin"]), "provider": u["provider"],
@@ -1478,6 +1483,8 @@ def login():
     if not check_password_hash(pw_hash, password) or user is None or not user["password_hash"]:
         note_failure(key)
         return jsonify(error="wrong username or password"), 401
+    if password_ended(user):  # only this password sign-in ends: TU Delft SSO keeps working
+        return jsonify(error=f"Your password sign-in ended on {user['password_until']}. Ask an administrator to extend it."), 403
     con = conn()
     con.execute("UPDATE users SET last_login=? WHERE id=?", (now(), user["id"]))
     con.commit()
@@ -5656,9 +5663,26 @@ def admin_update_user(user_id):
     session_required()  # changes the email address that setup links and SSO matching use
     body = request.get_json(silent=True) or {}
     con = conn()
-    user = con.execute("SELECT email, subject, saml_attributes_at FROM users WHERE id=?", (user_id,)).fetchone()
+    user = con.execute("SELECT email, subject, saml_attributes_at, provider FROM users WHERE id=?", (user_id,)).fetchone()
     if user is None:
         return jsonify(error="no such user"), 404
+    if "password_until" in body:  # end date of the password sign-in; TU Delft SSO is not affected
+        until = body["password_until"] or None
+        try:
+            if until is not None and datetime.strptime(until, "%Y-%m-%d").strftime("%Y-%m-%d") != until:
+                raise ValueError
+        except (TypeError, ValueError):
+            return jsonify(error="enter a date (YYYY-MM-DD) or leave it empty"), 400
+        if user["provider"] == "saml" and until:
+            return jsonify(error="Passwords for this account are managed by its identity provider."), 400
+        # the date will end the only way in of the last administrator: refuse, as for Remove password
+        if until and not user["subject"] and con.execute(
+                "SELECT is_admin FROM users WHERE id=?", (user_id,)).fetchone()[0] and not con.execute(
+                "SELECT 1 FROM users WHERE id!=? AND is_admin=1 AND is_active=1 AND (subject IS NOT NULL"
+                " OR (password_hash IS NOT NULL AND (password_until IS NULL OR password_until>=?))) LIMIT 1",
+                (user_id, now()[:10])).fetchone():
+            return jsonify(error="Cannot end the last administrator's login method."), 400
+        con.execute("UPDATE users SET password_until=? WHERE id=?", (until, user_id))
     if "email" in body:
         email = clean_email(body.get("email"))
         if email is None:
@@ -5680,7 +5704,7 @@ def admin_update_user(user_id):
         con.execute("UPDATE users SET default_project_id=? WHERE id=?", (project_id, user_id))
         if project_id != before:
             assign_open_flights(con)
-    if "email" not in body and "default_project_id" not in body:
+    if not {"email", "default_project_id", "password_until"} & set(body):
         return jsonify(error="nothing to update"), 400
     con.commit()
     return jsonify(ok=True)
@@ -5962,7 +5986,7 @@ def admin_people():
         users.append(dict(
             id=u["id"], username=u["username"], display_name=u["display_name"], email=u["email"],
             is_admin=bool(u["is_admin"]), is_external=bool(u["is_external"]), has_password=bool(u["password_hash"]),
-            has_sso=bool(u["subject"]), sso_synced=sso_synced(u),
+            password_until=u["password_until"], password_ended=password_ended(u), has_sso=bool(u["subject"]), sso_synced=sso_synced(u),
             is_active=bool(u["is_active"]), last_login=u["last_login"],
             provider=prov, pending=prov == "log", has_logs=u["id"] in with_logs,
             default_project_id=u["default_project_id"], operator_id=u["operator_id"],

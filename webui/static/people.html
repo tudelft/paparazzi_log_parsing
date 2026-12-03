@@ -654,7 +654,7 @@ const shownPeople = () => directoryUsers().filter(u => (!u.is_external || $('sho
 // and/or a local password.
 function activeAccountLabel(u) {
   if (!u.is_active || u.is_external) return '';
-  const ways = [u.has_sso ? 'TU Delft SSO' : '', u.has_password ? 'Local' : ''].filter(Boolean);
+  const ways = [u.has_sso ? 'TU Delft SSO' : '', u.has_password && !u.password_ended ? 'Local' : ''].filter(Boolean);
   return ways.length ? 'Active · ' + ways.join(' + ') : '';
 }
 function qualBits(q) {
@@ -680,7 +680,7 @@ let pageTab = new URLSearchParams(location.search).get('tab') || 'people';
 const ACCESS_FILTERS = {
   admin: ['Administrators', u => !!u.is_admin],
   sso: ['TU Delft SSO', u => !u.is_external && !!(u.has_sso || u.provider === 'saml')],
-  local: ['Local password', u => !u.is_external && !!u.has_password],
+  local: ['Local password', u => !u.is_external && !!u.has_password && !u.password_ended],
   never: ['Never signed in', u => !u.is_external && !u.last_login],
   disabled: ['Account disabled', u => !u.is_external && !u.is_active]};
 let dirSort = 'name', dirDesc = false, dirPage = 0, dirSize = 20, dirFilter = {role: '', dept: '', status: '', qual: '', access: ''};
@@ -959,8 +959,8 @@ function picTotals() {
 function signInText(u) {
   if (u.is_external) return 'External';
   if (!u.is_active) return 'Account disabled';
-  const ways = [u.has_sso || u.provider === 'saml' ? 'TU Delft SSO' : '', u.has_password ? 'Local' : ''].filter(Boolean);
-  return [u.is_admin ? 'Admin' : '', ways.join(' + ') || 'No password'].filter(Boolean).join(' · ');
+  const ways = [u.has_sso || u.provider === 'saml' ? 'TU Delft SSO' : '', u.has_password && !u.password_ended ? 'Local' : ''].filter(Boolean);
+  return [u.is_admin ? 'Admin' : '', ways.join(' + ') || (u.password_ended ? 'Password ended' : 'No password')].filter(Boolean).join(' · ');
 }
 const profileOf = u => profileList.find(p => p.id === u.id);
 // The value a profile column sorts and exports by ('' without a profile).
@@ -1718,7 +1718,7 @@ function renderPersonPanel() {
     loadPersonKeys(id, generation);
   } else {
     const project = people.projects.find(p => p.id === user.default_project_id);
-    const signIn = activeAccountLabel(user) || (user.is_external ? 'External, no sign-in' : !user.is_active ? 'Account disabled' : user.provider === 'saml' ? 'TU Delft SSO' : 'No local password set');
+    const signIn = activeAccountLabel(user) || (user.is_external ? 'External, no sign-in' : !user.is_active ? 'Account disabled' : user.provider === 'saml' ? 'TU Delft SSO' : user.password_ended ? 'Password sign-in ended' : 'No local password set');
     $('personContent').innerHTML = `<div class="kv">
       ${editRow('handle', 'Username', esc(user.username))}
       ${editRow('display_name', 'Display name', esc(user.display_name || ''))}
@@ -1728,7 +1728,8 @@ function renderPersonPanel() {
       ${editRow('is_admin', 'Access', user.is_admin ? 'Administrator' : user.is_external ? 'External crew' : 'Standard account')}
       ${plainRow('Sign-in', esc(signIn))}
       ${plainRow('Last sign-in', user.last_login ? esc(user.last_login.replace('T', ' ').replace('Z', ' UTC')) : 'Never')}
-      ${user.is_external ? '' : plainRow('Password', user.provider === 'saml' ? 'Managed by identity provider' : user.has_password ? 'Chosen' : 'Not set')}
+      ${user.is_external ? '' : plainRow('Password', user.provider === 'saml' ? 'Managed by identity provider'
+        : (user.has_password ? 'Chosen' : 'Not set') + (!user.password_until ? '' : user.password_ended ? ` · ended ${esc(user.password_until)}` : ` · valid until ${esc(user.password_until)}`))}
       ${user.has_sso && user.provider !== 'saml' ? plainRow('TU Delft sign-in', 'Linked') : ''}
       </div>
       ${user.has_sso ? `<details class="account-help" id="ssoData" ontoggle="if (this.open) loadPersonSso(${user.id}, ${generation})"><summary>TU Delft SSO data</summary><div id="ssoDataBody" role="status">Loading...</div></details>` : ''}
@@ -1736,6 +1737,7 @@ function renderPersonPanel() {
       <p>With a TU Delft sign-in, the display name and email follow TU Delft's at every sign-in (the old name stays an alias) and cannot be edited here once they have signed in since (before that, a wrong value can still be corrected). TU Delft SSO data lists everything TU Delft sent at the last sign-in.</p>
       <p>The username is only the local sign-in name, not an automatic log match. Unique display names and explicit aliases match logs. Previous unambiguous display names remain aliases; username changes do not add aliases. Existing records and SSO links stay attached.</p>
       <p>Active means an enabled TU Delft SSO account or a local account with a password. It does not describe recent activity or qualifications. Local accounts without a password cannot sign in until a password is set.</p>
+      <p>Password valid until (Edit account) ends the password sign-in after that day, for example for a guest. TU Delft SSO keeps working, and the profile, flights and API keys stay. Clear or move the date to allow it again.</p>
       <p>Administrators have access to all projects, accounts and private qualification evidence. External people are crew of another operator: flights stay linked, but they cannot sign in or access projects.</p>
       <p>⋯ has the rare actions: set or reset the password, remove it, move a TU Delft sign-in matched to the wrong person or remove it (the account becomes a local one), merge two accounts of one person (flights, records, uploads, projects, qualifications and API keys move to the account you keep; this account's names become aliases) and remove the person (uploaded logs are kept). Merges and moves are recorded in the audit log.</p></details>`;
   }
@@ -1831,6 +1833,7 @@ async function openEditPerson(focus) {
     ${field('email', 'Email' + (!user.email ? ' (optional)' : user.sso_synced ? ' (from TU Delft)' : ''), `<input name="email" type="email" maxlength="120" value="${esc(user.email || '')}"${user.email ? ' required' : ''}${user.sso_synced && user.email ? ' readonly title="From TU Delft: it follows their address at every sign-in"' : ''}
       ${user.email ? '' : 'title="Accounts made before email became required may have none; once set it can be changed, not removed"'}>`)}
     ${field('default_project', 'Default project', `<select name="default_project">${projects}</select>`)}
+    ${user.is_external || user.provider === 'saml' ? '' : field('password_until', 'Password valid until (optional)', `<input name="password_until" type="date" value="${esc(user.password_until || '')}" title="Last day the password signs in. TU Delft SSO is not affected. Empty: no end date.">`)}
     ${field('operator', 'Flies for', `<select name="operator" title="Their flights are under this operator unless the flight, its project or its location says otherwise">${operatorOptions(user.operator_id)}</select>`)}
     <div class="field" data-field="access">Access
       ${user.is_external ? '' : `<label><input type="checkbox" name="is_admin"${user.is_admin ? ' checked' : ''}${self ? ' disabled title="Ask another administrator to remove your admin rights."' : ''}> Administrator <span class="mute">(all projects, accounts and private qualification evidence)</span></label>`}
@@ -1843,6 +1846,8 @@ async function openEditPerson(focus) {
       || String(user.default_project_id ?? '') !== val('default_project').value;
     if (account && !await call('PUT', `/api/admin/users/${user.id}/profile`, {username: val('handle').value, display_name: val('display_name').value,
       email: val('email').value, default_project_id: val('default_project').value || null}, out('username'))) failed++;
+    if (val('password_until') && val('password_until').value !== (user.password_until || '')
+        && !await call('PUT', `/api/admin/users/${user.id}`, {password_until: val('password_until').value || null}, out('password_until'))) failed++;
     if (String(user.operator_id ?? '') !== val('operator').value
         && !await call('PUT', `/api/admin/users/${user.id}/operator`, {operator_id: val('operator').value ? +val('operator').value : null}, out('operator'))) failed++;
     if (val('is_admin') && val('is_admin').checked !== !!user.is_admin

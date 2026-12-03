@@ -155,6 +155,7 @@ CREATE TABLE IF NOT EXISTS users (
     display_name TEXT,
     email TEXT,
     password_hash TEXT,                -- NULL for accounts that only sign in through an external provider
+    password_until TEXT,               -- YYYY-MM-DD: last day the password signs in (UTC); NULL = no end; SSO unaffected
     is_admin INTEGER NOT NULL DEFAULT 0,
     is_active INTEGER NOT NULL DEFAULT 1,
     provider TEXT NOT NULL DEFAULT 'local',   -- 'local' or 'saml' (TU Delft NetID)
@@ -1117,6 +1118,8 @@ def init(path):
         con.execute("ALTER TABLE users ADD COLUMN home_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL")
     if "home_cards" not in ucols:  # the cards on the Home page, chosen with Customize; NULL: the default
         con.execute("ALTER TABLE users ADD COLUMN home_cards TEXT")
+    if "password_until" not in ucols:  # end date of the local password sign-in, set per person on People
+        con.execute("ALTER TABLE users ADD COLUMN password_until TEXT")
     if "saml_attributes" not in ucols:  # what TU Delft sent at the last sign-in; filled at the next one
         con.execute("ALTER TABLE users ADD COLUMN saml_attributes TEXT")
         con.execute("ALTER TABLE users ADD COLUMN saml_attributes_at TEXT")
