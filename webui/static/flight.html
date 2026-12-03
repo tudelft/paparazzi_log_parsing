@@ -837,6 +837,17 @@ const alt = p => p.ins?.position_ned_m ? -p.ins.position_ned_m.down
   : p.position?.source === 'navigation' ? null
   : (p.position?.gps_alt_m ?? p.position?.baro_alt_m ?? null);
 const gs = p => p.ins?.groundspeed_ms ?? p.groundspeed_ms ?? null;
+// Ground speed from the distance flown where the log has none.
+function deriveGroundspeed(path) {
+  for (let i = 1; i < path.length; i++) {
+    const a = path[i - 1], b = path[i];
+    if (b.groundspeed_ms == null && !(b.ins && b.ins.groundspeed_ms != null) && a.distance_m != null && b.distance_m != null) {
+      const dt = b.time_s - a.time_s;
+      if (dt > 0.05) b.groundspeed_ms = Math.max(0, (b.distance_m - a.distance_m) / dt);
+    }
+  }
+  return path;
+}
 const euler = (p, k) => p.attitude?.euler_deg?.[k] ?? null;
 const acc = (p, k) => p.ins?.acceleration_ned_ms2?.[k] ?? null;
 const SERIES = {
@@ -1007,7 +1018,7 @@ function drawOperationArea(m) {
 // Other flights in the air at the same time (D.overlapping_flights), drawn on the map in their own colour; the ones
 // shown are kept in the URL (?with=12,34). Their marker follows this flight's scrubber by UTC time.
 // Not the path blue, takeoff green, landing red or flight-plan purple.
-const OVERLAP_COLORS = ['#e16f24', '#bf3989', '#0a7d8c', '#bf8700', '#6e40c9', '#57606a'];
+const OVERLAP_COLORS = ['#bf3989', '#0a7d8c', '#e16f24', '#6e40c9', '#bf8700', '#57606a'];
 const overlapData = new Map();  // flight id → {color, points: [{t, lat, lon}], layer, marker}
 let overlapLayer = null;
 const overlapShown = () => new Set((new URLSearchParams(location.search).get('with') || '').split(',').map(Number)
@@ -1055,8 +1066,12 @@ async function loadOverlap(id) {
     const t = p.utc ? Date.parse(p.utc) / 1000 : NaN;
     return q && Number.isFinite(t) ? {t, lat: q.lat, lon: q.lon} : null;
   }).filter(Boolean).sort((a, b) => a.t - b.t);
+  // For the charts: its samples on this flight's clock (time_s), matched by UTC.
+  const own = (D.path || []).find(p => p.utc), base = own ? Date.parse(own.utc) / 1000 - own.time_s : NaN;
+  const samples = deriveGroundspeed(d?.path || []).map(p => ({...p, time_s: (p.utc ? Date.parse(p.utc) / 1000 : NaN) - base}))
+    .filter(p => Number.isFinite(p.time_s)).sort((a, b) => a.time_s - b.time_s);
   const index = D.overlapping_flights.findIndex(f => f.flight_id === id);
-  const item = {points, color: OVERLAP_COLORS[index % OVERLAP_COLORS.length], info: D.overlapping_flights[index]};
+  const item = {points, samples, color: OVERLAP_COLORS[index % OVERLAP_COLORS.length], info: D.overlapping_flights[index]};
   overlapData.set(id, item);
   return item;
 }
@@ -1094,7 +1109,10 @@ async function drawOverlaps(added) {
     if (b.isValid() && !map.getBounds().contains(b)) map.fitBounds(b.extend(map.getBounds()));
   }
   moveOverlapMarkers(+$('scrub').value);
+  drawChart(+$('scrub').value);
 }
+// The chosen overlapping flights that are loaded, for the charts.
+const shownOverlaps = () => [...overlapShown()].map(id => overlapData.get(id)).filter(item => item?.samples.length);
 // Place each overlapping flight's marker at the time of this flight's point i (hidden outside its recorded path).
 function moveOverlapMarkers(i) {
   const p = D.path?.[i], t = p?.utc ? Date.parse(p.utc) / 1000 : NaN;
@@ -1285,10 +1303,11 @@ function resetZoom() {
   if (D) drawChart(+$('scrub').value);
 }
 // Index of the path point nearest to time t (the path is sorted by time).
-function nearestIndex(t) {
-  let lo = 0, hi = D.path.length - 1;
-  while (hi - lo > 1) { const mid = (lo + hi) >> 1; D.path[mid].time_s < t ? lo = mid : hi = mid; }
-  return Math.abs(D.path[hi].time_s - t) < Math.abs(D.path[lo].time_s - t) ? hi : lo;
+function nearestIndex(t) { return nearestSample(D.path, t); }
+function nearestSample(path, t) {
+  let lo = 0, hi = path.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; path[mid].time_s < t ? lo = mid : hi = mid; }
+  return Math.abs(path[hi].time_s - t) < Math.abs(path[lo].time_s - t) ? hi : lo;
 }
 const fmtValue = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
 // Hovering a chart shows a guide line and the exact values of that chart's series at that moment.
@@ -1299,8 +1318,15 @@ function bindChartHover(ch, hover, tip) {
     const r = ch.canvas.getBoundingClientRect(), g = chartGeom, x = e.clientX - r.left;
     if (x < g.L || x > g.W - g.R) return hide();
     const p = D.path[nearestIndex(timeAt(ch.canvas, e.clientX))];
-    const rows = ch.keys.filter(k => available.has(k)).map(k => [SERIES[k], SERIES[k].val(p)])
-      .map(([s, v]) => `<div><span class="sw" style="background:${s.color}"></span>${esc(s.label)} <b>${v == null ? '–' : fmtValue(v) + ' ' + esc(s.unit)}</b></div>`);
+    const keys = ch.keys.filter(k => available.has(k));
+    const row = (color, label, s, v, dash) => `<div><span class="sw" style="${dash ? `background:none;height:0;border-top:2px dashed ${color};vertical-align:middle` : 'background:' + color}"></span>${label} <b>${v == null ? '–' : fmtValue(v) + ' ' + esc(s.unit)}</b></div>`;
+    const rows = keys.map(k => row(SERIES[k].color, esc(SERIES[k].label), SERIES[k], SERIES[k].val(p)));
+    for (const o of shownOverlaps()) {  // the overlapping flights at the same moment (within 2 s)
+      const q = o.samples[nearestSample(o.samples, p.time_s)];
+      if (Math.abs(q.time_s - p.time_s) > 2) continue;
+      rows.push(...keys.map(k => [SERIES[k], SERIES[k].val(q)]).filter(([, v]) => v != null)
+        .map(([s, v]) => row(o.color, `${esc(o.info.aircraft || 'Unknown aircraft')} · ${esc(s.label)}`, s, v, true)));
+    }
     if (!rows.length) return hide();
     tip.innerHTML = `<div class="mute">${rel(p.time_s)}${p.utc ? ' · ' + esc(fmtTime(p.utc).slice(11)) : ''}</div>` + rows.join('');
     hover.style.left = x + 'px';
@@ -1362,17 +1388,21 @@ function drawSeriesChart(c, keys, cursor) {
   if (n < 2) return;
   const [t0, t1] = spanT(), L = 58, R = 58, T = 8, B = 16, zoomed = viewT0 != null;
   chartGeom = {t0, t1, L, R, W};
-  const groups = [], seen = new Map();
+  const groups = [], seen = new Map(), others = shownOverlaps();
   for (const k of keys) {
     const s = SERIES[k];
     if (!s) continue;
-    const vals = D.path.map(s.val);
+    // This flight's line, then the overlapping flights' (dashed, in their map colour) on the same axis.
+    const lines = [{path: D.path, vals: D.path.map(s.val), color: s.color},
+      ...others.map(o => ({path: o.samples, vals: o.samples.map(s.val), color: o.color, dash: true}))];
     let lo = Infinity, hi = -Infinity;
-    for (let i = 0; i < n; i++) {
-      const t = D.path[i].time_s, v = vals[i];
-      if (v == null || t < t0 || t > t1) continue;
-      if (v < lo) lo = v;
-      if (v > hi) hi = v;
+    for (const line of lines) {
+      for (let i = 0; i < line.path.length; i++) {
+        const t = line.path[i].time_s, v = line.vals[i];
+        if (v == null || t < t0 || t > t1) continue;
+        if (v < lo) lo = v;
+        if (v > hi) hi = v;
+      }
     }
     if (lo === Infinity) continue;
     let g = seen.get(s.unit);
@@ -1385,7 +1415,7 @@ function drawSeriesChart(c, keys, cursor) {
       g.hi = Math.max(g.hi, zoomed ? hi : Math.max(hi, 0));
     }
     if (g.hi <= g.lo) g.hi = g.lo + 1;
-    g.items.push({vals, color: s.color});
+    g.items.push(...lines);
   }
   if (zoomed) {
     for (const g of groups) {
@@ -1414,18 +1444,20 @@ function drawSeriesChart(c, keys, cursor) {
   }
   groups.forEach((g, gi) => {
     const left = gi % 2 === 0;
-    for (const {vals, color} of g.items) {
-      x.strokeStyle = color; x.lineWidth = 1.5; x.beginPath();
+    for (const {path, vals, color, dash} of g.items) {
+      x.strokeStyle = color; x.lineWidth = dash ? 1.25 : 1.5; x.setLineDash(dash ? [5, 3] : []); x.beginPath();
       let started = false;
-      for (let i = 0; i < n; i++) {
-        const t = D.path[i].time_s, v = vals[i];
+      for (let i = 0; i < path.length; i++) {
+        const t = path[i].time_s, v = vals[i];
         if (v == null || t < t0 || t > t1) { started = false; continue; }
+        if (dash && i && t - path[i - 1].time_s > 5) started = false;  // a gap in the other recording
         const px = L + (t - t0) / (t1 - t0 || 1) * (W - L - R);
         const py = T + (1 - (v - g.lo) / (g.hi - g.lo)) * (H - T - B);
         started ? x.lineTo(px, py) : x.moveTo(px, py); started = true;
       }
       x.stroke();
     }
+    x.setLineDash([]);
     x.fillStyle = g.items[0].color; x.textAlign = left ? 'left' : 'right';
     const ax = left ? 2 : W - 2;
     for (let k = 0; k <= 4; k++) {
@@ -1547,14 +1579,7 @@ function renderMisc() {
 
 fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
   D = d;
-  const path = D.path || [];
-  for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i];
-    if (b.groundspeed_ms == null && !(b.ins && b.ins.groundspeed_ms != null) && a.distance_m != null && b.distance_m != null) {
-      const dt = b.time_s - a.time_s;
-      if (dt > 0.05) b.groundspeed_ms = Math.max(0, (b.distance_m - a.distance_m) / dt);
-    }
-  }
+  deriveGroundspeed(D.path || []);
   $('matlabMenu').innerHTML = logDownloadButtons(D.entry.sources) + IndiflightOpen.button(D.entry.sources) + MatlabExport.button(D.entry.sources);
   setAvailableSeries(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
   paintEditButton(); paintMore(); loadLogInfo();
