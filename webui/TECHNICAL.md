@@ -145,6 +145,15 @@ exist, defaulting to the INS path whenever it exists (also for the overview map,
 and the logbook's small map); the choice is kept in the URL (`?path=gps|ins`). With the INS path, the takeoff and landing markers are its first and last point. The
 maps zoom to level 23 (tiles above 19 are scaled up). Distances and the logbook places still come from GPS.
 
+<a id="setpoint"></a>**Setpoints (parser 1.17.0).** Path points carry `setpoint` when the autopilot logged one in the
+last 2 s: `euler_deg` (requested attitude) and `offset_m` (position target minus the measured position, east/north/up
+in metres, so no origin is needed). Attitude, latest message wins: `AHRS_REF_QUAT` `ref_q*` (15 fractional bits),
+`STAB_ATTITUDE` `att_des` (older: `att_ref`; no unit: degrees when `att` roll/pitch exceed 3.5 in the log, else
+radians), `STAB_ATTITUDE_INT`/`_REF_INT`/`_REF_FLOAT` `sp_*`, `STAB_ATTITUDE_FLOAT` `ref_*`, fixed-wing `DESIRED`
+roll/pitch/course. Position: `ROTORCRAFT_FP` `carrot_*` minus `east/north/up`; fixed-wing `DESIRED` `x/y` minus
+`NAVIGATION` `pos_x/pos_y`, `altitude` minus the GPS altitude. Older logs get it after **Re-parse outdated…**.
+The 3D view draws it as an orange outline (**Setpoint**, `?ghost=1`), shown only when the flight has setpoints.
+
 <a id="track-origin"></a>**Track origin (tracks without GPS).** A flight whose path has no GPS position but a local
 north/east position without map coordinates of its own (e.g. Blackbox/INDIFlight, PX4, ArduPilot or MAVLink logs flown
 with motion capture, or simulations) is drawn from a location: the one set on the flight (Edit flight → *Track
