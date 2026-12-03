@@ -858,8 +858,8 @@ function loadMiniMap(el) {
       }
       return segments;
     };
-    const gps = segmentsOf('position');
-    return gps.length ? gps : segmentsOf('ins');
+    const ins = segmentsOf('ins');  // the INS path when there is one, as on the flight page
+    return ins.length ? ins : segmentsOf('position');
   }));
   const pending = pathCache.get(id);
   pending.then(segments => {

@@ -663,7 +663,7 @@ function pathSource() {
   const asked = new URLSearchParams(location.search).get('path');
   if (!hasInsPath()) return 'gps';
   if (!hasGpsPath()) return 'ins';
-  return asked === 'gps' || asked === 'ins' ? asked : D.entry?.optitrack ? 'ins' : 'gps';
+  return asked === 'gps' || asked === 'ins' ? asked : 'ins';  // the INS path by default when there is one
 }
 const mapPos = p => pathSource() === 'ins' ? p.ins : p.position;
 // Geographic path pieces; a gap of more than 5 s starts a new piece.
@@ -1139,7 +1139,7 @@ async function loadOverlap(id) {
   if (overlapData.has(id)) return overlapData.get(id);
   const d = await fetch(`/api/flights/${id}/detail`).then(r => r.ok ? r.json() : null).catch(() => null);
   const points = (d?.path || []).map(p => {
-    const q = geographicPosition(p.position) ? p.position : geographicPosition(p.ins) ? p.ins : null;
+    const q = geographicPosition(p.ins) ? p.ins : geographicPosition(p.position) ? p.position : null;
     const t = p.utc ? Date.parse(p.utc) / 1000 : NaN;
     return q && Number.isFinite(t) ? {t, lat: q.lat, lon: q.lon} : null;
   }).filter(Boolean).sort((a, b) => a.t - b.t);
@@ -1428,7 +1428,7 @@ async function build3d() {
   const main = localTrack(D.path, mapPos, at);
   addTrack(scene, main, '#1f6feb');
   const others = items.filter(item => item.samples.length).map(item => {
-    const track = localTrack(item.samples, p => geographicPosition(p.position) ? p.position : p.ins, at);
+    const track = localTrack(item.samples, p => geographicPosition(p.ins) ? p.ins : p.position, at);
     addTrack(scene, track, item.color, .9);
     return {track, color: item.color};
   });
@@ -1571,9 +1571,7 @@ function initMap() {
     const borrowed = D.path_points_from_other_log || 0;
     if (borrowed) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}Includes ${borrowed} points from the other log of this flight (missing positions and gaps).`;
     const recovered = source === 'ins' ? 0 : path.filter(p => p.position.source === 'navigation').length;
-    if (source === 'ins') $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}${placedTrack()
-      ? `No GPS: the local position is drawn from the centre of ${D.track_origin.name}, without rotation (a rough location only).`
-      : 'Showing the INS position estimate (OptiTrack indoors) instead of GPS.'}`;
+    if (source === 'ins' && placedTrack()) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}No GPS: the local position is drawn from the centre of ${D.track_origin.name}, without rotation (a rough location only).`;
     if (recovered) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}Includes ${recovered} GPS-validated navigation positions; these have no GPS altitude.`;
   } else {
     $('mapMsg').textContent = D.path.length
