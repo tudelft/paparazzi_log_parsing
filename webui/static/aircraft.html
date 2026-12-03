@@ -509,9 +509,10 @@ document.addEventListener('click', e => {
   const value = e.target.closest('#aircraftContent [data-edit-field]');
   if (value && !e.target.closest('a, button')) openEdit(value.dataset.editField);
 });
+const MODEL_3D = {quad: 'Multirotor (quad)', plane: 'Fixed-wing (plane)'};
 function editableFields(d) {
   const admin = isAdmin(), details = mayEdit(d);
-  return {name: admin, unique_id: admin, status: details, manager: details, current_user: details, comments: details,
+  return {name: admin, unique_id: admin, status: details, manager: details, current_user: details, comments: details, model_3d: details,
     aliases: admin, periods: admin};
 }
 function renderAircraftPanel() {
@@ -553,6 +554,7 @@ function renderAircraftPanel() {
       ${row('status', 'Status', st)}${row('manager', 'Manager', esc(d.manager || ''))}${row('current_user', 'Current user', esc(d.current_user || ''))}
       ${row('periods', 'Project', esc(currentProject(d)))}
       ${row('comments', 'Comments', d.comments ? `<span class="note">${esc(d.comments)}</span>` : '')}
+      ${d.model_3d ? row('model_3d', '3D model', esc(MODEL_3D[d.model_3d] || d.model_3d)) : ''}
       <span class="mute">Flights</span><span>${(d.log_count || 0) + (d.record_count || 0)}</span>
     </div>`;
   }
@@ -618,6 +620,7 @@ function openEdit(focus) {
     ${field('manager', 'Manager', `<input name="manager" value="${esc(d.manager || '')}" data-pid="${d.manager_id || ''}" list="managerNames" maxlength="80" autocomplete="off"${d.manager_id ? ' required' : ''} oninput="matchManager(this)" title="The responsible person: pick a registered person">`)}
     ${field('current_user', 'Current user', `<input name="current_user" value="${esc(d.current_user || '')}" list="peopleNames" maxlength="80" autocomplete="off" onchange="matchPerson(this)">`)}
     ${field('comments', 'Comments', `<textarea name="comments" maxlength="400" rows="2">${esc(d.comments || '')}</textarea>`, true)}
+    ${field('model_3d', '3D model', `<select name="model_3d" title="The aircraft drawn in a flight's 3D view (Path &amp; charts); Auto guesses it per flight from the airspeed">${[['', 'Auto (per flight)'], ...Object.entries(MODEL_3D)].map(([v, label]) => `<option value="${v}"${(d.model_3d || '') === v ? ' selected' : ''}>${label}</option>`).join('')}</select>`)}
     ${field('aliases', 'Aliases (names in logs, one per line)', `<textarea name="aliases" rows="3">${esc((d.aliases || []).join('\n'))}</textarea>`, true)}
     ${may.periods ? `<div class="field wide" data-field="periods"><span>Project history (From empty on the first period: all earlier flights; Until empty: current)</span>
       <div class="periods" id="editPeriods">${periods.map(periodRow).join('')}</div>
@@ -633,7 +636,7 @@ function openEdit(focus) {
 function snapshot() {
   const f = name => $('editFields').querySelector(`[name=${name}]`);
   const out = {};
-  for (const key of ['name', 'unique_id', 'status', 'manager', 'current_user', 'comments']) if (f(key)) out[key] = f(key).value.trim();
+  for (const key of ['name', 'unique_id', 'status', 'manager', 'current_user', 'comments', 'model_3d']) if (f(key)) out[key] = f(key).value.trim();
   if (f('aliases')) out.aliases = [...new Set(f('aliases').value.split('\n').map(a => a.trim()).filter(Boolean))];
   if ($('editPeriods')) out.periods = JSON.stringify(readPeriods($('editPeriods')));
   return out;
@@ -651,7 +654,7 @@ async function saveEdit(event) {
   $('editSave').disabled = true;
   try {
     const details = {};
-    for (const key of ['name', 'unique_id', 'status', 'current_user', 'comments']) if (key in now && changed(key)) details[key] = now[key];
+    for (const key of ['name', 'unique_id', 'status', 'current_user', 'comments', 'model_3d']) if (key in now && changed(key)) details[key] = now[key];
     if ('manager' in now && changed('manager')) {
       const input = $('editFields').querySelector('[name=manager]');
       details.manager = now.manager;

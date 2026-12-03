@@ -3905,7 +3905,8 @@ def drone_payload(con, d):
             "manager": manager[0] if manager else None, "manager_id": d["manager_id"] if manager else None,
             "current_user": d["current_user"], "status": d["status"],
             "bought_on": d["bought_on"], "inventory_project": d["inventory_project"],
-            "comments": d["comments"], "aliases": aliases, "log_count": n, "record_count": records,
+            "comments": d["comments"], "model_3d": d["model_3d"], "aliases": aliases, "log_count": n,
+            "record_count": records,
             "boards": board_payload(con, d["id"])}
 
 
@@ -4234,7 +4235,8 @@ def can_edit_drone_details(con, d):
 
 
 # What a project manager (or the aircraft's linked manager) may change; name, serial, projects stay with admins.
-DRONE_DETAIL_FIELDS = {"status", "current_user", "comments", "manager", "manager_id"}
+DRONE_DETAIL_FIELDS = {"status", "current_user", "comments", "manager", "manager_id", "model_3d"}
+DRONE_MODELS_3D = ("quad", "plane")  # the aircraft drawn in a flight's 3D view
 
 
 @app.put("/api/admin/drones/<int:drone_id>")
@@ -4285,15 +4287,20 @@ def admin_update_drone(drone_id):
     bought_on = clip_text(body.get("bought_on"), 20) if "bought_on" in body else row["bought_on"]
     inventory_project = clip_text(body.get("inventory_project"), 80) if "inventory_project" in body else row["inventory_project"]
     comments = clip_text(body.get("comments"), 400) if "comments" in body else row["comments"]
+    model_3d = row["model_3d"]
+    if "model_3d" in body:
+        model_3d = body.get("model_3d") or None
+        if model_3d not in (None, *DRONE_MODELS_3D):
+            return jsonify(error="the 3D model must be quad, plane or empty (guessed per flight)"), 400
     old_name = row["name"]
     try:
         if name.casefold() != (old_name or "").casefold():
             con.execute("DELETE FROM drone_aliases WHERE drone_id=? AND alias=?", (drone_id, name))
         con.execute(
             "UPDATE drones SET name=?, unique_id=?, default_project_id=?, manager_id=?, current_user=?,"
-            " status=?, bought_on=?, inventory_project=?, comments=? WHERE id=?",
+            " status=?, bought_on=?, inventory_project=?, comments=?, model_3d=? WHERE id=?",
             (name, uid, project_id, manager_id, current_user, status, bought_on, inventory_project, comments,
-             drone_id))
+             model_3d, drone_id))
         if name.casefold() != (old_name or "").casefold() and old_name and not name_taken(con, old_name, drone_id):
             try:
                 con.execute("INSERT INTO drone_aliases (drone_id, alias) VALUES (?,?)", (drone_id, old_name))
@@ -7963,6 +7970,8 @@ def flight_detail(flight_id):
         operation=operations.flight_operation(con, entry), time_zone=operations.zone().key,
         previous_flight_id=previous_flight_id, next_flight_id=next_flight_id,
         overlapping_flights=overlapping_flights(rows, entry),
+        aircraft_model_3d=(con.execute("SELECT model_3d FROM drones WHERE id=?", (entry["drone_id"],)).fetchone()
+                           or [None])[0] if entry.get("drone_id") else None,
         aircraft_pk=row["aircraft_pk"],
         timing=log_timing(row),
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],

@@ -1230,6 +1230,7 @@ function setView3d(on) {
   $('heightLinesBox').hidden = !on;
   $('model3d').hidden = !on;
   $('model3d').value = new URLSearchParams(location.search).get('model') || '';
+  $('model3d').options[0].textContent = D?.aircraft_model_3d ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') !== '0';
   $('heightScale').value = String(heightScale());
   if (on) build3d();
@@ -1262,7 +1263,7 @@ $('model3d').onchange = () => {
   build3d();
 };
 function modelKind() {
-  const asked = $('model3d').value;
+  const asked = $('model3d').value || D.aircraft_model_3d;  // chosen here, else set on the aircraft (Edit aircraft)
   if (asked) return asked;
   const as = (D.path || []).filter(p => p.time_s >= D.takeoff_time_s && p.time_s <= (D.landing_time_s ?? Infinity))
     .map(p => p.airspeed?.eas_ms).filter(Number.isFinite).sort((a, b) => a - b);

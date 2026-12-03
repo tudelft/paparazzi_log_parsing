@@ -184,6 +184,17 @@ class ProjectManagerTests(AppTests):
         self.assertEqual(self.client.put("/api/drones/1", json={"comments": "No"}).status_code, 403)
         self.assertFalse(self.client.get("/api/drones").json["drones"][0]["can_edit"])
 
+    def test_manager_sets_3d_model(self):
+        self.sign_in(4)
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "plane"}).status_code, 200)
+        drone = next(d for d in self.client.get("/api/drones").json["drones"] if d["id"] == 1)
+        self.assertEqual(drone["model_3d"], "plane")
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "helicopter"}).status_code, 400)
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": ""}).status_code, 200)  # back to auto
+        self.assertIsNone(self.con.execute("SELECT model_3d FROM drones WHERE id=1").fetchone()[0])
+        self.sign_in(3)
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "quad"}).status_code, 403)
+
     def test_manager_is_always_a_person(self):
         self.sign_in(1)
         self.assertEqual(self.client.put("/api/drones/1", json={"comments": "no manager yet"}).status_code, 200)
