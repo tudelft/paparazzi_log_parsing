@@ -141,8 +141,8 @@ true, shows it as the place when no named place applies, and the pages label it 
 
 **INS path (parser 1.13.0).** Each path point's `ins` also carries `lat`/`lon`: the INS NED position converted
 through the latest `INS_REF` origin. The flight page offers **GPS path** or **OptiTrack / INS path** when these
-exist, defaulting to the INS path for OptiTrack flights (indoors the GPS receiver wanders); the choice is kept in
-the URL (`?path=gps|ins`). With the INS path, the takeoff and landing markers are its first and last point. The
+exist, defaulting to the INS path whenever it exists (also for the overview map, the 3D view, overlapping flights
+and the logbook's small map); the choice is kept in the URL (`?path=gps|ins`). With the INS path, the takeoff and landing markers are its first and last point. The
 maps zoom to level 23 (tiles above 19 are scaled up). Distances and the logbook places still come from GPS.
 
 <a id="track-origin"></a>**Track origin (tracks without GPS).** A flight whose path has no GPS position but a local
