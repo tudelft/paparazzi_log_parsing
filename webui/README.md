@@ -109,9 +109,9 @@ Logbook has a **Pre-flight** column (hidden by default, under **Columns**), and 
   When other aircraft flew at the same time (formation flights, docking), **Overlapping flights ▾** lists them:
   tick one to draw its path in its own colour, with a marker that moves with this flight's time slider, and its
   values as dashed lines in the charts (hover for both aircraft's values at that moment).
-  The path opens in **3D** over a flat map (switch to **Map** for the 2D map), with the ticked overlapping flights, the flight-plan
-  waypoints (**Show flight plan**) and a marker that follows the time slider; **Height ×2–×10** stretches heights;
-  **Height lines** shows lines down to the ground (off by default).
+  The path opens in **3D** over a flat map (switch to **Map** for the 2D map), with the ticked overlapping flights (each as its
+  own aircraft's model, in its colour), the flight-plan waypoints (**Show flight plan**) and a marker that follows the time slider; **Height ×2–×10** stretches heights;
+  **Height lines** shows lines down to the ground and the paths' shadows (off by default).
   **▶** plays the flight (1×–30×), **Follow** keeps the aircraft in view on the map or in 3D, and in 3D the aircraft
   is a small quad or plane turned by its logged attitude (**Model**: auto picks a plane when the flight keeps an
   airspeed); **Setpoint** adds an orange outline at the requested attitude and position target, when the log has them
