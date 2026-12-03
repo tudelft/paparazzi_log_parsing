@@ -265,32 +265,24 @@ function c = names_of(text)
 end
 
 function [t, U] = command_inputs(d, af, commands)
-    % Each INDI command from the ACTUATORS servo the command_laws set from @COMMAND (a law that is only
-    % ±@COMMAND first), turned back into command units (±9600) through that servo's min/neutral/max: ACTUATORS
-    % holds the servo values after the law, e.g. PWM µs.
+    % Each INDI command as logged in ACTUATORS (command units, ±9600): the servo the command_laws set from
+    % @COMMAND, a law that is only ±@COMMAND first.
     if ~pprz.has(d, 'ACTUATORS')
         error('chirp_effectiveness:input', 'ACTUATORS was not logged.');
     end
     [values, names, t] = pprz.actuators(d);
     sets = regexp(af, '<set\s[^>]*>', 'match');
     U = nan(numel(t), numel(commands));
-    raw = {};
     for c = 1:numel(commands)
         mentions = @(v) ~isempty(regexp(v, ['@' commands{c} '(?!\w)'], 'once'));
         plain = @(v) ~isempty(regexp(strtrim(v), ['^-?\s*@' commands{c} '$'], 'once'));
         for pass = {plain, mentions}
             for s = 1:numel(sets)
-                law = attribute(sets{s}, 'value');
-                servo = attribute(sets{s}, 'servo');
-                k = find(strcmp(names, servo), 1);
-                if isempty(k) || ~pass{1}(law)
-                    continue
+                k = find(strcmp(names, attribute(sets{s}, 'servo')), 1);
+                if ~isempty(k) && pass{1}(attribute(sets{s}, 'value'))
+                    U(:, c) = double(values(:, k));
+                    break
                 end
-                [U(:, c), ok] = servo_to_command(values(:, k), af, servo, law, plain(law));
-                if ~ok
-                    raw{end + 1} = sprintf('%s (%s = %s)', commands{c}, servo, law); %#ok<AGROW>
-                end
-                break
             end
             if ~all(isnan(U(:, c)))
                 break
@@ -302,42 +294,12 @@ function [t, U] = command_inputs(d, af, commands)
         error('chirp_effectiveness:input', 'No ACTUATORS servo found for command(s) %s in the command_laws.', ...
             strjoin(commands(missing), ', '));
     end
-    if ~isempty(raw)
-        warning('chirp_effectiveness:input', ['Not in command units, as logged: %s (the law is not only ' ...
-            '±@COMMAND, or the servo has no min/neutral/max). Their values are then not in airframe units.'], ...
-            strjoin(raw, '; '));
+    if max(abs(U(:))) > 9600 * 1.05
+        warning('chirp_effectiveness:input', ['ACTUATORS exceeds ±9600: it may hold servo values rather than ' ...
+            'the commands; the values are then not in command units.']);
     end
     [t, keep] = unique(t);
     U = fill_gaps(U(keep, :));
-end
-
-function [v, ok] = servo_to_command(x, af, servo, law, plain)
-    % Inverse of the servo law of the generated airframe: servo = neutral + command × travel, with travel
-    % (max - neutral) / 9600 for a positive command and (neutral - min) / 9600 for a negative one.
-    v = double(x);
-    ok = false;
-    tag = '';
-    tags = regexp(af, '<servo\s[^>]*>', 'match');
-    for k = 1:numel(tags)
-        if strcmp(attribute(tags{k}, 'name'), servo) && ~isempty(attribute(tags{k}, 'neutral'))
-            tag = tags{k};
-            break
-        end
-    end
-    lim = str2double({attribute(tag, 'min'), attribute(tag, 'neutral'), attribute(tag, 'max')});
-    if ~plain || isempty(tag) || any(isnan(lim)) || lim(3) == lim(2) || lim(2) == lim(1)
-        return
-    end
-    up = (lim(3) - lim(2)) / 9600;
-    down = (lim(2) - lim(1)) / 9600;
-    dx = v - lim(2);
-    positive = dx * sign(up) >= 0;
-    v(positive) = dx(positive) / up;
-    v(~positive) = dx(~positive) / down;
-    if startsWith(strtrim(law), '-')
-        v = -v;
-    end
-    ok = true;
 end
 
 function U = fill_gaps(U)
