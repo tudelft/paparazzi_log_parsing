@@ -1149,7 +1149,8 @@ async function loadOverlap(id) {
   const samples = deriveGroundspeed(d?.path || []).map(p => ({...p, time_s: (p.utc ? Date.parse(p.utc) / 1000 : NaN) - base}))
     .filter(p => Number.isFinite(p.time_s)).sort((a, b) => a.time_s - b.time_s);
   const index = D.overlapping_flights.findIndex(f => f.flight_id === id);
-  const item = {points, samples, color: OVERLAP_COLORS[index % OVERLAP_COLORS.length], info: D.overlapping_flights[index]};
+  const item = {points, samples, color: OVERLAP_COLORS[index % OVERLAP_COLORS.length], info: D.overlapping_flights[index],
+    model: d?.aircraft_model_3d || autoModel(d)};
   overlapData.set(id, item);
   return item;
 }
@@ -1286,25 +1287,28 @@ function ghostOf(model) {
   return g;
 }
 function modelKind() {
-  const asked = $('model3d').value || D.aircraft_model_3d;  // chosen here, else set on the aircraft (Edit aircraft)
-  if (asked) return asked;
-  const as = (D.path || []).filter(p => p.time_s >= D.takeoff_time_s && p.time_s <= (D.landing_time_s ?? Infinity))
+  return $('model3d').value || D.aircraft_model_3d || autoModel(D);  // chosen here, else set on the aircraft (Edit aircraft)
+}
+// A plane when the flight keeps an airspeed, else a quad.
+function autoModel(d) {
+  const as = (d?.path || []).filter(p => p.time_s >= d.takeoff_time_s && p.time_s <= (d.landing_time_s ?? Infinity))
     .map(p => p.airspeed?.eas_ms).filter(Number.isFinite).sort((a, b) => a - b);
   return as.length > 20 && as[as.length >> 1] > 8 ? 'plane' : 'quad';
 }
-// A small aircraft (nose along -z, right wing +x, up +y), size r; front arms of the quad are red.
-function aircraftModel(kind, r) {
+// A small aircraft (nose along -z, right wing +x, up +y), size r, body in color; the nose and front arms are red.
+function aircraftModel(kind, r, color = '#ffd33d') {
+  const dark = '#' + new THREE.Color(color).multiplyScalar(.85).getHexString();
   const g = new THREE.Group(), mat = color => new THREE.MeshLambertMaterial({color});
   const box = (w, h, d, color, x = 0, y = 0, z = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color)); m.position.set(x, y, z); g.add(m); return m; };
   if (kind === 'plane') {
-    box(r * .35, r * .3, r * 2.2, '#ffd33d');                       // fuselage
-    box(r * 2.8, r * .06, r * .55, '#e6b800', 0, 0, -r * .15);      // wing
-    box(r * 1.1, r * .05, r * .3, '#e6b800', 0, 0, r * .95);        // tailplane
-    box(r * .05, r * .5, r * .35, '#e6b800', 0, r * .25, r * .95);  // fin
+    box(r * .35, r * .3, r * 2.2, color);                       // fuselage
+    box(r * 2.8, r * .06, r * .55, dark, 0, 0, -r * .15);       // wing
+    box(r * 1.1, r * .05, r * .3, dark, 0, 0, r * .95);         // tailplane
+    box(r * .05, r * .5, r * .35, dark, 0, r * .25, r * .95);   // fin
     box(r * .36, r * .31, r * .12, '#cf222e', 0, 0, -r * 1.1);      // nose
   } else {
-    box(r * .5, r * .2, r * .5, '#ffd33d');
+    box(r * .5, r * .2, r * .5, color);
     for (const [x, z] of [[1, -1], [-1, -1], [1, 1], [-1, 1]]) {
       const arm = box(r * 1.5, r * .08, r * .12, z < 0 ? '#cf222e' : '#57606a', x * r * .5, 0, z * r * .5);
       arm.rotation.y = x * z > 0 ? -Math.PI / 4 : Math.PI / 4;
@@ -1350,9 +1354,9 @@ function addTrack(scene, track, color, opacity = 1) {
     if (piece.length < 2) continue;
     scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(piece),
       new THREE.LineBasicMaterial({color: c, transparent: opacity < 1, opacity})));
-    // Shadow on the ground and a thin curtain down to it, to read the height.
-    scene.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(piece.map(v => new THREE.Vector3(v.x, 0.05, v.z))),
-      new THREE.LineBasicMaterial({color: 0x000000, transparent: true, opacity: .25})));
+    // Shadow on the ground and a thin curtain down to it, to read the height (both with Height lines).
+    scene.add(heightLine(new THREE.Line(new THREE.BufferGeometry().setFromPoints(piece.map(v => new THREE.Vector3(v.x, 0.05, v.z))),
+      new THREE.LineBasicMaterial({color: 0x000000, transparent: true, opacity: .25}))));
     const step = Math.max(1, Math.round(piece.length / 120)), drops = [];
     for (let i = 0; i < piece.length; i += step) drops.push(piece[i], new THREE.Vector3(piece[i].x, 0, piece[i].z));
     scene.add(heightLine(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(drops),
@@ -1454,7 +1458,7 @@ async function build3d() {
   const others = items.filter(item => item.samples.length).map(item => {
     const track = localTrack(item.samples, p => geographicPosition(p.ins) ? p.ins : p.position, at);
     addTrack(scene, track, item.color, .9);
-    return {track, color: item.color};
+    return {track, color: item.color, model: item.model};
   });
   const box = new THREE.Box3().setFromPoints([...main.samples, ...others.flatMap(o => o.track.samples)].map(s => s.v));
   const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, box.max.y, 40);
@@ -1469,7 +1473,7 @@ async function build3d() {
   const ball = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
   for (const [s, color] of [[main.samples[0], '#1a7f37'], [main.samples[main.samples.length - 1], '#c62828']]) {
     if (!s) continue;
-    const m = ball(color, size * .009); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
+    const m = ball(color, Math.max(size * .004, .3)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
   }
   scene.add(new THREE.AmbientLight(0xffffff, .65));
   const sun = new THREE.DirectionalLight(0xffffff, .6);
@@ -1486,7 +1490,11 @@ async function build3d() {
     new THREE.LineDashedMaterial({color: '#f0a020', dashSize: size * .01, gapSize: size * .01}));
   ghostLine.visible = false;
   scene.add(ghostLine);
-  for (const o of others) { o.marker = ball(o.color, size * .015); scene.add(o.marker); }
+  for (const o of others) {  // each in its own aircraft's model, body in its colour (all dots when dot is chosen)
+    o.marker = kind === 'dot' ? ball(o.color, size * .015) : aircraftModel(o.model, Math.max(size * .02, 1), o.color);
+    o.marker.userData.attitude = kind !== 'dot';
+    scene.add(o.marker);
+  }
   if ($('showPlan').checked) addWaypoints(scene, at, size, ball);
   const center = box.getCenter(new THREE.Vector3());
   const cam = (shared.cam || '').split(',').map(Number);
