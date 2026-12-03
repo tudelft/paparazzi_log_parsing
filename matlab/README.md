@@ -153,6 +153,12 @@ Analysis scripts in `tools/` (altitude tuning, airspeed sensor scale, takeoff di
 rotating-wing flight envelope) work on `ac_data = f.data`. The C2C and Dronetag tools read their own file
 formats. `3d_animation/` holds the airframe models of `pprz_replay`.
 
+`tools/chirp_effectiveness(f)` estimates the INDI effectiveness of the actuators driven by `sys_id_chirp`, one
+fit per chirp window (from `CHIRP`, or `'windows'`), with the airframe of the log: the chirp axes, the command
+order, the command → servo mapping and the onboard actuator model. It prints a table per window (wing tilt,
+values, onboard `EFF_MAT_STAB`, R²), says per command and axis whether the value is identified, and gives the
+`G1_*` lines for the airframe; see its help for the rules.
+
 ## File format (format 5)
 
 Load a file directly with `s = load('x.mat').s`. Times are log time unless noted:
