@@ -84,9 +84,17 @@ function r = chirp_effectiveness(f, varargin)
     end
     col = [col{:}];
 
-    [tr, pqr] = pprz.rates(d);
+    [tr, pqr, source] = pprz.rates(d);
     if numel(tr) < 20
         error('chirp_effectiveness:rates', 'No body rates logged (IMU_GYRO, IMU_GYRO_SCALED or BODY_RATES_ACCEL).');
+    end
+    if startsWith(source, 'IMU_')
+        mount = cellfun(@(k) numbers_of(define(af, ['BODY_TO_IMU_' k], 'IMU_')), {'PHI', 'THETA', 'PSI'}, ...
+            'UniformOutput', false);
+        if any(cellfun(@(v) ~isempty(v) && (isnan(v(1)) || v(1) ~= 0), mount))
+            warning('chirp_effectiveness:frame', ['The IMU is mounted rotated (BODY_TO_IMU_*): %s is in the ' ...
+                'IMU frame, so roll/pitch/yaw may be mixed.'], source);
+        end
     end
     fs = 1 / median(diff(tr));
     delay = opts.delay;
@@ -220,6 +228,17 @@ function v = attribute(tag, key)
     end
 end
 
+function v = configure(xml, name)
+    v = '';
+    tags = regexp(xml, '<configure\s[^>]*>', 'match');
+    for k = 1:numel(tags)
+        if strcmp(attribute(tags{k}, 'name'), name)
+            v = attribute(tags{k}, 'value');
+            return
+        end
+    end
+end
+
 function v = numbers_of(text)
     v = str2double(regexp(regexprep(text, '[{}]', ''), '[^,\s]+', 'match'));
 end
@@ -273,7 +292,12 @@ function A = actuator_model(t, U, af, n)
     if numel(rate) ~= n || any(isnan(rate))
         rate = inf(1, n);
     end
-    alpha = 1 - exp(-freq(:)' / (1 / median(diff(t))));
+    fs = 1 / median(diff(t));
+    alpha = 1 - exp(-freq(:)' / fs);
+    control = numbers_of(configure(af, 'PERIODIC_FREQUENCY'));
+    if isscalar(control) && control > 0
+        rate = rate * control / fs;   % ACT_RATE_LIMIT is per control step; ACTUATORS may be logged slower
+    end
     rate = rate(:)';
     for k = 2:size(U, 1)
         A(k, :) = A(k - 1, :) + max(-rate, min(rate, alpha .* (U(k, :) - A(k - 1, :))));
@@ -526,36 +550,49 @@ function draw(r, win, chirped, col, R2, sched, S, est, onboard, f)
     cmds = unique(col, 'stable');
     figure('Name', sprintf('Chirp effectiveness summary - %s', title_of(f)), 'NumberTitle', 'off');
     layout = tiledlayout(3, numel(cmds), 'Padding', 'compact', 'TileSpacing', 'compact');
-    title(layout, sprintf('Effectiveness of the chirped commands (×%g, airframe units)', r.scaling));
+    heading = sprintf('Effectiveness of the chirped commands (×%g, airframe units)', r.scaling);
+    if ~isempty(sched)
+        heading = {heading, sprintf('x labels: window number, then %s', strjoin({sched.label}, ' / '))};
+    end
+    title(layout, heading, 'Interpreter', 'none');
+    blue = [0 0.45 0.74];
+    grey = [0.6 0.6 0.6];
+    orange = [0.85 0.33 0.1];
+    first = gobjects(1);
     for a = 1:3
         for j = 1:numel(cmds)
             c = cmds(j);
             ax = nexttile(layout);
             hold(ax, 'on');
             grid(ax, 'on');
+            if a == 1 && j == 1
+                first = ax;
+            end
             ws = find(col == c);
             v = squeeze(est(a, c, ws));
             ok = R2(ws, a) >= r.min_r2;
-            plot(ax, 1:numel(ws), v, '-', 'Color', [0.6 0.6 0.6], 'HandleVisibility', 'off');
-            plot(ax, find(ok), v(ok), 'o', 'MarkerFaceColor', [0 0.45 0.74], 'Color', [0 0.45 0.74], ...
-                'DisplayName', 'measured');
-            plot(ax, find(~ok), v(~ok), 'o', 'Color', [0.6 0.6 0.6], 'DisplayName', sprintf('measured, R² < %g', r.min_r2));
-            plot(ax, 1:numel(ws), squeeze(onboard(a, c, ws)), 'x', 'Color', [0.85 0.33 0.1], ...
-                'MarkerSize', 9, 'LineWidth', 1.5, 'DisplayName', 'onboard');
+            plot(ax, 1:numel(ws), v, '-', 'Color', grey);
+            plot(ax, find(ok), v(ok), 'o', 'MarkerFaceColor', blue, 'Color', blue);
+            plot(ax, find(~ok), v(~ok), 'o', 'Color', grey);
+            plot(ax, 1:numel(ws), squeeze(onboard(a, c, ws)), 'x', 'Color', orange, 'MarkerSize', 9, 'LineWidth', 1.5);
             k = find(strcmp(r.recommend.command, r.commands{c}) & strcmp(r.recommend.axis, axname{a}), 1);
             if ~isempty(k) && ismember(r.recommend.status{k}, {'measured', 'scheduled elsewhere'}) ...
                     && ~isnan(r.recommend.value(k))
-                yline(ax, r.recommend.value(k), '--', 'DisplayName', r.recommend.status{k});
+                yline(ax, r.recommend.value(k), 'k--');
             end
             labels = arrayfun(@(w) sprintf('#%d %s', w, schedule_text(sched, S(w, :), true)), ws, ...
                 'UniformOutput', false);
             set(ax, 'XTick', 1:numel(ws), 'XTickLabel', labels, 'XLim', [0.5, numel(ws) + 0.5]);
             title(ax, sprintf('%s · %s', strrep(r.commands{c}, '_', ' '), axname{a}), 'FontWeight', 'normal');
-            if a == 1 && j == numel(cmds)
-                legend(ax, 'Location', 'best');
-            end
         end
     end
+    % one legend with every marker, whatever the first tile holds (NaN points draw nothing)
+    h = [plot(first, NaN, NaN, 'o', 'MarkerFaceColor', blue, 'Color', blue), ...
+        plot(first, NaN, NaN, 'o', 'Color', grey), ...
+        plot(first, NaN, NaN, 'x', 'Color', orange, 'MarkerSize', 9, 'LineWidth', 1.5), ...
+        plot(first, NaN, NaN, 'k--')];
+    legend(first, h, {sprintf('measured, R² ≥ %g', r.min_r2), sprintf('measured, R² < %g (not used)', r.min_r2), ...
+        'onboard (EFF_MAT_STAB)', 'value found'}, 'Location', 'best', 'Interpreter', 'none');
 end
 
 function s = schedule_text(sched, values, short)
