@@ -1003,7 +1003,8 @@ To end password sign-in on a date (for example for a guest or a student whose pr
 `YYYY-MM-DD` or `null`; browser session only). The password works up to and including that day (UTC); after it,
 `/login` refuses the password with a message to ask an admin. TU Delft SSO sign-in is not affected, and the profile,
 flights, existing sessions (until `LOGDB_SESSION_HOURS`) and API keys stay. Setting a new password does not clear
-the date; clear or move it to allow password sign-in again. An ended password no longer counts as *Local* in the
+the date; clear or move it to allow password sign-in again. An end date on the last administrator's only login method
+is refused. An ended password no longer counts as *Local* in the
 sign-in labels and the *Local password* filter.
 
 In **People → Edit → Account**, an administrator can **Make administrator** or **Remove admin rights**

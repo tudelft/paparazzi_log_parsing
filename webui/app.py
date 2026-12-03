@@ -5675,6 +5675,13 @@ def admin_update_user(user_id):
             return jsonify(error="enter a date (YYYY-MM-DD) or leave it empty"), 400
         if user["provider"] == "saml" and until:
             return jsonify(error="Passwords for this account are managed by its identity provider."), 400
+        # the date will end the only way in of the last administrator: refuse, as for Remove password
+        if until and not user["subject"] and con.execute(
+                "SELECT is_admin FROM users WHERE id=?", (user_id,)).fetchone()[0] and not con.execute(
+                "SELECT 1 FROM users WHERE id!=? AND is_admin=1 AND is_active=1 AND (subject IS NOT NULL"
+                " OR (password_hash IS NOT NULL AND (password_until IS NULL OR password_until>=?))) LIMIT 1",
+                (user_id, now()[:10])).fetchone():
+            return jsonify(error="Cannot end the last administrator's login method."), 400
         con.execute("UPDATE users SET password_until=? WHERE id=?", (until, user_id))
     if "email" in body:
         email = clean_email(body.get("email"))

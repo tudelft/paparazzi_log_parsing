@@ -185,6 +185,22 @@ class PasswordUntilTests(unittest.TestCase):
         self.key = True
         self.assertEqual(self.until("2026-01-01"), 403)
 
+    def test_last_admin_keeps_a_login_method(self):
+        self.con.execute("UPDATE users SET is_admin=1 WHERE id=1")
+        self.con.commit()
+        self.assertEqual(self.until("2027-01-01"), 400)
+        self.assertEqual(self.until(None), 200)  # clearing is always allowed
+        self.con.execute("UPDATE users SET subject='sso-1' WHERE id=1")  # TU Delft sign-in still works
+        self.con.commit()
+        self.assertEqual(self.until("2027-01-01"), 200)
+        self.con.execute("UPDATE users SET subject=NULL, password_until=NULL WHERE id=1")
+        self.con.execute("UPDATE users SET is_admin=1, password_until='2026-01-01' WHERE id=2")  # ended: not a way in
+        self.con.commit()
+        self.assertEqual(self.until("2027-01-01"), 400)
+        self.con.execute("UPDATE users SET subject='sso-2' WHERE id=2")
+        self.con.commit()
+        self.assertEqual(self.until("2027-01-01"), 200)
+
 
 if __name__ == "__main__":
     unittest.main()
