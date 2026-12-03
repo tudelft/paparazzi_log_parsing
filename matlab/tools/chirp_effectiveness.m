@@ -20,7 +20,7 @@ function r = chirp_effectiveness(f, varargin)
 %   mirrored value (same size, the sign pattern of the current define), marked as not measured.
 %
 %   Options:
-%     'windows'   N×2 [t0 t1] s from takeoff (default: where CHIRP.active is set)
+%     'windows'   N×2 [t0 t1] s log time, as the message t (default: where CHIRP.active is set)
 %     'chirped'   command per window (cellstr, e.g. {'FRONT_LEFT_FLAP', ...}); default from CHIRP.axis
 %     'delay'     input delay [s] (default 0.010), or 'auto' (best R² over 0 ... 0.08 s)
 %     'cutoff'    low-pass of rates and inputs [Hz] (default 8)
@@ -87,6 +87,23 @@ function r = chirp_effectiveness(f, varargin)
     [tr, pqr, source] = pprz.rates(d);
     if numel(tr) < 20
         error('chirp_effectiveness:rates', 'No body rates logged (IMU_GYRO, IMU_GYRO_SCALED or BODY_RATES_ACCEL).');
+    end
+    [tr, keep] = unique(tr);   % interp1 needs distinct times
+    pqr = pqr(keep, :);
+    % windows only where both the rates and the actuators were logged
+    span = [max(tr(1), ta(1)), min(tr(end), ta(end))];
+    clipped = [max(win(:, 1), span(1)), min(win(:, 2), span(2))];
+    short = clipped(:, 2) - clipped(:, 1) < 2;
+    if any(any(clipped ~= win))
+        warning('chirp_effectiveness:windows', 'Window(s) %s cut to the logged rates and actuators (%.1f-%.1f s).', ...
+            mat2str(find(any(clipped ~= win, 2))'), span);
+    end
+    win = clipped(~short, :);
+    chirped = chirped(~short);
+    col = col(~short);
+    W = size(win, 1);
+    if W == 0
+        error('chirp_effectiveness:windows', 'No chirp window lies within the logged rates and actuators.');
     end
     if startsWith(source, 'IMU_')
         mount = cellfun(@(k) numbers_of(define(af, ['BODY_TO_IMU_' k], 'IMU_')), {'PHI', 'THETA', 'PSI'}, ...
@@ -248,21 +265,35 @@ function c = names_of(text)
 end
 
 function [t, U] = command_inputs(d, af, commands)
-    % Each INDI command as logged in ACTUATORS: the first servo the command_laws set from @COMMAND.
+    % Each INDI command from the ACTUATORS servo the command_laws set from @COMMAND (a law that is only
+    % ±@COMMAND first), turned back into command units (±9600) through that servo's min/neutral/max: ACTUATORS
+    % holds the servo values after the law, e.g. PWM µs.
     if ~pprz.has(d, 'ACTUATORS')
         error('chirp_effectiveness:input', 'ACTUATORS was not logged.');
     end
     [values, names, t] = pprz.actuators(d);
     sets = regexp(af, '<set\s[^>]*>', 'match');
     U = nan(numel(t), numel(commands));
+    raw = {};
     for c = 1:numel(commands)
-        for s = 1:numel(sets)
-            if ~isempty(regexp(attribute(sets{s}, 'value'), ['@' commands{c} '(?!\w)'], 'once'))
-                k = find(strcmp(names, attribute(sets{s}, 'servo')), 1);
-                if ~isempty(k)
-                    U(:, c) = values(:, k);
-                    break
+        mentions = @(v) ~isempty(regexp(v, ['@' commands{c} '(?!\w)'], 'once'));
+        plain = @(v) ~isempty(regexp(strtrim(v), ['^-?\s*@' commands{c} '$'], 'once'));
+        for pass = {plain, mentions}
+            for s = 1:numel(sets)
+                law = attribute(sets{s}, 'value');
+                servo = attribute(sets{s}, 'servo');
+                k = find(strcmp(names, servo), 1);
+                if isempty(k) || ~pass{1}(law)
+                    continue
                 end
+                [U(:, c), ok] = servo_to_command(values(:, k), af, servo, law, plain(law));
+                if ~ok
+                    raw{end + 1} = sprintf('%s (%s = %s)', commands{c}, servo, law); %#ok<AGROW>
+                end
+                break
+            end
+            if ~all(isnan(U(:, c)))
+                break
             end
         end
     end
@@ -271,12 +302,58 @@ function [t, U] = command_inputs(d, af, commands)
         error('chirp_effectiveness:input', 'No ACTUATORS servo found for command(s) %s in the command_laws.', ...
             strjoin(commands(missing), ', '));
     end
-    if max(abs(U(:))) > 9600 * 1.05
-        warning('chirp_effectiveness:input', ['ACTUATORS exceeds ±9600: it may hold servo values rather than ' ...
-            'the commands; the values are then not in command units.']);
+    if ~isempty(raw)
+        warning('chirp_effectiveness:input', ['Not in command units, as logged: %s (the law is not only ' ...
+            '±@COMMAND, or the servo has no min/neutral/max). Their values are then not in airframe units.'], ...
+            strjoin(raw, '; '));
     end
     [t, keep] = unique(t);
-    U = U(keep, :);
+    U = fill_gaps(U(keep, :));
+end
+
+function [v, ok] = servo_to_command(x, af, servo, law, plain)
+    % Inverse of the servo law of the generated airframe: servo = neutral + command × travel, with travel
+    % (max - neutral) / 9600 for a positive command and (neutral - min) / 9600 for a negative one.
+    v = double(x);
+    ok = false;
+    tag = '';
+    tags = regexp(af, '<servo\s[^>]*>', 'match');
+    for k = 1:numel(tags)
+        if strcmp(attribute(tags{k}, 'name'), servo) && ~isempty(attribute(tags{k}, 'neutral'))
+            tag = tags{k};
+            break
+        end
+    end
+    lim = str2double({attribute(tag, 'min'), attribute(tag, 'neutral'), attribute(tag, 'max')});
+    if ~plain || isempty(tag) || any(isnan(lim)) || lim(3) == lim(2) || lim(2) == lim(1)
+        return
+    end
+    up = (lim(3) - lim(2)) / 9600;
+    down = (lim(2) - lim(1)) / 9600;
+    dx = v - lim(2);
+    positive = dx * sign(up) >= 0;
+    v(positive) = dx(positive) / up;
+    v(~positive) = dx(~positive) / down;
+    if startsWith(strtrim(law), '-')
+        v = -v;
+    end
+    ok = true;
+end
+
+function U = fill_gaps(U)
+    % Missing samples hold the previous value (the first ones the next), so one NaN does not stop the
+    % actuator model, which is recursive.
+    for c = 1:size(U, 2)
+        x = U(:, c);
+        good = find(~isnan(x));
+        if isempty(good) || numel(good) == numel(x)
+            continue
+        end
+        idx = cumsum(~isnan(x));
+        idx(idx == 0) = 1;
+        x = x(good(idx));
+        U(:, c) = x;
+    end
 end
 
 function A = actuator_model(t, U, af, n)
@@ -383,7 +460,11 @@ function sched = schedule_signals(d, given)
     for k = 1:numel(given)
         p = strsplit(given{k}, '.');
         if numel(p) == 2 && pprz.has(d, p{1}) && isfield(d.(p{1}), p{2}) && ~isempty(d.(p{1}).(p{2}))
-            sched(end + 1) = struct('msg', p{1}, 'field', p{2}, 'label', p{2}); %#ok<AGROW>
+            label = p{2};
+            if any(strcmp({sched.label}, label))
+                label = [p{1} '_' p{2}];   % the same field of another message
+            end
+            sched(end + 1) = struct('msg', p{1}, 'field', p{2}, 'label', label); %#ok<AGROW>
         end
     end
 end
@@ -411,7 +492,7 @@ end
 % ---------------------------------------------------------------- recommendation
 
 function ok = agrees(x, y, tol)
-    ok = sign(x) == sign(y) && abs(x - y) <= tol * max(abs([x y]));
+    ok = max(abs([x y])) > 0 && sign(x) == sign(y) && abs(x - y) <= tol * max(abs([x y]));  % not two zeros
 end
 
 function rec = recommend(commands, col, est, R2, half, onboard, G_af, opts)
@@ -500,7 +581,7 @@ function lines = define_lines(rec, commands, texts, rows, axname, n, f, win)
         mirrored = {};
         for k = find(take)'
             c = find(strcmp(commands, rec.command{k}));
-            tokens{c} = sprintf('%.3f', rec.value(k));
+            tokens{c} = sprintf('%.4g', rec.value(k));
             if strcmp(rec.status{k}, 'measured')
                 measured{end + 1} = rec.command{k}; %#ok<AGROW>
             else
