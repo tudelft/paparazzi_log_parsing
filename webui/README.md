@@ -116,7 +116,7 @@ Logbook has a **Pre-flight** column (hidden by default, under **Columns**), and 
   is a small quad or plane turned by its logged attitude (**Model**: auto picks a plane when the flight keeps an
   airspeed); **Setpoint** adds an orange outline at the requested attitude and position target, when the log has them
   ([details](TECHNICAL.md#setpoint)). **Copy link** copies a link to exactly this view (charts, zoom, time, 3D camera) to send to someone.
-  OptiTrack flights show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
+  Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
   (see "INS path" in the [technical guide](TECHNICAL.md)). Logs without GPS but with a local position (motion
   capture, simulation) are drawn from a location: the project's default (Edit project) or **Track origin** in Edit
   flight ([details](TECHNICAL.md#track-origin)).
