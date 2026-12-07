@@ -172,6 +172,7 @@
             <div class="ss2"><label class="field" title="Put on every booking the logbook makes">Name on booking<input id="ssName" maxlength="50"></label>
               <label class="field" title="Put on every booking the logbook makes">Mobile<input id="ssMobile" maxlength="31"></label></div>
             <div style="display:flex;align-items:center;gap:6px;font-size:13px"><span id="ssTestOut" class="mute">Test the settings before saving.</span>
+              <label id="ssIdField" hidden style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px" title="The schedule's number (rp_id in the page source when logged in), when the logbook cannot read it itself">Schedule no. <input id="ssScheduleId" inputmode="numeric" maxlength="9" style="width:6em;padding:1px 4px"></label>
               <button type="button" class="sec" style="padding:0 8px;font-size:12px;margin-left:auto" onclick="testSS()">Test</button></div>
             <details><summary title="One per line, in the order Plan flight tries them: name: lowest-highest m, ★ (usual) or rarely (hidden unless asked for), a note. E.g. Testveld 8: 80-100 m ★ Taxitrack">Fields <span class="mute" id="ssFieldsBrief"></span></summary>
               <textarea id="ssFields" oninput="ssBriefs()" rows="6" maxlength="3000" style="font-size:12px;width:100%" placeholder="Testveld 8: 80-100 m ★ Taxitrack"></textarea>
@@ -286,6 +287,7 @@ function askName(mode, label, value, indoor = false, operatorId = null, category
   $('ssMap').value = ''; ssMap = undefined; $('ssMapBrief').textContent = ss.has_map ? '· uploaded' : '· none';
   $('ssMapRemove').hidden = !ss.has_map;
   ssBookers = [...(ss.bookers || [])];
+  $('ssScheduleId').value = ''; $('ssIdField').hidden = true;
   $('ssTestOut').textContent = ss.schedule_id ? `Schedule ${ss.schedule_id}.` : 'Test the settings before saving.';
   $('ssTestOut').className = 'mute';
   syncBookable();
@@ -321,15 +323,20 @@ function ssValues() {
     supersaas_mobile: $('ssMobile').value.trim(), supersaas_fields: $('ssFields').value, supersaas_form: $('ssForm').value,
     supersaas_block_minutes: +$('ssMinutes').value || 120, bookers: [...ssBookers].sort((a, b) => a - b),
     ...($('ssChecksum').value.trim() ? {supersaas_checksum: $('ssChecksum').value.trim()} : {}),
-    ...(ssMap !== undefined ? {supersaas_map: ssMap} : {})};
+    ...(ssMap !== undefined ? {supersaas_map: ssMap} : {}),
+    ...(/^\d+$/.test($('ssScheduleId').value.trim()) ? {supersaas_schedule_id: +$('ssScheduleId').value.trim()} : {})};
 }
-const SS_KEYS = ['supersaas_page', 'supersaas_login', 'supersaas_name', 'supersaas_mobile', 'supersaas_fields', 'supersaas_form', 'supersaas_block_minutes', 'supersaas_checksum', 'supersaas_map'];
+const SS_KEYS = ['supersaas_page', 'supersaas_login', 'supersaas_name', 'supersaas_mobile', 'supersaas_fields', 'supersaas_form', 'supersaas_block_minutes', 'supersaas_checksum', 'supersaas_map', 'supersaas_schedule_id'];
 async function testSS() {
   const out = $('ssTestOut');
   out.className = 'mute'; out.textContent = 'Testing…';
   const r = await fetch(`/api/admin/places/${naming.id}/supersaas/test`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(ssValues())});
   const d = await r.json().catch(() => ({error: 'No answer.'}));
-  if (!r.ok || d.error) { out.style.color = 'var(--err)'; out.textContent = '✗ ' + (d.error || 'Could not test.'); return; }
+  if (!r.ok || d.error) {
+    out.style.color = 'var(--err)'; out.textContent = '✗ ' + (d.error || 'Could not test.');
+    if (/Schedule no\./.test(d.error || '')) $('ssIdField').hidden = false;
+    return;
+  }
   const have = new Set($('ssFields').value.split('\n').map(l => fieldKey(l.split(':')[0])).filter(Boolean));
   const missing = d.fields.filter(f => !have.has(fieldKey(f)));
   if (missing.length) $('ssFields').value = ($('ssFields').value.trim() ? $('ssFields').value.trim() + '\n' : '') + missing.map(f => f + ':').join('\n');
@@ -401,7 +408,12 @@ async function saveName() {
   if (naming.kind === 'new') body.shape = naming.shape;
   const r = await fetch(naming.kind === 'new' ? '/api/admin/places' : '/api/admin/places/' + naming.id,
     {method: naming.kind === 'new' ? 'POST' : 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  if (!r.ok) { $('nameError').textContent = (await r.json().catch(() => ({}))).error || 'Could not save.'; return; }
+  if (!r.ok) {
+    const error = (await r.json().catch(() => ({}))).error || 'Could not save.';
+    $('nameError').textContent = error;
+    if (/Schedule no\./.test(error)) $('ssIdField').hidden = false;
+    return;
+  }
   const created = naming.kind === 'new' ? (await r.json().catch(() => ({}))).id : null;
   closeName();
   if (created) pendingPlace = created;

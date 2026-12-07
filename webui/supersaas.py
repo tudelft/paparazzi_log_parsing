@@ -277,19 +277,15 @@ def schedule_url(cfg, day=None):
 
 
 def schedule_id(cfg):
-    """The schedule's number, read from its page (rp_id=...)."""
-    url = schedule_url(cfg)
-    try:
-        with urlopen(Request(url, headers=BROWSER_HEADERS), timeout=TIMEOUT) as response:
-            page = response.read(2_000_000).decode("utf-8", "replace")
-    except HTTPError as exc:
-        raise SuperSaasError(f"The schedule page answered HTTP {exc.code}.") from None
-    except (URLError, TimeoutError, OSError) as exc:
-        raise SuperSaasError(f"SuperSaaS could not be reached ({getattr(exc, 'reason', exc)}).") from None
-    m = re.search(r"\brp_id\s*[=:]\s*(\d+)", page)
+    """The schedule's number (rp_id=...), which its page shows only to a logged-in user: logs in as the shared login."""
+    m = RP_ID.search(Session(cfg, None).landing)
     if not m:
-        raise SuperSaasError("The schedule page does not show its number; check the address.")
+        raise SuperSaasError("The schedule page does not show its number after logging in; check the address, login and"
+                             " checksum, or enter the number under Schedule no.")
     return int(m[1])
+
+
+RP_ID = re.compile(r"\brp_id\s*[=:]\s*(\d+)")
 
 
 def form_time(t):
@@ -305,9 +301,10 @@ class Session:
         self.cfg, self.day = cfg, day
         self.page = schedule_url(cfg, day)
         self.opener = build_opener(HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        self._open(login_url(cfg, day))
+        self.landing = self._open(login_url(cfg, day), read=True)  # the schedule page, logged in
 
-    def _open(self, url, data=None):
+    def _open(self, url, data=None, read=False):
+        """The address the request ends on, or with read the page's text."""
         headers = dict(BROWSER_HEADERS)
         if data is not None:
             headers.update({"Origin": BASE, "Referer": self.page,
@@ -315,7 +312,7 @@ class Session:
         try:
             with self.opener.open(Request(url, data=urlencode(data).encode() if data is not None else None,
                                           headers=headers), timeout=TIMEOUT) as response:
-                return response.geturl()
+                return response.read(2_000_000).decode("utf-8", "replace") if read else response.geturl()
         except HTTPError as exc:
             raise SuperSaasError(f"The schedule page answered HTTP {exc.code}.") from None
         except (URLError, TimeoutError, OSError) as exc:
