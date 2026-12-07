@@ -525,7 +525,7 @@ CREATE TABLE IF NOT EXISTS operation_slots (
     booked_at TEXT,
     reminded_at TEXT
 );
--- a location booked through SuperSaaS (supersaas.py): read-only access with the checksum of one shared login
+-- a location booked through SuperSaaS (supersaas.py) with the checksum of one shared login
 CREATE TABLE IF NOT EXISTS place_supersaas (
     place_id INTEGER PRIMARY KEY REFERENCES places(id) ON DELETE CASCADE,
     active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1)),  -- 1: the location is booked there (else by its booking_mode)
@@ -536,10 +536,12 @@ CREATE TABLE IF NOT EXISTS place_supersaas (
     checksum TEXT NOT NULL DEFAULT '',  -- secret: never sent to a browser
     block_minutes INTEGER NOT NULL DEFAULT 120,
     block_starts TEXT NOT NULL DEFAULT '',  -- e.g. 08:30,10:30,12:30,14:30
-    fields TEXT NOT NULL DEFAULT '[]',  -- JSON [{name, min_m, max_m, note}]: the heights SuperSaaS does not know
+    fields TEXT NOT NULL DEFAULT '[]',  -- JSON [{name, min_m, max_m, use, note}]: what SuperSaaS does not know
     booking_name TEXT NOT NULL DEFAULT '',  -- the Name on a booking the server makes (empty: the location's own default)
     mobile TEXT NOT NULL DEFAULT '',
-    questions TEXT NOT NULL DEFAULT '[]'  -- JSON [{number, label, options, default}]: the booking form's questions
+    questions TEXT NOT NULL DEFAULT '[]',  -- JSON [{number, label, value, shown}]: the booking form's fixed answers
+    map BLOB,                           -- the location's map of its fields (an image uploaded by an administrator)
+    map_type TEXT
 );
 CREATE TABLE IF NOT EXISTS place_bookers (  -- who may book a SuperSaaS location (gets the shared login); admins always
     place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
@@ -549,9 +551,8 @@ CREATE TABLE IF NOT EXISTS place_bookers (  -- who may book a SuperSaaS location
 CREATE TABLE IF NOT EXISTS operation_supersaas (  -- a slot at a SuperSaaS location: what to book and what was found
     booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
     blocks TEXT NOT NULL DEFAULT '[]',  -- JSON [{field, start, end}] ticked in Plan flight
-    found TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, field, start, end, status, price, form}] our bookings there
+    found TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, field, start, end, status}] our bookings there
     checked_at TEXT,                    -- UTC time of the last look in SuperSaaS
-    answers TEXT NOT NULL DEFAULT '{}', -- JSON {question number: answer} for the booking form
     attempted TEXT,                     -- the blocks the server last tried to book (JSON), so it tries once per change
     error TEXT                          -- why the last try did not book everything (NULL: fine)
 );

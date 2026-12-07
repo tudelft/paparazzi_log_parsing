@@ -1852,7 +1852,7 @@ the linked team's, else the bookable location's default area with its maximum he
 with a thicker line and fill when it crosses the boundary.
 
 **External booking** (step 2 of issue 134). A bookable location may be booked elsewhere: Edit location → *External
-booking* (`places.booking_mode` `none` or `mail`, later a SuperSaaS API; `booking_provider`, e.g. Unmanned Valley;
+booking* (`places.booking_mode` `none` or `mail`, or SuperSaaS below; `booking_provider`, e.g. Unmanned Valley;
 `booking_lead_hours`, how many hours before the slot it must be booked; `booking_mail_to`, the mailbox that books it;
 `booking_mail_text` with the tags `{place}` `{provider}` `{date}` `{start}` `{end}` `{book_by}` `{teams}` `{booker}`
 `{reference}` `{request}` and the access mail's markup). Plan flight then says where the request goes and the deadline
@@ -1867,6 +1867,31 @@ number in the slot (`POST /api/operations/<id>/external` with `ref`; empty: requ
 *Booked · number* in the week. The mail thread (`operations.queue_booking_reminders`) reminds the mailbox and the
 administrators (`admin` notices) once when a slot is still *Requested* 12 h before its deadline (before its start without
 one).
+
+**SuperSaaS** (`supersaas.py`). *Booked*: SuperSaaS stores the location in `place_supersaas` (`active`; `places.booking_mode`
+stays `none`, the API shows `supersaas`): the schedule page (account and schedule; its number `schedule_id` is read from
+the page, `rp_id`), the shared login and its checksum (MD5 of account, the location's API key and login, from the
+location; never sent back, only to SuperSaaS), the name and mobile put on bookings, the block length, the fields (one
+per line in the order Plan flight tries them: `Testveld 8: 80-100 m ★ Taxitrack`; ★ usual, `rarely` hidden unless asked
+for; matched to SuperSaaS's resources by their number), their booking form's fixed answers (`7 | Drone type | VTOL`,
+`1 | Pilot known | Ja = Yes`: number as in their form, the value sent, how it is shown), a map image and the bookers
+(`place_bookers`; administrators always). **Test** (`POST /api/admin/places/<id>/supersaas/test`) shows what the settings
+reach and adds missing fields. The checksum only reads through the API (`/api/free` for free blocks, `/api/agenda` for
+the login's own bookings); booking and cancelling through the API need the location's administrator key, so the server
+logs in with the checksum (`/api/login`) and sends the schedule page's own reservation form (`supersaas.Session`, with
+browser-like headers: the pages turn other clients away), as agreed with SuperSaaS and the location.
+
+Plan flight shows the day's blocks × fields (`GET /api/operations/places/<id>/free?date=`, cached 5 minutes) and sends
+the ticked ones (`supersaas_blocks`, within the plan's time, `operation_supersaas.blocks`). Once the slot has an approved
+team it is *Requested* and the worker thread (`operations.start_supersaas`, woken by `supersaas.wake` and every minute)
+books the missing blocks once per change (`attempted`), checks the agenda and keeps what it found (`found`) or why not
+(`error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
+My account; administrators' notices when no booker gets it). **Try again** (`POST /api/operations/<id>/supersaas/retry`)
+clears that. A new time moves the blocks with the slot and cancels the bookings outside it; cancelling the slot (or
+rejecting its last team) cancels them (`supersaas_cancels`, three tries, then administrators are mailed). Bookings made
+on SuperSaaS by hand are found too (the agenda is read every 10 minutes and when a slot is opened). **Book there**
+(`GET /api/operations/places/<id>/supersaas?date=`, bookers only) redirects to the login link, which carries the
+checksum. Slots planned with nothing ticked mail the bookers instead; reminders go to the bookers.
 
 **Flights.** A slot's flights are matched when they are shown (`operations.slot_flights`, from the viewer's logbook
 read model, so only flights they may see): telemetry flights that took off or landed at the slot's location within its

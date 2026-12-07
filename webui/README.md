@@ -341,7 +341,10 @@ unlink others there by hand), and the flight page shows its flight plan, or *Not
 location can be booked elsewhere by mail (for example Unmanned Valley): Plan flight then shows the deadline, the request is
 mailed to that mailbox (also when teams join or leave, the time changes or the slot is cancelled), and the slot shows
 *Requested* until an admin enters the booking number (*Booked*); a reminder follows when it is still not booked close to the
-deadline. Who
+deadline. A location on SuperSaaS (Unmanned Valley) is booked by the logbook itself: tick its free blocks in Plan
+flight (your usual fields ★ are ticked for you, **Map** shows the fields) and once your plan is approved the slot shows
+*Booking…*, then *Booked* with the booking numbers; when a block was taken, *Not booked* with **Try again**, and its
+bookers get a mail and **Book there** (SuperSaaS, logged in). Who
 may plan, and whether it needs approval, depends on your qualifications (**Edit item**). Rules:
 [technical guide](TECHNICAL.md#outdoor-operations).
 

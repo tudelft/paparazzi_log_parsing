@@ -45,8 +45,13 @@ def parse_page(url):
     return parts[1], parts[2]
 
 
+USES = ("usual", "sometimes", "rarely")
+
+
 def parse_fields(text):
-    """[{name, min_m, max_m, note}] from lines such as "Testveld 1: 0-50 m small field" (height and note optional)."""
+    """[{name, min_m, max_m, use, note}] from lines such as "Testveld 8: 80-100 m ★ Taxitrack": height, ★ (usual) or
+    "rarely" (hidden in Plan flight unless asked for) and note are optional; without either mark: sometimes. The lines'
+    order is the order Plan flight tries fields to pre-tick."""
     if not isinstance(text, str) or len(text) > 3000:
         raise ValueError("Fields: at most 3000 characters.")
     out = []
@@ -54,48 +59,59 @@ def parse_fields(text):
         if not line.strip():
             continue
         name, _, rest = line.partition(":")
-        m = re.match(r"\s*(\d{1,4})\s*[-–]\s*(\d{1,4})\s*m\b\s*(.*)$", rest)
-        if not name.strip() or len(name.strip()) > 80 or (rest.strip() and not m):
-            raise ValueError(f"Fields: write each as \"name: 0-50 m note\" ({line.strip()[:40]}).")
-        lo, hi = (int(m[1]), int(m[2])) if m else (None, None)
+        m = re.match(r"\s*(?:(\d{1,4})\s*[-–]\s*(\d{1,4})\s*m\b)?\s*(★|usual\b|rarely\b)?\s*(.*)$", rest, re.I)
+        name = name.strip()
+        if not name or len(name) > 80:
+            raise ValueError(f"Fields: write each as \"name: 0-50 m ★ note\" ({line.strip()[:40]}).")
+        lo, hi = (int(m[1]), int(m[2])) if m[1] else (None, None)
         if lo is not None and lo > hi:
-            raise ValueError(f"Fields: {name.strip()} goes from {lo} to {hi} m.")
-        out.append(dict(name=name.strip(), min_m=lo, max_m=hi, note=(m[3].strip()[:80] if m else "")))
+            raise ValueError(f"Fields: {name} goes from {lo} to {hi} m.")
+        mark = (m[3] or "").lower()
+        use = "usual" if mark in ("★", "usual") else "rarely" if mark == "rarely" else "sometimes"
+        if key(name) in {key(f["name"]) for f in out}:
+            raise ValueError(f"Fields: {name} is there twice.")
+        out.append(dict(name=name, min_m=lo, max_m=hi, use=use, note=m[4].strip()[:80]))
     if len(out) > MAX_FIELDS:
         raise ValueError(f"Fields: at most {MAX_FIELDS}.")
     return out
 
 
 def fields_text(fields):
-    return "\n".join(f["name"] + (f": {f['min_m']}-{f['max_m']} m" + (f" {f['note']}" if f["note"] else "")
-                                  if f["min_m"] is not None else "") for f in fields)
+    return "\n".join(f["name"] + ":" + (f" {f['min_m']}-{f['max_m']} m" if f["min_m"] is not None else "")
+                     + {"usual": " ★", "rarely": " rarely"}.get(f.get("use"), "")
+                     + (f" {f['note']}" if f.get("note") else "") for f in fields)
+
+
+def key(name):
+    """A field's key for matching SuperSaaS resources to the settings: its number (Testveld 8, Testveld8, 8), else
+    its name in lower case."""
+    m = re.search(r"(\d+)\s*$", name or "")
+    return m[1].lstrip("0") or "0" if m else (name or "").strip().lower()
 
 
 def parse_questions(text):
-    """[{number, label, options, default}] from lines "7 | Type drone | Multirotor, VTOL | VTOL": the booking form's
-    questions (number as in the page's form[7]); options empty for free text."""
+    """[{number, label, value, shown}] from lines "7 | Drone type | VTOL" or "1 | Pilot known | Ja = Yes": the booking
+    form's questions (number as in the page's form[7]) in your own words, with the answer the server sends on every
+    booking (value, in their language) and how the logbook shows it (shown, optional)."""
     if not isinstance(text, str) or len(text) > 5000:
-        raise ValueError("Form questions: at most 5000 characters.")
+        raise ValueError("Form: at most 5000 characters.")
     out = []
     for line in text.splitlines():
         if not line.strip():
             continue
         parts = [p.strip() for p in line.split("|")]
-        if len(parts) != 4 or not parts[0].isdigit() or not parts[1]:
-            raise ValueError(f"Form questions: write each as \"number | question | options | default\" "
-                             f"({line.strip()[:40]}).")
-        options = [o.strip() for o in parts[2].split(",") if o.strip()]
-        if options and parts[3] and parts[3] not in options:
-            raise ValueError(f"Form question {parts[0]}: the default must be one of its options.")
-        out.append(dict(number=int(parts[0]), label=parts[1][:120], options=[o[:80] for o in options][:20],
-                        default=parts[3][:80]))
+        if len(parts) != 3 or not parts[0].isdigit() or not parts[1]:
+            raise ValueError(f"Form: write each question as \"number | question | answer\" ({line.strip()[:40]}).")
+        value, _, shown = parts[2].partition("=")
+        out.append(dict(number=int(parts[0]), label=parts[1][:120], value=value.strip()[:200], shown=shown.strip()[:80]))
     if len(out) > 30 or len({q["number"] for q in out}) != len(out):
-        raise ValueError("Form questions: at most 30, each number once.")
+        raise ValueError("Form: at most 30 questions, each number once.")
     return out
 
 
 def questions_text(questions):
-    return "\n".join(f"{q['number']} | {q['label']} | {', '.join(q['options'])} | {q['default']}" for q in questions)
+    return "\n".join(f"{q['number']} | {q['label']} | {q['value']}" + (f" = {q['shown']}" if q.get("shown") else "")
+                     for q in questions)
 
 
 def questions_of(cfg):
@@ -105,18 +121,18 @@ def questions_of(cfg):
         return []
 
 
-def parse_answers(cfg, raw):
-    """{number: answer} for the booking form from Plan flight; missing ones take the question's default."""
-    if raw is not None and not isinstance(raw, dict):
-        raise ValueError("form answers must be {question number: answer}.")
-    raw = raw or {}
-    out = {}
-    for q in questions_of(cfg):
-        value = raw.get(str(q["number"]), q["default"])
-        if not isinstance(value, str) or len(value) > 200 or (q["options"] and value not in q["options"]):
-            raise ValueError(f"Answer \"{q['label']}\" with one of: {', '.join(q['options'])}.")
-        out[str(q["number"])] = value
-    return out
+def answers(cfg):
+    """{question number: answer} sent with every booking."""
+    return {str(q["number"]): q["value"] for q in questions_of(cfg)}
+
+
+def answers_brief(cfg):
+    """The answers as Plan flight and the settings show them: "VTOL · Test · VLOS · 10 · rest Yes"."""
+    shown = [q.get("shown") or q["value"] for q in questions_of(cfg)]
+    common = max(set(shown), key=shown.count) if shown else None
+    if common and shown.count(common) > 2:
+        return " · ".join(x for x in shown if x != common) + f" · rest {common}"
+    return " · ".join(shown)
 
 
 def parse_starts(text):
@@ -172,12 +188,13 @@ def _auth(cfg):
     return {"user": cfg["login"], "checksum": cfg["checksum"]}
 
 
-def free(cfg, day):
-    """Free blocks on a day (YYYY-MM-DD): [{field, resource_id, start, end}] in local time, cached FREE_TTL."""
+def free(cfg, day, fresh=False):
+    """Free blocks on a day (YYYY-MM-DD): [{field, resource_id, start, end}] in local time, cached FREE_TTL (fresh:
+    ask again)."""
     key = (cfg["account"], cfg["schedule_id"], cfg["login"], cfg["block_minutes"], cfg["block_starts"], day)
     with _lock:
         hit = _cache.get(key)
-        if hit and hit[0] > time.monotonic():
+        if hit and hit[0] > time.monotonic() and not fresh:
             return hit[1]
     data = _get(f"/api/free/{int(cfg['schedule_id'])}.json",
                 {**_auth(cfg), "from": f"{day} 00:00:00", "length": cfg["block_minutes"], "maxresults": 200})
@@ -193,20 +210,24 @@ def free(cfg, day):
 
 
 def grid(cfg, day, rows):
-    """The day as blocks × fields for Plan flight and the agenda: {blocks: [{start, end}], fields: [{name, min_m,
-    max_m, note}], free: [[field, start], ...]}. Fields are the configured ones in their order, then others found."""
-    starts = [s for s in (cfg["block_starts"] or "").split(",") if s]
+    """The day as blocks × fields for Plan flight: {blocks: [{start, end}], fields: [{name, min_m, max_m, use, note,
+    rank}], free: [[field, start], ...]}. Fields are SuperSaaS's (named as there) with the settings' heights, use and
+    note; rank is their place in the settings (the order to pre-tick; None: not in the settings)."""
+    starts = [s for s in (cfg["block_starts"] or "").split(",") if s] or sorted({r["start"][11:] for r in rows})
     length = datetime.timedelta(minutes=cfg["block_minutes"])
-    if not starts:
-        starts = sorted({r["start"][11:] for r in rows})
     blocks = [dict(start=f"{day}T{s}", end=(datetime.datetime.strptime(f"{day}T{s}", "%Y-%m-%dT%H:%M") + length)
                    .strftime("%Y-%m-%dT%H:%M")) for s in starts]
-    fields = fields_of(cfg)
-    known = {f["name"] for f in fields}
-    for r in rows:
-        if r["field"] not in known:
-            known.add(r["field"])
-            fields.append(dict(name=r["field"], min_m=None, max_m=None, note=""))
+    settings = {key(f["name"]): (i, f) for i, f in enumerate(fields_of(cfg))}
+    names = list(dict.fromkeys([r["field"] for r in rows] + [f["name"] for _, f in settings.values()]))
+    by_key = {}
+    for n in names:  # SuperSaaS's name wins over the settings' for the same field
+        by_key.setdefault(key(n), n)
+    fields = []
+    for k, n in by_key.items():
+        rank, f = settings.get(k, (None, {}))
+        fields.append(dict(name=n, min_m=f.get("min_m"), max_m=f.get("max_m"), use=f.get("use", "sometimes"),
+                           note=f.get("note", ""), rank=rank))
+    fields.sort(key=lambda f: (int(key(f["name"])) if key(f["name"]).isdigit() else 10**6, f["name"]))
     return dict(blocks=blocks, fields=fields, free=[[r["field"], r["start"]] for r in rows])
 
 
@@ -215,16 +236,6 @@ def our_bookings(cfg, from_day):
     data = _get("/api/agenda.json", {**_auth(cfg), "account": cfg["account"], "from": from_day})
     return [b for b in data.get("bookings") or []
             if not b.get("deleted") and (cfg["schedule_id"] is None or b.get("schedule_id") == cfg["schedule_id"])]
-
-
-def form(cfg, form_id):
-    """The answers of a filled-in form ({question number: answer}), or {} when it cannot be read."""
-    try:
-        data = _get("/api/forms.json", {**_auth(cfg), "account": cfg["account"], "id": int(form_id)})
-    except SuperSaasError:
-        return {}
-    content = data.get("content") if isinstance(data, dict) else None
-    return {str(k): str(v)[:200] for k, v in content.items()} if isinstance(content, dict) else {}
 
 
 def login_url(cfg, day=None):
@@ -240,6 +251,22 @@ def schedule_url(cfg, day=None):
     """The schedule page (on a day) without logging in."""
     url = f"{BASE}/schedule/{cfg['account']}/{cfg['schedule']}"
     return url + (f"?view=day&day={int(day[8:10])}&month={int(day[5:7])}&year={int(day[:4])}" if day else "")
+
+
+def schedule_id(cfg):
+    """The schedule's number, read from its page (rp_id=...)."""
+    url = schedule_url(cfg)
+    try:
+        with urlopen(Request(url, headers=BROWSER_HEADERS), timeout=TIMEOUT) as response:
+            page = response.read(2_000_000).decode("utf-8", "replace")
+    except HTTPError as exc:
+        raise SuperSaasError(f"The schedule page answered HTTP {exc.code}.") from None
+    except (URLError, TimeoutError, OSError) as exc:
+        raise SuperSaasError(f"SuperSaaS could not be reached ({getattr(exc, 'reason', exc)}).") from None
+    m = re.search(r"\brp_id\s*[=:]\s*(\d+)", page)
+    if not m:
+        raise SuperSaasError("The schedule page does not show its number; check the address.")
+    return int(m[1])
 
 
 def form_time(t):
@@ -284,23 +311,21 @@ class Session:
         return self._open(self.page, {"oldres[id]": int(booking_id), "destroy": ""})
 
 
-def match(found, start, end):
-    """Our bookings that overlap a slot (local times), as stored in operation_supersaas.found."""
-    return [b for b in found if b["start"] < end and b["end"] > start]
-
-
-def brief(b, cfg, forms=None):
-    """One of our bookings as stored: {id, field, start, end, status, price, form}."""
-    forms = forms if forms is not None else {}
-    fid = b.get("form_id")
+def brief(b):
+    """One of our bookings as stored in operation_supersaas.found: {id, field, start, end, status}."""
     return dict(id=b.get("id"), field=b.get("res_name") or b.get("resource_name") or "", start=str(b.get("start"))[:16],
-                end=str(b.get("finish"))[:16], status=b.get("status_message") or "", price=b.get("price"),
-                form=forms.get(fid) if fid in forms else (form(cfg, fid) if fid else {}))
+                end=str(b.get("finish"))[:16], status=b.get("status_message") or "")
 
 
-_wake = threading.Event()
+def covered(block, found):
+    """Whether one of our bookings holds a ticked block (same field, overlapping)."""
+    return any(key(f["field"]) == key(block["field"]) and f["start"] < block["end"] and f["end"] > block["start"]
+               for f in found)
+
+
+WAKE = threading.Event()
 
 
 def wake():
-    """Ask the booking worker to run now (it also runs on a timer)."""
-    _wake.set()
+    """Ask the worker (operations.start_supersaas) to book and cancel now; it also runs every minute."""
+    WAKE.set()

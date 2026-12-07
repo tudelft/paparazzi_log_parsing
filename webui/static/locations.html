@@ -9,6 +9,11 @@
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.css">
 <style>
+  #nameForm [hidden] { display:none !important; }
+  .ss .ss2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
+  .ss details summary { cursor:pointer; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ss .chip { font-size:12px; border:1px solid var(--line); border-radius:9px; padding:0 6px; white-space:nowrap; }
+  .ss .chip button { background:none; color:var(--mute); padding:0 0 0 3px; font-size:12px; }
   #map { height:560px; border-radius:6px; border:1px solid var(--line); }
   /* List left, map right; on narrow screens the map comes first. */
   .places-grid { display:grid; grid-template-columns:minmax(300px, 2fr) 3fr; gap:16px; align-items:start; }
@@ -151,14 +156,32 @@
         <label id="placeBookableField" hidden title="Off by default: only bookable outdoor locations can be chosen in Plan flight (Agenda, Outdoor operations)"><input type="checkbox" id="placeBookable" onchange="syncBookable()"> Bookable for outdoor operations</label>
         <fieldset id="placeBookingField" hidden style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:8px;margin:0">
           <legend style="font-size:12px;color:var(--mute)">External booking</legend>
-          <label class="field" title="By mail: a slot planned here mails your mailbox to book it (and when teams join or leave, the time changes or it is cancelled); an administrator then enters the booking number">Booked<select id="placeBookingMode" onchange="syncBookable()"><option value="none">Only in our agenda</option><option value="mail">By mail</option></select></label>
+          <label class="field" title="By mail: a slot planned here mails your mailbox to book it (and when teams join or leave, the time changes or it is cancelled); an administrator then enters the booking number. SuperSaaS: the logbook books the blocks ticked in Plan flight there itself once the plan is approved, and cancels them again">Booked<select id="placeBookingMode" onchange="syncBookable()"><option value="none">Only in our agenda</option><option value="mail">By mail</option><option value="supersaas">SuperSaaS (books automatically)</option></select></label>
+          <div style="display:grid;grid-template-columns:1fr 9em;gap:8px" id="placeBookingCommon">
+            <label class="field" id="placeBookingProviderField">Booked at<input id="placeBookingProvider" maxlength="80" placeholder="e.g. Unmanned Valley"></label>
+            <label class="field" title="The deadline is this many hours before the slot; a reminder goes 12 h before it" style="grid-column:2">Hours ahead<input id="placeBookingLead" type="number" min="0" max="720" placeholder="none"></label></div>
           <div id="placeBookingMail" style="display:grid;gap:8px">
-            <div style="display:grid;grid-template-columns:1fr 9em;gap:8px">
-              <label class="field">Booked at<input id="placeBookingProvider" maxlength="80" placeholder="e.g. Unmanned Valley"></label>
-              <label class="field" title="The deadline is this many hours before the slot; a reminder goes 12 h before it">Hours ahead<input id="placeBookingLead" type="number" min="0" max="720" placeholder="none"></label></div>
             <label class="field" title="Several addresses separated by commas">Mail to<input id="placeBookingTo" maxlength="300" placeholder="e.g. ops@example.org"></label>
             <label class="field">Mail<textarea id="placeBookingText" rows="4" maxlength="5000" placeholder="e.g. Please book {place} on {date} from {start} to {end} for {teams}."></textarea></label>
             <span class="mute" style="font-size:12px" title="Every mail also ends with a Request details block (type, location, date, times, deadline, teams, booking number, reference S&lt;id&gt;) for mail flows">Tags: {place} {provider} {date} {start} {end} {book_by} {teams} {booker} {reference} {request} · Markup: **bold**, "- " bullets</span>
+          </div>
+          <div id="placeSS" class="ss" style="display:grid;gap:6px">
+            <label class="field" id="ssPageField" title="The address of their schedule page, e.g. https://www.supersaas.com/schedule/Account/Schedule">Schedule page<input id="ssPage" maxlength="300" placeholder="https://www.supersaas.com/schedule/…"></label>
+            <div class="ss2"><label class="field" title="The shared SuperSaaS login the checksum belongs to">Login<input id="ssLogin" maxlength="200" autocomplete="off"></label>
+              <label class="field" title="The checksum (MD5) from the location. Kept on the server and never shown again.">Checksum<input id="ssChecksum" type="password" maxlength="32" autocomplete="new-password"></label></div>
+            <div class="ss2"><label class="field" title="Put on every booking the logbook makes">Name on booking<input id="ssName" maxlength="50"></label>
+              <label class="field" title="Put on every booking the logbook makes">Mobile<input id="ssMobile" maxlength="31"></label></div>
+            <div style="display:flex;align-items:center;gap:6px;font-size:13px"><span id="ssTestOut" class="mute">Test the settings before saving.</span>
+              <button type="button" class="sec" style="padding:0 8px;font-size:12px;margin-left:auto" onclick="testSS()">Test</button></div>
+            <details><summary title="One per line, in the order Plan flight tries them: name: lowest-highest m, ★ (usual) or rarely (hidden unless asked for), a note. E.g. Testveld 8: 80-100 m ★ Taxitrack">Fields <span class="mute" id="ssFieldsBrief"></span></summary>
+              <textarea id="ssFields" oninput="ssBriefs()" rows="6" maxlength="3000" style="font-size:12px;width:100%" placeholder="Testveld 8: 80-100 m ★ Taxitrack"></textarea>
+              <label style="font-size:12px" title="How long one block of their schedule lasts">Blocks of <input id="ssMinutes" type="number" min="15" max="720" style="width:5em;padding:1px 4px"> min</label></details>
+            <details><summary title="Their booking form, answered the same way on every booking. One question per line: number (as in their form) | your words | the answer they get = how we show it. E.g. 1 | Pilot known | Ja = Yes">Their form <span class="mute" id="ssFormBrief"></span></summary>
+              <textarea id="ssForm" oninput="ssBriefs()" rows="6" maxlength="5000" style="font-size:12px;width:100%" placeholder="7 | Drone type | VTOL"></textarea></details>
+            <details><summary title="An image of the fields, shown with Map in Plan flight">Map <span class="mute" id="ssMapBrief"></span></summary>
+              <input type="file" id="ssMap" accept="image/png,image/jpeg,image/webp" style="font-size:12px" onchange="pickSSMap(this)"> <a href="#" id="ssMapRemove" style="font-size:12px" onclick="ssMap = null; $('ssMapBrief').textContent = '· removed when saved'; return false">Remove</a></details>
+            <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px"><span class="mute" title="Mailed when the logbook cannot book a planned flight there, and see Book there (SuperSaaS logged in). Administrators always.">Bookers</span>
+              <span id="ssBookers" class="op-chips"></span><select id="ssAddBooker" style="font-size:12px;padding:1px 4px" onchange="addBooker(this)"></select></div>
           </div></fieldset>
         <label class="field" id="placeHeightField" hidden title="The highest a flight here may go. Plan flight starts from it; the ground risk buffer (1:1) is as wide as the planned height. The default flight area is drawn with ⋯ → Edit boundary and flight area.">Maximum height for outdoor operations (m)<input type="number" id="placeMaxHeight" min="1" max="1000" placeholder="not set" style="width:10em"></label>
       </div>
@@ -255,7 +278,18 @@ function askName(mode, label, value, indoor = false, operatorId = null, category
   $('placeBookingLead').value = place.booking_lead_hours ?? '';
   $('placeBookingTo').value = place.booking_mail_to || '';
   $('placeBookingText').value = place.booking_mail_text || '';
+  const ss = place.supersaas || {};
+  $('ssPage').value = ss.page || ''; $('ssLogin').value = ss.login || ''; $('ssChecksum').value = '';
+  $('ssChecksum').placeholder = ss.checksum_set ? 'saved · type to replace' : '32 characters from the location';
+  $('ssName').value = ss.name || ''; $('ssMobile').value = ss.mobile || '';
+  $('ssFields').value = ss.fields || ''; $('ssForm').value = ss.form || ''; $('ssMinutes').value = ss.block_minutes || 120;
+  $('ssMap').value = ''; ssMap = undefined; $('ssMapBrief').textContent = ss.has_map ? '· uploaded' : '· none';
+  $('ssMapRemove').hidden = !ss.has_map;
+  ssBookers = [...(ss.bookers || [])];
+  $('ssTestOut').textContent = ss.schedule_id ? `Schedule ${ss.schedule_id}.` : 'Test the settings before saving.';
+  $('ssTestOut').className = 'mute';
   syncBookable();
+  if ($('placeBookingMode').value === 'supersaas' || placeData.operations) paintBookers();
   $('placeCountrySet').innerHTML = '<option value="">—</option>' + (placeData.countries || []).map(([code, name]) =>
     `<option value="${code}"${code === country ? ' selected' : ''}>${esc(code)} · ${esc(name)}</option>`).join('');
   $('placeOperator').innerHTML = '<option value="">No preference: the project\'s, else our own</option>' + operators.map(o =>
@@ -275,13 +309,75 @@ function nameValues() {
     max_height_m: $('placeMaxHeight').value ? +$('placeMaxHeight').value : null,
     booking_mode: $('placeBookingMode').value, booking_provider: $('placeBookingProvider').value.trim(),
     booking_lead_hours: $('placeBookingLead').value === '' ? null : +$('placeBookingLead').value,
-    booking_mail_to: $('placeBookingTo').value.trim(), booking_mail_text: $('placeBookingText').value};
+    booking_mail_to: $('placeBookingTo').value.trim(), booking_mail_text: $('placeBookingText').value,
+    ...($('placeBookingMode').value === 'supersaas' ? ssValues() : {})};
 }
+// SuperSaaS: the settings as PUT /api/admin/places takes them (the checksum and map only when given).
+let ssMap, ssBookers = [], ssPeople = null;
+function ssValues() {
+  const page = $('ssPage').value.trim(), account = (page.match(/\/schedule\/([^/]+)\//) || [])[1];
+  return {booking_provider: $('placeBookingProvider').value.trim() || (account ? decodeURIComponent(account).replace(/_/g, ' ') : ''),
+    supersaas_page: page, supersaas_login: $('ssLogin').value.trim(), supersaas_name: $('ssName').value.trim(),
+    supersaas_mobile: $('ssMobile').value.trim(), supersaas_fields: $('ssFields').value, supersaas_form: $('ssForm').value,
+    supersaas_block_minutes: +$('ssMinutes').value || 120, bookers: [...ssBookers].sort((a, b) => a - b),
+    ...($('ssChecksum').value.trim() ? {supersaas_checksum: $('ssChecksum').value.trim()} : {}),
+    ...(ssMap !== undefined ? {supersaas_map: ssMap} : {})};
+}
+const SS_KEYS = ['supersaas_page', 'supersaas_login', 'supersaas_name', 'supersaas_mobile', 'supersaas_fields', 'supersaas_form', 'supersaas_block_minutes', 'supersaas_checksum', 'supersaas_map'];
+async function testSS() {
+  const out = $('ssTestOut');
+  out.className = 'mute'; out.textContent = 'Testing…';
+  const r = await fetch(`/api/admin/places/${naming.id}/supersaas/test`, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(ssValues())});
+  const d = await r.json().catch(() => ({error: 'No answer.'}));
+  if (!r.ok || d.error) { out.style.color = 'var(--err)'; out.textContent = '✗ ' + (d.error || 'Could not test.'); return; }
+  const have = new Set($('ssFields').value.split('\n').map(l => fieldKey(l.split(':')[0])).filter(Boolean));
+  const missing = d.fields.filter(f => !have.has(fieldKey(f)));
+  if (missing.length) $('ssFields').value = ($('ssFields').value.trim() ? $('ssFields').value.trim() + '\n' : '') + missing.map(f => f + ':').join('\n');
+  out.style.color = '';
+  out.innerHTML = `<span style="color:var(--ok)" title="Schedule ${d.schedule_id}">✓ Connected</span> · ${d.fields.length} free fields · ${d.blocks.length} blocks${d.blocks.length ? ' from ' + d.blocks[0] : ''} · ${d.bookings} booking${d.bookings === 1 ? '' : 's'}`
+    + (missing.length ? ` · <span title="${esc(missing.join(', '))}">${missing.length} field${missing.length > 1 ? 's' : ''} added below</span>` : '');
+  ssBriefs();
+}
+const fieldKey = n => { const m = (n || '').match(/(\d+)\s*$/); return m ? String(+m[1]) : (n || '').trim().toLowerCase(); };
+function ssBriefs() {
+  const lines = $('ssFields').value.split('\n').filter(l => l.trim());
+  const usual = lines.filter(l => /★|\busual\b/i.test(l)).map(l => fieldKey(l.split(':')[0]));
+  $('ssFieldsBrief').textContent = lines.length ? `· ${lines.length}${usual.length ? ' · ★ ' + usual.join(', ') : ''}` : '· none yet: Test fills them in';
+  const answers = $('ssForm').value.split('\n').filter(l => l.trim()).map(l => { const v = (l.split('|')[2] || '').split('='); return (v[1] || v[0]).trim(); });
+  const common = answers.length ? answers.reduce((a, x, _, all) => all.filter(y => y === x).length > all.filter(y => y === a).length ? x : a, answers[0]) : '';
+  const many = answers.filter(x => x === common).length > 2;
+  $('ssFormBrief').textContent = answers.length ? '· ' + answers.filter(x => !many || x !== common).join(' · ') + (many ? ' · rest ' + common : '') : '· none';
+}
+function pickSSMap(input) {
+  const file = input.files[0];
+  if (!file) return;
+  if (file.size > 2e6) { $('nameError').textContent = 'The map is at most 2 MB.'; input.value = ''; return; }
+  const reader = new FileReader();
+  reader.onload = () => { ssMap = reader.result; $('ssMapBrief').textContent = '· ' + file.name; };
+  reader.readAsDataURL(file);
+}
+async function paintBookers() {
+  if (!ssPeople) {
+    ssPeople = [];
+    try { const r = await fetch('/api/operations/options'); if (r.ok) ssPeople = (await r.json()).people || []; } catch (e) { /* no list */ }
+  }
+  const name = id => (ssPeople.find(p => p.id === id) || {name: '#' + id}).name;
+  $('ssBookers').innerHTML = ssBookers.map(id => `<span class="chip">${esc(name(id))}<button type="button" aria-label="Remove ${esc(name(id))}" onclick="ssBookers = ssBookers.filter(x => x !== ${id}); paintBookers()">×</button></span>`).join(' ');
+  $('ssAddBooker').innerHTML = '<option value="">+ Add…</option>' + ssPeople.filter(p => !ssBookers.includes(p.id)).map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
+}
+function addBooker(sel) { if (sel.value) ssBookers.push(+sel.value); paintBookers(); }
 // Bookable for outdoor operations: only when the server has them on (LOGDB_OPERATIONS), and never indoors.
 function syncBookable() {
   $('placeBookableField').hidden = !(placeData && placeData.operations) || $('placeIndoor').checked;
   $('placeHeightField').hidden = $('placeBookingField').hidden = $('placeBookableField').hidden || !$('placeBookable').checked;
   $('placeBookingMail').hidden = $('placeBookingMode').value !== 'mail';
+  $('placeSS').hidden = $('placeBookingMode').value !== 'supersaas';
+  $('placeBookingProviderField').hidden = $('placeBookingMode').value === 'supersaas';
+  $('placeBookingCommon').hidden = $('placeBookingMode').value === 'none';
+  const ssOn = $('placeBookingMode').value === 'supersaas';  // the schedule page takes the place of Booked at
+  if (ssOn !== ($('ssPageField').parentElement.id === 'placeBookingCommon'))
+    ssOn ? $('placeBookingCommon').prepend($('ssPageField')) : $('placeSS').prepend($('ssPageField'));
+  if (!$('placeSS').hidden) { ssBriefs(); paintBookers(); }
 }
 function closeName() {
   if (pendingLayer) { pendingLayer.remove(); pendingLayer = null; }
@@ -296,8 +392,9 @@ async function saveName() {
   for (const k of ['name', 'indoor', 'operator_id', 'country']) if (naming.kind === 'new' || v[k] !== nameWas[k]) body[k] = v[k];
   if (placeData.operations && (naming.kind === 'new' ? v.bookable : v.bookable !== nameWas.bookable)) body.bookable = v.bookable;
   if (naming.kind !== 'new' && placeData.operations && v.max_height_m !== nameWas.max_height_m) body.max_height_m = v.max_height_m;
-  if (naming.kind !== 'new' && placeData.operations && ['booking_mode', 'booking_provider', 'booking_lead_hours', 'booking_mail_to', 'booking_mail_text'].some(k => v[k] !== nameWas[k]))
-    for (const k of ['booking_mode', 'booking_provider', 'booking_lead_hours', 'booking_mail_to', 'booking_mail_text']) body[k] = v[k];
+  const bookingKeys = ['booking_mode', 'booking_provider', 'booking_lead_hours', 'booking_mail_to', 'booking_mail_text', ...(v.booking_mode === 'supersaas' ? [...SS_KEYS, 'bookers'] : [])];
+  if (naming.kind !== 'new' && placeData.operations && bookingKeys.some(k => JSON.stringify(v[k]) !== JSON.stringify(nameWas[k])))
+    for (const k of bookingKeys) if (k in v) body[k] = v[k];
   if (naming.kind === 'new' || v.category !== nameWas.category) Object.assign(body, categoryChoice(v.category));
   if (naming.kind !== 'new' && !Object.keys(body).length) { closeName(); return; }
   if (naming.kind === 'new') body.shape = naming.shape;
@@ -564,7 +661,9 @@ function renderPanel() {
     ${row('placeCategory', 'Category', esc(categoryText(p)) || '<span class="mute">No preference: the project\'s, else OPEN</span>')}
     ${placeData.operations && !p.indoor ? row('placeBookable', 'Outdoor operations', p.bookable ? 'Bookable' : 'Not bookable') : ''}
     ${placeData.operations && p.bookable ? row('placeMaxHeight', 'Maximum height', p.max_height_m ? p.max_height_m + ' m' : '') : ''}
-    ${placeData.operations && p.bookable ? row('placeBookingMode', 'External booking', p.booking_mode === 'mail'
+    ${placeData.operations && p.bookable ? row('placeBookingMode', 'External booking', p.booking_mode === 'supersaas'
+      ? esc(`SuperSaaS, books automatically${p.booking_provider ? ' · at ' + p.booking_provider : ''}${p.booking_lead_hours != null ? ` · ${p.booking_lead_hours} h ahead` : ''}`)
+      : p.booking_mode === 'mail'
       ? esc(`By mail${p.booking_provider ? ' · at ' + p.booking_provider : ''}${p.booking_lead_hours != null ? ` · ${p.booking_lead_hours} h ahead` : ''}${p.booking_mail_to ? ' · to ' + p.booking_mail_to : ''}`)
       : 'Only in our agenda') : ''}
     ${placeData.operations && p.bookable ? plainRow('Flight area', !p.flight_area ? (admin ? '<span class="mute">None: ⋯ → Edit boundary and flight area</span>' : '')
