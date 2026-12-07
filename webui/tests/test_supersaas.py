@@ -138,6 +138,17 @@ class SuperSaasTests(AppTests):
             "supersaas_blocks": [{"field": "Field 8", "start": f"{DAY}T10:30", "end": f"{DAY}T12:30"}]})
         self.assertEqual(r.status_code, 400)
 
+    def test_unplanned_flight_shows_its_booking(self):
+        self.fake.bookings.append({"id": 777, "res_name": "Field 9", "start": f"{DAY}T08:30", "finish": f"{DAY}T10:30",
+                                   "schedule_id": 4242, "status_message": "Paid"})
+        place = {"id": 1, "booking": {"provider": "Example site"}}
+        ts = datetime.datetime.strptime(f"{DAY}T09:15", "%Y-%m-%dT%H:%M").replace(tzinfo=operations.zone()).timestamp()
+        entry = {"takeoff_utc": datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+        b = operations.supersaas_booking(self.con, place, entry)
+        self.assertEqual((b["field"], b["start"][11:], b["end"][11:], b["ids"]), ("Field 9", "08:30", "10:30", [777]))
+        entry["takeoff_utc"] = entry["takeoff_utc"][:11] + "22:30:00Z"  # in the evening: nothing booked
+        self.assertIsNone(operations.supersaas_booking(self.con, place, entry))
+
 
 class ParseTests(unittest.TestCase):
     def test_fields_and_form(self):

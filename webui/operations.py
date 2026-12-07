@@ -995,8 +995,8 @@ def chosen(con, rows):
 
 def flight_operation(con, entry):
     """The outdoor operation a logbook entry belongs to, for the flight page: {booking_id, thing_id, place, start, end,
-    team_id, pic, height_m, buffer_m, buffer_inside, automatic, map}; {missing: place, map} for a flight at a bookable
-    location without one; None otherwise. map: {boundary, area, buffer_m, inside} to draw under the path: the team's
+    team_id, pic, height_m, buffer_m, buffer_inside, automatic, map}; {missing: place, supersaas, map} for a flight at a
+    bookable location without one (supersaas: its booking there, see supersaas_booking); None otherwise. map: {boundary, area, buffer_m, inside} to draw under the path: the team's
     flight area and buffer, or (missing) the location's default area with its maximum height; area None when unset."""
     if not enabled() or entry.get("source_type") != "telemetry":
         return None
@@ -1039,8 +1039,28 @@ def flight_operation(con, entry):
         return None
     place = place_geometry(con, bookable[0][0])
     a = area_plan(place)
-    return {"missing": place["name"],
+    return {"missing": place["name"], "supersaas": supersaas_booking(con, place, entry),
             "map": dict(boundary=place["shape"], area=a["area"], buffer_m=a["buffer_m"], inside=a["inside"])}
+
+
+def supersaas_booking(con, place, entry):
+    """A flight without a planned slot at a location booked through SuperSaaS: our booking there during its takeoff
+    (bookings made there by hand, or before the logbook booked): {provider, field, start, end, id} or None (also when
+    SuperSaaS cannot be read)."""
+    cfg = supersaas.config(con, place["id"])
+    ts = links._ts(entry.get("takeoff_utc"))
+    if not cfg or ts is None:
+        return None
+    t = datetime.datetime.fromtimestamp(ts, zone()).strftime(bookings.TIME_FORMAT)
+    try:
+        found = [b for b in supersaas.bookings_on(cfg, t[:10]) if b["start"] <= t < b["end"]]
+    except supersaas.SuperSaasError:
+        return None
+    if not found:
+        return None
+    return dict(provider=place["booking"]["provider"] if place["booking"] else "", field=", ".join(dict.fromkeys(
+        b["field"] for b in found)), start=min(b["start"] for b in found), end=max(b["end"] for b in found),
+        ids=[b["id"] for b in found])
 
 
 def register(app, connection, require_session, logbook=None):
