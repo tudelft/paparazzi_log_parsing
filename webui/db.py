@@ -413,11 +413,24 @@ CREATE TABLE IF NOT EXISTS places (
     bookable INTEGER NOT NULL DEFAULT 0 CHECK(bookable IN (0,1)),  -- can be planned in Outdoor operations
     max_height_m INTEGER,               -- Outdoor operations: the highest a flight here may go (m)
     flight_area TEXT,                   -- Outdoor operations: default flight area, JSON [[lat,lon],...]
-    booking_mode TEXT NOT NULL DEFAULT 'none' CHECK(booking_mode IN ('none','mail')),  -- external booking of a slot
+    booking_mode TEXT NOT NULL DEFAULT 'none' CHECK(booking_mode IN ('none','mail','supersaas')),  -- external booking of a slot
     booking_provider TEXT NOT NULL DEFAULT '',  -- who it is booked at, e.g. Unmanned Valley
     booking_lead_hours INTEGER,         -- book at least this many hours before the slot
     booking_mail_to TEXT NOT NULL DEFAULT '',   -- by mail: the mailbox that books it
     booking_mail_text TEXT NOT NULL DEFAULT '', -- by mail: the request's text, with tags
+    -- SuperSaaS (supersaas.py; kept when another mode is chosen): the schedule, the shared login and what it books with
+    supersaas_account TEXT NOT NULL DEFAULT '',   -- account name in the schedule page's address, e.g. Unmanned_Valley
+    supersaas_schedule TEXT NOT NULL DEFAULT '',  -- schedule name in that address, e.g. Testvelden
+    supersaas_schedule_id INTEGER,
+    supersaas_login TEXT NOT NULL DEFAULT '',     -- the shared login the checksum belongs to
+    supersaas_checksum TEXT NOT NULL DEFAULT '',  -- secret: never sent to a browser
+    supersaas_block_minutes INTEGER NOT NULL DEFAULT 120,
+    supersaas_fields TEXT NOT NULL DEFAULT '[]',  -- JSON [{name, min_m, max_m, use, note}]: what SuperSaaS does not know
+    supersaas_name TEXT NOT NULL DEFAULT '',      -- name and mobile on the bookings the server makes
+    supersaas_mobile TEXT NOT NULL DEFAULT '',
+    supersaas_form TEXT NOT NULL DEFAULT '[]',    -- JSON [{number, label, value, shown}]: their booking form's fixed answers
+    supersaas_map BLOB,                           -- an image of the fields, uploaded by an administrator
+    supersaas_map_type TEXT,
     shape TEXT NOT NULL                 -- JSON: {"type":"polygon","points":[[lat,lon],...]} or {"type":"circle","center":[lat,lon],"radius_m":r}
 );
 CREATE TABLE IF NOT EXISTS ingest (
@@ -516,45 +529,25 @@ CREATE TABLE IF NOT EXISTS operation_slots (
     booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
     place_id INTEGER NOT NULL REFERENCES places(id),
     -- external booking (places.booking_mode): how it was asked, its state and the external booking number
-    external TEXT CHECK(external IN ('mail')),
+    external TEXT CHECK(external IN ('mail','supersaas')),
     external_status TEXT CHECK(external_status IN ('requested','booked')),
     external_ref TEXT,
     requested_at TEXT,
     book_by TEXT,                      -- local time it must be booked by (slot start minus the lead hours)
     booked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     booked_at TEXT,
-    reminded_at TEXT
-);
--- a location booked through SuperSaaS (supersaas.py) with the checksum of one shared login
-CREATE TABLE IF NOT EXISTS place_supersaas (
-    place_id INTEGER PRIMARY KEY REFERENCES places(id) ON DELETE CASCADE,
-    active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1)),  -- 1: the location is booked there (else by its booking_mode)
-    account TEXT NOT NULL DEFAULT '',   -- SuperSaaS account name, e.g. Unmanned_Valley
-    schedule TEXT NOT NULL DEFAULT '',  -- schedule name as in its page address, e.g. Testvelden
-    schedule_id INTEGER,
-    login TEXT NOT NULL DEFAULT '',     -- the shared SuperSaaS login the checksum belongs to
-    checksum TEXT NOT NULL DEFAULT '',  -- secret: never sent to a browser
-    block_minutes INTEGER NOT NULL DEFAULT 120,
-    block_starts TEXT NOT NULL DEFAULT '',  -- e.g. 08:30,10:30,12:30,14:30
-    fields TEXT NOT NULL DEFAULT '[]',  -- JSON [{name, min_m, max_m, use, note}]: what SuperSaaS does not know
-    booking_name TEXT NOT NULL DEFAULT '',  -- the Name on a booking the server makes (empty: the location's own default)
-    mobile TEXT NOT NULL DEFAULT '',
-    questions TEXT NOT NULL DEFAULT '[]',  -- JSON [{number, label, value, shown}]: the booking form's fixed answers
-    map BLOB,                           -- the location's map of its fields (an image uploaded by an administrator)
-    map_type TEXT
+    reminded_at TEXT,
+    -- SuperSaaS: the blocks ticked in Plan flight, our bookings found there and the server's last try
+    supersaas_blocks TEXT NOT NULL DEFAULT '[]',  -- JSON [{field, start, end}]
+    supersaas_found TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, field, start, end, status}]
+    supersaas_checked_at TEXT,                    -- UTC time of the last look there
+    supersaas_attempted TEXT,                     -- the blocks last tried (JSON): one try per change
+    supersaas_error TEXT                          -- why the last try did not book everything
 );
 CREATE TABLE IF NOT EXISTS place_bookers (  -- who may book a SuperSaaS location (gets the shared login); admins always
     place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     PRIMARY KEY (place_id, user_id)
-);
-CREATE TABLE IF NOT EXISTS operation_supersaas (  -- a slot at a SuperSaaS location: what to book and what was found
-    booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
-    blocks TEXT NOT NULL DEFAULT '[]',  -- JSON [{field, start, end}] ticked in Plan flight
-    found TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, field, start, end, status}] our bookings there
-    checked_at TEXT,                    -- UTC time of the last look in SuperSaaS
-    attempted TEXT,                     -- the blocks the server last tried to book (JSON), so it tries once per change
-    error TEXT                          -- why the last try did not book everything (NULL: fine)
 );
 CREATE TABLE IF NOT EXISTS supersaas_cancels (  -- bookings there the server still has to cancel (slot moved or gone)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1035,6 +1028,31 @@ def run_once(con, name, sql, params=()):
     return changed
 
 
+def widen_check(con, table, old, new):
+    """Let a CHECK constraint allow more values (old -> new, its exact text in the table's definition), without
+    rebuilding the table: SQLite's documented way for schema changes that cannot make stored rows invalid
+    (https://sqlite.org/lang_altertable.html#otheralter). Nothing happens when the definition no longer has old.
+    Commits."""
+    row = con.execute("SELECT sql FROM sqlite_master WHERE type='table' AND name=?", (table,)).fetchone()
+    if row is None or old not in row[0]:
+        return
+    con.commit()
+    version = con.execute("PRAGMA schema_version").fetchone()[0]
+    con.execute("BEGIN IMMEDIATE")
+    try:
+        con.execute("PRAGMA writable_schema=ON")
+        con.execute("UPDATE sqlite_master SET sql=? WHERE type='table' AND name=?", (row[0].replace(old, new), table))
+        con.execute(f"PRAGMA schema_version={version + 1}")
+        con.commit()
+    except Exception:
+        con.rollback()
+        raise
+    finally:
+        con.execute("PRAGMA writable_schema=OFF")
+    if con.execute("PRAGMA quick_check").fetchone()[0] != "ok":
+        raise RuntimeError(f"The database is not consistent after widening a check of {table}.")
+
+
 def init(path):
     con = connect(path)
     new_profile_lists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile_roles'").fetchone() is None
@@ -1352,19 +1370,31 @@ def init(path):
         if column not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
             con.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
     pcols = {r[1] for r in con.execute("PRAGMA table_info(places)")}
-    for column, ddl in (("booking_mode", "TEXT NOT NULL DEFAULT 'none' CHECK(booking_mode IN ('none','mail'))"),
+    for column, ddl in (("booking_mode", "TEXT NOT NULL DEFAULT 'none' CHECK(booking_mode IN ('none','mail','supersaas'))"),
                         ("booking_provider", "TEXT NOT NULL DEFAULT ''"), ("booking_lead_hours", "INTEGER"),
-                        ("booking_mail_to", "TEXT NOT NULL DEFAULT ''"), ("booking_mail_text", "TEXT NOT NULL DEFAULT ''")):
+                        ("booking_mail_to", "TEXT NOT NULL DEFAULT ''"), ("booking_mail_text", "TEXT NOT NULL DEFAULT ''"),
+                        ("supersaas_account", "TEXT NOT NULL DEFAULT ''"), ("supersaas_schedule", "TEXT NOT NULL DEFAULT ''"),
+                        ("supersaas_schedule_id", "INTEGER"), ("supersaas_login", "TEXT NOT NULL DEFAULT ''"),
+                        ("supersaas_checksum", "TEXT NOT NULL DEFAULT ''"),
+                        ("supersaas_block_minutes", "INTEGER NOT NULL DEFAULT 120"),
+                        ("supersaas_fields", "TEXT NOT NULL DEFAULT '[]'"), ("supersaas_name", "TEXT NOT NULL DEFAULT ''"),
+                        ("supersaas_mobile", "TEXT NOT NULL DEFAULT ''"), ("supersaas_form", "TEXT NOT NULL DEFAULT '[]'"),
+                        ("supersaas_map", "BLOB"), ("supersaas_map_type", "TEXT")):
         if column not in pcols:
             con.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
     scols = {r[1] for r in con.execute("PRAGMA table_info(operation_slots)")}
-    for column, ddl in (("external", "TEXT CHECK(external IN ('mail'))"),
+    for column, ddl in (("external", "TEXT CHECK(external IN ('mail','supersaas'))"),
                         ("external_status", "TEXT CHECK(external_status IN ('requested','booked'))"),
                         ("external_ref", "TEXT"), ("requested_at", "TEXT"), ("book_by", "TEXT"),
                         ("booked_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL"), ("booked_at", "TEXT"),
-                        ("reminded_at", "TEXT")):
+                        ("reminded_at", "TEXT"), ("supersaas_blocks", "TEXT NOT NULL DEFAULT '[]'"),
+                        ("supersaas_found", "TEXT NOT NULL DEFAULT '[]'"), ("supersaas_checked_at", "TEXT"),
+                        ("supersaas_attempted", "TEXT"), ("supersaas_error", "TEXT")):
         if scols and column not in scols:
             con.execute(f"ALTER TABLE operation_slots ADD COLUMN {column} {ddl}")
+    # SuperSaaS became a booking mode: older databases only allow mail (widening a CHECK, see widen_check)
+    widen_check(con, "places", "CHECK(booking_mode IN ('none','mail'))", "CHECK(booking_mode IN ('none','mail','supersaas'))")
+    widen_check(con, "operation_slots", "CHECK(external IN ('mail'))", "CHECK(external IN ('mail','supersaas'))")
     ocols = {r[1] for r in con.execute("PRAGMA table_info(operation_teams)")}
     for column, ddl in (("height_m", "INTEGER"), ("flight_area", "TEXT"), ("buffer_m", "REAL"), ("buffer_method", "TEXT"),
                         ("buffer_inside", "INTEGER CHECK(buffer_inside IN (0,1))"),

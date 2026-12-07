@@ -1852,7 +1852,7 @@ the linked team's, else the bookable location's default area with its maximum he
 with a thicker line and fill when it crosses the boundary.
 
 **External booking** (step 2 of issue 134). A bookable location may be booked elsewhere: Edit location → *External
-booking* (`places.booking_mode` `none` or `mail`, or SuperSaaS below; `booking_provider`, e.g. Unmanned Valley;
+booking* (`places.booking_mode` `none`, `mail` or `supersaas` below; `booking_provider`, e.g. Unmanned Valley;
 `booking_lead_hours`, how many hours before the slot it must be booked; `booking_mail_to`, the mailbox that books it;
 `booking_mail_text` with the tags `{place}` `{provider}` `{date}` `{start}` `{end}` `{book_by}` `{teams}` `{booker}`
 `{reference}` `{request}` and the access mail's markup). Plan flight then says where the request goes and the deadline
@@ -1868,8 +1868,9 @@ number in the slot (`POST /api/operations/<id>/external` with `ref`; empty: requ
 administrators (`admin` notices) once when a slot is still *Requested* 12 h before its deadline (before its start without
 one).
 
-**SuperSaaS** (`supersaas.py`). *Booked*: SuperSaaS stores the location in `place_supersaas` (`active`; `places.booking_mode`
-stays `none`, the API shows `supersaas`): the schedule page (account and schedule; its number `schedule_id` is read from
+**SuperSaaS** (`supersaas.py`). *Booked*: SuperSaaS (`places.booking_mode` `supersaas`) keeps in the `places.supersaas_*`
+columns (kept when another mode is chosen; on older databases `db.widen_check` lets the `booking_mode` and
+`operation_slots.external` checks allow `supersaas` in place, at start): the schedule page (account and schedule; its number `schedule_id` is read from
 the page, `rp_id`), the shared login and its checksum (MD5 of account, the location's API key and login, from the
 location; never sent back, only to SuperSaaS), the name and mobile put on bookings, the block length, the fields (one
 per line in the order Plan flight tries them: `Testveld 8: 80-100 m ★ Taxitrack`; ★ usual, `rarely` hidden unless asked
@@ -1882,10 +1883,10 @@ logs in with the checksum (`/api/login`) and sends the schedule page's own reser
 browser-like headers: the pages turn other clients away), as agreed with SuperSaaS and the location.
 
 Plan flight shows the day's blocks × fields (`GET /api/operations/places/<id>/free?date=`, cached 5 minutes) and sends
-the ticked ones (`supersaas_blocks`, within the plan's time, `operation_supersaas.blocks`). Once the slot has an approved
-team it is *Requested* and the worker thread (`operations.start_supersaas`, woken by `supersaas.wake` and every minute)
-books the missing blocks once per change (`attempted`), checks the agenda and keeps what it found (`found`) or why not
-(`error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
+the ticked ones (`supersaas_blocks`, within the plan's time, `operation_slots.supersaas_blocks`). Once the slot has an approved
+team it is *Requested* (`external` `supersaas`) and the worker thread (`operations.start_supersaas`, woken by `supersaas.wake` and every minute)
+books the missing blocks once per change (`supersaas_attempted`), checks the agenda and keeps what it found
+(`supersaas_found`) or why not (`supersaas_error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
 My account; administrators' notices when no booker gets it). **Try again** (`POST /api/operations/<id>/supersaas/retry`)
 clears that. A new time moves the blocks with the slot and cancels the bookings outside it; cancelling the slot (or
 rejecting its last team) cancels them (`supersaas_cancels`, three tries, then administrators are mailed). Bookings made

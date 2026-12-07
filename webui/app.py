@@ -3177,15 +3177,14 @@ def list_places():
                 point["count"] += 1
                 if f.get(end + "_place_id") is None:
                     point["unnamed_count"] += 1
-    supersaas_on = {x[0] for x in con.execute("SELECT place_id FROM place_supersaas WHERE active=1")}
     places = [dict(id=r["id"], name=r["name"], indoor=bool(r["indoor"]), bookable=bool(r["bookable"]),
                    max_height_m=r["max_height_m"], flight_area=json.loads(r["flight_area"]) if r["flight_area"] else None,
                    flight_area_inside=ground_risk.assess(json.loads(r["flight_area"]) if r["flight_area"] else None,
                                                          r["max_height_m"], json.loads(r["shape"]))["inside"],
-                   booking_mode="supersaas" if r["id"] in supersaas_on else r["booking_mode"],
-                   booking_provider=r["booking_provider"], booking_lead_hours=r["booking_lead_hours"],
+                   booking_mode=r["booking_mode"], booking_provider=r["booking_provider"],
+                   booking_lead_hours=r["booking_lead_hours"],
                    **({"booking_mail_to": r["booking_mail_to"], "booking_mail_text": r["booking_mail_text"],
-                       "supersaas": operations.supersaas_settings(con, r["id"])} if admin else {}),
+                       "supersaas": operations.supersaas_settings(con, r)} if admin else {}),
                    shape=json.loads(r["shape"]),
                    country=r["country"], operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
                    **stats.get(r["id"], {"flights": 0, "seconds": 0.0, "last": None}))

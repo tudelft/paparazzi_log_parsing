@@ -135,17 +135,22 @@ def answers_brief(cfg):
     return " · ".join(shown)
 
 
-def parse_starts(text):
-    """Block start times "08:30, 10:30" as sorted HH:MM; empty: any start SuperSaaS offers."""
-    starts = sorted({s.strip() for s in (text or "").replace(";", ",").split(",") if s.strip()})
-    if len(starts) > 24 or any(not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", s) for s in starts):
-        raise ValueError("Block starts: times such as 08:30, 10:30 (at most 24).")
-    return ",".join(starts)
+# the settings' names in supersaas.py -> the places columns that hold them
+COLUMNS = dict(account="supersaas_account", schedule="supersaas_schedule", schedule_id="supersaas_schedule_id",
+               login="supersaas_login", checksum="supersaas_checksum", block_minutes="supersaas_block_minutes",
+               fields="supersaas_fields", booking_name="supersaas_name", mobile="supersaas_mobile",
+               questions="supersaas_form", map="supersaas_map", map_type="supersaas_map_type")
+
+
+def settings_of(place):
+    """A places row's SuperSaaS settings as a dict (cfg): account, schedule, schedule_id, login, checksum, ..."""
+    return dict(place_id=place["id"], **{k: place[c] for k, c in COLUMNS.items()})
 
 
 def config(con, place_id):
-    """The active SuperSaaS settings of a location (sqlite Row), or None."""
-    return con.execute("SELECT * FROM place_supersaas WHERE place_id=? AND active=1", (place_id,)).fetchone()
+    """The SuperSaaS settings (cfg) of a location booked there, or None."""
+    r = con.execute("SELECT * FROM places WHERE id=? AND booking_mode='supersaas'", (place_id,)).fetchone()
+    return settings_of(r) if r else None
 
 
 def fields_of(cfg):
@@ -191,17 +196,16 @@ def _auth(cfg):
 def free(cfg, day, fresh=False):
     """Free blocks on a day (YYYY-MM-DD): [{field, resource_id, start, end}] in local time, cached FREE_TTL (fresh:
     ask again)."""
-    key = (cfg["account"], cfg["schedule_id"], cfg["login"], cfg["block_minutes"], cfg["block_starts"], day)
+    key = (cfg["account"], cfg["schedule_id"], cfg["login"], cfg["block_minutes"], day)
     with _lock:
         hit = _cache.get(key)
         if hit and hit[0] > time.monotonic() and not fresh:
             return hit[1]
     data = _get(f"/api/free/{int(cfg['schedule_id'])}.json",
                 {**_auth(cfg), "from": f"{day} 00:00:00", "length": cfg["block_minutes"], "maxresults": 200})
-    starts = set(filter(None, (cfg["block_starts"] or "").split(",")))
     out = [dict(field=s.get("name") or str(s.get("id")), resource_id=s.get("id"), start=s["start"][:16],
                 end=s["finish"][:16]) for s in data.get("slots") or []
-           if str(s.get("start", "")).startswith(day) and s.get("finish") and (not starts or s["start"][11:16] in starts)]
+           if str(s.get("start", "")).startswith(day) and s.get("finish")]
     with _lock:
         if len(_cache) > 500:
             _cache.clear()
@@ -213,7 +217,7 @@ def grid(cfg, day, rows):
     """The day as blocks × fields for Plan flight: {blocks: [{start, end}], fields: [{name, min_m, max_m, use, note,
     rank}], free: [[field, start], ...]}. Fields are SuperSaaS's (named as there) with the settings' heights, use and
     note; rank is their place in the settings (the order to pre-tick; None: not in the settings)."""
-    starts = [s for s in (cfg["block_starts"] or "").split(",") if s] or sorted({r["start"][11:] for r in rows})
+    starts = sorted({r["start"][11:] for r in rows})
     length = datetime.timedelta(minutes=cfg["block_minutes"])
     blocks = [dict(start=f"{day}T{s}", end=(datetime.datetime.strptime(f"{day}T{s}", "%Y-%m-%dT%H:%M") + length)
                    .strftime("%Y-%m-%dT%H:%M")) for s in starts]
@@ -312,7 +316,7 @@ class Session:
 
 
 def brief(b):
-    """One of our bookings as stored in operation_supersaas.found: {id, field, start, end, status}."""
+    """One of our bookings as stored in operation_slots.supersaas_found: {id, field, start, end, status}."""
     return dict(id=b.get("id"), field=b.get("res_name") or b.get("resource_name") or "", start=str(b.get("start"))[:16],
                 end=str(b.get("finish"))[:16], status=b.get("status_message") or "")
 

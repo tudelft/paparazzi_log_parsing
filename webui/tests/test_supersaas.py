@@ -151,3 +151,30 @@ class ParseTests(unittest.TestCase):
         form = supersaas.parse_questions("1 | Pilot known | Ja = Yes\n5 | Flights | 10")
         self.assertEqual(supersaas.parse_questions(supersaas.questions_text(form)), form)
         self.assertEqual(supersaas.form_time("2026-12-21T08:30"), "21/12/2026  8:30")
+
+
+class WidenCheckTests(unittest.TestCase):
+    def test_older_database_allows_supersaas(self):
+        import sqlite3
+        import tempfile
+        import db
+        path = os.path.join(tempfile.mkdtemp(), "old.db")
+        con = sqlite3.connect(path)
+        con.executescript(db.SCHEMA)  # as a database from before SuperSaaS: the old checks
+        db.widen_check(con, "places", "'none','mail','supersaas'", "'none','mail'")
+        db.widen_check(con, "operation_slots", "IN ('mail','supersaas')", "IN ('mail')")
+        con.execute("INSERT INTO places(id, name, shape) VALUES (1, 'P', '{}')")
+        con.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            con.execute("UPDATE places SET booking_mode='supersaas'")
+        con.close()
+        for _ in range(2):  # and again: nothing left to do
+            db.init(path)
+            con = db.connect(path)
+            con.execute("UPDATE places SET booking_mode='supersaas'")
+            with self.assertRaises(sqlite3.IntegrityError):
+                con.execute("UPDATE places SET booking_mode='other'")
+            con.rollback()
+            self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            con.close()
+            db._local.con = None
