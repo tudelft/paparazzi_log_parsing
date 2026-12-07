@@ -525,6 +525,30 @@ CREATE TABLE IF NOT EXISTS operation_slots (
     booked_at TEXT,
     reminded_at TEXT
 );
+-- a location booked through SuperSaaS (supersaas.py): read-only access with the checksum of one shared login
+CREATE TABLE IF NOT EXISTS place_supersaas (
+    place_id INTEGER PRIMARY KEY REFERENCES places(id) ON DELETE CASCADE,
+    active INTEGER NOT NULL DEFAULT 0 CHECK(active IN (0,1)),  -- 1: the location is booked there (else by its booking_mode)
+    account TEXT NOT NULL DEFAULT '',   -- SuperSaaS account name, e.g. Unmanned_Valley
+    schedule TEXT NOT NULL DEFAULT '',  -- schedule name as in its page address, e.g. Testvelden
+    schedule_id INTEGER,
+    login TEXT NOT NULL DEFAULT '',     -- the shared SuperSaaS login the checksum belongs to
+    checksum TEXT NOT NULL DEFAULT '',  -- secret: never sent to a browser
+    block_minutes INTEGER NOT NULL DEFAULT 120,
+    block_starts TEXT NOT NULL DEFAULT '',  -- e.g. 08:30,10:30,12:30,14:30
+    fields TEXT NOT NULL DEFAULT '[]'   -- JSON [{name, min_m, max_m, note}]: the heights SuperSaaS does not know
+);
+CREATE TABLE IF NOT EXISTS place_bookers (  -- who may book a SuperSaaS location (gets the shared login); admins always
+    place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    PRIMARY KEY (place_id, user_id)
+);
+CREATE TABLE IF NOT EXISTS operation_supersaas (  -- a slot at a SuperSaaS location: what to book and what was found
+    booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
+    blocks TEXT NOT NULL DEFAULT '[]',  -- JSON [{field, start, end}] ticked in Plan flight
+    found TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, field, start, end, status, price, form}] our bookings there
+    checked_at TEXT                     -- UTC time of the last look in SuperSaaS
+);
 CREATE TABLE IF NOT EXISTS operation_teams (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
