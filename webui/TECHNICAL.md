@@ -1892,7 +1892,9 @@ clears that. A new time moves the blocks with the slot and cancels the bookings 
 rejecting its last team) cancels them (`supersaas_cancels`, three tries, then administrators are mailed). Bookings made
 on SuperSaaS by hand are found too (the agenda is read every 10 minutes and when a slot is opened). **Book there**
 (`GET /api/operations/places/<id>/supersaas?date=`, bookers only) redirects to the login link, which carries the
-checksum. Slots planned with nothing ticked mail the bookers instead; reminders go to the bookers.
+checksum. Slots planned with nothing ticked mail the bookers instead; reminders go to the bookers. A telemetry flight at such a location
+without a slot (*Not planned*) shows the login's booking there during its takeoff (`operations.supersaas_booking`: the
+day's agenda, cached an hour; nothing when SuperSaaS cannot be read), so older bookings made on SuperSaaS by hand show too.
 
 **Flights.** A slot's flights are matched when they are shown (`operations.slot_flights`, from the viewer's logbook
 read model, so only flights they may see): telemetry flights that took off or landed at the slot's location within its

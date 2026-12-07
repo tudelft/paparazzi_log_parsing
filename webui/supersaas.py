@@ -242,6 +242,25 @@ def our_bookings(cfg, from_day):
             if not b.get("deleted") and (cfg["schedule_id"] is None or b.get("schedule_id") == cfg["schedule_id"])]
 
 
+DAY_TTL = 3600  # seconds a day's bookings are kept for flight pages
+_days = {}
+
+
+def bookings_on(cfg, day):
+    """Our bookings on one day (for flights flown there without a planned slot), cached DAY_TTL: [brief]."""
+    k = (cfg["account"], cfg["schedule_id"], cfg["login"], day)
+    with _lock:
+        hit = _days.get(k)
+        if hit and hit[0] > time.monotonic():
+            return hit[1]
+    out = [brief(b) for b in our_bookings(cfg, day) if str(b.get("start", ""))[:10] == day]
+    with _lock:
+        if len(_days) > 500:
+            _days.clear()
+        _days[k] = (time.monotonic() + DAY_TTL, out)
+    return out
+
+
 def login_url(cfg, day=None):
     """The address that logs a browser in as the shared login and opens the schedule (on a day): a secret."""
     after = f"/schedule/{cfg['account']}/{cfg['schedule']}"

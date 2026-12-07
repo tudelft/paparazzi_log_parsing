@@ -344,7 +344,7 @@ mailed to that mailbox (also when teams join or leave, the time changes or the s
 deadline. A location on SuperSaaS (Unmanned Valley) is booked by the logbook itself: tick its free blocks in Plan
 flight (your usual fields ★ are ticked for you, **Map** shows the fields) and once your plan is approved the slot shows
 *Booking…*, then *Booked* with the booking numbers; when a block was taken, *Not booked* with **Try again**, and its
-bookers get a mail and **Book there** (SuperSaaS, logged in). Who
+bookers get a mail and **Book there** (SuperSaaS, logged in). A flight there without a planned slot shows its SuperSaaS booking (*Booked*) under *Not planned*. Who
 may plan, and whether it needs approval, depends on your qualifications (**Edit item**). Rules:
 [technical guide](TECHNICAL.md#outdoor-operations).
 
