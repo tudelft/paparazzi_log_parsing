@@ -374,6 +374,7 @@ function syncBookable() {
   $('placeSS').hidden = $('placeBookingMode').value !== 'supersaas';
   $('placeBookingProviderField').hidden = $('placeBookingMode').value === 'supersaas';
   $('placeBookingCommon').hidden = $('placeBookingMode').value === 'none';
+  $('nameForm').style.width = $('placeBookingField').hidden ? 'min(420px,calc(100% - 32px))' : 'min(600px,calc(100% - 32px))';
   const ssOn = $('placeBookingMode').value === 'supersaas';  // the schedule page takes the place of Booked at
   if (ssOn !== ($('ssPageField').parentElement.id === 'placeBookingCommon'))
     ssOn ? $('placeBookingCommon').prepend($('ssPageField')) : $('placeSS').prepend($('ssPageField'));
