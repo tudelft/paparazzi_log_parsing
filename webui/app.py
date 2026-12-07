@@ -461,6 +461,7 @@ def start_workers():
     for _ in range(max(1, WORKERS)):
         threading.Thread(target=worker, daemon=True).start()
     mail.start(lambda: conn())
+    operations.start_supersaas(lambda: conn())  # books and cancels at locations booked through SuperSaaS
     threading.Thread(target=compress_old_messages, daemon=True, name="compress-messages").start()
     for _ in range(max(1, INGEST_WORKERS)):
         threading.Thread(target=ingest_worker, daemon=True).start()
@@ -3182,7 +3183,8 @@ def list_places():
                                                          r["max_height_m"], json.loads(r["shape"]))["inside"],
                    booking_mode=r["booking_mode"], booking_provider=r["booking_provider"],
                    booking_lead_hours=r["booking_lead_hours"],
-                   **({"booking_mail_to": r["booking_mail_to"], "booking_mail_text": r["booking_mail_text"]} if admin else {}),
+                   **({"booking_mail_to": r["booking_mail_to"], "booking_mail_text": r["booking_mail_text"],
+                       "supersaas": operations.supersaas_settings(con, r)} if admin else {}),
                    shape=json.loads(r["shape"]),
                    country=r["country"], operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
                    **stats.get(r["id"], {"flights": 0, "seconds": 0.0, "last": None}))
@@ -3261,6 +3263,16 @@ def admin_update_place(place_id):
         country = countries.parse(body["country"]) if "country" in body else row["country"]
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
+    try:  # booked through SuperSaaS (the settings are only read here; saved below)
+        supersaas_cfg = operations.supersaas_from_body(con, body, place_id) \
+            if body.get("booking_mode") == "supersaas" else None
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    try:
+        operations.parse_supersaas_settings(con, body, place_id, supersaas_cfg)
+    except ValueError as exc:
+        con.rollback()
+        return jsonify(error=str(exc)), 400
     con.execute("UPDATE places SET name=?, indoor=?, shape=?, operator_id=?, category=?, authorisation_id=?, country=?,"
                 " bookable=?, max_height_m=?, flight_area=?, booking_mode=?, booking_provider=?, booking_lead_hours=?,"
                 " booking_mail_to=?, booking_mail_text=? WHERE id=?",
@@ -3268,6 +3280,20 @@ def admin_update_place(place_id):
                  json.dumps(area) if area else None, *booking, place_id))
     con.commit()
     return jsonify(ok=True)
+
+
+@app.post("/api/admin/places/<int:place_id>/supersaas/test")
+def admin_test_supersaas(place_id):
+    """Test a location's SuperSaaS settings as sent (not saved): what they reach, or why not."""
+    admin_required()
+    con = conn()
+    if not con.execute("SELECT 1 FROM places WHERE id=?", (place_id,)).fetchone():
+        abort(404)
+    try:
+        cfg = operations.supersaas_from_body(con, request.get_json(silent=True) or {}, place_id)
+    except ValueError as exc:
+        return jsonify(error=str(exc))
+    return jsonify(operations.test_supersaas(cfg))
 
 
 @app.delete("/api/admin/places/<int:place_id>")

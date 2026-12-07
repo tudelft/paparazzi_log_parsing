@@ -1,0 +1,180 @@
+import datetime
+import os
+import unittest
+from unittest.mock import patch
+
+import operations
+import supersaas
+from .test_historical import AppTests
+from .test_operations import FORECAST
+
+DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+CHECKSUM = "0123456789abcdef0123456789abcdef"  # made up
+SETTINGS = {"booking_mode": "supersaas", "booking_lead_hours": 24,
+            "supersaas_page": "https://www.supersaas.com/schedule/Example_Site/Fields",
+            "supersaas_login": "lab@example.org", "supersaas_checksum": CHECKSUM, "supersaas_name": "Lab",
+            "supersaas_mobile": "0600000000",
+            "supersaas_fields": "Field 8: 80-100 m ★ Taxitrack\nField 9: 100-120 m\nField 1: 0-50 m rarely Platform",
+            "supersaas_form": "7 | Drone type | VTOL\n1 | Pilot known | Ja = Yes"}
+
+
+class FakeSuperSaas:
+    """The read API and the schedule page of a made-up schedule: fields 1, 8 and 9, blocks 08:30 and 10:30."""
+
+    def __init__(self):
+        self.bookings, self.booked, self.cancelled, self.next_id = [], [], [], 500
+        self.taken = set()  # (field, start) booked by someone else
+
+    def get(self, path, params):
+        if path.startswith("/api/free/"):
+            day = params["from"][:10]
+            held = {(b["res_name"], b["start"]) for b in self.bookings} | self.taken
+            return {"slots": [{"id": 100 + n, "name": f"Field {n}", "start": f"{day}T{t}", "finish": f"{day}T{e}"}
+                              for n in (1, 8, 9) for t, e in (("08:30", "10:30"), ("10:30", "12:30"))
+                              if (f"Field {n}", f"{day}T{t}") not in held]}
+        if path == "/api/agenda.json":
+            return {"bookings": [dict(b) for b in self.bookings]}
+        raise AssertionError(path)
+
+    def session(self, fake):
+        class Session:
+            def __init__(self, cfg, day):
+                self.cfg = cfg
+
+            def book(self, resource_id, start, end, name, mobile, answers):
+                fake.booked.append((resource_id, start, end, name, mobile, answers))
+                fake.next_id += 1
+                fake.bookings.append({"id": fake.next_id, "res_name": f"Field {resource_id - 100}", "start": start,
+                                      "finish": end, "schedule_id": 4242, "status_message": "Waiting"})
+
+            def cancel(self, booking_id):
+                fake.cancelled.append(booking_id)
+                fake.bookings = [b for b in fake.bookings if b["id"] != booking_id]
+        return Session
+
+
+class SuperSaasTests(AppTests):
+    def setUp(self):
+        super().setUp()
+        for p in (patch.dict(os.environ, LOGDB_BOOKINGS="1", LOGDB_OPERATIONS="1", LOGDB_SMTP_HOST="smtp.example.org"),
+                  patch.object(operations.weather, "forecast_window", return_value=FORECAST)):
+            p.start()
+            self.addCleanup(p.stop)
+        self.fake = FakeSuperSaas()
+        supersaas._cache.clear()
+        for p in (patch.object(supersaas, "_get", self.fake.get), patch.object(supersaas, "schedule_id", return_value=4242),
+                  patch.object(supersaas, "Session", self.fake.session(self.fake)), patch.object(supersaas, "wake")):
+            p.start()
+            self.addCleanup(p.stop)
+        self.con.execute("UPDATE users SET email='admin@example.org' WHERE id=1")
+        self.con.commit()
+        self.sign_in(1)
+        r = self.client.put("/api/admin/places/1", json={"bookable": True, **SETTINGS})
+        self.assertEqual(r.status_code, 200, r.json)
+
+    def plan(self, blocks, **body):
+        return self.client.post("/api/operations", json={
+            "place_id": 1, "start": f"{DAY}T08:30", "end": f"{DAY}T12:30", "projects": [1],
+            "supersaas_blocks": [{"field": "Field 8", "start": f"{DAY}T{s}", "end": f"{DAY}T{e}"} for s, e in blocks],
+            **body})
+
+    def test_settings(self):
+        place = next(p for p in self.client.get("/api/places").json["places"] if p["id"] == 1)
+        ss = place["supersaas"]
+        self.assertEqual((place["booking_mode"], ss["schedule_id"], ss["checksum_set"]), ("supersaas", 4242, True))
+        self.assertNotIn(CHECKSUM, str(place))
+        self.assertEqual(ss["form_brief"], "VTOL · Yes")
+        self.assertEqual(self.client.put("/api/admin/places/1", json={**SETTINGS, "supersaas_checksum": "nope"}).status_code, 400)
+        self.assertEqual(self.client.put("/api/admin/places/1", json={**SETTINGS, "supersaas_fields": "x: 9-1 m"}).status_code, 400)
+        test = self.client.post("/api/admin/places/1/supersaas/test", json={}).json
+        self.assertEqual((test["fields"], test["blocks"], test["bookings"]), (["Field 1", "Field 8", "Field 9"], ["08:30", "10:30"], 0))
+        grid = self.client.get(f"/api/operations/places/1/free?date={DAY}").json
+        self.assertEqual([(f["name"], f["use"], f["rank"]) for f in grid["fields"]],
+                         [("Field 1", "rarely", 2), ("Field 8", "usual", 0), ("Field 9", "sometimes", 1)])
+        self.assertEqual(len(grid["free"]), 6)
+        self.sign_in(2)  # not a booker: no SuperSaaS login
+        self.assertEqual(self.client.get(f"/api/operations/places/1/supersaas?date={DAY}").status_code, 403)
+        self.sign_in(1)
+        r = self.client.get(f"/api/operations/places/1/supersaas?date={DAY}")
+        self.assertEqual((r.status_code, r.headers["Cache-Control"]), (302, "no-store"))
+        self.assertIn("/api/login?", r.headers["Location"])
+
+    def test_books_and_cancels(self):
+        r = self.plan([("08:30", "10:30"), ("10:30", "12:30")])
+        self.assertEqual(r.status_code, 201, r.json)
+        bid = r.json["id"]
+        self.assertEqual(self.client.get(f"/api/operations/{bid}").json["external"]["status"], "requested")
+        operations.supersaas_round(self.con)
+        self.assertEqual([b[0] for b in self.fake.booked], [108, 108])
+        self.assertEqual(self.fake.booked[0][3:], ("Lab", "0600000000", {"7": "VTOL", "1": "Ja"}))
+        x = self.client.get(f"/api/operations/{bid}").json["external"]
+        self.assertEqual((x["status"], [b["id"] for b in x["found"]], x["error"]), ("booked", [501, 502], None))
+        operations.supersaas_round(self.con)  # nothing more to book
+        self.assertEqual(len(self.fake.booked), 2)
+        self.assertEqual(self.client.delete(f"/api/operations/{bid}").status_code, 200)
+        operations.supersaas_round(self.con)
+        self.assertEqual(sorted(self.fake.cancelled), [501, 502])
+        self.assertFalse(self.con.execute("SELECT 1 FROM supersaas_cancels").fetchone())
+
+    def test_taken_block_mails_bookers_and_retries(self):
+        self.fake.taken.add(("Field 8", f"{DAY}T10:30"))
+        bid = self.plan([("08:30", "10:30"), ("10:30", "12:30")]).json["id"]
+        operations.supersaas_round(self.con)
+        x = self.client.get(f"/api/operations/{bid}").json["external"]
+        self.assertEqual((x["status"], x["error"]), ("requested", "Field 8 10:30–12:30 was taken"))
+        self.assertTrue(x["can_retry"])
+        mails = self.con.execute("SELECT subject FROM mail_outbox WHERE kind='external_booking'").fetchall()
+        self.assertTrue(mails and mails[0][0].startswith("Not booked"))
+        operations.supersaas_round(self.con)  # tried once per change
+        self.assertEqual(len(self.fake.booked), 1)
+        self.fake.taken.clear()
+        self.assertEqual(self.client.post(f"/api/operations/{bid}/supersaas/retry").status_code, 200)
+        operations.supersaas_round(self.con)
+        self.assertEqual(self.client.get(f"/api/operations/{bid}").json["external"]["status"], "booked")
+
+    def test_blocks_outside_the_plan_are_refused(self):
+        r = self.client.post("/api/operations", json={
+            "place_id": 1, "start": f"{DAY}T08:30", "end": f"{DAY}T10:30", "projects": [1],
+            "supersaas_blocks": [{"field": "Field 8", "start": f"{DAY}T10:30", "end": f"{DAY}T12:30"}]})
+        self.assertEqual(r.status_code, 400)
+
+
+class ParseTests(unittest.TestCase):
+    def test_fields_and_form(self):
+        fields = supersaas.parse_fields("Testveld 8: 80-100 m ★ Taxitrack\nTestveld 1: rarely\nTestveld 5")
+        self.assertEqual(fields[0], dict(name="Testveld 8", min_m=80, max_m=100, use="usual", note="Taxitrack"))
+        self.assertEqual([f["use"] for f in fields], ["usual", "rarely", "sometimes"])
+        self.assertEqual(supersaas.parse_fields(supersaas.fields_text(fields)), fields)
+        self.assertEqual(supersaas.key("Testveld8"), supersaas.key("Testveld 08"))
+        with self.assertRaises(ValueError):
+            supersaas.parse_fields("Field 8:\nField 08:")
+        form = supersaas.parse_questions("1 | Pilot known | Ja = Yes\n5 | Flights | 10")
+        self.assertEqual(supersaas.parse_questions(supersaas.questions_text(form)), form)
+        self.assertEqual(supersaas.form_time("2026-12-21T08:30"), "21/12/2026  8:30")
+
+
+class WidenCheckTests(unittest.TestCase):
+    def test_older_database_allows_supersaas(self):
+        import sqlite3
+        import tempfile
+        import db
+        path = os.path.join(tempfile.mkdtemp(), "old.db")
+        con = sqlite3.connect(path)
+        con.executescript(db.SCHEMA)  # as a database from before SuperSaaS: the old checks
+        db.widen_check(con, "places", "'none','mail','supersaas'", "'none','mail'")
+        db.widen_check(con, "operation_slots", "IN ('mail','supersaas')", "IN ('mail')")
+        con.execute("INSERT INTO places(id, name, shape) VALUES (1, 'P', '{}')")
+        con.commit()
+        with self.assertRaises(sqlite3.IntegrityError):
+            con.execute("UPDATE places SET booking_mode='supersaas'")
+        con.close()
+        for _ in range(2):  # and again: nothing left to do
+            db.init(path)
+            con = db.connect(path)
+            con.execute("UPDATE places SET booking_mode='supersaas'")
+            with self.assertRaises(sqlite3.IntegrityError):
+                con.execute("UPDATE places SET booking_mode='other'")
+            con.rollback()
+            self.assertEqual(con.execute("PRAGMA integrity_check").fetchone()[0], "ok")
+            con.close()
+            db._local.con = None

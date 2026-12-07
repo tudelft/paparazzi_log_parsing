@@ -180,6 +180,17 @@
   .op-flights { font-size:12px; color:var(--mute); margin-top:3px; }
   .op-flights a { white-space:nowrap; }
   .op-flights button { background:none; color:var(--mute); padding:0 3px; font-size:12px; }
+  .ss-grid { width:100%; table-layout:fixed; border-collapse:separate; border-spacing:2px; font-size:11px; margin-top:4px; }
+  .ss-grid th { font-weight:400; color:var(--mute); position:relative; }
+  .ss-grid th.band { font-weight:600; border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .ss-grid th.fits { color:var(--ok); } .ss-grid th.usual { font-weight:700; color:var(--text); }
+  .ss-grid th.usual::after { content:'★'; color:#b08800; }
+  .ss-grid td { height:18px; border-radius:3px; }
+  .ss-grid td.free { border:1px solid var(--line); cursor:pointer; text-align:center; }
+  .ss-grid td.low { opacity:.5; } .ss-grid td.taken { background:var(--line); }
+  .ss-grid td.on { background:var(--ok); color:#fff; border-color:var(--ok); opacity:1; }
+  .ss-map { position:absolute; right:0; top:22px; z-index:5; width:min(380px,80vw); background:var(--card); border:1px solid var(--line);
+    border-radius:8px; box-shadow:0 4px 16px #0003; padding:6px; } .ss-map img { width:100%; display:block; }
   [hidden] { display:none !important; }
 </style>
 </head>
@@ -341,6 +352,7 @@
         <section class="op-sec"><h3>Checks <small id="planChecksWhen"></small></h3><div id="planChecks" class="mute">Choose a location and time.</div></section>
       </div>
       <div>
+        <section class="op-sec" id="planBlocks" style="position:relative;font-size:13px" hidden></section>
         <section class="op-sec"><h3>Weather <small id="planWeatherWhen"></small></h3><div id="planWeather" class="mute">Choose a location and time.</div></section>
         <section class="op-sec"><h3>Airspace and NOTAMs</h3>
           <p style="margin:0 0 6px;font-size:13px" id="planNotamLink"></p>
@@ -626,7 +638,7 @@ function paint(scroll) {
           left:calc(${p.lane / p.n * W}% + 2px);width:calc(${W / p.n}% - 4px)">
           <b>${label}${esc(op.place)}</b><span>${esc(teams)}</span>
           ${op.pending ? `<span class="op-tag">${op.pending} waiting</span>` : ''}${op.external_status === 'booked' ? `<span class="op-tag booked" title="Booked externally">Booked${op.external_ref ? ' · ' + esc(op.external_ref) : ''}</span>`
-            : op.external_status === 'requested' ? '<span class="op-tag" title="Asked by mail, not booked yet">Requested</span>' : ''}</div>`;
+            : op.external_status === 'requested' ? '<span class="op-tag" title="Requested, not booked yet">Requested</span>' : ''}</div>`;
       }
       return `<div role="button" tabindex="0" class="bk${p.b.can_edit ? ' movable' : ''}${p.b.status !== 'approved' ? ' ' + p.b.status : ''}" data-id="${p.b.id}" data-piece="${pieces.indexOf(p)}" title="${esc(tip)}"
         style="--c:${esc(colourOf(p.b))};top:${(p.s - first) * HOUR}px;height:${Math.max((p.e - p.s) * HOUR - 2, 18)}px;
@@ -894,6 +906,7 @@ function removeBooking() {
 // ---- Outdoor operations (LOGDB_OPERATIONS): Plan flight books a slot at a location for your team, Join adds your
 // team to a slot, and the slot dialog lists its teams. The preparation (weather, checks, NOTAM check) is shown while
 // planning and stored with the team on the server.
+let planSS = null;  // the SuperSaaS block picker: {key, grid, ticks: Set of 'field|start', auto, rare, error}
 let plan = null, planTimer = null, planCrew = [], planProjects = [], planDrones = [], planDroneNames = {}, planArea = null, planMap = null, planLayers = null, planPlace = null, planSeq = 0;
 const COMPASS = ['N', 'NNE', 'NE', 'ENE', 'E', 'ESE', 'SE', 'SSE', 'S', 'SSW', 'SW', 'WSW', 'W', 'WNW', 'NW', 'NNW'];
 const compass = deg => deg == null ? '' : COMPASS[Math.round(deg / 22.5) % 16];
@@ -1061,6 +1074,8 @@ async function openPlan(start, end, slot, team) {
   f.height_m.value = team && team.height_m ? team.height_m : '';
   planArea = team && team.own_area ? team.preparation.area.area : null;
   planPlace = null;
+  planSS = null;
+  $('planBlocks').hidden = true;
   planCrew = team ? team.crew.map(c => c.id) : [];
   const notam = team ? team.preparation.notam || {} : {};
   f.notam_checked.checked = !!notam.checked;
@@ -1089,13 +1104,101 @@ async function openPlan(start, end, slot, team) {
 // A location booked elsewhere (by mail): who is asked, and the deadline (the slot start minus its hours ahead).
 function paintBookingNote(place, start) {
   const b = place.booking, el = $('planBooking'), joining = plan && plan.slot;
-  el.hidden = !b || !!joining;
+  el.hidden = !b || !!joining || b.mode === 'supersaas';
   if (el.hidden) return;
   const due = b.lead_hours != null ? local(new Date(new Date(start).getTime() - b.lead_hours * 3600e3)) : null;
   const late = due && due < inTz(new Date());
   el.innerHTML = `${esc(place.name)} is booked${b.provider ? ' at ' + esc(b.provider) : ''}: saving mails the request to <strong>${esc(b.mail_to)}</strong>.`
     + (due ? ` Book at least ${b.lead_hours} h ahead, before <strong>${esc(span(due, due).split('–')[0])}</strong>.` : '')
     + (late ? ' <strong>That deadline has passed</strong>: the request still goes, but ask them directly as well.' : '');
+}
+// A location booked through SuperSaaS: the day's blocks × fields to tick (fields 'rarely' booked only on request,
+// ★ the usual ones). The first usual field that is free and high enough is ticked for the plan's time; the plan's time
+// follows the ticks. The server books the ticked blocks once the plan is approved.
+async function loadBlocks(place, body) {
+  const el = $('planBlocks'), b = place.booking;
+  if (!b || b.mode !== 'supersaas' || (plan && plan.slot)) { el.hidden = true; planSS = null; return; }
+  el.hidden = false;
+  const day = body.start.slice(0, 10), key = place.id + '|' + day;
+  if (!planSS || planSS.key !== key) {
+    planSS = {key, place, day, grid: null, ticks: new Set(), auto: true, rare: false, error: ''};
+    el.innerHTML = `<h3>${esc(b.provider || place.name)} <small>loading free blocks…</small></h3>`;
+    try { planSS.grid = await api(`/api/operations/places/${place.id}/free?date=${day}`); }
+    catch (e) { if (planSS.key === key) planSS.error = e.message; }
+    if (!planSS || planSS.key !== key) return;
+  }
+  if (planSS.auto) autoTick(body);
+  paintBlocks();
+}
+const ssIsFree = (field, start) => planSS.grid.free.some(([f, s]) => f === field && s === start);
+const ssHeight = () => +$('planForm').height_m.value || planSS.place.max_height_m || 0;
+function autoTick(body) {
+  const g = planSS.grid;
+  planSS.ticks.clear();
+  if (!g) return;
+  const want = g.blocks.filter(k => k.start < body.end && k.end > body.start);
+  const order = g.fields.filter(f => f.rank != null && f.use !== 'rarely').sort((a, b) => (a.use !== 'usual') - (b.use !== 'usual') || a.rank - b.rank);
+  const pick = order.find(f => (f.max_m == null || f.max_m >= ssHeight()) && want.length && want.every(k => ssIsFree(f.name, k.start)));
+  if (pick) want.forEach(k => planSS.ticks.add(pick.name + '|' + k.start));
+}
+function ssTicked() {
+  const g = planSS.grid;
+  return [...planSS.ticks].map(t => { const [field, start] = t.split('|'); return {field, start, end: g.blocks.find(k => k.start === start).end}; })
+    .sort((a, b) => a.start.localeCompare(b.start) || a.field.localeCompare(b.field, undefined, {numeric: true}));
+}
+function tickBlock(i, start) {
+  const t = planSS.shown[i].name + '|' + start;
+  planSS.ticks.has(t) ? planSS.ticks.delete(t) : planSS.ticks.add(t);
+  planSS.auto = false;
+  const ticked = ssTicked(), f = $('planForm');
+  if (ticked.length) {  // the plan's time follows the ticks
+    f.start.value = ticked[0].start;
+    f.end.value = ticked.map(k => k.end).sort().pop();
+    prepare();
+  }
+  paintBlocks();
+}
+function paintBlocks() {
+  const el = $('planBlocks'), {grid: g, place, day} = planSS, b = place.booking;
+  const due = b.lead_hours != null ? local(new Date(new Date(day + 'T' + (g && g.blocks[0] ? g.blocks[0].start.slice(11) : '00:00')).getTime() - b.lead_hours * 3600e3)) : null;
+  const head = `<h3 style="display:flex;align-items:baseline;gap:6px">${esc(b.provider || place.name)} <small>${esc(span(day + 'T00:00', day + 'T00:00').split(' ').slice(0, 3).join(' '))}${due ? ' · book by ' + esc(span(due, due).split('–')[0]) : ''}</small>`
+    + (b.has_map ? `<a href="#" style="margin-left:auto;font-size:12px;font-weight:400" onclick="toggleSSMap(); return false">Map</a>` : '') + '</h3>';
+  if (!g) { el.innerHTML = head + `<p class="mute" style="margin:0">${esc(planSS.error || 'No free blocks could be read.')} ${bookThere(place, day)}</p>`; return; }
+  if (!g.blocks.length) { el.innerHTML = head + `<p class="mute" style="margin:0">Nothing can be booked on this day. ${bookThere(place, day)}</p>`; return; }
+  const ticked = new Set([...planSS.ticks].map(t => t.split('|')[0]));
+  const rare = g.fields.filter(f => f.use === 'rarely' && !ticked.has(f.name));
+  const shown = planSS.shown = g.fields.filter(f => planSS.rare || !rare.includes(f));
+  const h = ssHeight(), bands = [];
+  shown.forEach(f => { const k = f.min_m == null ? '' : `${f.min_m}–${f.max_m}`, last = bands[bands.length - 1];
+    last && last.k === k ? last.n++ : bands.push({k, n: 1, fits: f.max_m == null || f.max_m >= h}); });
+  const short = f => (f.name.match(/(\d+)\s*$/) || [, f.name])[1];
+  const tip = f => [f.name, f.min_m != null ? `${f.min_m}–${f.max_m} m` : '', f.note, f.use === 'usual' ? '★ usual' : ''].filter(Boolean).join(' · ');
+  el.innerHTML = head + `<table class="ss-grid"><tr><th style="width:3.2em">${rare.length || planSS.rare ? `<a href="#" style="font-size:11px;white-space:nowrap" title="${esc(planSS.rare ? 'Hide the rarely booked fields' : 'Rarely booked: ' + rare.map(f => f.name).join(', '))}" onclick="planSS.rare = !planSS.rare; paintBlocks(); return false">${planSS.rare ? '− fewer' : '+ ' + rare.length}</a>` : ''}</th>`
+    + bands.map((x, i) => `<th class="band${x.fits && x.k ? ' fits' : ''}" colspan="${x.n}" title="${esc(x.k ? x.k + ' m' + (x.fits ? '' : ' · lower than your ' + h + ' m') : '')}">${esc(x.k ? x.k + (i ? '' : ' m') : '')}</th>`).join('') + '</tr>'
+    + `<tr><th></th>${shown.map(f => `<th class="${f.use === 'usual' ? 'usual' : ''}" title="${esc(tip(f))}">${esc(short(f))}</th>`).join('')}</tr>`
+    + g.blocks.map(k => `<tr><td class="mute">${k.start.slice(11)}</td>${shown.map(f => {
+        const on = planSS.ticks.has(f.name + '|' + k.start), low = f.max_m != null && f.max_m < h;
+        return ssIsFree(f.name, k.start) || on
+          ? `<td class="free${on ? ' on' : ''}${low ? ' low' : ''}" role="checkbox" aria-checked="${on}" tabindex="0" title="${esc(tip(f) + ' · ' + k.start.slice(11) + '–' + k.end.slice(11))}" onclick="tickBlock(${shown.indexOf(f)}, '${k.start}')" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click();}">${on ? '✓' : ''}</td>`
+          : `<td class="taken" title="${esc(f.name + ' ' + k.start.slice(11))}: taken"></td>`; }).join('')}</tr>`).join('') + '</table>'
+    + `<div style="margin-top:4px">${ssSummary()} <span class="mute" title="★ the usual fields: the first free one high enough is ticked for you. Grey: taken. Faded: lower than your ${h} m. The plan's time follows the ticks.">ⓘ</span></div>`
+    + `<p class="mute" style="margin:2px 0 0;font-size:12px" title="${esc(g.form ? 'Their form: ' + g.form : '')}">${planSS.ticks.size ? '✓ Booked automatically ' + (ops.rule === 'approval' ? 'once your plan is approved.' : 'when you book.') : 'Tick the blocks to book, or a booker books it after your plan.'}</p>`;
+}
+function ssSummary() {
+  const t = ssTicked();
+  if (!t.length) return '<span class="mute">Nothing ticked</span>';
+  const by = {};
+  t.forEach(k => (by[k.field] = by[k.field] || []).push(k));
+  return Object.entries(by).map(([field, ks]) => `<strong>${esc(field)}</strong>, ${ks.map(k => k.start.slice(11) + '–' + k.end.slice(11)).join(', ').replace(/–(\d\d:\d\d), \1–/g, '–')}`).join('; ')
+    + ` · ${t.length} block${t.length > 1 ? 's' : ''}`;
+}
+function bookThere(place, day) {
+  return place.booking.can_book ? `<a href="/api/operations/places/${place.id}/supersaas?date=${day}" target="_blank" rel="noopener noreferrer">Book there ↗</a>` : '';
+}
+function toggleSSMap() {
+  const el = $('planBlocks'), open = el.querySelector('.ss-map');
+  if (open) { open.remove(); return; }
+  el.insertAdjacentHTML('beforeend', `<div class="ss-map" onclick="this.remove()"><img src="/api/operations/places/${planSS.place.id}/map" alt="Map of the fields"></div>`);
 }
 // Draw or type the team's own flight area in the window-filling editor (area_editor.js).
 let planShown = null;  // the area the map shows: the team's own or the location's
@@ -1120,6 +1223,7 @@ function prepare(now) {
     planPlace = place.id;
     f.height_m.max = place.max_height_m || 1000;
     paintBookingNote(place, body.start);
+    loadBlocks(place, body);
     f.height_m.placeholder = place.max_height_m ? `${place.max_height_m} (the maximum here)` : 'required for the buffer';
     const seq = ++planSeq;  // only the latest answer is shown, also when an earlier one arrives later
     try {
@@ -1158,6 +1262,7 @@ $('planForm').onsubmit = async event => {
     notam: {checked: f.notam_checked.checked, reference: f.notam_reference.value},
     operator_id: f.operator_id.value ? +f.operator_id.value : null, ...categoryChoice(f.category.value)};
   if (mode === 'plan') Object.assign(body, {place_id: +f.place_id.value, start: f.start.value, end: f.end.value});
+  if (mode === 'plan' && planSS && planSS.ticks.size) body.supersaas_blocks = ssTicked();
   try {
     await api(mode === 'plan' ? '/api/operations' : mode === 'join' ? `/api/operations/${slot.id}/teams` : `/api/operations/teams/${team.id}`,
       json(mode === 'edit' ? 'PUT' : 'POST', body));
@@ -1174,7 +1279,7 @@ async function openSlot(id) {
   $('slotTitle').textContent = `${slot.place} · ${span(slot.start, slot.end)}`;
   const label = {approved: 'Booked', pending: 'Waiting for approval', rejected: 'Not approved'};
   const x = slot.external, utc = t => t ? span(inTz(t), inTz(t)).split('–')[0] : '';
-  const extHTML = x ? `<dl class="op-ext"><dt>${esc(x.provider || 'External booking')}</dt><dd><span class="op-st ${x.status === 'booked' ? 'approved' : 'pending'}">${x.status === 'booked' ? 'Booked' : 'Requested'}</span>
+  const extHTML = x && x.mode === 'supersaas' ? ssSlotHTML(slot) : x ? `<dl class="op-ext"><dt>${esc(x.provider || 'External booking')}</dt><dd><span class="op-st ${x.status === 'booked' ? 'approved' : 'pending'}">${x.status === 'booked' ? 'Booked' : 'Requested'}</span>
       ${x.status === 'booked' ? `${esc(x.ref)} · entered by ${esc(x.booked_by || '?')}` : 'not booked yet'}
       ${x.can_set ? ` <button type="button" class="sec" style="padding:1px 8px;font-size:12px" onclick="setBookingNumber()">${x.status === 'booked' ? 'Edit…' : 'Enter booking number…'}</button>` : ''}</dd>
     <dt>Requested</dt><dd>${esc(utc(x.requested_at))}, mailed to ${esc(x.mail_to)}${x.book_by ? ' · book by ' + esc(span(x.book_by, x.book_by).split('–')[0]) : ''}${x.reminded_at ? ' · reminder mailed ' + esc(utc(x.reminded_at)) : ''}</dd></dl>` : '';
@@ -1205,8 +1310,30 @@ async function openSlot(id) {
     + `<button type="button" class="sec" onclick="$('slotDialog').close()">Close</button>`;
   $('slotError').textContent = '';
   if (!$('slotDialog').open) $('slotDialog').showModal();
+  if (x && x.trying) setTimeout(() => { if ($('slotDialog').open && slotOpen && slotOpen.id === id) openSlot(id); }, 6000);
   const shown = slotPrep && slot.teams.find(t => t.id === slotPrep);
   if (shown) needMap().then(() => { const m = newMap('prepMap'); UasZones.attach(m); drawArea(m, L.layerGroup().addTo(m), slot.geometry.shape, shown.preparation.area); }).catch(() => {});
+}
+// A slot at a location booked through SuperSaaS: what was ticked, what the logbook found booked there, and when it
+// could not book: why, with Book there (bookers) and Try again.
+function ssSlotHTML(slot) {
+  const x = slot.external, day = slot.start.slice(0, 10);
+  const blocks = list => list.map(b => `${esc(b.field)} ${b.start.slice(11)}–${b.end.slice(11)}${b.id ? ` <span class="mute" title="${esc(b.status)}">no. ${esc(b.id)}</span>` : ''}`).join(' · ');
+  const [cls, label, text] = x.status === 'booked' ? ['approved', 'Booked', blocks(x.found)]
+    : x.error ? ['rejected', 'Not booked', esc(x.error) + (x.found.length ? ' · booked: ' + blocks(x.found) : '')]
+    : x.status === 'requested' ? ['pending', x.blocks.length ? 'Booking…' : 'Requested', x.blocks.length ? blocks(x.blocks) : 'nothing ticked: the bookers were mailed']
+    : ['pending', 'Not booked yet', (x.blocks.length ? blocks(x.blocks) + ' · ' : '') + 'booked once a team is approved'];
+  const btn = (txt, act, tip) => ` <button type="button" class="sec" style="padding:1px 8px;font-size:12px" title="${tip}" onclick="${act}">${txt}</button>`;
+  const due = x.book_by ? ' · book by ' + esc(span(x.book_by, x.book_by).split('–')[0]) : '';
+  return `<dl class="op-ext"><dt>${esc(x.provider || 'SuperSaaS')}</dt><dd><span class="op-st ${cls}">${label}</span> ${text}${x.status !== 'booked' ? due : ''}
+    ${x.status === 'requested' && x.can_book ? `<a class="sec" href="/api/operations/places/${slot.place_id}/supersaas?date=${day}" target="_blank" rel="noopener noreferrer" style="margin-left:6px;font-size:12px">Book there ↗</a>` : ''}
+    ${x.status === 'requested' && x.error && x.can_retry ? btn('Try again', 'retrySS()', 'Let the logbook book the missing blocks again') : ''}</dd></dl>`;
+}
+async function retrySS() {
+  try { await api(`/api/operations/${slotOpen.id}/supersaas/retry`, json('POST', {})); }
+  catch (e) { $('slotError').textContent = e.message; return; }
+  openSlot(slotOpen.id);
+  setTimeout(() => { if ($('slotDialog').open && slotOpen) openSlot(slotOpen.id); }, 8000);
 }
 // A flight in the slot: its local takeoff time (and date when another day), linked by hand or matched.
 function flightTime(f) {
@@ -1252,7 +1379,8 @@ function cancelSlot() {
   const others = [...new Set(live.filter(t => t.pic_id !== me.id).map(t => t.pic))];
   actDialog('Cancel slot', `<p style="margin:0">Cancel ${esc(slotOpen.place)}, ${esc(span(slotOpen.start, slotOpen.end))} with ${live.length === 1 ? 'its team' : 'all ' + live.length + ' teams'}?`
     + (others.length ? ` ${esc(others.join(', '))} ${others.length === 1 ? 'gets' : 'get'} an email.` : '')
-    + (slotOpen.external ? ` ${esc(slotOpen.external.provider || 'The location')} is mailed the cancellation.` : '') + '</p>',
+    + (slotOpen.external ? slotOpen.external.mode === 'supersaas' ? (slotOpen.external.found.length ? ' The logbook cancels its bookings there.' : '')
+      : ` ${esc(slotOpen.external.provider || 'The location')} is mailed the cancellation.` : '') + '</p>',
     'Cancel slot', async out => {
       try { await api('/api/operations/' + slotOpen.id, {method: 'DELETE'}); } catch (e) { out.textContent = e.message; return false; }
       $('slotDialog').close();

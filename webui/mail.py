@@ -36,6 +36,9 @@ KINDS = {
                 "with the reason.", ("immediate", "daily", "off"), "immediate", False),
     "requests": ("Aircraft requests", "When your aircraft request is approved or rejected, and (project managers) new "
                  "requests to decide.", ("immediate", "daily", "off"), "immediate", False),
+    "external_booking": ("Location bookings", "Bookers of a location booked through SuperSaaS: when the logbook could "
+                         "not book a planned flight there, or a slot needs booking by hand.",
+                         ("immediate", "daily", "off"), "immediate", False),
     "expiry_all": ("Others' expiry reminders", "A copy of everyone's expiry reminders (30 and 7 days before).",
                    ("off", "immediate", "daily"), "off", True),
     "admin": ("Administrator notices", "Qualifications waiting for approval and logs that failed to parse.",
@@ -71,23 +74,26 @@ def shared_admin_box():
     return env("MAIL_ADMIN_TO") or None
 
 
-def kinds_for(user):
+def kinds_for(user, con=None):
     """Kinds this person can choose; admin notices and safety reports only when they do not go to the shared mailbox,
-    and the safety kinds only when Safety is on (LOGDB_SAFETY)."""
+    the safety kinds only when Safety is on (LOGDB_SAFETY) and location bookings only for administrators and the
+    bookers of a location."""
+    booker = bool(user["is_admin"]) or bool(con and con.execute(
+        "SELECT 1 FROM place_bookers WHERE user_id=?", (user["id"],)).fetchone())
     return [k for k, v in KINDS.items()
-            if (not k.startswith("safety") or env_bool("SAFETY"))
+            if (not k.startswith("safety") or env_bool("SAFETY")) and (k != "external_booking" or booker)
             and (not v[4] or (user["is_admin"] and not (k in SHARED_KINDS and shared_admin_box())))]
 
 
 def preferences(con, user):
     chosen = {r["kind"]: r["mode"] for r in con.execute("SELECT kind, mode FROM mail_prefs WHERE user_id=?", (user["id"],))}
     return [{"kind": k, "label": KINDS[k][0], "help": KINDS[k][1], "modes": list(KINDS[k][2]),
-             "mode": chosen.get(k) if chosen.get(k) in KINDS[k][2] else KINDS[k][3]} for k in kinds_for(user)]
+             "mode": chosen.get(k) if chosen.get(k) in KINDS[k][2] else KINDS[k][3]} for k in kinds_for(user, con)]
 
 
 def set_preferences(con, user, choices):
     """choices: {kind: mode}. Unknown kinds or modes raise ValueError."""
-    allowed = kinds_for(user)
+    allowed = kinds_for(user, con)
     for kind, mode in choices.items():
         if kind not in allowed or mode not in KINDS[kind][2]:
             raise ValueError(f"cannot set {kind} to {mode}")
