@@ -246,12 +246,20 @@ def parse_supersaas_settings(con, body, place_id):
     starts = supersaas.parse_starts(body.get("supersaas_block_starts", old.get("block_starts") or ""))
     fields = supersaas.parse_fields(body["supersaas_fields"]) if "supersaas_fields" in body \
         else json.loads(old.get("fields") or "[]")
+    questions = supersaas.parse_questions(body["supersaas_questions"]) if "supersaas_questions" in body \
+        else json.loads(old.get("questions") or "[]")
+    name, mobile = body.get("supersaas_name", old.get("booking_name") or ""), body.get("supersaas_mobile", old.get("mobile") or "")
+    if not isinstance(name, str) or len(name.strip()) > 50 or not isinstance(mobile, str) or len(mobile.strip()) > 31:
+        raise ValueError("The name on a booking is at most 50 characters and the mobile number at most 31.")
     con.execute("INSERT INTO place_supersaas(place_id, active, account, schedule, schedule_id, login, checksum,"
-                " block_minutes, block_starts, fields) VALUES (?,1,?,?,?,?,?,?,?,?) ON CONFLICT(place_id) DO UPDATE SET"
+                " block_minutes, block_starts, fields, booking_name, mobile, questions) VALUES (?,1,?,?,?,?,?,?,?,?,?,?,?)"
+                " ON CONFLICT(place_id) DO UPDATE SET"
                 " active=1, account=excluded.account, schedule=excluded.schedule, schedule_id=excluded.schedule_id,"
                 " login=excluded.login, checksum=excluded.checksum, block_minutes=excluded.block_minutes,"
-                " block_starts=excluded.block_starts, fields=excluded.fields",
-                (place_id, account, schedule, sid, login.strip(), checksum.lower(), minutes, starts, json.dumps(fields)))
+                " block_starts=excluded.block_starts, fields=excluded.fields, booking_name=excluded.booking_name,"
+                " mobile=excluded.mobile, questions=excluded.questions",
+                (place_id, account, schedule, sid, login.strip(), checksum.lower(), minutes, starts, json.dumps(fields),
+                 name.strip(), mobile.strip(), json.dumps(questions)))
     if "bookers" in body:
         ids = body["bookers"]
         if not isinstance(ids, list) or len(ids) > 200 or any(type(i) is not int for i in ids):
@@ -271,7 +279,8 @@ def supersaas_settings(con, place_id):
     return dict(active=bool(r["active"]), page=f"{supersaas.BASE}/schedule/{r['account']}/{r['schedule']}",
                 account=r["account"], schedule=r["schedule"], schedule_id=r["schedule_id"], login=r["login"],
                 checksum_set=bool(r["checksum"]), block_minutes=r["block_minutes"], block_starts=r["block_starts"],
-                fields=supersaas.fields_text(supersaas.fields_of(r)),
+                fields=supersaas.fields_text(supersaas.fields_of(r)), name=r["booking_name"], mobile=r["mobile"],
+                questions=supersaas.questions_text(supersaas.questions_of(r)),
                 bookers=[x[0] for x in con.execute("SELECT user_id FROM place_bookers WHERE place_id=?", (place_id,))])
 
 
@@ -357,29 +366,43 @@ def external_event(con, booking_id, event, was=None):
 
 
 def supersaas_event(con, booking_id, event, approved, book_by, was=None):
-    """external_event for a location booked through SuperSaaS. Its first approved team makes the slot requested and
-    mails the bookers (kind external_booking) unless the planner is a booker; a new time asks again; a cancelled slot
-    that was found booked there asks the bookers to cancel it. Joins and leaves need nothing there."""
+    """external_event for a location booked through SuperSaaS (in the caller's transaction). Its first approved team
+    makes the slot requested: the SuperSaaS worker then books its blocks (book_blocks). A new time moves the blocks
+    along, cancels what was booked for the old time and books again; a cancelled slot has its bookings there cancelled
+    (supersaas_cancels). Joins and leaves need nothing there."""
     slot = con.execute("SELECT s.*, b.starts_at, b.ends_at FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
                        " WHERE s.booking_id=?", (booking_id,)).fetchone()
     con.execute("INSERT OR IGNORE INTO operation_supersaas(booking_id) VALUES (?)", (booking_id,))
-    actor = g.user["id"] if getattr(g, "user", None) else None
+    x = con.execute("SELECT * FROM operation_supersaas WHERE booking_id=?", (booking_id,)).fetchone()
+    found = json.loads(x["found"] or "[]")
     if slot["external_status"] is None:
         if approved and event != "cancelled":
             con.execute("UPDATE operation_slots SET external_status='requested', requested_at=?, book_by=?"
                         " WHERE booking_id=?", (utc_now(), book_by, booking_id))
-            if actor is None or not supersaas.is_booker(con, slot["place_id"], g.user):
-                mail_bookers(con, booking_id, "request", skip=actor)
+            supersaas.wake()
         return
     if event == "moved":
-        found = json.loads(con.execute("SELECT found FROM operation_supersaas WHERE booking_id=?",
-                                       (booking_id,)).fetchone()[0])
-        here = supersaas.match(found, slot["starts_at"], slot["ends_at"])
-        con.execute("UPDATE operation_slots SET external_status=?, external_ref=?, book_by=?, reminded_at=NULL"
-                    " WHERE booking_id=?", ("booked" if here else "requested", fields_ref(here), book_by, booking_id))
-        mail_bookers(con, booking_id, "change", was=was, skip=actor)
-    elif event == "cancelled" and slot["external_status"] == "booked":
-        mail_bookers(con, booking_id, "cancelled", skip=actor)
+        blocks = json.loads(x["blocks"] or "[]")
+        if blocks:  # the ticked blocks keep their place in the slot: shifted as far as its start moved
+            hours = (datetime.datetime.strptime(slot["starts_at"], bookings.TIME_FORMAT) - datetime.datetime.strptime(
+                min(b["start"] for b in blocks), bookings.TIME_FORMAT)).total_seconds() / 3600
+            moved = [dict(b, start=local_time(b["start"], hours), end=local_time(b["end"], hours)) for b in blocks]
+            moved = [b for b in moved if b["start"] < slot["ends_at"] and b["end"] > slot["starts_at"]]
+            con.execute("UPDATE operation_supersaas SET blocks=?, attempted=NULL, error=NULL WHERE booking_id=?",
+                        (json.dumps(moved), booking_id))
+        queue_cancels(con, slot["place_id"], [b for b in found
+                                              if not (b["start"] < slot["ends_at"] and b["end"] > slot["starts_at"])])
+        con.execute("UPDATE operation_slots SET external_status='requested', external_ref=NULL, book_by=?,"
+                    " reminded_at=NULL WHERE booking_id=?", (book_by, booking_id))
+        supersaas.wake()
+    elif event == "cancelled":
+        queue_cancels(con, slot["place_id"], found)
+        supersaas.wake()
+
+
+def queue_cancels(con, place_id, found):
+    con.executemany("INSERT INTO supersaas_cancels(place_id, external_id, start, created_at) VALUES (?,?,?,?)",
+                    [(place_id, b["id"], b["start"], utc_now()) for b in found if b.get("id")])
 
 
 def fields_ref(found):

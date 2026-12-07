@@ -536,7 +536,10 @@ CREATE TABLE IF NOT EXISTS place_supersaas (
     checksum TEXT NOT NULL DEFAULT '',  -- secret: never sent to a browser
     block_minutes INTEGER NOT NULL DEFAULT 120,
     block_starts TEXT NOT NULL DEFAULT '',  -- e.g. 08:30,10:30,12:30,14:30
-    fields TEXT NOT NULL DEFAULT '[]'   -- JSON [{name, min_m, max_m, note}]: the heights SuperSaaS does not know
+    fields TEXT NOT NULL DEFAULT '[]',  -- JSON [{name, min_m, max_m, note}]: the heights SuperSaaS does not know
+    booking_name TEXT NOT NULL DEFAULT '',  -- the Name on a booking the server makes (empty: the location's own default)
+    mobile TEXT NOT NULL DEFAULT '',
+    questions TEXT NOT NULL DEFAULT '[]'  -- JSON [{number, label, options, default}]: the booking form's questions
 );
 CREATE TABLE IF NOT EXISTS place_bookers (  -- who may book a SuperSaaS location (gets the shared login); admins always
     place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
@@ -547,7 +550,19 @@ CREATE TABLE IF NOT EXISTS operation_supersaas (  -- a slot at a SuperSaaS locat
     booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
     blocks TEXT NOT NULL DEFAULT '[]',  -- JSON [{field, start, end}] ticked in Plan flight
     found TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, field, start, end, status, price, form}] our bookings there
-    checked_at TEXT                     -- UTC time of the last look in SuperSaaS
+    checked_at TEXT,                    -- UTC time of the last look in SuperSaaS
+    answers TEXT NOT NULL DEFAULT '{}', -- JSON {question number: answer} for the booking form
+    attempted TEXT,                     -- the blocks the server last tried to book (JSON), so it tries once per change
+    error TEXT                          -- why the last try did not book everything (NULL: fine)
+);
+CREATE TABLE IF NOT EXISTS supersaas_cancels (  -- bookings there the server still has to cancel (slot moved or gone)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
+    external_id INTEGER NOT NULL,
+    start TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    tries INTEGER NOT NULL DEFAULT 0,
+    error TEXT
 );
 CREATE TABLE IF NOT EXISTS operation_teams (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
