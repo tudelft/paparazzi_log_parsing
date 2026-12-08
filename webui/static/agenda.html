@@ -1393,7 +1393,23 @@ async function openSlot(id) {
 function ssSlotHTML(slot) {
   const x = slot.external, day = slot.start.slice(0, 10);
   const STATE = {waiting: 'waiting for approval or payment', approved: 'approved', paid: 'paid'};
-  const blocks = list => list.map(b => `${esc(b.field)} ${b.start.slice(11)}–${b.end.slice(11)}${b.id ? ` <span class="mute" title="${esc(b.status ? 'SuperSaaS: ' + b.status : '')}">no. ${esc(b.id)}${b.state ? ', ' + STATE[b.state] : b.status ? ', ' + esc(b.status) : ''}</span>` : ''}`).join(' · ');
+  const stateOf = b => b.state ? STATE[b.state] : b.status || '';
+  // One entry per field with its consecutive blocks as one time; the state once (or counted when they differ) and the
+  // booking numbers in the tooltip.
+  const blocks = list => {
+    const by = {};
+    [...list].sort((a, b) => a.start.localeCompare(b.start)).forEach(b => (by[b.field] = by[b.field] || []).push(b));
+    return Object.entries(by).map(([field, bs]) => {
+      const spans = bs.reduce((out, b) => { const last = out[out.length - 1];
+        last && last.end === b.start ? last.end = b.end : out.push({start: b.start, end: b.end}); return out; }, []);
+      const states = {};
+      bs.forEach(b => { const st = stateOf(b); if (st) states[st] = (states[st] || 0) + 1; });
+      const kinds = Object.entries(states);
+      const state = kinds.length === 1 ? kinds[0][0] : kinds.map(([st, n]) => `${n} ${st}`).join(', ');
+      const tip = bs.filter(b => b.id).map(b => `${b.start.slice(11)}–${b.end.slice(11)} no. ${b.id}${b.status ? ' (SuperSaaS: ' + b.status + ')' : ''}`).join('\n');
+      return `<span title="${esc(tip)}">${esc(field)} ${spans.map(k => k.start.slice(11) + '–' + k.end.slice(11)).join(', ')}${state ? ` <span class="mute">· ${esc(state)}</span>` : ''}</span>`;
+    }).join(' · ');
+  };
   const [cls, label, text] = x.status === 'booked' ? ['approved', 'Booked', blocks(x.found)]
     : x.error ? ['rejected', 'Not booked', esc(x.error) + (x.found.length ? ' · booked: ' + blocks(x.found) : '')]
     : x.status === 'requested' ? ['pending', x.blocks.length ? 'Booking…' : 'Requested', x.blocks.length ? blocks(x.blocks) : 'nothing ticked: the bookers were mailed']
