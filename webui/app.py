@@ -7400,6 +7400,32 @@ def admin_mail_log():
                            else "waiting"} for r in rows])
 
 
+LOCATION_LOG_ACTIONS = {"booked": ("booked",), "cancelled": ("cancelled",), "failed": ("not_booked", "cancel_failed"),
+                        "requested": ("requested",)}
+
+
+@app.get("/api/admin/location-bookings")
+def admin_location_bookings():
+    """What the logbook did at locations booked elsewhere (SuperSaaS and mail) for the Statistics page (admins),
+    newest first; ?action=booked|cancelled|failed|requested."""
+    admin_required()
+    con = conn()
+    actions = LOCATION_LOG_ACTIONS.get(request.args.get("action", ""))
+    where, args = ("l.action IN (%s)" % ",".join("?" * len(actions)), list(actions)) if actions else ("1", [])
+    offset = max(0, request.args.get("offset", 0, type=int))
+    limit = min(100, max(1, request.args.get("limit", 25, type=int)))
+    total = con.execute(f"SELECT COUNT(*) FROM location_booking_log l WHERE {where}", args).fetchone()[0]
+    rows = con.execute(
+        "SELECT l.*, p.name AS place, COALESCE(u.display_name, u.username) AS actor,"
+        " EXISTS(SELECT 1 FROM bookings b WHERE b.id=l.booking_id) AS slot_exists FROM location_booking_log l"
+        " LEFT JOIN places p ON p.id=l.place_id LEFT JOIN users u ON u.id=l.actor_id"
+        f" WHERE {where} ORDER BY l.id DESC LIMIT ? OFFSET ?", args + [limit, offset]).fetchall()
+    return jsonify(total=total, offset=offset, limit=limit, entries=[
+        {"id": r["id"], "created_at": r["created_at"], "place": r["place"] or "", "slot": r["booking_id"],
+         "slot_exists": bool(r["slot_exists"]), "action": r["action"], "blocks": r["blocks"], "refs": r["refs"],
+         "reason": r["reason"], "actor": r["actor"] or ""} for r in rows])
+
+
 @app.get("/api/admin/mail/<int:mail_id>")
 def admin_mail_body(mail_id):
     admin_required()
