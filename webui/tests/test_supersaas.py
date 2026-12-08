@@ -99,6 +99,9 @@ class SuperSaasTests(AppTests):
         self.assertEqual([(f["name"], f["use"], f["rank"]) for f in grid["fields"]],
                          [("Field 1", "rarely", 2), ("Field 8", "usual", 0), ("Field 9", "sometimes", 1)])
         self.assertEqual(len(grid["free"]), 6)
+        week = self.client.get(f"/api/operations/supersaas/free?from={DAY}&days=2").json["places"][0]
+        self.assertEqual((sorted(week["days"]), week["error"]), ([DAY, (datetime.date.fromisoformat(DAY) + datetime.timedelta(days=1)).isoformat()], None))
+        self.assertEqual([[f["name"] for f in b["fields"]] for b in week["days"][DAY]], [["Field 8", "Field 9", "Field 1"]] * 2)
         self.sign_in(2)  # not a booker: no SuperSaaS login
         self.assertEqual(self.client.get(f"/api/operations/places/1/supersaas?date={DAY}").status_code, 403)
         self.sign_in(1)
@@ -197,6 +200,18 @@ class SuperSaasTests(AppTests):
 
 
 class ParseTests(unittest.TestCase):
+    def test_stale_free_blocks_are_shown_while_asked_again(self):
+        cfg = dict(account="A", schedule_id=1, login="x", checksum=CHECKSUM, block_minutes=120)
+        answers = iter([{"slots": [{"id": 1, "name": "F", "start": f"{DAY}T08:30", "finish": f"{DAY}T10:30"}]}, {"slots": []}])
+        supersaas._cache.clear()
+        with patch.object(supersaas, "_get", lambda path, params: next(answers)), \
+                patch.object(supersaas.threading, "Thread", lambda target, args, daemon: type("T", (), {"start": lambda self: target(*args)})()):
+            self.assertEqual(len(supersaas.free(cfg, DAY)), 1)
+            key = next(iter(supersaas._cache))
+            supersaas._cache[key] = (supersaas.time.monotonic() - 1, supersaas._cache[key][1])  # expired
+            self.assertEqual(len(supersaas.free(cfg, DAY, stale=True)), 1)  # the old answer at once ...
+            self.assertEqual(supersaas.free(cfg, DAY), [])  # ... and the new one asked meanwhile
+
     def test_booking_name(self):
         self.assertEqual(supersaas.booking_name("MAVLab {reference}", 123), "MAVLab S123")
         self.assertEqual(supersaas.booking_name("{reference} {booker}", 7, "A. Pilot"), "S7 A. Pilot")

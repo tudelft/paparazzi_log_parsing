@@ -193,14 +193,26 @@ def _auth(cfg):
     return {"user": cfg["login"], "checksum": cfg["checksum"]}
 
 
-def free(cfg, day, fresh=False):
+STALE_MAX = 3600  # seconds an older answer may still be shown (free(stale=True)) while a new one is asked
+
+
+def free(cfg, day, fresh=False, stale=False):
     """Free blocks on a day (YYYY-MM-DD): [{field, resource_id, start, end}] in local time, cached FREE_TTL (fresh:
-    ask again)."""
+    ask again). stale (the agenda's bands, never for booking): an answer up to STALE_MAX older is returned at once and
+    a new one asked in the background."""
     key = (cfg["account"], cfg["schedule_id"], cfg["login"], cfg["block_minutes"], day)
     with _lock:
         hit = _cache.get(key)
         if hit and hit[0] > time.monotonic() and not fresh:
             return hit[1]
+        old = hit[1] if hit and stale and not fresh and hit[0] + STALE_MAX > time.monotonic() else None
+        ask = old is not None and key not in _asking
+        if ask:
+            _asking.add(key)
+    if old is not None:
+        if ask:
+            threading.Thread(target=_ask_again, args=(dict(cfg), day, key), daemon=True).start()
+        return old
     data = _get(f"/api/free/{int(cfg['schedule_id'])}.json",
                 {**_auth(cfg), "from": f"{day} 00:00:00", "length": cfg["block_minutes"], "maxresults": 200})
     out = [dict(field=s.get("name") or str(s.get("id")), resource_id=s.get("id"), start=s["start"][:16],
@@ -211,6 +223,19 @@ def free(cfg, day, fresh=False):
             _cache.clear()
         _cache[key] = (time.monotonic() + FREE_TTL, out)
     return out
+
+
+_asking = set()  # cache keys asked again in the background
+
+
+def _ask_again(cfg, day, key):
+    try:
+        free(cfg, day, fresh=True)
+    except SuperSaasError:
+        pass
+    finally:
+        with _lock:
+            _asking.discard(key)
 
 
 def grid(cfg, day, rows):

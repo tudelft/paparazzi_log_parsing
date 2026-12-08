@@ -506,6 +506,10 @@ async function load() {
     window.viewState.save();
   }
   paint(true);
+  // A slot still being booked elsewhere: look again in a minute (the booking is made in the background)
+  clearTimeout(load.again);
+  if (data.bookings.some(b => b.operation && b.operation.external_status === 'requested'))
+    load.again = setTimeout(() => { if (!document.hidden && !document.querySelector('dialog[open]')) load(); else load.again = setTimeout(load, 60000); }, 60000);
   if (slotFromUrl) { const id = slotFromUrl; slotFromUrl = 0; window.viewState.save(); openSlot(id); }
 }
 function colourOf(b) {  // the item's colour; options show as tags with their own colour
@@ -1352,6 +1356,9 @@ async function openSlot(id) {
   let slot;
   try { slot = await api('/api/operations/' + id); } catch (e) { $('err').textContent = e.message; return; }
   slotOpen = slot;
+  // Opening a slot looks at the location again: when its booking changed, the agenda behind it is drawn again
+  const card = data.bookings.find(b => b.id === id);
+  if (card && card.operation && slot.external && card.operation.external_status !== slot.external.status) load();
   $('slotTitle').innerHTML = `${esc(slot.place)} · ${esc(span(slot.start, slot.end))} <small class="mute" style="font-weight:400" title="The slot's reference: in its booking mails and on its bookings at the location (e.g. SuperSaaS's name)">S${slot.id}</small>`;
   const label = {approved: 'Booked', pending: 'Waiting for approval', rejected: 'Not approved'};
   const x = slot.external, utc = t => t ? span(inTz(t), inTz(t)).split('–')[0] : '';
