@@ -547,6 +547,10 @@ function paintAbout() {
     if (t.description) parts.push(esc(t.description));
     if (isOps(t)) {
       parts.push('A booking is a slot at a location; click a slot to see its teams or join it.');
+      if (ssFree && ssFree.places.length) {
+        const where = ssFree.places.map(p => p.provider || p.name).join(', ');
+        parts.push(`<a href="#" onclick="toggleFree(); return false" title="The free blocks at ${esc(where)}, as green bands">${showFree ? 'Hide' : 'Show'} free blocks at ${esc(where)}</a>`);
+      }
       if (ops && !ops.rule) parts.push(`To plan an outdoor flight you need a current qualification: ${esc(ops.rules.map(r => r.name).join(' or '))}.`);
       else if (ops && ops.rule === 'approval') parts.push('Your flight plans need approval by an administrator or approver.');
     }
@@ -608,7 +612,7 @@ function paint(scroll) {
   });
   const first = 0, last = 24;  // the whole day: scroll to early or late hours; a new view opens at 08:00
   const hours = last - first;
-  const free = isOps(current()) ? freeBands(days) : () => '';
+  const free = isOps(current()) ? (f => showFree ? f : () => '')(freeBands(days)) : () => '';
   let html = '<div class="dh"></div>' + days.map((day, i) =>
     `<div class="dh${day === today ? ' today' : ''}">${DAY[(new Date(day + 'T00:00').getDay() + 6) % 7]} ${+day.slice(8)}</div>`).join('');
   html += '<div>' + [...Array(hours)].map((_, i) => `<div class="hl">${pad(first + i)}:00</div>`).join('') + '</div>';
@@ -681,7 +685,13 @@ function paint(scroll) {
 // Free at the SuperSaaS locations (Outdoor operations): loaded once per shown range, then the agenda is drawn again.
 // Each free block is a faint band with its usual and sometimes-booked fields (★ usual; rarely booked ones only in the
 // tooltip); a click plans a flight there for that block.
-let ssFree = null;
+let ssFree = null, showFree = true;
+function toggleFree() {
+  showFree = !showFree;
+  try { localStorage.setItem('agenda.free', showFree ? '1' : '0'); } catch (e) {}
+  window.viewState.save();
+  paint(false);
+}
 function freeBands(days) {
   const key = days[0] + '|' + days.length;
   if (!ssFree || ssFree.key !== key) {
@@ -1604,11 +1614,15 @@ window.viewState.setup(p => {
   monday = firstOf(isNaN(d) ? new Date() : d);
   tab = /^\d+$/.test(p.get('item') || '') ? p.get('item') : 'all';
   slotFromUrl = /^\d+$/.test(p.get('slot') || '') ? +p.get('slot') : 0;
+  let free = null;
+  try { free = localStorage.getItem('agenda.free'); } catch (e) {}
+  showFree = (p.get('free') || free) !== '0';
 }, p => {
   if (!slotFromUrl) p.delete('slot');
   window.viewState.set(p, 'week', isoDate(monday) === isoDate(firstOf(new Date())) ? '' : isoDate(monday), '');
   window.viewState.set(p, 'view', view, defaultView());
   window.viewState.set(p, 'item', tab === 'all' ? '' : tab, '');
+  window.viewState.set(p, 'free', showFree ? '' : '0', '');
 }, load);
 
 fetch('/api/me').then(r => r.json()).then(d => {

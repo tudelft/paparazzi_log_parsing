@@ -159,6 +159,20 @@ class SuperSaasTests(AppTests):
         x = self.client.get(f"/api/operations/{r.json['id']}").json["external"]
         self.assertEqual((x["status"], [b["start"][11:] for b in x["found"]]), ("booked", ["10:30"]))
 
+    def test_longer_or_moved_slot_keeps_its_blocks(self):
+        bid = self.plan([("08:30", "10:30")], start=f"{DAY}T08:00", end=f"{DAY}T10:30").json["id"]
+        operations.supersaas_round(self.con)
+        blocks = lambda: [(b["start"][11:], b["end"][11:]) for b in self.client.get(f"/api/operations/{bid}").json["external"]["blocks"]]  # noqa: E731
+        r = self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T08:00", "end": f"{DAY}T12:00"})  # longer
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertEqual(blocks(), [("08:30", "10:30")])
+        operations.supersaas_round(self.con)
+        self.assertEqual((len(self.fake.booked), self.fake.cancelled), (1, []))
+        self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T10:00", "end": f"{DAY}T14:00"})  # two hours later
+        self.assertEqual(blocks(), [("10:30", "12:30")])
+        operations.supersaas_round(self.con)
+        self.assertEqual(self.fake.cancelled, [501])
+
     def test_unplanned_flight_shows_its_booking(self):
         self.fake.bookings.append({"id": 777, "res_name": "Field 9", "start": f"{DAY}T08:30", "finish": f"{DAY}T10:30",
                                    "schedule_id": 4242, "status_message": "Paid"})
