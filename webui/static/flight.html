@@ -134,6 +134,7 @@
   @media (max-width:900px) {
     .cols > .summary-kv { grid-template-columns:max-content minmax(0, 1fr); }
   }
+  @media (max-height:500px) { #map, #map3d { height:calc(100dvh - 70px); min-height:240px; } }  /* landscape phones: within the screen */
   @media (max-width:600px) {
     main { padding:10px; }
     .cols { gap:20px; }
@@ -141,6 +142,7 @@
     .kv { grid-template-columns:minmax(90px, max-content) minmax(0, 1fr); overflow-wrap:anywhere; }
     #map, #map3d { height:360px; }
     .playbar { flex-wrap:wrap; row-gap:6px; }
+    #panel-messages table { width:100%; } #msgs td + td { overflow-wrap:anywhere; }  /* messages wrap instead of scrolling sideways */
     .playbar #scrub { flex:1 1 calc(100% - 50px); }  /* play and the time slider on their own row, the options below */
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
