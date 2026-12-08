@@ -195,7 +195,7 @@
     <div class="section-heading"><h2>Storage</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <span class="mute" id="storageWhen" role="status" style="font-size:12px"></span>
       <button type="button" class="sec" id="storageRefresh" onclick="loadStorage(true)">Measure now</button></span>
-      <details><summary>Help</summary><p>What the stored files take on disk (compressed), for administrators. The log storage is measured in the background at most every few hours, because walking a network share takes a while; <em>Measure now</em> starts a new measurement. Logs are the stored .data and .log files of every upload, compared with the original size of the .data files. Flight paths are the paths drawn on maps. Attachments include their PDF previews; hover the tile for the size per category. The database size and the free space are current.</p></details>
+      <details><summary>Help</summary><p>What the stored files take on disk (compressed), for administrators. The log storage is measured in the background at most every few hours, because walking a network share takes a while; <em>Measure now</em> starts a new measurement. Logs are the stored .data and .log files of every upload, compared with the original size of the .data files. Flight paths are the paths drawn on maps. Attachments include their PDF previews; hover the tile for the size per category. The database size, the local cache (copies of the flight paths and of recent attachments on the database disk, so pages need not wait for the log storage) and the free space are current.</p></details>
     </div>
     <div class="totals" id="storageTotals"></div>
   </section>
@@ -431,6 +431,9 @@ async function loadStorage(refresh = false) {
     tile(bytesText(size('evidence')), 'Qualification evidence', files('evidence')),
     ...(size('documents') ? [tile(bytesText(size('documents')), 'Documents', files('documents') + ', shared on the Documents page')] : []),
     tile(bytesText(d.database_bytes), 'Database', 'The SQLite database file, current'),
+    ...(d.cache ? [tile(bytesText(d.cache.paths.bytes + d.cache.files.bytes), 'Local cache',
+      `Copies on the database disk, current: flight paths ${bytesText(d.cache.paths.bytes)} (${d.cache.paths.files.toLocaleString()} files)`
+      + ` · attachments ${bytesText(d.cache.files.bytes)} of ${bytesText(d.cache.files.limit)} (${d.cache.files.files.toLocaleString()} files)`)] : []),
     tile(d.free.logs ? bytesText(d.free.logs.free) : '—', 'Free on log storage', free(d.free.logs)),
     tile(d.free.database ? bytesText(d.free.database.free) : '—', 'Free on database disk', free(d.free.database)),
     ...(size('waiting') ? [tile(bytesText(size('waiting')), 'Uploads waiting', files('waiting'))] : []),

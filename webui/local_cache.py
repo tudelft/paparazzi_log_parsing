@@ -38,6 +38,11 @@ def configure(share, local_dir, limit_bytes, days, min_free=0, force=False):
             on = os.stat(share).st_dev != os.stat(local_dir.parent).st_dev
         except OSError:
             on = False
+    if on:
+        try:
+            local_dir.mkdir(parents=True, exist_ok=True)  # the free-space check before each copy needs it
+        except OSError:
+            on = False
     STATE.update(on=on, share=share, dir=local_dir, limit=max(0, int(limit_bytes)), days=max(0, int(days)),
                  min_free=max(0, int(min_free)))
     return on

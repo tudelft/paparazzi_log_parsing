@@ -7536,6 +7536,7 @@ def storage_overview():
         measured_at=scan["measured_at"], measuring=scan["running"], scan_seconds=scan.get("seconds"),
         error=scan["error"], logs=original["n"], original_bytes=original["b"], attachments=attachments,
         database_bytes=storage_usage.file_size(DB_PATH, DB_PATH + "-wal"),
+        cache=local_cache.usage(),  # local copies of paths and attachments (None when off)
         free={"logs": storage_usage.disk(STORAGE_DIR), "database": storage_usage.disk(DATA_DIR)})
 
 
