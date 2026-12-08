@@ -147,11 +147,31 @@ class SuperSaasTests(AppTests):
         operations.supersaas_round(self.con)
         self.assertEqual(self.client.get(f"/api/operations/{bid}").json["external"]["status"], "booked")
 
-    def test_blocks_outside_the_plan_are_refused(self):
+    def test_blocks_outside_the_plan_are_kept(self):
+        later = (datetime.date.fromisoformat(DAY) + datetime.timedelta(days=1)).isoformat()
         r = self.client.post("/api/operations", json={
             "place_id": 1, "start": f"{DAY}T08:30", "end": f"{DAY}T10:30", "projects": [1],
-            "supersaas_blocks": [{"field": "Field 8", "start": f"{DAY}T10:30", "end": f"{DAY}T12:30"}]})
-        self.assertEqual(r.status_code, 400)
+            "supersaas_blocks": [{"field": "Field 8", "start": f"{later}T10:30", "end": f"{later}T12:30"}]})
+        self.assertEqual(r.status_code, 400)  # another day
+        r = self.plan([("10:30", "12:30")], start=f"{DAY}T09:00", end=f"{DAY}T11:00")
+        self.assertEqual(r.status_code, 201, r.json)
+        operations.supersaas_round(self.con)
+        x = self.client.get(f"/api/operations/{r.json['id']}").json["external"]
+        self.assertEqual((x["status"], [b["start"][11:] for b in x["found"]]), ("booked", ["10:30"]))
+
+    def test_longer_or_moved_slot_keeps_its_blocks(self):
+        bid = self.plan([("08:30", "10:30")], start=f"{DAY}T08:00", end=f"{DAY}T10:30").json["id"]
+        operations.supersaas_round(self.con)
+        blocks = lambda: [(b["start"][11:], b["end"][11:]) for b in self.client.get(f"/api/operations/{bid}").json["external"]["blocks"]]  # noqa: E731
+        r = self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T08:00", "end": f"{DAY}T12:00"})  # longer
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertEqual(blocks(), [("08:30", "10:30")])
+        operations.supersaas_round(self.con)
+        self.assertEqual((len(self.fake.booked), self.fake.cancelled), (1, []))
+        self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T10:00", "end": f"{DAY}T14:00"})  # two hours later
+        self.assertEqual(blocks(), [("10:30", "12:30")])
+        operations.supersaas_round(self.con)
+        self.assertEqual(self.fake.cancelled, [501])
 
     def test_unplanned_flight_shows_its_booking(self):
         self.fake.bookings.append({"id": 777, "res_name": "Field 9", "start": f"{DAY}T08:30", "finish": f"{DAY}T10:30",

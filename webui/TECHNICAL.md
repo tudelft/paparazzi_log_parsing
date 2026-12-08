@@ -1885,7 +1885,10 @@ logs in with the checksum (`/api/login`) and sends the schedule page's own reser
 browser-like headers: the pages turn other clients away), as agreed with SuperSaaS and the location.
 
 Plan flight shows the day's blocks × fields (`GET /api/operations/places/<id>/free?date=`, cached 5 minutes) and sends
-the ticked ones (`supersaas_blocks`, within the plan's time, `operation_slots.supersaas_blocks`). Once the slot has an approved
+the ticked ones (`supersaas_blocks`, on the plan's day; Plan flight warns when they differ from the plan's time,
+which they need not match, `operation_slots.supersaas_blocks`; the agenda check spans both). The Outdoor operations agenda
+shows each free block as a band with its usual and sometimes-booked fields (`GET /api/operations/supersaas/free?from=&days=`,
+the same cache); a click plans a flight there for that block; **Hide free blocks** in the line under the tabs turns them off (`free=0` in the address, remembered). Once the slot has an approved
 team it is *Requested* (`external` `supersaas`) and the worker thread (`operations.start_supersaas`, woken by `supersaas.wake` and every minute)
 books the missing blocks once per change (`supersaas_attempted`), checks the agenda and keeps what it found
 (`supersaas_found`: the bookings named with the slot's reference, and those without one during the slot; each with
