@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest.mock import patch
 
 import db
 from . import test_historical
@@ -111,3 +113,67 @@ class StoredPreflightTests(test_historical.AppTests):
         self.sign_in(4)
         self.assertEqual(self.client.get(f"/api/logs/{log_id}").status_code, 404)
         self.assertEqual(self.client.get(f"/api/flights/{flight_id}/detail").status_code, 404)
+
+
+class PreflightReminderTests(test_historical.AppTests):
+    """Asking the PIC and uploader to confirm recent flights without a pre-flight inspection."""
+
+    def setUp(self):
+        super().setUp()
+        import datetime
+        self.today = datetime.datetime.now(datetime.timezone.utc).date()
+        day = lambda n: (self.today - datetime.timedelta(days=n)).isoformat() + "T12:00:00.000Z"  # noqa: E731
+        self.con.execute(
+            "INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by,project_id,log_type)"
+            " VALUES(1,'Digital','test','test.data','done','2026-01-01T00:00:00Z',5,1,'onboard_sd')")
+        self.con.execute("INSERT INTO aircraft(id,log_id,drone_id,name,ac_id,preflight_checks) VALUES(1,1,1,'Drone',7,'[]')")
+        self.con.executemany(
+            "INSERT INTO flights(id,aircraft_id,idx,duration_s,takeoff_utc,verdict,project_id,has_gps_position,"
+            " takeoff_lat,takeoff_lon,pic_user_id) VALUES(?,1,?,100,?,'flight',1,1,52.0,4.0,2)",
+            [(1, 0, day(2)), (2, 1, day(1)), (3, 2, day(40))])
+        self.con.execute("UPDATE users SET email=username || '@example.org'")
+        self.con.execute("UPDATE project_members SET role='full' WHERE user_id=5")  # may confirm the flights
+        self.con.commit()
+
+    def missing(self, uid, query=""):
+        self.sign_in(uid)
+        return [(e["flight_id"], e["role"]) for e in self.client.get("/api/preflight/missing" + query).json["flights"]]
+
+    def test_pic_and_uploader_see_recent_flights_until_confirmed(self):
+        self.assertEqual(self.missing(2), [(1, "PIC"), (2, "PIC")])  # flight 3 is older than 30 days
+        self.assertEqual(self.missing(5), [(1, "Uploader"), (2, "Uploader")])
+        self.assertEqual(self.missing(3), [])  # view access: cannot confirm
+        self.con.execute("UPDATE project_members SET role='add' WHERE user_id=5")
+        self.con.commit()
+        self.assertEqual(self.missing(5), [])  # adds logs, but may not edit flights
+        self.con.execute("UPDATE project_members SET role='full' WHERE user_id=5")
+        self.con.commit()
+        self.assertEqual(self.missing(5, "?since=2026-01-02T00:00:00Z"), [])  # not uploaded since then
+        self.assertEqual(self.client.get("/api/preflight/missing?since=yesterday").status_code, 400)
+        self.sign_in(2)
+        self.client.put("/api/flights/1/preflight", json={"completed": True, "special": "Wind"})
+        self.assertEqual(self.missing(5), [(2, "Uploader")])
+
+    def test_reminder_the_day_after_then_weekly(self):
+        import datetime
+        mail_env = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org"}
+        queue = self.ns["queue_preflight_reminders"]
+        sent = lambda: self.con.execute(  # noqa: E731
+            "SELECT user_id, body FROM mail_outbox WHERE kind='preflight' ORDER BY id").fetchall()
+        with patch.dict(os.environ, mail_env):
+            queue(self.con, self.today)
+            self.assertEqual(sorted(r["user_id"] for r in sent()), [2, 5])
+            self.assertIn("[Confirm…](/?preflight=1)", sent()[0]["body"])
+            queue(self.con, self.today)  # same day: nothing more
+            queue(self.con, self.today + datetime.timedelta(days=1))  # no new flight, not a week yet
+            self.assertEqual(len(sent()), 2)
+            self.con.execute("UPDATE mail_prefs SET mode='off'")
+            self.con.execute("INSERT INTO mail_prefs(user_id, kind, mode) VALUES (5, 'preflight', 'off')")
+            queue(self.con, self.today + datetime.timedelta(days=7))  # weekly, for the PIC only
+            self.assertEqual([r["user_id"] for r in sent()], [2, 5, 2])
+
+    def test_mail_shows_labelled_links(self):
+        import mail
+        body = mail.html_body("Pilot", "- 2026 · Drone: [Confirm…](https://logbook.example.org/?preflight=1) and https://x.example.org/a", False)
+        self.assertIn('<a href="https://logbook.example.org/?preflight=1" style="color:#1f6feb">Confirm…</a>', body)
+        self.assertIn('<a href="https://x.example.org/a"', body)

@@ -8,7 +8,7 @@
   const UPLOAD_CONCURRENCY = 3;
   const PAIRS_PER_POST = 20;
   const MAX_POST_BYTES = 64 * 1024 * 1024;
-  let sendTotal = 0, sendDone = 0, sendActive = 0, recentTimer = null, back = null, tagField = null;
+  let sendTotal = 0, sendDone = 0, sendActive = 0, recentTimer = null, back = null, tagField = null, afterUpload = null;
   const $ = id => document.getElementById(id);
 
   function build() {
@@ -220,6 +220,7 @@
   }
 
   async function uploadItems(items) {
+    const since = new Date(Date.now() - 10 * 60000).toISOString().slice(0, 19) + 'Z';  // allows for a clock offset
     paintPrepare(items.length, items.length);
     await yieldToUi();
     const {groups, skipped} = groupFiles(items);
@@ -265,6 +266,9 @@
     await Promise.all(Array.from({length: Math.min(UPLOAD_CONCURRENCY, packs.length)}, run));
     window.dispatchEvent(new Event('logsuploaded'));
     loadRecent();
+    if (!afterUpload) {  // once parsed: ask to confirm the pre-flight inspection of flights without a checklist
+      afterUpload = afterParsing().then(() => { afterUpload = null; askPreflight(since); });
+    }
   }
 
   async function readEntry(entry, path, out) {
@@ -306,6 +310,15 @@
         quiet = rows.some(l => l.status === 'queued' || l.status === 'parsing') ? 0 : quiet + 1;
       } catch (e) { quiet = 0; }
     }
+  }
+
+  function askPreflight(since) {
+    const go = () => window.Preflight.open({since});
+    if (window.Preflight) { go(); return; }
+    const tag = document.createElement('script');
+    tag.src = '/preflight.js';
+    tag.onload = go;
+    document.head.appendChild(tag);
   }
 
   function reviewFiles(files) {

@@ -46,7 +46,7 @@ class MailTests(AppTests):
         kinds = {k["kind"]: k["mode"] for k in self.client.get("/api/account/email").json["kinds"]}
         self.assertEqual(kinds, {"account": "immediate", "expiry": "immediate", "bookings": "immediate",
                                  "booking_requests": "immediate", "reviews": "immediate",
-                                 "requests": "immediate"})  # no admin kind
+                                 "requests": "immediate", "preflight": "daily"})  # no admin kind
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"admin": "off"}}).status_code, 400)
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"account": "off"}}).status_code, 400)
         mail.notify(self.con, 2, "bookings", "Booked: arena", "You booked the arena.", "/agenda")

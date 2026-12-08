@@ -36,6 +36,9 @@ KINDS = {
                 "with the reason.", ("immediate", "daily", "off"), "immediate", False),
     "requests": ("Aircraft requests", "When your aircraft request is approved or rejected, and (project managers) new "
                  "requests to decide.", ("immediate", "daily", "off"), "immediate", False),
+    "preflight": ("Pre-flight reminders", "Flights of the last 30 days where you are PIC or uploaded the log and no "
+                  "pre-flight inspection is recorded: the morning after the flight, then weekly while any is open.",
+                  ("daily", "immediate", "off"), "daily", False),
     "external_booking": ("Location bookings", "Bookers of a location booked through SuperSaaS: when the logbook could "
                          "not book a planned flight there, or a slot needs booking by hand.",
                          ("immediate", "daily", "off"), "immediate", False),
@@ -213,7 +216,23 @@ URL = re.compile(r"https?://[^\s<>\"]+")
 
 
 def button_label(url):
-    return "Set your password" if "/setup/" in url else "Open in the flight logbook"
+    return ("Set your password" if "/setup/" in url else "Confirm all in the logbook" if "preflight=all" in url
+            else "Open in the flight logbook")
+
+
+# [label](address) in a mail text: a link with that label in the HTML part (the plain text keeps it as written)
+LABELLED = re.compile(r"\[([^\]\n]+)\]\(((?:https?://|/)[^\s()<>\"]+)\)")
+
+
+def linked(text):
+    """Escaped text with its [label](address) links and bare web addresses as links."""
+    out, at = [], 0
+    for m in LABELLED.finditer(text):
+        out.append(URL.sub(lambda u: f'<a href="{u[0]}" style="color:#1f6feb">{u[0]}</a>', html.escape(text[at:m.start()], quote=False)))
+        out.append(f'<a href="{html.escape(m[2], quote=True)}" style="color:#1f6feb">{html.escape(m[1])}</a>')
+        at = m.end()
+    out.append(URL.sub(lambda u: f'<a href="{u[0]}" style="color:#1f6feb">{u[0]}</a>', html.escape(text[at:], quote=False)))
+    return "".join(out)
 
 
 DETAILS = "Request details:"  # the fixed block at the end of an access mail (training.access_details)
@@ -291,8 +310,7 @@ def html_body(name, body, shared):
                               f'color:#ffffff;text-decoration:none;padding:9px 16px;border-radius:6px;font-weight:600">'
                               f'{html.escape(button_label(block))}</a></p>')
             continue
-        text = URL.sub(lambda m: f'<a href="{m[0]}" style="color:#1f6feb">{m[0]}</a>', html.escape(block, quote=False))
-        paragraphs.append('<p style="margin:0 0 14px">' + text.replace("\n", "<br>") + "</p>")
+        paragraphs.append('<p style="margin:0 0 14px">' + linked(block).replace("\n", "<br>") + "</p>")
     sign = html.escape(signature()).replace("\n", "<br>")
     end = (html.escape(EXTERNAL[shared]) if external else "Administrator notice, sent to the shared mailbox." if shared else
            f'<a href="{html.escape(link("/account?tab=email"), quote=True)}" style="color:#6b7785">Change which emails '
@@ -469,7 +487,7 @@ def queue_reminders(con, today=None):
     con.commit()
 
 
-def _loop(connect_db):
+def _loop(connect_db, daily_jobs=()):
     last_day = None
     while True:
         _wake.wait(POLL_SECONDS)
@@ -481,6 +499,13 @@ def _loop(connect_db):
             daily = local.hour >= env_int("MAIL_DAILY_HOUR") and local.date() != last_day
             if daily:
                 queue_reminders(con)
+                for job in daily_jobs:  # e.g. the pre-flight reminders (app.queue_preflight_reminders)
+                    try:
+                        job(con)
+                    except Exception:
+                        import logging
+                        logging.getLogger(__name__).exception("daily mail job failed")
+                        con.rollback()
             if env_bool("OPERATIONS"):  # outdoor operations still waiting to be booked close to their deadline
                 import operations
                 operations.queue_booking_reminders(con)
@@ -500,11 +525,11 @@ def _loop(connect_db):
                 pass
 
 
-def start(connect_db):
+def start(connect_db, daily=()):
     global _started
     if enabled() and not _started:
         _started = True
-        threading.Thread(target=_loop, args=(connect_db,), daemon=True, name="mail").start()
+        threading.Thread(target=_loop, args=(connect_db, tuple(daily)), daemon=True, name="mail").start()
 
 
 def send_test(user):

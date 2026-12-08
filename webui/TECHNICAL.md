@@ -617,6 +617,29 @@ events omitted by older parsers and attach full descriptions; older stored messa
   flight is a simulation.
 - `null`: not recorded.
 
+#### Pre-flight reminders
+
+`GET /api/preflight/missing` (`preflight_missing`) lists the signed-in person's entries without an inspection
+(`preflight` is `null`): logged flights (not paper records) whose takeoff is within `PREFLIGHT_REMIND_DAYS` (30) days,
+which the person may confirm (`can_edit_comment`) and where they are the PIC (`pic_user`, from an edit or the name in
+the log) or uploaded one of the entry's logs; `role` is `PIC` or `Uploader`, oldest first. `?since=<UTC time>` keeps
+entries with a log the person uploaded since then. `static/preflight.js` uses it for three prompts, each saving with
+`PUT /api/flights/<id>/preflight` for every log of the ticked entries and one LMRA; PIC entries start ticked:
+
+- the notice above the Logbook (**Confirm…**);
+- the dialog after an upload (`upload.js`, once the uploaded logs are parsed, with the upload's start minus 10 minutes
+  as `since` to allow for a clock offset); **Later** closes it;
+- the links in the reminder email: `/?preflight=<flight id>` (that entry) and `/?preflight=all`. The query is
+  optional and is removed when the dialog closes; `/` without it stays the plain Logbook (Operations Manual link).
+  The email never saves anything itself: mail scanners open links.
+
+The reminder email (kind `preflight`, default daily summary) is queued by `queue_preflight_reminders` in the daily
+mail run (`mail.start(..., daily=[...])`): one pass as an administrator finds the PICs and uploaders concerned, then
+each person's own view decides. A person gets one mail listing all their open flights from before today (UTC) when
+one of them was not in an earlier reminder (`mail_sent_keys` `<user>:preflight:f<flight>`) or the last one
+(`<user>:preflight:day:<date>`) is at least `PREFLIGHT_REMIND_EVERY` (7) days old. Mail texts may hold
+`[label](address)` links, shown as a link with that label in the HTML part (`mail.linked`).
+
 **Additional files.** Use the **Files** tab on a flight, **Additional files** on a paper record,
 or **Additional files** in an expanded upload. Photos, videos, wind-tunnel measurements, offboard
 computer logs and other files can be uploaded there. Search by aircraft, date, filename or numeric
@@ -1984,6 +2007,7 @@ name, a button for the link, the footer with a link to the email settings) with 
 |---|---|---|---|
 | Account | everyone | immediately (fixed) | the one-time link to set a password, when an admin ticks **Email the sign-in link** (Add user, New setup link) |
 | Expiry reminders | everyone | immediately | 30 and 7 days before an approved qualification ends (not when a newer approved or pending one of the type runs longer) and before the profile's expected end date (with person profiles on; it links to Request extension… of the trainings that offer one) |
+| Pre-flight reminders | everyone | daily summary | flights of the last 30 days without a pre-flight inspection where you are PIC or uploaded the log: the morning after, then weekly while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
 | Bookings | everyone | immediately | own new booking; someone else changed or removed yours; a new or moved booking overlaps yours |
 | Aircraft requests | everyone | immediately | your aircraft request was approved or rejected (with the reason); project managers: a new request for their project |
 | Others' expiry reminders | admins | off | a copy of everyone's expiry reminders |
