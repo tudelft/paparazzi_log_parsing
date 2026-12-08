@@ -556,8 +556,23 @@ CREATE TABLE IF NOT EXISTS supersaas_cancels (  -- bookings there the server sti
     start TEXT NOT NULL,
     created_at TEXT NOT NULL,
     tries INTEGER NOT NULL DEFAULT 0,
-    error TEXT
+    error TEXT,
+    booking_id INTEGER,                           -- the slot (S<id>) it was booked for, for the log
+    field TEXT NOT NULL DEFAULT '',
+    end TEXT
 );
+CREATE TABLE IF NOT EXISTS location_booking_log (  -- what the logbook did at locations booked elsewhere (Statistics, admins)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    created_at TEXT NOT NULL,                     -- UTC
+    place_id INTEGER REFERENCES places(id) ON DELETE SET NULL,
+    booking_id INTEGER,                           -- the slot (S<id>); kept when the slot is gone
+    action TEXT NOT NULL CHECK(action IN ('requested','booked','not_booked','cancelled','cancel_failed')),
+    blocks TEXT NOT NULL DEFAULT '',              -- e.g. "21 Dec Testveld 8 08:30–12:30"
+    refs TEXT NOT NULL DEFAULT '',                -- booking numbers there, or why it failed
+    reason TEXT NOT NULL DEFAULT '',              -- why: plan approved, time changed, Try again, ...
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL  -- who caused it (none: the logbook by itself)
+);
+CREATE INDEX IF NOT EXISTS ix_location_booking_log_id ON location_booking_log(action, id);
 CREATE TABLE IF NOT EXISTS operation_teams (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     booking_id INTEGER NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
@@ -1395,6 +1410,10 @@ def init(path):
     # SuperSaaS became a booking mode: older databases only allow mail (widening a CHECK, see widen_check)
     widen_check(con, "places", "CHECK(booking_mode IN ('none','mail'))", "CHECK(booking_mode IN ('none','mail','supersaas'))")
     widen_check(con, "operation_slots", "CHECK(external IN ('mail'))", "CHECK(external IN ('mail','supersaas'))")
+    ccols = {r[1] for r in con.execute("PRAGMA table_info(supersaas_cancels)")}
+    for column, ddl in (("booking_id", "INTEGER"), ("field", "TEXT NOT NULL DEFAULT ''"), ("end", "TEXT")):
+        if ccols and column not in ccols:
+            con.execute(f"ALTER TABLE supersaas_cancels ADD COLUMN {column} {ddl}")
     ocols = {r[1] for r in con.execute("PRAGMA table_info(operation_teams)")}
     for column, ddl in (("height_m", "INTEGER"), ("flight_area", "TEXT"), ("buffer_m", "REAL"), ("buffer_method", "TEXT"),
                         ("buffer_inside", "INTEGER CHECK(buffer_inside IN (0,1))"),
@@ -1434,7 +1453,7 @@ LOGBOOK_UNRELATED = {
     "operation_projects", "booking_flags", "booking_flag_values", "calendar_tokens", "choice_qualifications",
     "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",
     "safety_settings", "safety_reports", "safety_emergency",
-    "mail_outbox", "mail_prefs", "mail_sent_keys",
+    "mail_outbox", "mail_prefs", "mail_sent_keys", "location_booking_log", "supersaas_cancels",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
 }
 LOGBOOK_UNRELATED_COLUMNS = {"users": {"last_login", "home_cards"}}

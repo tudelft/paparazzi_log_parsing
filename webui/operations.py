@@ -25,7 +25,7 @@ import threading
 import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flask import abort, g, jsonify, redirect, request
+from flask import abort, g, has_request_context, jsonify, redirect, request
 
 import bookings
 import categories
@@ -376,11 +376,33 @@ def booking_mail(con, booking_id, event, was=None):
     return f"{subject}: {r['place']}, {span}", "\n\n".join(x for x in parts if x), r["email"] or None
 
 
+def blocks_text(blocks):
+    """Blocks or bookings ([{field, start, end}]) for the booking log: '21 Dec Testveld 8 08:30–12:30, ...' (one time per
+    field and day for consecutive blocks)."""
+    out = []
+    for b in sorted(blocks, key=lambda b: (b["start"][:10], b.get("field", ""), b["start"])):
+        day = datetime.date.fromisoformat(b["start"][:10]).strftime("%-d %b")
+        last = out[-1] if out else None
+        if last and (last[0], last[1], last[3]) == (day, b.get("field", ""), b["start"]):
+            last[3] = b.get("end") or b["start"]
+        else:
+            out.append([day, b.get("field", ""), b["start"], b.get("end") or b["start"]])
+    return ", ".join(f"{d} {f} {s[11:]}–{e[11:]}".replace("  ", " ") for d, f, s, e in out)
+
+
+def log_booking(con, place_id, booking_id, action, blocks="", refs="", reason=""):
+    """One line of the location booking log (Statistics, administrators); who caused it is the signed-in user of the
+    request, if any (the worker logs without one). In the caller's transaction."""
+    actor = g.user["id"] if has_request_context() and getattr(g, "user", None) else None
+    con.execute("INSERT INTO location_booking_log(created_at, place_id, booking_id, action, blocks, refs, reason, actor_id)"
+                " VALUES (?,?,?,?,?,?,?,?)", (utc_now(), place_id, booking_id, action, blocks, refs, reason, actor))
+
+
 def external_event(con, booking_id, event, was=None, was_start=None):
     """Keep a slot's external booking up to date after a change (in the caller's transaction). A slot at a location
     booked by mail asks for the booking when it gets its first approved team (status requested); after that the
     mailbox hears of joins, leaves, a new time (requested again) and the cancellation (before the slot is removed)."""
-    r = con.execute("SELECT s.*, b.starts_at, p.booking_mode, p.booking_lead_hours, p.booking_mail_to FROM operation_slots s"
+    r = con.execute("SELECT s.*, b.starts_at, b.ends_at, p.booking_mode, p.booking_lead_hours, p.booking_mail_to FROM operation_slots s"
                     " JOIN bookings b ON b.id=s.booking_id JOIN places p ON p.id=s.place_id WHERE s.booking_id=?",
                     (booking_id,)).fetchone()
     if r is None:
@@ -399,6 +421,8 @@ def external_event(con, booking_id, event, was=None, was_start=None):
             con.execute("UPDATE operation_slots SET external='mail', external_status='requested', requested_at=?,"
                         " book_by=? WHERE booking_id=?", (utc_now(), book_by, booking_id))
             send("request")
+            log_booking(con, r["place_id"], booking_id, "requested", slot_text(r),
+                        reason=f"Plan approved: request mailed to {r['booking_mail_to']}")
         return
     if not r["booking_mail_to"]:
         return
@@ -406,8 +430,13 @@ def external_event(con, booking_id, event, was=None, was_start=None):
         con.execute("UPDATE operation_slots SET external_status='requested', book_by=?, reminded_at=NULL"
                     " WHERE booking_id=?", (book_by, booking_id))
         send("change")
+        log_booking(con, r["place_id"], booking_id, "requested", slot_text(r),
+                    reason=f"Time changed (was {was}): change mailed to {r['booking_mail_to']}")
     elif event in ("joined", "left", "cancelled"):
         send(event)
+        if event == "cancelled":
+            log_booking(con, r["place_id"], booking_id, "cancelled", slot_text(r),
+                        r["external_ref"] or "", f"Slot cancelled: cancellation mailed to {r['booking_mail_to']}")
 
 
 def supersaas_event(con, booking_id, event, approved, book_by, was=None, was_start=None):
@@ -428,6 +457,8 @@ def supersaas_event(con, booking_id, event, approved, book_by, was=None, was_sta
                 supersaas.wake()
             else:  # nothing ticked (e.g. SuperSaaS could not be read while planning): a booker books it
                 mail_bookers(con, booking_id, "request")
+            log_booking(con, slot["place_id"], booking_id, "requested", blocks_text(blocks) or slot_text(slot),
+                        reason="Plan approved" + ("" if blocks else ": nothing ticked, bookers mailed"))
         return
     if event == "moved":
         moved = blocks
@@ -439,22 +470,31 @@ def supersaas_event(con, booking_id, event, approved, book_by, was=None, was_sta
             con.execute("UPDATE operation_slots SET supersaas_blocks=?, supersaas_attempted=NULL, supersaas_error=NULL"
                         " WHERE booking_id=?", (json.dumps(moved), booking_id))
         queue_cancels(con, slot["place_id"], [b for b in found if not supersaas.covered(b, moved) and (
-            b.get("ref") == booking_id or not (b["start"] < slot["ends_at"] and b["end"] > slot["starts_at"]))])
+            b.get("ref") == booking_id or not (b["start"] < slot["ends_at"] and b["end"] > slot["starts_at"]))], booking_id)
         con.execute("UPDATE operation_slots SET external_status='requested', external_ref=NULL, book_by=?,"
                     " reminded_at=NULL WHERE booking_id=?", (book_by, booking_id))
         if not blocks:
             mail_bookers(con, booking_id, "change", was)
         supersaas.wake()
+        log_booking(con, slot["place_id"], booking_id, "requested", blocks_text(moved) or slot_text(slot),
+                    reason=("Blocks changed" if was == when(slot["starts_at"], slot["ends_at"]) else f"Time changed (was {was})")
+                    + ("" if blocks else ": bookers mailed"))
     elif event == "cancelled":
-        queue_cancels(con, slot["place_id"], found)
+        queue_cancels(con, slot["place_id"], found, booking_id)
         con.execute("UPDATE operation_slots SET external=NULL, external_status=NULL, external_ref=NULL,"
                     " supersaas_found='[]' WHERE booking_id=?", (booking_id,))
         supersaas.wake()
 
 
-def queue_cancels(con, place_id, found):
-    con.executemany("INSERT INTO supersaas_cancels(place_id, external_id, start, created_at) VALUES (?,?,?,?)",
-                    [(place_id, b["id"], b["start"], utc_now()) for b in found if b.get("id")])
+def slot_text(r):
+    """A slot's time for the booking log, from a row with starts_at and ends_at."""
+    return blocks_text([dict(field="", start=r["starts_at"], end=r["ends_at"])])
+
+
+def queue_cancels(con, place_id, found, booking_id=None):
+    con.executemany("INSERT INTO supersaas_cancels(place_id, external_id, start, created_at, booking_id, field, end)"
+                    " VALUES (?,?,?,?,?,?,?)", [(place_id, b["id"], b["start"], utc_now(), booking_id, b.get("field", ""),
+                                                 b.get("end")) for b in found if b.get("id")])
 
 
 def fields_ref(found):
@@ -606,6 +646,7 @@ def book_supersaas(con, booking_id):
     todo = [b for b in blocks if not supersaas.covered(b, found)]
     if not todo or json.dumps(todo) == r["attempted"]:
         return
+    before = {b.get("id") for b in found}
     now = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
     problems, sessions = {}, {}
     label = lambda b: f"{b['field']} {b['start'][11:]}–{b['end'][11:]}"  # noqa: E731
@@ -633,7 +674,7 @@ def book_supersaas(con, booking_id):
         ours = supersaas.our_bookings(cfg, r["starts_at"][:10])
         with db.write_lock:
             queue_cancels(con, r["place_id"], [supersaas.brief(b) for b in ours if any(
-                supersaas.covered(t, [supersaas.brief(b)]) for t in todo)])
+                supersaas.covered(t, [supersaas.brief(b)]) for t in todo)], booking_id)
             con.commit()
         return
     missing = [b for b in todo if not supersaas.covered(b, found)]
@@ -641,8 +682,13 @@ def book_supersaas(con, booking_id):
     with db.write_lock:
         con.execute("UPDATE operation_slots SET supersaas_attempted=?, supersaas_error=? WHERE booking_id=?",
                     (json.dumps(todo), error, booking_id))
+        new = [b for b in found if b.get("id") not in before]
+        if new:
+            log_booking(con, r["place_id"], booking_id, "booked", blocks_text(new),
+                        "no. " + ", ".join(str(b["id"]) for b in new))
         if error:
             mail_bookers(con, booking_id, "failed")
+            log_booking(con, r["place_id"], booking_id, "not_booked", blocks_text(missing), error, "Bookers mailed")
         con.commit()
 
 
@@ -663,12 +709,17 @@ def cancel_supersaas(con):
                     error = "still there after cancelling"
             except supersaas.SuperSaasError as exc:
                 error = str(exc)
+        what = blocks_text([dict(field=c["field"], start=c["start"], end=c["end"] or c["start"])])
         with db.write_lock:
             if error in (None, "gone"):
                 con.execute("DELETE FROM supersaas_cancels WHERE id=?", (c["id"],))
+                if error is None:
+                    log_booking(con, c["place_id"], c["booking_id"], "cancelled", what, f"no. {c['external_id']}")
             else:
                 con.execute("UPDATE supersaas_cancels SET tries=tries+1, error=? WHERE id=?", (error, c["id"]))
                 if c["tries"] + 1 >= 3:
+                    log_booking(con, c["place_id"], c["booking_id"], "cancel_failed", what,
+                                f"no. {c['external_id']}: {error}", "Administrators mailed to cancel it there")
                     place = con.execute("SELECT name FROM places WHERE id=?", (c["place_id"],)).fetchone()
                     mail.notify_admins(con, f"Please cancel: {place[0] if place else 'SuperSaaS'}, {c['start'].replace('T', ' ')}",
                                        f"The logbook could not cancel booking {c['external_id']} ({c['start'].replace('T', ' ')})"
@@ -1507,6 +1558,7 @@ def register(app, connection, require_session, logbook=None):
                 raise BookingError("Only bookers, approvers and administrators can try again.", 403)
             cid.execute("UPDATE operation_slots SET supersaas_attempted=NULL, supersaas_error=NULL WHERE booking_id=?",
                         (booking_id,))
+            log_booking(cid, slot["place_id"], booking_id, "requested", blocks_text(external["blocks"]), reason="Try again")
         supersaas.wake()
         return jsonify(ok=True)
 
@@ -1726,6 +1778,8 @@ def register(app, connection, require_session, logbook=None):
             cid.execute("UPDATE operation_slots SET external_ref=?, external_status=?, booked_by=?, booked_at=?"
                         " WHERE booking_id=?", (ref, "booked" if ref else "requested", g.user["id"] if ref else None,
                                                 utc_now() if ref else None, slot["id"]))
+            log_booking(cid, slot["place_id"], booking_id, "booked" if ref else "requested", slot_text(slot),
+                        ref or "", "Booking number entered" if ref else "Booking number removed")
         return jsonify(ok=True)
 
     @app.post("/api/operations/teams/<int:team_id>/flights")

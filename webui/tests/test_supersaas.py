@@ -133,6 +133,15 @@ class SuperSaasTests(AppTests):
         operations.supersaas_round(self.con)
         self.assertEqual(sorted(self.fake.cancelled), [501, 502])
         self.assertFalse(self.con.execute("SELECT 1 FROM supersaas_cancels").fetchone())
+        log = self.client.get("/api/admin/location-bookings").json
+        self.assertEqual([(e["action"], e["slot"]) for e in reversed(log["entries"])],
+                         [("requested", bid), ("booked", bid), ("cancelled", bid), ("cancelled", bid)])
+        booked = log["entries"][2]
+        self.assertEqual((booked["refs"], booked["slot_exists"]), ("no. 501, 502", False))
+        self.assertIn("Field 8 08:30–12:30", booked["blocks"])
+        self.assertEqual([e["action"] for e in self.client.get("/api/admin/location-bookings?action=booked").json["entries"]], ["booked"])
+        self.sign_in(2)
+        self.assertEqual(self.client.get("/api/admin/location-bookings").status_code, 403)
 
     def test_taken_block_mails_bookers_and_retries(self):
         self.fake.taken.add(("Field 8", f"{DAY}T10:30"))

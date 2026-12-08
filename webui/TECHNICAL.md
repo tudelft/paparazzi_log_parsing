@@ -1908,6 +1908,13 @@ checksum. Slots planned with nothing ticked mail the bookers instead; reminders 
 without a slot (*Not planned*) shows the login's booking there during its takeoff (`operations.supersaas_booking`: the
 day's agenda, cached an hour; nothing when SuperSaaS cannot be read), so older bookings made on SuperSaaS by hand show too.
 
+**Location bookings** on **Statistics** (administrators; `GET /api/admin/location-bookings`, `?action=booked|cancelled|failed|requested`,
+10 per page) lists what the logbook did at locations booked elsewhere, from `location_booking_log` (`operations.log_booking`):
+requests (plan approved, time or blocks changed, **Try again**, the request and change mails of mail locations), bookings
+with their numbers there (or the number entered by hand), *Not booked* with why, cancellations (`supersaas_cancels` keeps the
+slot, field and end for it) and *Cancel failed*; with the slot (`S<id>`, kept when the slot is gone) and who caused it.
+It starts empty: earlier actions were not recorded.
+
 **Flights.** A slot's flights are matched when they are shown (`operations.slot_flights`, from the viewer's logbook
 read model, so only flights they may see): telemetry flights that took off or landed at the slot's location within its
 time (local times in `LOGDB_TIME_ZONE`, 30 minutes before and after), each to the first team whose PIC or crew is the
