@@ -351,7 +351,7 @@ project and crew tables under the flight filters) and, for administrators, **Ser
 **Location bookings**. The open tab is kept in the URL (`?tab=server|emails|locations`; Flights has none, so `/stats`
 stays as it was), and an admin tab loads its data only when first opened. **Server** shows the activity of the last
 30 days and the background work (`GET /api/admin/server`, admins): people signed in (`users.last_login`), logs uploaded,
-API keys used, flights and flight hours (telemetry flights as uploaded plus paper records), linked PICs who flew,
+API keys used, flights, flight hours and PICs who flew as the logbook counts them (its read model, all projects),
 files uploaded, agenda bookings and planned flights (`operation_teams`) made, logs waiting to parse, parse errors and
 what waits for approval now (bookings, flight plans, qualification submissions); for email the last mail sent and the mails waiting or failed; for
 SuperSaaS locations the worker's last round and error (`operations.LAST_ROUND`, in memory per process, so empty until
@@ -885,7 +885,10 @@ copies under `WEB_DATA/cache`, so pages need not wait for the share:
   a path not copied yet is copied when first read; the first sweep copies the rest, newest logs first.
 - `files/`: attachments and their PDF previews, up to `LOGDB_CACHE_GB` (default 20; 0 turns this part off). The sweep
   fills it with the current files of flights, logs and paper records of the last `LOGDB_CACHE_DAYS` days (default
-  365), newest first; a file opened from the share and a new upload or preview are copied in the background. A
+  365), newest first, but only files up to `LOGDB_CACHE_PREFILL_MAX_GB` (default 1): a few long videos would fill
+  it, so a larger file is cached only once it is opened or uploaded (a large copy that was neither is removed). A file
+  opened from the share and a new preview are copied in the background; a new upload is staged on the local disk
+  (`WEB_DATA/incoming-attachments`), copied to the share outside the database lock and then moved into the cache. A
   copy's modification time is its rank (the flight's date, or when it was last opened), and when the cache is full
   the lowest rank goes first. Video and audio are stored uncompressed (they do not compress and must allow seeking),
   so one long video can take several GB of the cache.
@@ -1018,6 +1021,7 @@ a missing parser, unwritable directories and http/https mismatches. `install.sh`
 | `INGEST_WORKERS` | `1` | Threads that hash, deduplicate and unzip uploads |
 | `PATH_RATE` | `5` | Flight path points per second (`0`: no map path) |
 | `CACHE_GB` | `20` | Local disk (GB) for copies of attachments of recent flights and files opened lately, when `LOG_DIR` is on another disk ([Local cache](#storage-and-backup)); `0` off; flight paths are always copied |
+| `CACHE_PREFILL_MAX_GB` | `1` | Larger attachments are cached only once opened or uploaded, not ahead of time |
 | `CACHE_DAYS` | `365` | Attachments of flights this many days back are copied ahead of time, newest first |
 | `ATTACHMENT_MAX_BYTES` | `10737418240` | Maximum original bytes per attachment (10 GiB) |
 | `ATTACHMENT_CATEGORIES` | `Preparation & permits, Notes, Media, Data, Analysis, Archive` | Attachment categories, comma-separated, in display order |

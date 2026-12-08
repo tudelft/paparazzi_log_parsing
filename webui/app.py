@@ -91,7 +91,8 @@ CACHE_DIR = DATA_DIR / "cache"  # local copies of flight paths and recent attach
 
 def configure_cache():
     return local_cache.configure(STORAGE_DIR, CACHE_DIR, env_float("CACHE_GB") * 1e9, env_int("CACHE_DAYS"),
-                                 min_free=env_int("LOCAL_MIN_FREE_BYTES"))
+                                 min_free=env_int("LOCAL_MIN_FREE_BYTES"),
+                                 prefill_max=env_float("CACHE_PREFILL_MAX_GB") * 1e9)
 
 
 configure_cache()
@@ -7468,18 +7469,20 @@ def admin_server():
 
 
 def activity_counts(con, since):
-    """More of the Server tab's activity since `since` (UTC): flights and hours (telemetry flights as uploaded, each
-    counted, plus paper records), linked PICs who flew, files uploaded, agenda bookings and planned flights made; and
+    """More of the Server tab's activity since `since` (UTC): flights, hours and PICs as in the logbook (all projects for
+    an administrator), files uploaded, agenda bookings and planned flights made; and
     what waits for approval now."""
     one = lambda sql, *args: con.execute(sql, args).fetchone()  # noqa: E731
-    tele = one("SELECT COUNT(*), COALESCE(SUM(duration_s),0) FROM flights WHERE hidden=0 AND takeoff_utc>=?", since)
-    paper = one("SELECT COALESCE(SUM(flight_count),0), COALESCE(SUM(duration_s),0) FROM flight_records"
-                " WHERE hidden=0 AND date>=?", since[:10])
+    # flights, hours and pilots as the logbook and Statistics count them (its read model: paired logs once, PICs
+    # linked by name too), dated as there: the corrected or estimated date, else the takeoff
+    recent = [f for f in logbook_rows()
+              if (f.get("takeoff_utc") or f.get("date_override") or "" if f.get("date_ok") else f.get("date_override") or "")[:10]
+              >= since[:10]]
     files = one("SELECT COUNT(*), COALESCE(SUM(size_bytes),0) FROM attachments WHERE uploaded_at>=?", since)
     return dict(
-        flights=tele[0] + paper[0], flight_seconds=round(tele[1] + paper[1]),
-        pilots=one("SELECT COUNT(*) FROM (SELECT pic_user_id FROM flights WHERE hidden=0 AND takeoff_utc>=? AND pic_user_id"
-                   " IS NOT NULL UNION SELECT pic_user_id FROM flight_records WHERE hidden=0 AND date>=?)", since, since[:10])[0],
+        flights=sum(f.get("flight_count") or 1 for f in recent),
+        flight_seconds=round(sum(f.get("duration_s") or 0 for f in recent)),
+        pilots=len({(f.get("pic_user") or {}).get("id") for f in recent} - {None}),
         files=files[0], file_bytes=files[1],
         bookings=one("SELECT COUNT(*) FROM bookings b WHERE created_at>=? AND NOT EXISTS"
                      " (SELECT 1 FROM operation_slots s WHERE s.booking_id=b.id)", since)[0],
@@ -9297,7 +9300,8 @@ def admin_deleted_records():
 attachments.register(app, lambda: conn(), STORAGE_DIR, session_required, now, env_int("ATTACHMENT_MAX_BYTES"),
                      office=env("OFFICE"), categories=parse_categories(env("ATTACHMENT_CATEGORIES")),
                      same_day=same_day_flights, flights_on=flights_on_dates, thumbs=DATA_DIR / "thumbs",
-                     ffmpeg=env("FFMPEG"))
+                     ffmpeg=env("FFMPEG"), staging=DATA_DIR / "incoming-attachments",
+                     min_free=env_int("LOCAL_MIN_FREE_BYTES"))
 qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required)
 tags.register(app, lambda: conn(), db.write_lock, admin_required)
 training.register(app, lambda: conn(), DATA_DIR, session_required)

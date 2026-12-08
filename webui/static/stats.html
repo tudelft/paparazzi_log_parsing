@@ -164,7 +164,7 @@
   <div class="cols">
     <section class="card">
       <div class="section-heading"><h2>Activity</h2>
-        <details><summary>Help</summary><p>The last 30 days on this server: people who signed in, logs uploaded, API keys used (by scripts, the Python client or MATLAB), flights and flight hours (all projects; telemetry flights as uploaded plus paper records, not the logbook's filters), people who flew as PIC, files uploaded, agenda bookings and planned flights. <em>Waiting to parse</em> counts logs queued or being parsed now; <em>Parse errors</em> are all logs whose parse failed, on the Logs page; <em>Waiting for approval</em> counts bookings, flight plans and qualification submissions waiting now. Hover a tile for more.</p></details>
+        <details><summary>Help</summary><p>The last 30 days on this server: people who signed in, logs uploaded, API keys used (by scripts, the Python client or MATLAB), flights, flight hours and people who flew as PIC as the logbook counts them (all projects, without the flight filters), files uploaded, agenda bookings and planned flights. <em>Waiting to parse</em> counts logs queued or being parsed now; <em>Parse errors</em> are all logs whose parse failed, on the Logs page; <em>Waiting for approval</em> counts bookings, flight plans and qualification submissions waiting now. Hover a tile for more.</p></details>
       </div>
       <div class="totals totals-small" id="activityTotals"></div>
     </section>
@@ -301,9 +301,9 @@ async function loadServer() {
     tile(a.signed_in, 'Signed in', 'People who signed in during the last 30 days'),
     tile(a.uploads, 'Logs uploaded', 'Logs uploaded during the last 30 days'),
     tile(a.api_keys, 'API keys used', 'API keys used during the last 30 days'),
-    tile(a.flights.toLocaleString(), 'Flights', 'Flights during the last 30 days: telemetry flights as uploaded plus paper records'),
+    tile(a.flights.toLocaleString(), 'Flights', 'Flights during the last 30 days, as the logbook counts them (all projects)'),
     tile(fmtHours(a.flight_seconds), 'Flight hours', 'Flight time during the last 30 days, as Flights'),
-    tile(a.pilots, 'Active pilots', 'People linked as PIC on a flight during the last 30 days'),
+    tile(a.pilots, 'Active pilots', 'People who flew as PIC (linked accounts) during the last 30 days'),
     tile(a.files.toLocaleString(), 'Files uploaded', `Attachments uploaded during the last 30 days: ${bytesText(a.file_bytes)}`),
     tile(a.bookings, 'Agenda bookings', 'Bookings made in the agenda during the last 30 days, planned flights not included'),
     tile(a.planned, 'Planned flights', 'Teams that planned an outdoor flight during the last 30 days'),

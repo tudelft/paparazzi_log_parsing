@@ -7,6 +7,7 @@ import shutil
 import sqlite3
 import subprocess
 import tempfile
+import time
 import unittest
 import zipfile
 from pathlib import Path
@@ -846,8 +847,8 @@ class LocalCacheTests(AttachmentTests):
             r = self.upload_file([flight], os.urandom(400_000), f"{n}.bin")
             ids[n] = r.json["id"]
         path = {n: self.con.execute("SELECT path FROM attachments WHERE id=?", (i,)).fetchone()[0] for n, i in ids.items()}
-        while not self.cache._wanted.empty():  # the uploads asked for copies; the sweep decides here
-            self.cache._wanted.get()
+        self.assertTrue((self.local / "files" / path["old"]).is_file())  # an upload goes straight into the cache
+        shutil.rmtree(self.local / "files")  # here the sweep decides
         self.cache.sweep(self.con)
         local = {n: (self.local / "files" / p).is_file() for n, p in path.items()}
         self.assertEqual(local, {"new": True, "older": True, "old": False})  # 1 MB: two fit; the 800-day one is too old
@@ -862,3 +863,19 @@ class LocalCacheTests(AttachmentTests):
         self.con.commit()
         attachments.prune(self.con, self.ns["STORAGE_DIR"])
         self.assertFalse((self.local / "files" / path["new"]).exists())
+
+    def test_large_files_only_once_opened(self):
+        from datetime import datetime, timedelta, timezone
+        _, flight = self.recent_log((datetime.now(timezone.utc) - timedelta(days=2)).strftime("%Y-%m-%dT%H:%M:%SZ"))
+        aid = self.upload_file([flight], os.urandom(300_000), "video.mp4").json["id"]
+        rel = self.con.execute("SELECT path FROM attachments WHERE id=?", (aid,)).fetchone()[0]
+        self.cache.STATE["prefill_max"] = 100_000
+        shutil.rmtree(self.local / "files")
+        self.cache.sweep(self.con)
+        self.assertFalse((self.local / "files" / rel).exists())  # too large to copy ahead of time
+        self.cache._copy_file(rel, rank=time.time() - 2 * 86400)  # as copied ahead of time by an older version
+        self.cache.sweep(self.con)
+        self.assertFalse((self.local / "files" / rel).exists())  # removed again: never opened
+        self.cache._copy_file(rel)  # opened: ranked now
+        self.cache.sweep(self.con)
+        self.assertTrue((self.local / "files" / rel).is_file())
