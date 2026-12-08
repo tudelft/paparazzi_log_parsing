@@ -40,6 +40,8 @@
   .totals { display:grid; grid-template-columns:repeat(auto-fill, minmax(125px, 1fr)); gap:12px 18px; }
   .totals strong { font-size:20px; display:block; font-variant-numeric:tabular-nums; }
   .totals span { color:var(--mute); font-size:12px; }
+  @media (max-width:640px) { .totals { grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px 8px; } .totals strong { font-size:15px; letter-spacing:-.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; } }
+  .cols:has(> .mapCard[hidden]) { grid-template-columns:minmax(0, 1fr); }  /* no takeoffs: the totals take the row */
   .role-summary { display:flex; flex-wrap:wrap; gap:8px 20px; margin-top:14px; padding-top:10px; border-top:1px solid var(--line); font-size:12px; }
   .role-summary span { color:var(--mute); }
   .role-summary strong { color:var(--txt); font-weight:600; }
@@ -143,7 +145,7 @@
       <section class="card mapCard"><h2 id="mapTitle">Takeoff locations</h2><div id="map"></div></section>
     </div>
 
-    <section class="card">
+    <section class="card" id="timeCard">
       <div class="bar" style="margin-bottom:6px">
         <h2 style="margin:0">Flight time</h2>
         <label>Per <select id="step">
@@ -655,6 +657,7 @@ function renderMap(list) {
     map = L.map('map', {scrollWheelZoom: false}).setView([52, 4.4], 6);
     L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
   }
+  map.invalidateSize();  // it may have been hidden (no flights) before
   if (mapLayer) mapLayer.remove();
   mapLayer = L.featureGroup().addTo(map);
   if (KIND === 'locations') {
@@ -681,6 +684,9 @@ function renderMap(list) {
 function render() {
   if (!D) return;
   const list = shown();
+  // Without flights (in the flight filters) the chart, breakdowns and takeoff map would be empty: left out
+  $('timeCard').hidden = $('breakdowns').hidden = !list.length;
+  document.querySelector('.mapCard').hidden = !list.length && KIND !== 'locations';
   renderTotals(list);
   renderChart(list);
   renderBreakdowns(list);

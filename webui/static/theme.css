@@ -600,6 +600,12 @@ body > header.header-tight #userMenuBtn::after { content:'▾'; font-size:12px; 
 body > header.header-tight #nav { font-size:13px; margin:0 -6px; }
 body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { flex:1 0 auto; justify-content:center; padding-left:4px; padding-right:4px; }
 
+/* Phones: form fields at 16 px, so the browser does not zoom into the page when one is tapped (iOS zooms into any
+   smaller field), and easier to read and hit */
+@media (max-width:600px) and (pointer:coarse) {
+  input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), select, textarea { font-size:16px !important; }
+}
+
 /* A group heading in a list of qualification types (theme.js typeGroups): People, Documents, Also covers */
 .type-group-head { font-size:11px; font-weight:600; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; }
 .covers-pop .type-group-head { padding:8px 10px 2px; }

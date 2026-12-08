@@ -1323,6 +1323,9 @@ Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Sta
 The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the menu
 on its own row, and on a phone the name menu as a person icon with the menu items closer together, so Directory ▾ stays
 visible without scrolling.
+On a phone form fields are 16 px (smaller fields make iOS zoom into the page when tapped). The overview pages of an
+aircraft, person, project or location leave out the flight-time chart, breakdowns and takeoff map when no flight is
+shown (a location keeps its area map).
 The upload dialog (`upload.js`, loaded on first use) takes files, zips and folders, also dropped anywhere on a page,
 sends them in batches to `/api/upload` and lists **Your recent uploads** (`/api/logs?mine=1`) with their parsing
 status; the open page refreshes on its `logsuploaded` event. `/logbook` remains a working alias; `/uploads` was
