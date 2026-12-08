@@ -383,8 +383,10 @@ def restore(con, log_id, saved):
 
 
 def register(app, connection, root, require_session, timestamp, max_bytes, office=None, categories=None,
-             same_day=None, flights_on=None, thumbs=None, ffmpeg=None):
+             same_day=None, flights_on=None, thumbs=None, ffmpeg=None, staging=None, min_free=0):
+    """`staging`: a local folder for uploads while they arrive and are compressed (else one on the share, `root`)."""
     root = Path(root)
+    staging = Path(staging) if staging else root / ".incoming-attachments"
     app.config["ATTACHMENT_OFFICE"] = office_binary(office)
     app.config["ATTACHMENT_FFMPEG"] = ffmpeg_binary(ffmpeg)
     app.config["ATTACHMENT_THUMBS"] = Path(thumbs) if thumbs else None
@@ -524,16 +526,29 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         category = category_value(metadata.get("category"), app.config["ATTACHMENT_CATEGORIES"])
         con = connection()
         checked_targets(con, g.user, metadata.get("targets"))
-        staged = final = None
+        staged = final = shared = None
         try:
             try:
+                staging.mkdir(parents=True, exist_ok=True)
+                storage.ensure_space(staging, request.content_length or 0, min_free)
                 staged, compressed, size, stored, sha = storage.save_attachment(
-                    request.stream, root / ".incoming-attachments", limit, compress=not playable(filename))
+                    request.stream, staging, limit, compress=not playable(filename))
             except ValueError as exc:
                 raise Error(str(exc), 413 if "exceeds" in str(exc) else 400) from exc
+            except OSError as exc:
+                raise Error("The server is short of disk space for this upload; try again later.", 507) from exc
             relative = f"attachments/{uuid.uuid4().hex}" + (".gz" if compressed else ".bin")
             final = root / relative
             final.parent.mkdir(parents=True, exist_ok=True)
+            if staged.parent != final.parent:
+                # Staged on the local disk: copy it to the share now, outside the database lock; the lock only renames.
+                shared = final.with_name(f".{final.name}.upload")
+                with open(staged, "rb") as src, open(shared, "wb") as dst:
+                    shutil.copyfileobj(src, dst, storage.CHUNK)
+                    dst.flush()
+                    os.fsync(dst.fileno())
+            else:
+                shared = staged
             with db.write_lock, con:
                 con.execute("BEGIN IMMEDIATE")
                 targets = checked_targets(con, g.user, metadata.get("targets"))
@@ -556,7 +571,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                     inherit_category(con, same["id"], replaced)
                     final = None
                     return jsonify(id=same["id"], duplicate=True, replaces=replaced), 200
-                os.replace(staged, final)
+                os.replace(shared, final)
                 cur = con.execute(
                     "INSERT INTO attachments(filename,description,path,compressed,size_bytes,stored_bytes,sha256,"
                     " uploaded_by,uploaded_at,category) VALUES (?,?,?,?,?,?,?,?,?,?)",
@@ -566,13 +581,19 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                 replaced = supersede(con, cur.lastrowid, filename, targets, stamp)
                 inherit_category(con, cur.lastrowid, replaced)
             final = None
-            local_cache.put_file(relative)  # a new file is likely opened soon
+            if shared is staged:
+                local_cache.put_file(relative)  # a new file is likely opened soon
+            else:
+                local_cache.adopt(relative, staged)  # the staged copy is the cached copy
+                staged = None
             return jsonify(id=cur.lastrowid, duplicate=False, replaces=replaced), 201
         except RequestEntityTooLarge:
             return jsonify(error=f"File exceeds the {limit / (1 << 30):g} GiB limit."), 413
         finally:
             if staged:
                 staged.unlink(missing_ok=True)
+            if shared and shared is not staged:
+                shared.unlink(missing_ok=True)
             if final:
                 final.unlink(missing_ok=True)
 

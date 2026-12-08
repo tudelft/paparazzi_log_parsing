@@ -1,7 +1,8 @@
 """Local copies of files on the log storage, which is often a slow network share.
 
 Every flight path file is copied (they are small), and attachments with their PDF previews up to a size limit
-(LOGDB_CACHE_GB): first the files of flights of the last LOGDB_CACHE_DAYS days, newest first, and files opened lately.
+(LOGDB_CACHE_GB): first the files of flights of the last LOGDB_CACHE_DAYS days, newest first (only those up to
+LOGDB_CACHE_PREFILL_MAX_GB: a few long videos would fill it), and files opened or uploaded lately.
 The share stays the real storage: files are written there as before and only copied here, so backups and a rebuilt
 server need nothing from this cache. A stored file never changes (a new parse or upload gets a new name), so a copy
 never goes stale; copies of files that are gone are removed by the sweep.
@@ -22,14 +23,14 @@ from pathlib import Path
 PATHS, FILES = "paths", "files"
 SWEEP_EVERY_S = 6 * 3600
 TOUCH_AFTER_S = 3600  # an opened copy's rank is raised at most once an hour
-STATE = {"on": False, "share": None, "dir": None, "limit": 0, "days": 365, "min_free": 0,
+STATE = {"on": False, "share": None, "dir": None, "limit": 0, "days": 365, "min_free": 0, "prefill_max": 10**9,
          "swept_at": None, "sweep_seconds": None, "error": None, "sweeping": False}
 _lock = threading.Lock()   # the size bookkeeping of FILES
 _wanted = queue.Queue()    # attachment files opened from the share: copy them for the next time
 _started = False
 
 
-def configure(share, local_dir, limit_bytes, days, min_free=0, force=False):
+def configure(share, local_dir, limit_bytes, days, min_free=0, prefill_max=10**9, force=False):
     """Set up the cache; on only when the share is on another device than local_dir (or with force, for tests)."""
     share, local_dir = Path(share), Path(local_dir)
     on = force
@@ -44,7 +45,7 @@ def configure(share, local_dir, limit_bytes, days, min_free=0, force=False):
         except OSError:
             on = False
     STATE.update(on=on, share=share, dir=local_dir, limit=max(0, int(limit_bytes)), days=max(0, int(days)),
-                 min_free=max(0, int(min_free)))
+                 min_free=max(0, int(min_free)), prefill_max=max(0, int(prefill_max)))
     return on
 
 
@@ -129,6 +130,26 @@ def put_file(rel):
     """A file just stored on the share (an upload or a new preview): copy it in the background."""
     if STATE["on"] and STATE["limit"]:
         _wanted.put(rel)
+
+
+def adopt(rel, local):
+    """A file just stored on the share whose identical local copy (the staged upload) is at hand: move it into the
+    cache instead of copying it back from the share. The local file is gone afterwards in any case."""
+    local = Path(local)
+    try:
+        if STATE["on"] and STATE["limit"] and local.stat().st_size <= STATE["limit"]:
+            target = _local(FILES, rel)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            try:
+                os.replace(local, target)  # same disk: a rename
+            except OSError:
+                _write(target, source=local)
+            os.utime(target)  # ranked as opened now
+            _trim()
+    except OSError:
+        pass
+    finally:
+        local.unlink(missing_ok=True)
 
 
 def drop_file(rel):
@@ -243,7 +264,7 @@ def sweep(con):
     # Attachments: the date of each file is its newest linked flight, log or paper record, else its upload
     since = (datetime.now(timezone.utc) - timedelta(days=STATE["days"])).strftime("%Y-%m-%d")
     rows = con.execute(
-        "SELECT a.path, a.sha256, a.filename, a.stored_bytes,"
+        "SELECT a.path, a.sha256, a.filename, a.stored_bytes, a.uploaded_at,"
         " COALESCE(MAX(COALESCE(f.takeoff_utc, l.date_override, l.start_utc, r.date)), a.uploaded_at) AS day"
         " FROM attachments a JOIN attachment_links k ON k.attachment_id=a.id AND k.superseded_by IS NULL"
         " LEFT JOIN flights f ON f.id=k.flight_id LEFT JOIN logs l ON l.id=k.log_id"
@@ -251,8 +272,10 @@ def sweep(con):
     known = {r["path"] for r in con.execute("SELECT path FROM attachments")}
     known |= {f"previews/{r['sha256']}.pdf" for r in con.execute("SELECT DISTINCT sha256 FROM attachments")}
     have = {p.relative_to(STATE["dir"] / FILES).as_posix(): (rank, size, p) for rank, size, p in _files()}
-    for rel, (_, _, p) in list(have.items()):
-        if rel not in known:
+    uploaded = {r["path"]: _epoch(r["uploaded_at"]) or 0 for r in rows}
+    for rel, (rank, size, p) in list(have.items()):
+        # gone; or a large file copied ahead of time (ranked by its flight, so before its upload) and never opened
+        if rel not in known or (size > STATE["prefill_max"] and rank < uploaded.get(rel, 0)):
             p.unlink(missing_ok=True)
             del have[rel]
     # rank everything (copies by their rank, recent files not copied yet by their date) and keep the best that fit
@@ -261,7 +284,7 @@ def sweep(con):
         if (r["day"] or "") < since:
             continue
         rank = _epoch(r["day"]) or 0
-        if r["path"] not in have:
+        if r["path"] not in have and (r["stored_bytes"] or 0) <= STATE["prefill_max"]:
             candidates.append((rank, r["stored_bytes"] or 0, r["path"], False))
         if r["filename"].lower().endswith(".docx"):
             rel = f"previews/{r['sha256']}.pdf"

@@ -83,6 +83,8 @@ SETTINGS = {
         "CACHE_GB": ("20", "Local disk space (GB, in WEB_DATA/cache) for copies of attachments of recent flights and "
                            "of files opened lately, when LOG_DIR is on another disk (a share); 0 turns that off. Flight "
                            "paths are always copied there (all of them; they are small)"),
+        "CACHE_PREFILL_MAX_GB": ("1", "Larger attachments (long videos) are not copied to the local cache ahead of "
+                                      "time, only once opened or uploaded, so a few of them cannot fill it"),
         "CACHE_DAYS": ("365", "Attachments of flights of this many days back are copied to the local cache ahead of "
                               "time, newest first, as far as LOGDB_CACHE_GB allows"),
         "PATH_RATE": ("5", "Flight path points stored per second (0 disables the map path)"),
@@ -281,8 +283,8 @@ def check():
         firmware.repositories(env("FIRMWARE_GITHUB_REPOS"))
     except ValueError as exc:
         errors.append(f"LOGDB_FIRMWARE_GITHUB_REPOS: {exc}")
-    if env_float("CACHE_GB") < 0 or env_int("CACHE_DAYS") < 0:
-        errors.append("LOGDB_CACHE_GB and LOGDB_CACHE_DAYS must not be negative")
+    if env_float("CACHE_GB") < 0 or env_int("CACHE_DAYS") < 0 or env_float("CACHE_PREFILL_MAX_GB") < 0:
+        errors.append("LOGDB_CACHE_GB, LOGDB_CACHE_DAYS and LOGDB_CACHE_PREFILL_MAX_GB must not be negative")
     if env_int("ATTACHMENT_MAX_BYTES") <= 0:
         errors.append("LOGDB_ATTACHMENT_MAX_BYTES must be positive")
     try:
