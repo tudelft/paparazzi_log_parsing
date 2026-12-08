@@ -229,6 +229,8 @@ class MailTests(AppTests):
         self.assertIsNotNone(server["mail"]["last_sent"])
         self.assertIsNone(server["supersaas"])  # no location booked through SuperSaaS
         self.assertEqual(server["activity"]["parse_errors"], 0)
+        self.assertEqual({k: server["activity"][k] for k in ("flights", "files", "planned")}, {"flights": 0, "files": 0, "planned": 0})
+        self.assertEqual(server["activity"]["waiting"], {"bookings": 0, "plans": 0, "qualifications": 0})
 
 
 class AccessMarkupTests(unittest.TestCase):

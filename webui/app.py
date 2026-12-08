@@ -7451,7 +7451,8 @@ def admin_server():
         activity=dict(signed_in=one("SELECT COUNT(*) FROM users WHERE last_login>=?", since),
                       uploads=one("SELECT COUNT(*) FROM logs WHERE uploaded_at>=?", since),
                       api_keys=one("SELECT COUNT(*) FROM api_keys WHERE last_used_at>=?", since),
-                      queued=parse.get("queued", 0) + parse.get("parsing", 0), parse_errors=parse.get("error", 0)),
+                      queued=parse.get("queued", 0) + parse.get("parsing", 0), parse_errors=parse.get("error", 0),
+                      **activity_counts(con, since)),
         mail=dict(enabled=mail.enabled(), last_sent=one("SELECT MAX(sent_at) FROM mail_outbox"),
                   waiting=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['waiting']}"),
                   failed=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['failed']}")),
@@ -7464,6 +7465,28 @@ def admin_server():
                    sweep_seconds=local_cache.STATE["sweep_seconds"], error=local_cache.STATE["error"])
         if local_cache.STATE["on"] else None,
         requests=server_requests())
+
+
+def activity_counts(con, since):
+    """More of the Server tab's activity since `since` (UTC): flights and hours (telemetry flights as uploaded, each
+    counted, plus paper records), linked PICs who flew, files uploaded, agenda bookings and planned flights made; and
+    what waits for approval now."""
+    one = lambda sql, *args: con.execute(sql, args).fetchone()  # noqa: E731
+    tele = one("SELECT COUNT(*), COALESCE(SUM(duration_s),0) FROM flights WHERE hidden=0 AND takeoff_utc>=?", since)
+    paper = one("SELECT COALESCE(SUM(flight_count),0), COALESCE(SUM(duration_s),0) FROM flight_records"
+                " WHERE hidden=0 AND date>=?", since[:10])
+    files = one("SELECT COUNT(*), COALESCE(SUM(size_bytes),0) FROM attachments WHERE uploaded_at>=?", since)
+    return dict(
+        flights=tele[0] + paper[0], flight_seconds=round(tele[1] + paper[1]),
+        pilots=one("SELECT COUNT(*) FROM (SELECT pic_user_id FROM flights WHERE hidden=0 AND takeoff_utc>=? AND pic_user_id"
+                   " IS NOT NULL UNION SELECT pic_user_id FROM flight_records WHERE hidden=0 AND date>=?)", since, since[:10])[0],
+        files=files[0], file_bytes=files[1],
+        bookings=one("SELECT COUNT(*) FROM bookings b WHERE created_at>=? AND NOT EXISTS"
+                     " (SELECT 1 FROM operation_slots s WHERE s.booking_id=b.id)", since)[0],
+        planned=one("SELECT COUNT(*) FROM operation_teams WHERE created_at>=?", since)[0],
+        waiting=dict(bookings=one("SELECT COUNT(*) FROM bookings WHERE status='pending'")[0],
+                     plans=one("SELECT COUNT(*) FROM operation_teams WHERE status='pending'")[0],
+                     qualifications=one("SELECT COUNT(*) FROM qualification_submissions WHERE status='pending'")[0]))
 
 
 def server_requests():

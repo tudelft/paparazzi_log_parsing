@@ -64,7 +64,7 @@
   #activitySummary { font-size:12px; }
   .meter { height:6px; background:var(--sec); border-radius:4px; min-width:72px; width:100%; max-width:140px; overflow:hidden; }
   .meter > i { display:block; height:100%; background:var(--acc); }
-  .totals-small { grid-template-columns:repeat(3, minmax(0, 1fr)) !important; }
+  .totals-small { grid-template-columns:repeat(4, minmax(0, 1fr)) !important; }
   .bad { color:var(--err); }
   table.req-log { table-layout:fixed; } table.req-log td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   table.req-log th.num { width:5.5em; }
@@ -164,7 +164,7 @@
   <div class="cols">
     <section class="card">
       <div class="section-heading"><h2>Activity</h2>
-        <details><summary>Help</summary><p>The last 30 days on this server: people who signed in, logs uploaded and API keys used (by scripts, the Python client or MATLAB). <em>Waiting to parse</em> counts logs queued or being parsed now; <em>Parse errors</em> are all logs whose parse failed, on the Logs page.</p></details>
+        <details><summary>Help</summary><p>The last 30 days on this server: people who signed in, logs uploaded, API keys used (by scripts, the Python client or MATLAB), flights and flight hours (all projects; telemetry flights as uploaded plus paper records, not the logbook's filters), people who flew as PIC, files uploaded, agenda bookings and planned flights. <em>Waiting to parse</em> counts logs queued or being parsed now; <em>Parse errors</em> are all logs whose parse failed, on the Logs page; <em>Waiting for approval</em> counts bookings, flight plans and qualification submissions waiting now. Hover a tile for more.</p></details>
       </div>
       <div class="totals totals-small" id="activityTotals"></div>
     </section>
@@ -301,8 +301,16 @@ async function loadServer() {
     tile(a.signed_in, 'Signed in', 'People who signed in during the last 30 days'),
     tile(a.uploads, 'Logs uploaded', 'Logs uploaded during the last 30 days'),
     tile(a.api_keys, 'API keys used', 'API keys used during the last 30 days'),
+    tile(a.flights.toLocaleString(), 'Flights', 'Flights during the last 30 days: telemetry flights as uploaded plus paper records'),
+    tile(fmtHours(a.flight_seconds), 'Flight hours', 'Flight time during the last 30 days, as Flights'),
+    tile(a.pilots, 'Active pilots', 'People linked as PIC on a flight during the last 30 days'),
+    tile(a.files.toLocaleString(), 'Files uploaded', `Attachments uploaded during the last 30 days: ${bytesText(a.file_bytes)}`),
+    tile(a.bookings, 'Agenda bookings', 'Bookings made in the agenda during the last 30 days, planned flights not included'),
+    tile(a.planned, 'Planned flights', 'Teams that planned an outdoor flight during the last 30 days'),
     tile(a.queued, 'Waiting to parse', 'Logs queued or being parsed now', false),
     tile(a.parse_errors, 'Parse errors', 'Logs whose parse failed', a.parse_errors > 0),
+    tile(a.waiting.bookings + a.waiting.plans + a.waiting.qualifications, 'Waiting for approval',
+      `Now: ${a.waiting.bookings} booking(s), ${a.waiting.plans} flight plan(s), ${a.waiting.qualifications} qualification submission(s)`),
   ].join('');
   const row = (name, state, detail, bad) => `<tr><td>${name}</td><td class="${bad ? 'bad' : ''}">${esc(state)}</td><td class="mute" title="${esc(detail)}">${esc(detail)}</td></tr>`;
   const m = d.mail, ss = d.supersaas, rows = [];
