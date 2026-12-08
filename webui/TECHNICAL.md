@@ -1888,7 +1888,8 @@ Plan flight shows the day's blocks × fields (`GET /api/operations/places/<id>/f
 the ticked ones (`supersaas_blocks`, within the plan's time, `operation_slots.supersaas_blocks`). Once the slot has an approved
 team it is *Requested* (`external` `supersaas`) and the worker thread (`operations.start_supersaas`, woken by `supersaas.wake` and every minute)
 books the missing blocks once per change (`supersaas_attempted`), checks the agenda and keeps what it found
-(`supersaas_found`: the bookings named with the slot's reference, and those without one during the slot) or why not (`supersaas_error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
+(`supersaas_found`: the bookings named with the slot's reference, and those without one during the slot; each with
+its approval or payment state, `supersaas.state_of`, shown in English in the slot) or why not (`supersaas_error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
 My account; administrators' notices when no booker gets it). **Try again** (`POST /api/operations/<id>/supersaas/retry`)
 clears that. A new time moves the blocks with the slot and cancels the bookings outside it; cancelling the slot (or
 rejecting its last team) cancels them (`supersaas_cancels`, three tries, then administrators are mailed). Bookings made

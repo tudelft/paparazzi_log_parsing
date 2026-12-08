@@ -332,11 +332,28 @@ class Session:
 
 
 def brief(b):
-    """One of our bookings as stored in operation_slots.supersaas_found: {id, field, start, end, status, ref} (ref: the
-    slot's number from its name, {reference}, or None)."""
+    """One of our bookings as stored in operation_slots.supersaas_found: {id, field, start, end, status, state, ref}
+    (status: SuperSaaS's own words; state: see state_of; ref: the slot's number from its name, {reference}, or None)."""
     m = REFERENCE.search(str(b.get("full_name") or ""))
     return dict(id=b.get("id"), field=b.get("res_name") or b.get("resource_name") or "", start=str(b.get("start"))[:16],
-                end=str(b.get("finish"))[:16], status=b.get("status_message") or "", ref=int(m[1]) if m else None)
+                end=str(b.get("finish"))[:16], status=b.get("status_message") or "", state=state_of(b),
+                ref=int(m[1]) if m else None)
+
+
+def state_of(b):
+    """Where a booking is in the location's approval and payment: 'paid', 'approved', 'waiting' (for approval or
+    payment) or None (unknown, or the location asks neither). SuperSaaS does not document its codes: 10 asks for
+    payment, 100 is approved, 102 paid (seen on the schedule page); else its words (Dutch or English) tell."""
+    code, words = b.get("status"), str(b.get("status_message") or "").lower()
+    if code == 100:
+        return "approved"
+    if isinstance(code, int) and 100 < code < 110 or re.search(r"betaling ontvangen|betaald|payment received|\bpaid\b", words):
+        return "paid"
+    if re.search(r"goedgekeurd|approved", words) and not re.search(r"niet goedgekeurd|not approved|unapproved", words):
+        return "approved"
+    if code == 10 or re.search(r"wacht|waiting|pending|betalingsinformatie|payment", words):
+        return "waiting"
+    return None
 
 
 NAME_MAX = 50

@@ -174,6 +174,10 @@ class ParseTests(unittest.TestCase):
         self.assertEqual((len(long), long.count("S1234567")), (50, 1))
         self.assertEqual(supersaas.brief({"full_name": long})["ref"], 1234567)
         self.assertIsNone(supersaas.brief({"full_name": "Lab"})["ref"])
+        states = [supersaas.state_of(b) for b in (
+            {"status": 10}, {"status": 100}, {"status": 102}, {"status_message": "Wacht op betalingsautorisatie"},
+            {"status_message": "Goedgekeurd"}, {"status_message": "Betaling ontvangen door de beheerder"}, {})]
+        self.assertEqual(states, ["waiting", "approved", "paid", "waiting", "approved", "paid", None])
 
     def test_schedule_id_is_read_logged_in(self):
         cfg = supersaas.settings_of({**{c: None for c in supersaas.COLUMNS.values()}, "id": 1, "supersaas_account": "A",
