@@ -740,6 +740,7 @@ def supersaas_round(con):
 
 
 _worker_started = False
+LAST_ROUND = {"at": None, "error": None}  # the SuperSaaS worker's last round (UTC) and why it failed, for Statistics
 
 
 def start_supersaas(connect_db):
@@ -761,7 +762,9 @@ def start_supersaas(connect_db):
                 if con.execute("SELECT 1 FROM places WHERE booking_mode='supersaas'").fetchone() \
                         or con.execute("SELECT 1 FROM supersaas_cancels").fetchone():
                     supersaas_round(con)
-            except Exception:  # never let one problem stop the thread
+                    LAST_ROUND.update(at=utc_now(), error=None)
+            except Exception as exc:  # never let one problem stop the thread
+                LAST_ROUND.update(at=utc_now(), error=str(exc)[:200])
                 logging.getLogger(__name__).exception("SuperSaaS round failed")
                 try:
                     con and con.rollback()

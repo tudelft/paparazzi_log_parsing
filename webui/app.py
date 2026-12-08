@@ -7400,6 +7400,30 @@ def admin_mail_log():
                            else "waiting"} for r in rows])
 
 
+@app.get("/api/admin/server")
+def admin_server():
+    """The Server tab of Statistics (admins): activity of the last 30 days and the background work."""
+    admin_required()
+    con = conn()
+    since = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    one = lambda sql, *args: con.execute(sql, args).fetchone()[0]  # noqa: E731
+    parse = dict(con.execute("SELECT status, COUNT(*) FROM logs WHERE status IN ('queued','parsing','error') GROUP BY status").fetchall())
+    supersaas_on = bool(one("SELECT COUNT(*) FROM places WHERE booking_mode='supersaas'"))
+    return jsonify(
+        activity=dict(signed_in=one("SELECT COUNT(*) FROM users WHERE last_login>=?", since),
+                      uploads=one("SELECT COUNT(*) FROM logs WHERE uploaded_at>=?", since),
+                      api_keys=one("SELECT COUNT(*) FROM api_keys WHERE last_used_at>=?", since),
+                      queued=parse.get("queued", 0) + parse.get("parsing", 0), parse_errors=parse.get("error", 0)),
+        mail=dict(enabled=mail.enabled(), last_sent=one("SELECT MAX(sent_at) FROM mail_outbox"),
+                  waiting=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['waiting']}"),
+                  failed=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['failed']}")),
+        supersaas=dict(enabled=supersaas_on, last_round=operations.LAST_ROUND["at"], error=operations.LAST_ROUND["error"],
+                       requested=one("SELECT COUNT(*) FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
+                                     " WHERE s.external='supersaas' AND s.external_status='requested' AND b.ends_at>?",
+                                     datetime.now().strftime("%Y-%m-%dT%H:%M")),
+                       cancels=one("SELECT COUNT(*) FROM supersaas_cancels WHERE tries<3")) if supersaas_on else None)
+
+
 LOCATION_LOG_ACTIONS = {"booked": ("booked",), "cancelled": ("cancelled",), "failed": ("not_booked", "cancel_failed"),
                         "requested": ("requested",)}
 

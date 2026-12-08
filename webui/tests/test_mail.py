@@ -213,6 +213,7 @@ class MailTests(AppTests):
         self.con.commit()
         self.send()
         self.assertEqual(self.client.get("/api/admin/mail").status_code, 403)
+        self.assertEqual(self.client.get("/api/admin/server").status_code, 403)
         self.sign_in(1)
         log = self.client.get("/api/admin/mail").json
         self.assertEqual([(m["to"], m["status"]) for m in log["mails"]],
@@ -223,6 +224,11 @@ class MailTests(AppTests):
         self.con.commit()
         body = self.client.get(f"/api/admin/mail/{log['mails'][0]['id']}").json["body"]
         self.assertNotIn("secret", body)
+        server = self.client.get("/api/admin/server").json  # the Server tab of Statistics
+        self.assertEqual((server["mail"]["failed"], server["mail"]["waiting"]), (1, 0))
+        self.assertIsNotNone(server["mail"]["last_sent"])
+        self.assertIsNone(server["supersaas"])  # no location booked through SuperSaaS
+        self.assertEqual(server["activity"]["parse_errors"], 0)
 
 
 class AccessMarkupTests(unittest.TestCase):
