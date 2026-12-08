@@ -1871,7 +1871,8 @@ one).
 **SuperSaaS** (`supersaas.py`). *Booked*: SuperSaaS (`places.booking_mode` `supersaas`) keeps in the `places.supersaas_*`
 columns (kept when another mode is chosen; on older databases `db.widen_check` lets the `booking_mode` and
 `operation_slots.external` checks allow `supersaas` in place, at start): the schedule page (account and schedule; its number `schedule_id` is read from
-the page, `rp_id`), the shared login and its checksum (MD5 of account, the location's API key and login, from the
+the page as the shared login, `rp_id`, which the page shows only when logged in; when that fails, Edit location shows
+a Schedule no. field to enter it), the shared login and its checksum (MD5 of account, the location's API key and login, from the
 location; never sent back, only to SuperSaaS), the name and mobile put on bookings, the block length, the fields (one
 per line in the order Plan flight tries them: `Testveld 8: 80-100 m ★ Taxitrack`; ★ usual, `rarely` hidden unless asked
 for; matched to SuperSaaS's resources by their number), their booking form's fixed answers (`7 | Drone type | VTOL`,

@@ -86,6 +86,12 @@ class SuperSaasTests(AppTests):
         self.assertEqual(ss["form_brief"], "VTOL · Yes")
         self.assertEqual(self.client.put("/api/admin/places/1", json={**SETTINGS, "supersaas_checksum": "nope"}).status_code, 400)
         self.assertEqual(self.client.put("/api/admin/places/1", json={**SETTINGS, "supersaas_fields": "x: 9-1 m"}).status_code, 400)
+        moved = {**SETTINGS, "supersaas_page": "https://www.supersaas.com/schedule/Example_Site/Other"}
+        with patch.object(supersaas, "schedule_id", side_effect=supersaas.SuperSaasError("enter it under Schedule no.")):
+            self.assertIn("Schedule no.", self.client.put("/api/admin/places/1", json=moved).json["error"])
+            self.assertEqual(self.client.put("/api/admin/places/1", json={**moved, "supersaas_schedule_id": 777}).status_code, 200)
+        self.assertEqual(self.con.execute("SELECT supersaas_schedule_id FROM places WHERE id=1").fetchone()[0], 777)
+        self.assertEqual(self.client.put("/api/admin/places/1", json=SETTINGS).status_code, 200)
         test = self.client.post("/api/admin/places/1/supersaas/test", json={}).json
         self.assertEqual((test["fields"], test["blocks"], test["bookings"]), (["Field 1", "Field 8", "Field 9"], ["08:30", "10:30"], 0))
         grid = self.client.get(f"/api/operations/places/1/free?date={DAY}").json
@@ -151,6 +157,18 @@ class SuperSaasTests(AppTests):
 
 
 class ParseTests(unittest.TestCase):
+    def test_schedule_id_is_read_logged_in(self):
+        cfg = supersaas.settings_of({**{c: None for c in supersaas.COLUMNS.values()}, "id": 1, "supersaas_account": "A",
+                                     "supersaas_schedule": "S", "supersaas_login": "x", "supersaas_checksum": CHECKSUM})
+        pages = {True: "var auth_write=true; rp_id=4242;", False: "<html>no number</html>"}
+        for logged_in, expected in ((True, 4242), (False, None)):
+            with patch.object(supersaas.Session, "_open", lambda self, url, data=None, read=False: pages[logged_in]):
+                if expected:
+                    self.assertEqual(supersaas.schedule_id(cfg), expected)
+                else:
+                    with self.assertRaisesRegex(supersaas.SuperSaasError, "Schedule no."):
+                        supersaas.schedule_id(cfg)
+
     def test_fields_and_form(self):
         fields = supersaas.parse_fields("Testveld 8: 80-100 m ★ Taxitrack\nTestveld 1: rarely\nTestveld 5")
         self.assertEqual(fields[0], dict(name="Testveld 8", min_m=80, max_m=100, use="usual", note="Taxitrack"))
