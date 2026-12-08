@@ -342,8 +342,9 @@ def brief(b):
 
 def state_of(b):
     """Where a booking is in the location's approval and payment: 'paid', 'approved', 'waiting' (for approval or
-    payment) or None (unknown, or the location asks neither). SuperSaaS does not document its codes: 10 asks for
-    payment, 100 is approved, 102 paid (seen on the schedule page); else its words (Dutch or English) tell."""
+    payment) or None (unknown, or the location asks neither). SuperSaaS does not document its codes: 4 waits for
+    payment authorisation (just booked), 10 asks for payment, 100 is approved, 102 paid (seen on the schedule page);
+    else its words (Dutch or English) tell."""
     code, words = b.get("status"), str(b.get("status_message") or "").lower()
     if code == 100:
         return "approved"
@@ -351,7 +352,7 @@ def state_of(b):
         return "paid"
     if re.search(r"goedgekeurd|approved", words) and not re.search(r"niet goedgekeurd|not approved|unapproved", words):
         return "approved"
-    if code == 10 or re.search(r"wacht|waiting|pending|betalingsinformatie|payment", words):
+    if code in (4, 10) or re.search(r"wacht|waiting|pending|betalingsinformatie|payment", words):
         return "waiting"
     return None
 
