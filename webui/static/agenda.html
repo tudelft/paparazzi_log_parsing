@@ -1350,7 +1350,7 @@ async function openSlot(id) {
   let slot;
   try { slot = await api('/api/operations/' + id); } catch (e) { $('err').textContent = e.message; return; }
   slotOpen = slot;
-  $('slotTitle').textContent = `${slot.place} · ${span(slot.start, slot.end)}`;
+  $('slotTitle').innerHTML = `${esc(slot.place)} · ${esc(span(slot.start, slot.end))} <small class="mute" style="font-weight:400" title="The slot's reference: in its booking mails and on its bookings at the location (e.g. SuperSaaS's name)">S${slot.id}</small>`;
   const label = {approved: 'Booked', pending: 'Waiting for approval', rejected: 'Not approved'};
   const x = slot.external, utc = t => t ? span(inTz(t), inTz(t)).split('–')[0] : '';
   const extHTML = x && x.mode === 'supersaas' ? ssSlotHTML(slot) : x ? `<dl class="op-ext"><dt>${esc(x.provider || 'External booking')}</dt><dd><span class="op-st ${x.status === 'booked' ? 'approved' : 'pending'}">${x.status === 'booked' ? 'Booked' : 'Requested'}</span>
