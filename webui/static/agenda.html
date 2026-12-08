@@ -62,6 +62,12 @@
   .col { position:relative; border-left:1px solid var(--line);
     background:repeating-linear-gradient(to bottom, transparent 0 39px, var(--line) 39px 40px); }
   .col.bookable { cursor:copy; touch-action:pan-y; }
+  /* Free at a SuperSaaS location (Outdoor operations): a faint band per free block, behind the slots */
+  .ss-free { position:absolute; left:0; right:0; pointer-events:none; background:color-mix(in srgb, var(--ok) 7%, transparent);
+    border-top:1px dashed color-mix(in srgb, var(--ok) 45%, transparent); }
+  .ss-free > * { pointer-events:auto; display:block; max-width:100%; overflow:hidden; white-space:nowrap; text-overflow:ellipsis;
+    font:600 10px/1.4 inherit; color:var(--ok); background:none; border:0; padding:1px 4px; text-align:left; }
+  .ss-free button { cursor:pointer; } .ss-free button:hover { text-decoration:underline; }
   .bk { position:absolute; border-radius:5px; border-left:4px solid var(--c); padding:2px 5px; font-size:12px; overflow:hidden;
     cursor:pointer; color:var(--txt); background:color-mix(in srgb, var(--c) 22%, var(--card)); box-shadow:0 0 0 1px var(--card); }
   .bk:focus-visible { outline:2px solid var(--acc); outline-offset:1px; }
@@ -602,6 +608,7 @@ function paint(scroll) {
   });
   const first = 0, last = 24;  // the whole day: scroll to early or late hours; a new view opens at 08:00
   const hours = last - first;
+  const free = isOps(current()) ? freeBands(days) : () => '';
   let html = '<div class="dh"></div>' + days.map((day, i) =>
     `<div class="dh${day === today ? ' today' : ''}">${DAY[(new Date(day + 'T00:00').getDay() + 6) % 7]} ${+day.slice(8)}</div>`).join('');
   html += '<div>' + [...Array(hours)].map((_, i) => `<div class="hl">${pad(first + i)}:00</div>`).join('') + '</div>';
@@ -620,7 +627,7 @@ function paint(scroll) {
   days.forEach((day, i) => {
     const mine = pieces.filter(p => p.i === i);
     layout(mine);
-    html += `<div class="col${canBook ? ' bookable' : ''}" data-day="${day}" style="height:${hours * HOUR}px">` + mine.map(p => {
+    html += `<div class="col${canBook ? ' bookable' : ''}" data-day="${day}" style="height:${hours * HOUR}px">` + free(day, first, canBook) + mine.map(p => {
       const t = item(p.b.thing_id);
       const ticked = t.flags.filter(f => p.b.flags.includes(f.id));
       const flags = ticked.map(f => f.label);
@@ -657,6 +664,10 @@ function paint(scroll) {
     el.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); open(); } };
   });
   $('week').querySelectorAll('.col.bookable').forEach(col => bindSlotDrag(col, first));
+  $('week').querySelectorAll('.ss-free button').forEach(el => {
+    el.onpointerdown = e => e.stopPropagation();  // not a drag to book a new time
+    el.onclick = e => { e.stopPropagation(); openPlan(el.dataset.start, el.dataset.end, null, null, +el.dataset.place); };
+  });
   if (scroll) {  // show 08:00 at the top, unless every booking of the week is outside 08:00-20:00
     const inDay = pieces.some(p => p.e > 8 && p.s < 20);
     const top = pieces.length && !inDay ? Math.min(...pieces.map(p => p.s)) : 8;
@@ -666,6 +677,36 @@ function paint(scroll) {
   }
   gridFirst = first;
   placeNowLine();
+}
+// Free at the SuperSaaS locations (Outdoor operations): loaded once per shown range, then the agenda is drawn again.
+// Each free block is a faint band with its usual and sometimes-booked fields (★ usual; rarely booked ones only in the
+// tooltip); a click plans a flight there for that block.
+let ssFree = null;
+function freeBands(days) {
+  const key = days[0] + '|' + days.length;
+  if (!ssFree || ssFree.key !== key) {
+    ssFree = {key, places: []};
+    api(`/api/operations/supersaas/free?from=${days[0]}&days=${days.length}`).then(d => {
+      if (ssFree.key !== key) return;
+      ssFree.places = d.places.filter(p => !ops || ops.places.some(x => x.id === p.id));
+      if (ssFree.places.length) paint(false);
+    }).catch(() => {});
+  }
+  const places = ssFree.places, h = t => +t.slice(11, 13) + t.slice(14, 16) / 60;
+  const num = n => { const m = n.match(/(\d+)\s*$/); return m ? m[1] : n; };
+  return (day, first, canBook) => places.map(p => (p.days[day] || []).map(b => {
+    const shown = b.fields.filter(f => f.use !== 'rarely');
+    if (!shown.length) return '';
+    const where = p.provider || p.name;
+    const label = (places.length > 1 ? where.split(' ')[0] + ' ' : 'Free ') + shown.slice(0, 3).map(f => num(f.name) + (f.use === 'usual' ? '★' : '')).join(' ')
+      + (shown.length > 3 ? ` +${shown.length - 3}` : '');
+    const tip = `Free at ${where}, ${b.start.slice(11)}–${b.end.slice(11)}: ` + b.fields.map(f => f.name + (f.note ? ` (${f.note})` : '')).join(', ')
+      + (canBook ? ' · click to plan a flight here' : '');
+    const top = (h(b.start) - first) * HOUR, height = (h(b.end) - h(b.start)) * HOUR;
+    const inner = canBook ? `<button type="button" data-place="${p.id}" data-start="${b.start}" data-end="${b.end}" title="${esc(tip)}">${esc(label)}</button>`
+      : `<span title="${esc(tip)}">${esc(label)}</span>`;
+    return `<div class="ss-free" style="top:${top}px;height:${height}px">${inner}</div>`;
+  }).join('')).join('');
 }
 // The current time as a line across today's column (the agenda's time zone), moved every minute.
 function placeNowLine() {
@@ -1042,7 +1083,7 @@ function paintDrones() {
       ops.drones.filter(x => !planDrones.includes(x.id)).map(x => `<option value="${x.id}">${label(x)}</option>`).join('')}</select>`;
 }
 // mode: plan (a new slot), join (a slot's teams + yours), edit (your team in a slot)
-async function openPlan(start, end, slot, team) {
+async function openPlan(start, end, slot, team, placeId) {
   if (!ops) try { ops = await api('/api/operations/options'); } catch (e) { $('err').textContent = e.message; return; }
   if (!planChoice) try {
     const [o, a] = await Promise.all([api('/api/operators'), api('/api/authorisations')]);
@@ -1061,6 +1102,7 @@ async function openPlan(start, end, slot, team) {
   if (slot) $('planSlot').textContent = `${slot.place} · ${span(slot.start, slot.end)}`;
   $('planPlaceField').hidden = $('planTimes').hidden = !!slot;
   f.place_id.innerHTML = ops.places.map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
+  if (placeId && ops.places.some(x => x.id === placeId)) f.place_id.value = placeId;
   if (!start) { const d = new Date(inTz(new Date())); d.setHours(d.getHours() + 24, 0, 0, 0); start = local(d); }
   if (!end) { const d = new Date(start); d.setHours(d.getHours() + 3); end = local(d); }
   f.start.value = start; f.end.value = end;
@@ -1130,6 +1172,20 @@ async function loadBlocks(place, body) {
   if (planSS.auto) autoTick(body);
   paintBlocks();
 }
+// The ticked blocks' time ({start, end}) when it differs from the plan's (a warning: flying longer or shorter than
+// the blocks is allowed), else null; useTicks sets the plan's time to it.
+function ticksOff() {
+  const ticked = ssTicked(), f = $('planForm');
+  if (!ticked.length) return null;
+  const start = ticked[0].start, end = ticked.map(k => k.end).sort().pop();
+  return f.start.value === start && f.end.value === end ? null : {start, end};
+}
+function useTicks() {
+  const off = ticksOff(), f = $('planForm');
+  if (!off) return;
+  f.start.value = off.start; f.end.value = off.end;
+  prepare();
+}
 const ssIsFree = (field, start) => planSS.grid.free.some(([f, s]) => f === field && s === start);
 const ssHeight = () => +$('planForm').height_m.value || planSS.place.max_height_m || 0;
 function autoTick(body) {
@@ -1150,12 +1206,6 @@ function tickBlock(i, start) {
   const t = planSS.shown[i].name + '|' + start;
   planSS.ticks.has(t) ? planSS.ticks.delete(t) : planSS.ticks.add(t);
   planSS.auto = false;
-  const ticked = ssTicked(), f = $('planForm');
-  if (ticked.length) {  // the plan's time follows the ticks
-    f.start.value = ticked[0].start;
-    f.end.value = ticked.map(k => k.end).sort().pop();
-    prepare();
-  }
   paintBlocks();
 }
 function paintBlocks() {
@@ -1181,7 +1231,8 @@ function paintBlocks() {
         return ssIsFree(f.name, k.start) || on
           ? `<td class="free${on ? ' on' : ''}${low ? ' low' : ''}" role="checkbox" aria-checked="${on}" tabindex="0" title="${esc(tip(f) + ' · ' + k.start.slice(11) + '–' + k.end.slice(11))}" onclick="tickBlock(${shown.indexOf(f)}, '${k.start}')" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click();}">${on ? '✓' : ''}</td>`
           : `<td class="taken" title="${esc(f.name + ' ' + k.start.slice(11))}: taken"></td>`; }).join('')}</tr>`).join('') + '</table>'
-    + `<div style="margin-top:4px">${ssSummary()} <span class="mute" title="★ the usual fields: the first free one high enough is ticked for you. Grey: taken. Faded: lower than your ${h} m. The plan's time follows the ticks.">ⓘ</span></div>`
+    + `<div style="margin-top:4px">${ssSummary()} <span class="mute" title="★ the usual fields: the first free one high enough is ticked for you. Grey: taken. Faded: lower than your ${h} m.">ⓘ</span></div>`
+    + (() => { const off = ticksOff(); return off ? `<p style="margin:2px 0 0;font-size:12px;color:var(--warn)">⚠ The blocks (${off.start.slice(11)}–${off.end.slice(11)}) differ from the plan's time (${$('planForm').start.value.slice(11)}–${$('planForm').end.value.slice(11)}). <a href="#" onclick="useTicks(); return false">Use the blocks' time</a></p>` : ''; })()
     + `<p class="mute" style="margin:2px 0 0;font-size:12px" title="${esc(g.form ? 'Their form: ' + g.form : '')}">${planSS.ticks.size ? '✓ Booked automatically ' + (ops.rule === 'approval' ? 'once your plan is approved.' : 'when you book.') : 'Tick the blocks to book, or a booker books it after your plan.'}</p>`;
 }
 function ssSummary() {
