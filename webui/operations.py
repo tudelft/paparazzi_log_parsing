@@ -17,6 +17,7 @@ as they were when it booked (operation_teams.preparation). The slot itself is a 
 'approved' while a team has not been rejected (team approval is separate), so the ordinary booking queue never lists
 it; the generic booking endpoints refuse the operations item.
 """
+import concurrent.futures
 import datetime
 import json
 import re
@@ -511,10 +512,11 @@ def sync_supersaas(con, place_id=None, booking_id=None, force=False):
     """Find our bookings at SuperSaaS locations again: each slot that has not ended gets the bookings named with its
     reference (S<slot>, see supersaas.booking_name), and those without one that overlap it (operation_slots.supersaas_found); a requested slot is booked (external_ref: the fields) when they hold every ticked
     block, requested again when not. One agenda call per location; a location is looked at again after SYNC_EVERY seconds (SYNC_OPEN for one
-    slot that is opened), or now with force. Errors are kept quiet (the next look tries again). Commits."""
+    slot that is opened or still requested), or now with force. Errors are kept quiet (the next look tries again). Commits."""
     today = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
     every = supersaas.SYNC_OPEN if booking_id else supersaas.SYNC_EVERY
-    sql = ("SELECT s.booking_id, s.place_id, s.external, s.supersaas_checked_at AS checked_at, b.starts_at, b.ends_at,"
+    sql = ("SELECT s.booking_id, s.place_id, s.external, s.external_status, s.supersaas_checked_at AS checked_at,"
+           " b.starts_at, b.ends_at,"
            " s.supersaas_blocks AS blocks"
            " FROM operation_slots s JOIN bookings b ON b.id=s.booking_id JOIN places p ON p.id=s.place_id"
            " WHERE p.booking_mode='supersaas' AND COALESCE(s.external, 'supersaas')='supersaas' AND b.ends_at>?"
@@ -525,11 +527,12 @@ def sync_supersaas(con, place_id=None, booking_id=None, force=False):
     if booking_id is not None:
         sql, args = sql + " AND s.booking_id=?", args + [booking_id]
     slots = con.execute(sql, args).fetchall()
-    cutoff = (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=every)).strftime(
+    ago = lambda seconds: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds)).strftime(  # noqa: E731
         "%Y-%m-%dT%H:%M:%SZ")
+    cutoff, soon = ago(every), ago(supersaas.SYNC_OPEN)
     stale = {} if force else None
-    for s in slots:
-        if force or not s["checked_at"] or s["checked_at"] < cutoff:
+    for s in slots:  # a slot still being booked is looked at as often as an opened one
+        if force or not s["checked_at"] or s["checked_at"] < (soon if s["external_status"] == "requested" else cutoff):
             stale = stale if stale is not None else {}
             stale.setdefault(s["place_id"], []).append(s)
     for pid, rows in (stale or {}).items():
@@ -1441,9 +1444,11 @@ def register(app, connection, require_session, logbook=None):
         for r in cid.execute("SELECT * FROM places WHERE booking_mode='supersaas' ORDER BY name").fetchall():
             cfg = supersaas.settings_of(r)
             place = dict(id=r["id"], name=r["name"], provider=r["booking_provider"] or "", days={}, error=None)
-            try:
+            try:  # the days are asked at once (one SuperSaaS call each, unless cached)
+                with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
+                    rows = dict(zip(days, pool.map(lambda d: supersaas.free(cfg, d), days)))
                 for day in days:
-                    g = supersaas.grid(cfg, day, supersaas.free(cfg, day))
+                    g = supersaas.grid(cfg, day, rows[day])
                     fields = {f["name"]: f for f in g["fields"]}
                     order = sorted(fields.values(), key=lambda f: (f["rank"] is None, f["rank"] or 0))
                     place["days"][day] = [
