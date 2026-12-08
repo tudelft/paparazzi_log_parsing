@@ -546,7 +546,7 @@ dialog.af-dialog textarea { resize:vertical; min-height:2.4em; }
 #viewAsBar button { padding:2px 10px; }
 
 /* Media viewer (theme.js openMedia): photos, videos and sound over the page. */
-dialog.media-viewer { width:100vw; height:100vh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:rgba(8,12,18,.94); color:#e7eef6; }
+dialog.media-viewer { width:100vw; height:100vh; height:100dvh; max-width:none; max-height:none; margin:0; padding:0; border:0; background:rgba(8,12,18,.94); color:#e7eef6; }
 dialog.media-viewer::backdrop { background:rgba(0,0,0,.6); }
 dialog.media-viewer[open] { display:flex; flex-direction:column; }
 .media-viewer .mv-bar { display:flex; align-items:center; gap:14px; padding:8px 14px; font-size:14px; min-width:0; }
@@ -562,7 +562,19 @@ dialog.media-viewer[open] { display:flex; flex-direction:column; }
 .media-viewer .mv-nav { position:absolute; top:50%; transform:translateY(-50%); width:44px; height:64px; border:0; border-radius:8px; background:rgba(255,255,255,.08); color:#fff; font-size:34px; line-height:1; cursor:pointer; }
 .media-viewer .mv-nav:hover { background:rgba(255,255,255,.16); }
 .media-viewer .mv-prev { left:6px; } .media-viewer .mv-next { right:6px; }
-@media (max-width: 600px) { .media-viewer .mv-stage { padding:0 4px 8px; } .media-viewer .mv-nav { top:auto; bottom:12px; transform:none; } .media-viewer .mv-bar { flex-wrap:wrap; } }
+/* phones: an opaque background, the arrows in a strip below the photo or video (not over its controls), swipe to step
+   or (down) close (theme.js) */
+.media-viewer .mv-stage { touch-action:pan-y pinch-zoom; }
+@media (max-width: 600px) {
+  dialog.media-viewer { background:#06090d; }
+  .media-viewer .mv-bar { padding:max(8px, env(safe-area-inset-top)) 10px 8px; gap:10px; }
+  .media-viewer .mv-links { gap:12px; }
+  .media-viewer .mv-stage { padding:0 0 calc(64px + env(safe-area-inset-bottom)); }
+  .media-viewer .mv-stage img, .media-viewer .mv-stage video { border-radius:0; }
+  .media-viewer .mv-nav { top:auto; bottom:calc(8px + env(safe-area-inset-bottom)); transform:none; width:64px; height:48px; font-size:30px; }
+  .media-viewer .mv-prev { left:12px; } .media-viewer .mv-next { right:12px; }
+  .media-viewer .mv-count { position:absolute; left:50%; bottom:calc(22px + env(safe-area-inset-bottom)); transform:translateX(-50%); }
+}
 /* theme.js fits the header: compact when the menu would scroll, the menu on its own row when even that does not fit */
 body > header.header-compact .site-brand, body > header.header-compact h1:not(.sr-only) { flex-basis:7em; width:7em; min-width:7em; }
 body > header.header-compact #nav a, body > header.header-compact #nav .nav-drop { padding-left:8px; padding-right:8px; }
@@ -576,6 +588,17 @@ body > header.header-wrap #flightFiltersMenu { order:1; margin-left:auto; }
 body > header.header-wrap > .meta:not(#nav) { order:2; }
 body > header.header-wrap > .meta:not(#nav):last-child { margin-left:auto; }
 body > header.header-wrap #flightFiltersMenu ~ .meta:not(#nav) { margin-left:0 !important; }
+/* phones: the name menu is a person icon (the name stays for screen readers and in the menu's tooltip) and the menu
+   items share the row, so Directory ▾ is visible without scrolling */
+body > header.header-tight { gap:6px; padding-left:8px; padding-right:8px; }
+body > header.header-tight .site-brand { flex:0 1 auto; width:auto; min-width:0; }
+body > header.header-tight #userMenuBtn { font-size:0; max-width:none; display:inline-flex; align-items:center; gap:2px; padding:4px; }
+body > header.header-tight #userMenuBtn::before { content:''; width:22px; height:22px; background:currentColor;
+  -webkit-mask:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c.8-4.6 4.2-7 8.5-7s7.7 2.4 8.5 7z"/></svg>') center/contain no-repeat;
+  mask:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c.8-4.6 4.2-7 8.5-7s7.7 2.4 8.5 7z"/></svg>') center/contain no-repeat; }
+body > header.header-tight #userMenuBtn::after { content:'▾'; font-size:12px; }
+body > header.header-tight #nav { font-size:13px; margin:0 -6px; }
+body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { flex:1 0 auto; justify-content:center; padding-left:4px; padding-right:4px; }
 
 /* A group heading in a list of qualification types (theme.js typeGroups): People, Documents, Also covers */
 .type-group-head { font-size:11px; font-weight:600; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; }

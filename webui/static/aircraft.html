@@ -85,6 +85,12 @@
   .fleet-layout.with-panel { grid-template-columns:minmax(0,1fr) minmax(320px,36%); }
   @media (max-width:900px) { .fleet-layout.with-panel { grid-template-columns:minmax(0,1fr); } #aircraftPanel { order:-1; } }
   table.fleet tbody tr[data-id] { cursor:pointer; }
+  /* phones: Aircraft, Status and Flights (the rest is in the panel a tap opens) */
+  @media (max-width:600px) {
+    table.fleet tr > :is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)),
+    table.fleet col:is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)) { display:none; }
+    table.fleet col:nth-child(2) { width:auto !important; } table.fleet col:nth-child(7) { width:76px !important; }
+  }
   table.fleet td:nth-child(3) { overflow:visible; text-overflow:clip; }  /* the status chip is never cut */
   table.fleet .badge { white-space:nowrap; }
   /* with the panel open, Comments and Aliases (shown in the panel) leave room for the rest */

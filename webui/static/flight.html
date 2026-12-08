@@ -61,7 +61,7 @@
   #overlapMenu a { margin-left:auto; padding-left:8px; }
   .chartTip .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
   .chartTip b { font-weight:600; font-variant-numeric:tabular-nums; }
-  .chartBlock canvas { width:100%; height:150px; display:block; cursor:crosshair; margin-top:6px; }
+  .chartBlock canvas { width:100%; height:150px; display:block; cursor:crosshair; margin-top:6px; touch-action:pan-y; }  /* a sideways drag zooms, up/down scrolls */
   .chartSel { position: absolute; top: 6px; height: 150px; background: rgba(31, 111, 235, .22); pointer-events: none; display: none; }
   .chartOpts { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; font-size:13px; align-items:center; }
   .chip-series { display:inline-flex; align-items:center; gap:6px; padding:1px 2px 1px 8px; border:1px solid var(--line); border-radius:12px; }
@@ -140,6 +140,8 @@
     .cols > div { min-width:0; width:100%; }
     .kv { grid-template-columns:minmax(90px, max-content) minmax(0, 1fr); overflow-wrap:anywhere; }
     #map, #map3d { height:360px; }
+    .playbar { flex-wrap:wrap; row-gap:6px; }
+    .playbar #scrub { flex:1 1 calc(100% - 50px); }  /* play and the time slider on their own row, the options below */
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
@@ -222,7 +224,7 @@
     <div class="bar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" id="resetZoom" disabled>Show all</button>
-      <span class="mute">Drag or scroll on a graph to zoom</span>
+      <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
     </div>
     <div id="readout"></div>
   </section>
@@ -277,6 +279,9 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kv = (k, v) => v == null || v === '' ? '' : `<span class="mute">${k}</span><span>${v}</span>`;
+// Touch screens (phones, tablets): gesture hints that do not mention a mouse
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+if (TOUCH) $('chartHint').textContent = 'Drag sideways on a graph to zoom · tap to pick a time · double-tap for all';
 const fmtTime = iso => iso ? iso.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
 const fmtDur = s => s == null ? '' : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
 const fmtDist = m => m == null ? '' : m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`;
@@ -1448,7 +1453,8 @@ async function build3d() {
   renderer.setSize(el.clientWidth, el.clientHeight);
   scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f6f8fa');
   el.replaceChildren(renderer.domElement);
-  el.insertAdjacentHTML('beforeend', '<span class="hint">Drag to rotate · right-drag to pan · scroll to zoom · height above the first recorded position</span>');
+  el.insertAdjacentHTML('beforeend', `<span class="hint">${TOUCH ? 'Drag to rotate · two fingers to pan and zoom'
+    : 'Drag to rotate · right-drag to pan · scroll to zoom'} · height above the first recorded position</span>`);
   const camera = new THREE.PerspectiveCamera(45, el.clientWidth / el.clientHeight, 0.1, 1e6);
   const controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.maxPolarAngle = Math.PI / 2 - 0.02;  // stay above the ground
