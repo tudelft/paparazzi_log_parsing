@@ -1632,7 +1632,8 @@ def register(app, connection, require_session, logbook=None):
 
     @app.put("/api/operations/<int:booking_id>")
     def move_slot(booking_id):
-        """Change the time of a slot: administrators and approvers, or its only team."""
+        """Change the time of a slot: administrators and approvers, or its only team. {start, end, supersaas_blocks}:
+        with supersaas_blocks (a SuperSaaS location) these become the slot's blocks, else they move with its start."""
         signed_in()
         cid = connection()
         body = request.get_json(silent=True) or {}
@@ -1644,9 +1645,18 @@ def register(app, connection, require_session, logbook=None):
                 raise BookingError("Only administrators, approvers or a slot's only team can change its time.", 403)
             start, end = parse_time_window(body)
             cid.execute("UPDATE bookings SET starts_at=?, ends_at=? WHERE id=?", (start, end, booking_id))
-            if (start, end) != (slot["starts_at"], slot["ends_at"]):
+            old = cid.execute("SELECT supersaas_blocks FROM operation_slots WHERE booking_id=?", (booking_id,)).fetchone()[0]
+            if "supersaas_blocks" in body:
+                try:
+                    blocks = parse_blocks(cid, slot["place_id"], body["supersaas_blocks"], start, end)
+                except ValueError as exc:
+                    raise BookingError(str(exc)) from None
+                cid.execute("UPDATE operation_slots SET supersaas_blocks=? WHERE booking_id=?", (json.dumps(blocks), booking_id))
+            changed = json.loads(old or "[]") != json.loads(cid.execute(
+                "SELECT supersaas_blocks FROM operation_slots WHERE booking_id=?", (booking_id,)).fetchone()[0] or "[]")
+            if (start, end) != (slot["starts_at"], slot["ends_at"]) or changed:  # new blocks stay where they are
                 external_event(cid, booking_id, "moved", was=when(slot["starts_at"], slot["ends_at"]),
-                               was_start=slot["starts_at"])
+                               was_start=start if "supersaas_blocks" in body else slot["starts_at"])
         return jsonify(ok=True)
 
     @app.post("/api/operations/teams/<int:team_id>/review")

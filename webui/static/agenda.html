@@ -428,6 +428,7 @@ function setView(v) {
 const admin = () => !!me?.is_admin;
 // One small confirmation dialog (instead of confirm()); run returns true to close it.
 function actDialog(title, body, okLabel, run) {
+  $('actDialog').style.width = 'min(460px,calc(100% - 32px))';  // a wider one (Change time with blocks) sets its own
   $('actTitle').textContent = title;
   $('actBody').innerHTML = body;
   $('actError').textContent = '';
@@ -1167,13 +1168,17 @@ function paintBookingNote(place, start) {
 // A location booked through SuperSaaS: the day's blocks × fields to tick (fields 'rarely' booked only on request,
 // ★ the usual ones). The first usual field that is free and high enough is ticked for the plan's time; the plan's time
 // follows the ticks. The server books the ticked blocks once the plan is approved.
-async function loadBlocks(place, body) {
-  const el = $('planBlocks'), b = place.booking;
-  if (!b || b.mode !== 'supersaas' || (plan && plan.slot)) { el.hidden = true; planSS = null; return; }
+// host: where the picker is: Plan flight (default) or Change time ({el, form: {start, end} inputs, ticks, own, onTime}).
+async function loadBlocks(place, body, host) {
+  host = host || {el: $('planBlocks'), form: $('planForm'), onTime: () => prepare()};
+  const el = host.el, b = place.booking;
+  if (!b || b.mode !== 'supersaas' || (!host.change && plan && plan.slot)) { el.hidden = true; planSS = null; return; }
   el.hidden = false;
-  const day = body.start.slice(0, 10), key = place.id + '|' + day;
+  const day = body.start.slice(0, 10), key = (host.change ? 'change|' : '') + place.id + '|' + day;
   if (!planSS || planSS.key !== key) {
-    planSS = {key, place, day, grid: null, ticks: new Set(), auto: true, rare: false, error: ''};
+    const keep = planSS && planSS.host === host ? planSS : null;  // Change time on another day: what was ticked stays
+    planSS = {key, place, day, host, grid: null, ticks: new Set(keep ? keep.ticks : host.ticks || []), own: new Set(host.own || []),
+              auto: !host.change, touched: keep ? keep.touched : false, rare: false, error: ''};
     el.innerHTML = `<h3>${esc(b.provider || place.name)} <small>loading free blocks…</small></h3>`;
     try { planSS.grid = await api(`/api/operations/places/${place.id}/free?date=${day}`); }
     catch (e) { if (planSS.key === key) planSS.error = e.message; }
@@ -1185,19 +1190,19 @@ async function loadBlocks(place, body) {
 // The ticked blocks' time ({start, end}) when it differs from the plan's (a warning: flying longer or shorter than
 // the blocks is allowed), else null; useTicks sets the plan's time to it.
 function ticksOff() {
-  const ticked = ssTicked(), f = $('planForm');
+  const ticked = ssTicked(), f = planSS.host.form;
   if (!ticked.length) return null;
   const start = ticked[0].start, end = ticked.map(k => k.end).sort().pop();
   return f.start.value === start && f.end.value === end ? null : {start, end};
 }
 function useTicks() {
-  const off = ticksOff(), f = $('planForm');
+  const off = ticksOff(), f = planSS.host.form;
   if (!off) return;
   f.start.value = off.start; f.end.value = off.end;
-  prepare();
+  planSS.host.onTime();
 }
-const ssIsFree = (field, start) => planSS.grid.free.some(([f, s]) => f === field && s === start);
-const ssHeight = () => +$('planForm').height_m.value || planSS.place.max_height_m || 0;
+const ssIsFree = (field, start) => planSS.own.has(field + '|' + start) || planSS.grid.free.some(([f, s]) => f === field && s === start);
+const ssHeight = () => (planSS.host.change ? 0 : +$('planForm').height_m.value) || planSS.place.max_height_m || 0;
 function autoTick(body) {
   const g = planSS.grid;
   planSS.ticks.clear();
@@ -1209,17 +1214,20 @@ function autoTick(body) {
 }
 function ssTicked() {
   const g = planSS.grid;
-  return [...planSS.ticks].map(t => { const [field, start] = t.split('|'); return {field, start, end: g.blocks.find(k => k.start === start).end}; })
+  const length = g && g.blocks[0] ? new Date(g.blocks[0].end) - new Date(g.blocks[0].start) : 0;
+  return [...planSS.ticks].map(t => { const [field, start] = t.split('|'), k = g && g.blocks.find(k => k.start === start);
+    return {field, start, end: k ? k.end : local(new Date(new Date(start).getTime() + length))}; })
     .sort((a, b) => a.start.localeCompare(b.start) || a.field.localeCompare(b.field, undefined, {numeric: true}));
 }
 function tickBlock(i, start) {
   const t = planSS.shown[i].name + '|' + start;
   planSS.ticks.has(t) ? planSS.ticks.delete(t) : planSS.ticks.add(t);
   planSS.auto = false;
+  planSS.touched = true;
   paintBlocks();
 }
 function paintBlocks() {
-  const el = $('planBlocks'), {grid: g, place, day} = planSS, b = place.booking;
+  const {grid: g, place, day, host} = planSS, el = host.el, b = place.booking;
   const due = b.lead_hours != null ? local(new Date(new Date(day + 'T' + (g && g.blocks[0] ? g.blocks[0].start.slice(11) : '00:00')).getTime() - b.lead_hours * 3600e3)) : null;
   const head = `<h3 style="display:flex;align-items:baseline;gap:6px">${esc(b.provider || place.name)} <small>${esc(span(day + 'T00:00', day + 'T00:00').split(' ').slice(0, 3).join(' '))}${due ? ' · book by ' + esc(span(due, due).split('–')[0]) : ''}</small>`
     + (b.has_map ? `<a href="#" style="margin-left:auto;font-size:12px;font-weight:400" onclick="toggleSSMap(); return false">Map</a>` : '') + '</h3>';
@@ -1242,15 +1250,16 @@ function paintBlocks() {
           ? `<td class="free${on ? ' on' : ''}${low ? ' low' : ''}" role="checkbox" aria-checked="${on}" tabindex="0" title="${esc(tip(f) + ' · ' + k.start.slice(11) + '–' + k.end.slice(11))}" onclick="tickBlock(${shown.indexOf(f)}, '${k.start}')" onkeydown="if(event.key===' '||event.key==='Enter'){event.preventDefault();this.click();}">${on ? '✓' : ''}</td>`
           : `<td class="taken" title="${esc(f.name + ' ' + k.start.slice(11))}: taken"></td>`; }).join('')}</tr>`).join('') + '</table>'
     + `<div style="margin-top:4px">${ssSummary()} <span class="mute" title="★ the usual fields: the first free one high enough is ticked for you. Grey: taken. Faded: lower than your ${h} m.">ⓘ</span></div>`
-    + (() => { const off = ticksOff(); return off ? `<p style="margin:2px 0 0;font-size:12px;color:var(--warn)">⚠ The blocks (${off.start.slice(11)}–${off.end.slice(11)}) differ from the plan's time (${$('planForm').start.value.slice(11)}–${$('planForm').end.value.slice(11)}). <a href="#" onclick="useTicks(); return false">Use the blocks' time</a></p>` : ''; })()
-    + `<p class="mute" style="margin:2px 0 0;font-size:12px" title="${esc(g.form ? 'Their form: ' + g.form : '')}">${planSS.ticks.size ? '✓ Booked automatically ' + (ops.rule === 'approval' ? 'once your plan is approved.' : 'when you book.') : 'Tick the blocks to book, or a booker books it after your plan.'}</p>`;
+    + (() => { const off = ticksOff(); return off ? `<p style="margin:2px 0 0;font-size:12px;color:var(--warn)">⚠ The blocks (${off.start.slice(11)}–${off.end.slice(11)}) differ from the plan's time (${host.form.start.value.slice(11)}–${host.form.end.value.slice(11)}). <a href="#" onclick="useTicks(); return false">Use the blocks' time</a></p>` : ''; })()
+    + `<p class="mute" style="margin:2px 0 0;font-size:12px" title="${esc(g.form ? 'Their form: ' + g.form : '')}">${host.change ? (planSS.touched ? 'Saving books the new blocks and cancels the unticked ones.' : 'The blocks move with the start unless you tick others.') : planSS.ticks.size ? '✓ Booked automatically ' + (ops.rule === 'approval' ? 'once your plan is approved.' : 'when you book.') : 'Tick the blocks to book, or a booker books it after your plan.'}</p>`;
 }
 function ssSummary() {
   const t = ssTicked();
   if (!t.length) return '<span class="mute">Nothing ticked</span>';
   const by = {};
   t.forEach(k => (by[k.field] = by[k.field] || []).push(k));
-  return Object.entries(by).map(([field, ks]) => `<strong>${esc(field)}</strong>, ${ks.map(k => k.start.slice(11) + '–' + k.end.slice(11)).join(', ').replace(/–(\d\d:\d\d), \1–/g, '–')}`).join('; ')
+  return Object.entries(by).map(([field, ks]) => `<strong>${esc(field)}</strong>, ${ks.reduce((out, k) => { const last = out[out.length - 1];
+    last && last.end === k.start ? last.end = k.end : out.push({start: k.start, end: k.end}); return out; }, []).map(k => k.start.slice(11) + '–' + k.end.slice(11)).join(', ')}`).join('; ')
     + ` · ${t.length} block${t.length > 1 ? 's' : ''}`;
 }
 function bookThere(place, day) {
@@ -1467,14 +1476,34 @@ function leaveTeam(id) {
     });
 }
 function moveSlot() {
+  const x = slotOpen.external, ss = x && x.mode === 'supersaas' && slotOpen.geometry && slotOpen.geometry.booking;
   actDialog('Change time', `<div class="two"><label class="field">Start<input id="opStart" type="datetime-local" value="${esc(slotOpen.start)}"></label>
-    <label class="field">End<input id="opEnd" type="datetime-local" value="${esc(slotOpen.end)}"></label></div>`, 'Save', async out => {
-    try { await api('/api/operations/' + slotOpen.id, json('PUT', {start: $('opStart').value, end: $('opEnd').value})); }
+    <label class="field">End<input id="opEnd" type="datetime-local" value="${esc(slotOpen.end)}"></label></div>`
+    + (ss ? '<section class="op-sec" id="moveBlocks" style="position:relative;font-size:13px;margin-top:10px"></section>' : ''), 'Save', async out => {
+    const body = {start: $('opStart').value, end: $('opEnd').value};
+    if (ss && planSS && planSS.host.change && planSS.touched) body.supersaas_blocks = ssTicked();
+    try { await api('/api/operations/' + slotOpen.id, json('PUT', body)); }
     catch (e) { out.textContent = e.message; return false; }
     await load();
     openSlot(slotOpen.id);
     return true;
   });
+  if (!ss) return;
+  // The SuperSaaS blocks of the new time: what is ticked moves with the start until other blocks are ticked.
+  $('actDialog').style.width = 'min(560px, calc(100% - 32px))';
+  const shifted = () => { const d = new Date($('opStart').value) - new Date(slotOpen.start);
+    return x.blocks.map(b => b.field + '|' + local(new Date(new Date(b.start).getTime() + d))); };
+  const host = {change: true, el: $('moveBlocks'), form: {start: $('opStart'), end: $('opEnd')}, ticks: shifted(),
+                own: x.found.map(b => b.field + '|' + b.start), onTime: () => refresh()};
+  const refresh = () => {
+    if (!$('opStart').value || !$('opEnd').value) return;
+    host.ticks = shifted();
+    if (planSS && planSS.host === host && !planSS.touched) planSS.ticks = new Set(host.ticks);
+    loadBlocks(slotOpen.geometry, {start: $('opStart').value, end: $('opEnd').value}, host);
+  };
+  planSS = null;
+  $('opStart').onchange = $('opEnd').onchange = refresh;
+  refresh();
 }
 function syncItemForm() {
   const f = $('itemForm'), opsItem = !!(editingItem && isOps(item(editingItem)));
