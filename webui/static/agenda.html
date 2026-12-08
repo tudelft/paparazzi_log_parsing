@@ -1318,7 +1318,8 @@ async function openSlot(id) {
 // could not book: why, with Book there (bookers) and Try again.
 function ssSlotHTML(slot) {
   const x = slot.external, day = slot.start.slice(0, 10);
-  const blocks = list => list.map(b => `${esc(b.field)} ${b.start.slice(11)}–${b.end.slice(11)}${b.id ? ` <span class="mute" title="${esc(b.status)}">no. ${esc(b.id)}</span>` : ''}`).join(' · ');
+  const STATE = {waiting: 'waiting for approval or payment', approved: 'approved', paid: 'paid'};
+  const blocks = list => list.map(b => `${esc(b.field)} ${b.start.slice(11)}–${b.end.slice(11)}${b.id ? ` <span class="mute" title="${esc(b.status ? 'SuperSaaS: ' + b.status : '')}">no. ${esc(b.id)}${b.state ? ', ' + STATE[b.state] : b.status ? ', ' + esc(b.status) : ''}</span>` : ''}`).join(' · ');
   const [cls, label, text] = x.status === 'booked' ? ['approved', 'Booked', blocks(x.found)]
     : x.error ? ['rejected', 'Not booked', esc(x.error) + (x.found.length ? ' · booked: ' + blocks(x.found) : '')]
     : x.status === 'requested' ? ['pending', x.blocks.length ? 'Booking…' : 'Requested', x.blocks.length ? blocks(x.blocks) : 'nothing ticked: the bookers were mailed']

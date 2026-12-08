@@ -12,7 +12,7 @@ DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 CHECKSUM = "0123456789abcdef0123456789abcdef"  # made up
 SETTINGS = {"booking_mode": "supersaas", "booking_lead_hours": 24,
             "supersaas_page": "https://www.supersaas.com/schedule/Example_Site/Fields",
-            "supersaas_login": "lab@example.org", "supersaas_checksum": CHECKSUM, "supersaas_name": "Lab",
+            "supersaas_login": "lab@example.org", "supersaas_checksum": CHECKSUM, "supersaas_name": "Lab {reference}",
             "supersaas_mobile": "0600000000",
             "supersaas_fields": "Field 8: 80-100 m ★ Taxitrack\nField 9: 100-120 m\nField 1: 0-50 m rarely Platform",
             "supersaas_form": "7 | Drone type | VTOL\n1 | Pilot known | Ja = Yes"}
@@ -45,6 +45,7 @@ class FakeSuperSaas:
                 fake.booked.append((resource_id, start, end, name, mobile, answers))
                 fake.next_id += 1
                 fake.bookings.append({"id": fake.next_id, "res_name": f"Field {resource_id - 100}", "start": start,
+                                      "full_name": name,
                                       "finish": end, "schedule_id": 4242, "status_message": "Waiting"})
 
             def cancel(self, booking_id):
@@ -112,9 +113,17 @@ class SuperSaasTests(AppTests):
         self.assertEqual(self.client.get(f"/api/operations/{bid}").json["external"]["status"], "requested")
         operations.supersaas_round(self.con)
         self.assertEqual([b[0] for b in self.fake.booked], [108, 108])
-        self.assertEqual(self.fake.booked[0][3:], ("Lab", "0600000000", {"7": "VTOL", "1": "Ja"}))
+        self.assertEqual(self.fake.booked[0][3:], (f"Lab S{bid}", "0600000000", {"7": "VTOL", "1": "Ja"}))
         x = self.client.get(f"/api/operations/{bid}").json["external"]
         self.assertEqual((x["status"], [b["id"] for b in x["found"]], x["error"]), ("booked", [501, 502], None))
+        for n, name in ((601, f"Lab S{bid + 1}"), (602, "By hand")):  # another slot's booking; one made by hand
+            self.fake.bookings.append({"id": n, "res_name": "Field 9", "start": f"{DAY}T08:30", "finish": f"{DAY}T10:30",
+                                       "schedule_id": 4242, "full_name": name})
+        operations.sync_supersaas(self.con, booking_id=bid, force=True)
+        x = self.client.get(f"/api/operations/{bid}").json["external"]
+        self.assertEqual([b["id"] for b in x["found"]], [501, 502, 602])
+        self.fake.bookings = self.fake.bookings[:2]
+        operations.sync_supersaas(self.con, booking_id=bid, force=True)
         operations.supersaas_round(self.con)  # nothing more to book
         self.assertEqual(len(self.fake.booked), 2)
         self.assertEqual(self.client.delete(f"/api/operations/{bid}").status_code, 200)
@@ -157,6 +166,19 @@ class SuperSaasTests(AppTests):
 
 
 class ParseTests(unittest.TestCase):
+    def test_booking_name(self):
+        self.assertEqual(supersaas.booking_name("MAVLab {reference}", 123), "MAVLab S123")
+        self.assertEqual(supersaas.booking_name("{reference} {booker}", 7, "A. Pilot"), "S7 A. Pilot")
+        self.assertEqual(supersaas.booking_name("Lab", 7), "Lab")
+        long = supersaas.booking_name("X" * 50 + " {reference} " + "Y" * 50, 1234567)
+        self.assertEqual((len(long), long.count("S1234567")), (50, 1))
+        self.assertEqual(supersaas.brief({"full_name": long})["ref"], 1234567)
+        self.assertIsNone(supersaas.brief({"full_name": "Lab"})["ref"])
+        states = [supersaas.state_of(b) for b in (
+            {"status": 4}, {"status": 10}, {"status": 100}, {"status": 102}, {"status_message": "Wacht op betalingsautorisatie"},
+            {"status_message": "Goedgekeurd"}, {"status_message": "Betaling ontvangen door de beheerder"}, {})]
+        self.assertEqual(states, ["waiting", "waiting", "approved", "paid", "waiting", "approved", "paid", None])
+
     def test_schedule_id_is_read_logged_in(self):
         cfg = supersaas.settings_of({**{c: None for c in supersaas.COLUMNS.values()}, "id": 1, "supersaas_account": "A",
                                      "supersaas_schedule": "S", "supersaas_login": "x", "supersaas_checksum": CHECKSUM})

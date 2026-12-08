@@ -1873,7 +1873,8 @@ columns (kept when another mode is chosen; on older databases `db.widen_check` l
 `operation_slots.external` checks allow `supersaas` in place, at start): the schedule page (account and schedule; its number `schedule_id` is read from
 the page as the shared login, `rp_id`, which the page shows only when logged in; when that fails, Edit location shows
 a Schedule no. field to enter it), the shared login and its checksum (MD5 of account, the location's API key and login, from the
-location; never sent back, only to SuperSaaS), the name and mobile put on bookings, the block length, the fields (one
+location; never sent back, only to SuperSaaS), the name put on bookings (at most 50 characters; tags `{reference}`, the slot's
+`S<id>`, and `{booker}`, filled by `supersaas.booking_name`; suggested `MAVLab {reference}`) and the mobile, the block length, the fields (one
 per line in the order Plan flight tries them: `Testveld 8: 80-100 m ★ Taxitrack`; ★ usual, `rarely` hidden unless asked
 for; matched to SuperSaaS's resources by their number), their booking form's fixed answers (`7 | Drone type | VTOL`,
 `1 | Pilot known | Ja = Yes`: number as in their form, the value sent, how it is shown), a map image and the bookers
@@ -1887,7 +1888,8 @@ Plan flight shows the day's blocks × fields (`GET /api/operations/places/<id>/f
 the ticked ones (`supersaas_blocks`, within the plan's time, `operation_slots.supersaas_blocks`). Once the slot has an approved
 team it is *Requested* (`external` `supersaas`) and the worker thread (`operations.start_supersaas`, woken by `supersaas.wake` and every minute)
 books the missing blocks once per change (`supersaas_attempted`), checks the agenda and keeps what it found
-(`supersaas_found`) or why not (`supersaas_error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
+(`supersaas_found`: the bookings named with the slot's reference, and those without one during the slot; each with
+its approval or payment state, `supersaas.state_of`, shown in English in the slot) or why not (`supersaas_error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
 My account; administrators' notices when no booker gets it). **Try again** (`POST /api/operations/<id>/supersaas/retry`)
 clears that. A new time moves the blocks with the slot and cancels the bookings outside it; cancelling the slot (or
 rejecting its last team) cancels them (`supersaas_cancels`, three tries, then administrators are mailed). Bookings made
