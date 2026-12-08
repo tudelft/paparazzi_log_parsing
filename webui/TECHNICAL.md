@@ -1257,7 +1257,8 @@ remain visible alongside the relevant controls.
 <a id="aircraft-page"></a>**Aircraft page** ([UI rule](#ui-rule)). The overview table is
 the same for everyone; clicking a row (not the name, which links to the aircraft's overview page) opens the
 aircraft beside the table (`open=<id>` and its tab `atab` in the URL; ✕ or the row again closes it; while it is
-open the table leaves out Comments and Aliases, which the panel shows), with
+open the table leaves out Comments and Aliases, which the panel shows; on a phone the table shows only Aircraft,
+Status and Flights), with
 **Details**, **Project history** and **Aliases** (autopilot boards for admins). **Edit aircraft** is shown to admins
 and to whom `can_edit` allows the details (project managers of its current project and its manager): one dialog
 with name and serial (admins), status, manager, current user and comments, and for admins its aliases (one per line;
@@ -1319,12 +1320,15 @@ Logbook has no top-level project filter and no longer applies a previously saved
 The menu (`theme.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, when `LOGDB_BOOKINGS=1`), Training (`/training`, when
 `LOGDB_TRAINING=1`), Safety (`/safety`, when `LOGDB_SAFETY=1`) and **Directory ▾** (People, Aircraft, Projects, Locations,
 Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Sign out). Menus close on a click elsewhere or Escape.
+The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the menu
+on its own row, and on a phone the name menu as a person icon with the menu items closer together, so Directory ▾ stays
+visible without scrolling.
 The upload dialog (`upload.js`, loaded on first use) takes files, zips and folders, also dropped anywhere on a page,
 sends them in batches to `/api/upload` and lists **Your recent uploads** (`/api/logs?mine=1`) with their parsing
 status; the open page refreshes on its `logsuploaded` event. `/logbook` remains a working alias; `/uploads` was
 replaced by `/logs` (log-detail anchors `/logs#log<id>`).
 The Logs list has one line per log (date, log with its size, aircraft, project, flights, flight time, status;
-admins also see who uploaded it and when). A log with one flight links straight to its flight page; several open
+admins also see who uploaded it and when; on a phone only date, log, flights and status). A log with one flight links straight to its flight page; several open
 the log, where each flight links to its page. Status shows only what needs attention (queued, parsing, error,
 outdated); the **outdated** / **date unknown** badges filter the list (`/api/logs?status=outdated|date_unknown`).
 <a id="logs-page"></a>The Logs page follows the [UI rule](#ui-rule): an opened log has **Edit
@@ -3234,7 +3238,8 @@ page, filters and opened rows (kept in the URL).
 Photos, videos and sound files (by extension) open in a media viewer over the page instead of a new tab, wherever a file
 name is shown (Files lists, the Logbook row, Home): `theme.js` `openMedia` for any link with `data-media` (`mediaAttrs`);
 ← / → step through the media links in the same list (`data-media-group`), a video starts playing at once and stops when
-the viewer closes. Ctrl/Cmd-click still opens the file in a new tab; PDFs and text files still open in a new tab.
+the viewer closes. On a touch screen a swipe left or right steps and a swipe down closes; on a phone the arrows sit
+below the photo or video, clear of its controls. Ctrl/Cmd-click still opens the file in a new tab; PDFs and text files still open in a new tab.
 Logs the MATLAB export does not cover (PX4, ArduPilot, MAVLink, Betaflight/INDIFlight) get a **Download <type> log**
 button next to the MATLAB menu, on the flight page and in an expanded Logbook row (`/api/logs/<id>/download`, the
 original file).
@@ -3267,7 +3272,8 @@ position get the other log's nearest position within 2.5 s (position source "SD 
 takeoff and landing the other log's points fill gaps of more than 1.5 s. The map says how many points came from the
 other log; distances stay this log's own. Wind speed and
 direction come from the per-point `wind` estimate. Hovering shows the exact values at that time; axes use four
-rounded steps (wind direction 0–360°). Click moves the map marker; drag or scroll zooms.
+rounded steps (wind direction 0–360°). Click moves the map marker; drag or scroll zooms (on a touch screen: tap,
+drag sideways, double-tap for all).
 
 **Database.** `logs` (hash, files, status, parser version) → `aircraft` (crew, goal, versions, messages, config) →
 `flights` (takeoff/landing, index into the paths file) and `setting_changes`.

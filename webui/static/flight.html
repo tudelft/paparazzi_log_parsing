@@ -61,7 +61,7 @@
   #overlapMenu a { margin-left:auto; padding-left:8px; }
   .chartTip .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
   .chartTip b { font-weight:600; font-variant-numeric:tabular-nums; }
-  .chartBlock canvas { width:100%; height:150px; display:block; cursor:crosshair; margin-top:6px; }
+  .chartBlock canvas { width:100%; height:150px; display:block; cursor:crosshair; margin-top:6px; touch-action:pan-y; }  /* a sideways drag zooms, up/down scrolls */
   .chartSel { position: absolute; top: 6px; height: 150px; background: rgba(31, 111, 235, .22); pointer-events: none; display: none; }
   .chartOpts { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; font-size:13px; align-items:center; }
   .chip-series { display:inline-flex; align-items:center; gap:6px; padding:1px 2px 1px 8px; border:1px solid var(--line); border-radius:12px; }
@@ -140,6 +140,8 @@
     .cols > div { min-width:0; width:100%; }
     .kv { grid-template-columns:minmax(90px, max-content) minmax(0, 1fr); overflow-wrap:anywhere; }
     #map, #map3d { height:360px; }
+    .playbar { flex-wrap:wrap; row-gap:6px; }
+    .playbar #scrub { flex:1 1 calc(100% - 50px); }  /* play and the time slider on their own row, the options below */
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
@@ -192,7 +194,7 @@
   <section class="card" id="panel-path" role="tabpanel" aria-labelledby="tab-path" hidden>
     <div class="bar">
       <h2 style="margin:0">Flight path</h2>
-      <span class="view-switch" role="group" aria-label="Map view"><button type="button" id="view2d" aria-pressed="true">Map</button><button type="button" id="view3d" aria-pressed="false" title="3D view of the path: drag to rotate, right-drag to pan, scroll to zoom">3D</button></span>
+      <span class="view-switch" role="group" aria-label="Map view"><button type="button" id="view2d" aria-pressed="false">Map</button><button type="button" id="view3d" aria-pressed="true" title="3D view of the path: drag to rotate, right-drag to pan, scroll to zoom">3D</button></span>
       <select id="heightScale" hidden aria-label="Height exaggeration" title="Stretch heights in the 3D view, to see height changes of flat flights">
         <option value="1">Height ×1</option><option value="2">Height ×2</option><option value="5">Height ×5</option><option value="10">Height ×10</option></select>
       <label id="heightLinesBox" hidden title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
@@ -206,8 +208,15 @@
       <button type="button" class="sec" id="copyLink" title="Copy a link to exactly this view (path, overlapping flights, charts, zoom, time and 3D camera) to send to someone">Copy link</button>
       <span class="mute" id="mapMsg"></span>
     </div>
-    <div id="map"></div>
-    <div id="map3d" hidden></div>
+    <div id="map" hidden></div>
+    <div id="map3d"><span class="hint">Loading 3D view…</span></div>
+    <script>  // 3D is the default: show the map first only when the link asks for it (no 2D map flashing before 3D)
+      if (new URLSearchParams(location.search).get('view') === 'map') {
+        document.getElementById('map').hidden = false; document.getElementById('map3d').hidden = true;
+        document.getElementById('view2d').setAttribute('aria-pressed', 'true');
+        document.getElementById('view3d').setAttribute('aria-pressed', 'false');
+      }
+    </script>
     <div class="playbar">
       <button type="button" class="sec" id="play" aria-label="Play" title="Play the flight">▶</button>
       <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time">
@@ -222,7 +231,7 @@
     <div class="bar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" id="resetZoom" disabled>Show all</button>
-      <span class="mute">Drag or scroll on a graph to zoom</span>
+      <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
     </div>
     <div id="readout"></div>
   </section>
@@ -277,6 +286,9 @@
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kv = (k, v) => v == null || v === '' ? '' : `<span class="mute">${k}</span><span>${v}</span>`;
+// Touch screens (phones, tablets): gesture hints that do not mention a mouse
+const TOUCH = matchMedia('(pointer: coarse)').matches;
+if (TOUCH) $('chartHint').textContent = 'Drag sideways on a graph to zoom · tap to pick a time · double-tap for all';
 const fmtTime = iso => iso ? iso.replace('T', ' ').replace(/\.\d+Z$/, 'Z') : '';
 const fmtDur = s => s == null ? '' : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
 const fmtDist = m => m == null ? '' : m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`;
@@ -1213,6 +1225,7 @@ function moveOverlapMarkers(i) {
 // 3D view of the path (Map / 3D switch, ?view=3d): this flight and the chosen overlapping flights over a flat
 // OpenStreetMap ground, heights above each flight's first recorded height. three.js is loaded on first use.
 let threeLoad = null, view3d = null, build3dRun = 0;
+let mapFit = null, mapNeedsFit = false;  // the map fitted while hidden (3D shown) fits again when first shown
 const loadScript = src => new Promise((ok, fail) => {
   const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s); });
 const loadThree = () => threeLoad ||= loadScript('https://unpkg.com/three@0.147.0/build/three.min.js')
@@ -1239,7 +1252,7 @@ function setView3d(on) {
   $('ghost').checked = new URLSearchParams(location.search).get('ghost') === '1';
   $('heightScale').value = String(heightScale());
   if (on) build3d();
-  else { dispose3d(); map?.invalidateSize(); }
+  else { dispose3d(); map?.invalidateSize(); if (mapNeedsFit) { mapNeedsFit = false; mapFit?.(); } }
 }
 $('view2d').onclick = () => setView3d(false);
 $('view3d').onclick = () => setView3d(true);
@@ -1448,7 +1461,8 @@ async function build3d() {
   renderer.setSize(el.clientWidth, el.clientHeight);
   scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f6f8fa');
   el.replaceChildren(renderer.domElement);
-  el.insertAdjacentHTML('beforeend', '<span class="hint">Drag to rotate · right-drag to pan · scroll to zoom · height above the first recorded position</span>');
+  el.insertAdjacentHTML('beforeend', `<span class="hint">${TOUCH ? 'Drag to rotate · two fingers to pan and zoom'
+    : 'Drag to rotate · right-drag to pan · scroll to zoom'} · height above the first recorded position</span>`);
   const camera = new THREE.PerspectiveCamera(45, el.clientWidth / el.clientHeight, 0.1, 1e6);
   const controls = new THREE.OrbitControls(camera, renderer.domElement);
   controls.maxPolarAngle = Math.PI / 2 - 0.02;  // stay above the ground
@@ -1702,6 +1716,7 @@ function initMap() {
   const togglePlan = () => { $('showPlan').checked ? planLayer.addTo(map) : planLayer.remove(); };
   $('showPlan').onchange = togglePlan;
   togglePlan(); fit();
+  mapFit = fit; mapNeedsFit = $('map').hidden;
   $('scrub').max = Math.max(D.path.length - 1, 0);
   $('scrub').oninput = () => { stopPlay(); show(+$('scrub').value); };
   $('scrub').disabled = $('play').disabled = !D.path.length;

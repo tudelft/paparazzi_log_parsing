@@ -48,6 +48,7 @@
   .cols > .card { min-width:0; }
   .grid3 { display:grid; grid-template-columns:repeat(auto-fit, minmax(min(100%,300px), 1fr)); gap:20px; align-items:start; }
   .breakdown { min-height:320px; }
+  @media (max-width:640px) { .breakdown { min-height:0; } }  /* one column: no row of equal cards to line up with */
   .breakdown table { table-layout:fixed; }
   .breakdown th:first-child { width:52%; }
   .breakdown td:first-child { overflow-wrap:anywhere; }

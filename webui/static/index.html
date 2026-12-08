@@ -27,6 +27,13 @@
   th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
   th { font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; }
   tr.log { cursor:pointer; }
+  /* phones: Date, Log, Flights and Status (a tap opens the rest) */
+  @media (max-width:600px) {
+    table.logs :is(thead tr, tr.log) > :is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(7), :nth-child(8):not(:last-child)),
+    table.logs col:is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(7), :nth-child(8):not(:last-child)) { display:none; }
+    table.logs col:nth-child(2) { width:140px !important; } table.logs col:nth-child(3) { width:auto !important; }
+    table.logs col:nth-child(6) { width:58px !important; } table.logs col:last-child { width:64px !important; }
+  }
   table.logs { width:100%; table-layout:fixed; }
   table.logs > tbody > tr.log > td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:5px 8px; vertical-align:middle; }
   table.logs .num { text-align:right; padding-right:16px; }

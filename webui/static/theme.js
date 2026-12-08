@@ -201,6 +201,22 @@ window.mediaAttrs = function ({filename, download = '', open = '', openLabel = '
       if (event.key === 'ArrowRight') { event.preventDefault(); show(index + 1); }
     });
     dialog.addEventListener('close', () => { dialog.querySelector('.mv-stage').replaceChildren(); });
+    // Touch: swipe left or right for the next or previous item, down to close. Not on a video's own controls (its
+    // bottom strip), and not while pinching.
+    let touch = null;
+    const stage = dialog.querySelector('.mv-stage');
+    stage.addEventListener('touchstart', event => {
+      const t = event.touches[0], media = event.target.closest('video, audio');
+      const onControls = media && t.clientY > media.getBoundingClientRect().bottom - 64;
+      touch = event.touches.length === 1 && !onControls ? {x: t.clientX, y: t.clientY} : null;
+    }, {passive: true});
+    stage.addEventListener('touchend', event => {
+      if (!touch || event.touches.length) { touch = null; return; }
+      const t = event.changedTouches[0], dx = t.clientX - touch.x, dy = t.clientY - touch.y;
+      touch = null;
+      if (Math.abs(dx) > 50 && Math.abs(dx) > 1.5 * Math.abs(dy)) show(index + (dx < 0 ? 1 : -1));
+      else if (dy > 90 && dy > 1.5 * Math.abs(dx)) dialog.close();
+    }, {passive: true});
   }
   function show(i) {
     if (i < 0 || i >= items.length) return;
@@ -877,7 +893,8 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       const r = button.getBoundingClientRect();
       panel.hidden = false;
       panel.style.top = `${r.bottom + 2}px`;
-      panel.style.left = alignRight ? `${Math.max(8, r.right - panel.offsetWidth)}px` : `${Math.max(8, r.left)}px`;
+      panel.style.left = alignRight ? `${Math.max(8, r.right - panel.offsetWidth)}px`
+        : `${Math.max(8, Math.min(r.left, document.documentElement.clientWidth - panel.offsetWidth - 8))}px`;  // kept on screen
       button.setAttribute('aria-expanded', 'true');
       openMenu = {button, panel};
       panel.querySelector('a, button')?.focus();
@@ -1232,21 +1249,27 @@ window.profileHTML = function (p) {
 
 // Fit the header to the window: when the menu would have to scroll (it hides items such as Directory), first make the
 // header compact (shorter site name, icon-only filter/Download/Upload), and if that is not enough give the menu its own
-// row. Measured, not fixed breakpoints, because the menu depends on the features that are on and on the user.
+// row; on phones (still too wide) the name menu shrinks to an icon and the menu items move closer together. Measured, not fixed breakpoints, because the menu depends on the features that are on and on the user.
 function fitHeader() {
   const header = document.querySelector('body > header');
   if (!header) return;
   const fits = () => {
     const nav = document.getElementById('nav');
-    return (!nav || nav.scrollWidth <= nav.clientWidth + 1) && header.scrollWidth <= header.clientWidth + 1;
+    // and, once the menu has its own row, the rest (site name, buttons, name menu) on one row above it
+    const rest = [...header.children].filter(el => el !== nav && el.offsetWidth && !el.classList.contains('sr-only'))
+      .map(el => { const r = el.getBoundingClientRect(); return r.top + r.height / 2; });
+    return (!nav || nav.scrollWidth <= nav.clientWidth + 1) && header.scrollWidth <= header.clientWidth + 1
+      && (!rest.length || Math.max(...rest) - Math.min(...rest) < 12);
   };
   let queued = false;
   function fit() {
     queued = false;
-    header.classList.remove('header-compact', 'header-wrap');
+    header.classList.remove('header-compact', 'header-wrap', 'header-tight');
     if (fits()) return;
     header.classList.add('header-compact');
-    if (!fits()) header.classList.add('header-wrap');
+    if (fits()) return;
+    header.classList.add('header-wrap');
+    if (!fits()) header.classList.add('header-tight');  // phones: the name menu becomes an icon, the menu tighter
   }
   const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
   window.addEventListener('resize', later);
