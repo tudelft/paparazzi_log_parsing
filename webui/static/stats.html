@@ -64,6 +64,8 @@
   #activitySummary { font-size:12px; }
   .meter { height:6px; background:var(--sec); border-radius:4px; min-width:72px; width:100%; max-width:140px; overflow:hidden; }
   .meter > i { display:block; height:100%; background:var(--acc); }
+  .totals-small { grid-template-columns:repeat(3, minmax(0, 1fr)) !important; }
+  .bad { color:var(--err); }
   button { font:inherit; background:var(--sec); color:var(--txt); border:0; border-radius:6px; padding:6px 12px; cursor:pointer; }
 </style>
 </head>
@@ -74,6 +76,13 @@
   <span class="meta" style="margin-left:auto"><span id="who"></span> <button type="button" id="nightBtn" onclick="toggleNight()"><span class="when-day">Night</span><span class="when-night">Day</span></button> <button style="padding:2px 8px" onclick="logout()">Sign out</button></span>
 </header>
 <main>
+  <div class="page-tabs" role="tablist" aria-label="Statistics" id="statTabs">
+    <button type="button" role="tab" id="tab-flights" aria-controls="panel-flights" data-tab="flights" aria-selected="true">Flights</button>
+    <button type="button" role="tab" id="tab-server" aria-controls="panel-server" data-tab="server" aria-selected="false" tabindex="-1" hidden>Server</button>
+    <button type="button" role="tab" id="tab-emails" aria-controls="panel-emails" data-tab="emails" aria-selected="false" tabindex="-1" hidden>Emails</button>
+    <button type="button" role="tab" id="tab-locations" aria-controls="panel-locations" data-tab="locations" aria-selected="false" tabindex="-1" hidden>Location bookings</button>
+  </div>
+  <div role="tabpanel" id="panel-flights" aria-labelledby="tab-flights">
   <section class="card">
     <div class="section-heading"><h2>Overview</h2>
       <details><summary>Help</summary><p id="scope"></p></details>
@@ -148,6 +157,22 @@
       </div>
     </section>
   </div>
+  </div>
+  <div role="tabpanel" id="panel-server" aria-labelledby="tab-server" hidden>
+  <div class="cols">
+    <section class="card">
+      <div class="section-heading"><h2>Activity</h2>
+        <details><summary>Help</summary><p>The last 30 days on this server: people who signed in, logs uploaded and API keys used (by scripts, the Python client or MATLAB). <em>Waiting to parse</em> counts logs queued or being parsed now; <em>Parse errors</em> are all logs whose parse failed, on the Logs page.</p></details>
+      </div>
+      <div class="totals totals-small" id="activityTotals"></div>
+    </section>
+    <section class="card">
+      <div class="section-heading"><h2>Background work</h2>
+        <details><summary>Help</summary><p>The work the server does on its own. <em>Email</em> sends the queued notifications; details are under Emails. <em>Location bookings</em> books and cancels blocks at locations booked through SuperSaaS, every few minutes; details are under Location bookings. A red line needs a look.</p></details>
+      </div>
+      <table><tbody id="backgroundRows"></tbody></table>
+    </section>
+  </div>
   <section class="card" id="storageCard" hidden>
     <div class="section-heading"><h2>Storage</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <span class="mute" id="storageWhen" role="status" style="font-size:12px"></span>
@@ -156,6 +181,8 @@
     </div>
     <div class="totals" id="storageTotals"></div>
   </section>
+  </div>
+  <div role="tabpanel" id="panel-emails" aria-labelledby="tab-emails" hidden>
   <section class="card" id="mailCard" hidden>
     <div class="section-heading"><h2>Sent emails</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <span class="mute" id="mailCount" style="font-size:12px"></span>
@@ -166,6 +193,8 @@
       <tbody id="mailRows"></tbody></table></div>
     <div style="display:flex;justify-content:flex-end;margin-top:8px"><div id="mailPages" class="navigation-pages"></div></div>
   </section>
+  </div>
+  <div role="tabpanel" id="panel-locations" aria-labelledby="tab-locations" hidden>
   <section class="card" id="locCard" hidden>
     <div class="section-heading"><h2>Location bookings</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <select id="locAction" aria-label="What"><option value="">All</option><option value="booked">Booked</option><option value="cancelled">Cancelled</option><option value="failed">Failed</option><option value="requested">Requested</option></select></span>
@@ -175,6 +204,7 @@
       <tbody id="locRows"></tbody></table></div>
     <div style="display:flex;justify-content:flex-end;margin-top:8px"><div id="locPages" class="navigation-pages"></div></div>
   </section>
+  </div>
 </main>
 <dialog class="entry-dialog" id="mailDialog" aria-labelledby="mailTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="mailTitle"></h2><button type="button" onclick="$('mailDialog').close()">Close</button></div>
@@ -206,8 +236,64 @@ let flights = [];
 let logSizes = new Map();
 fetch('/api/me').then(r => r.json()).then(d => {
   $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
-  if (d.user.is_admin) { loadStorage(); loadMail(); loadLoc(); }
+  if (!d.user.is_admin) return;
+  ['server', 'emails', 'locations'].forEach(t => { $('tab-' + t).hidden = false; });
+  showTab(tab);
 });
+
+// Tabs: Flights for everyone, Server, Emails and Location bookings for administrators; the open tab is kept in the
+// URL (?tab=) and each admin tab loads when first opened.
+const TAB_LOAD = {server: () => { loadServer(); loadStorage(); }, emails: () => loadMail(), locations: () => loadLoc()};
+const loaded = new Set();
+let tab = new URLSearchParams(location.search).get('tab') || 'flights';
+function showTab(name) {
+  if (!$('tab-' + name) || $('tab-' + name).hidden) name = 'flights';
+  tab = name;
+  for (const b of $('statTabs').querySelectorAll('[role="tab"]')) {
+    const on = b.dataset.tab === name;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    $('panel-' + b.dataset.tab).hidden = !on;
+  }
+  const p = new URLSearchParams(location.search);
+  if (name === 'flights') p.delete('tab'); else p.set('tab', name);
+  history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
+  if (TAB_LOAD[name] && !loaded.has(name)) { loaded.add(name); TAB_LOAD[name](); }
+}
+$('statTabs').onclick = e => { const b = e.target.closest('[role="tab"]'); if (b) showTab(b.dataset.tab); };
+$('statTabs').onkeydown = e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const tabs = [...$('statTabs').querySelectorAll('[role="tab"]:not([hidden])')];
+  const next = tabs[(tabs.findIndex(b => b.dataset.tab === tab) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  showTab(next.dataset.tab); next.focus();
+};
+
+// Server (admins): activity of the last 30 days and the state of the background work.
+const ago = t => {
+  if (!t) return 'never';
+  const m = Math.round((Date.now() - Date.parse(t.endsWith('Z') ? t : t + 'Z')) / 60000);
+  return m < 1 ? 'just now' : m < 60 ? `${m} min ago` : m < 2880 ? `${Math.round(m / 60)} h ago` : `${Math.round(m / 1440)} days ago`;
+};
+async function loadServer() {
+  const r = await fetch('/api/admin/server');
+  if (!r.ok) return;
+  const d = await r.json(), a = d.activity;
+  const tile = (value, label, tip, bad) => `<div title="${esc(tip)}"><strong${bad ? ' class="bad"' : ''}>${value}</strong><span>${label}</span></div>`;
+  $('activityTotals').innerHTML = [
+    tile(a.signed_in, 'Signed in', 'People who signed in during the last 30 days'),
+    tile(a.uploads, 'Logs uploaded', 'Logs uploaded during the last 30 days'),
+    tile(a.api_keys, 'API keys used', 'API keys used during the last 30 days'),
+    tile(a.queued, 'Waiting to parse', 'Logs queued or being parsed now', false),
+    tile(a.parse_errors, 'Parse errors', 'Logs whose parse failed', a.parse_errors > 0),
+  ].join('');
+  const row = (name, state, detail, bad) => `<tr><td>${name}</td><td class="${bad ? 'bad' : ''}">${esc(state)}</td><td class="mute" title="${esc(detail)}">${esc(detail)}</td></tr>`;
+  const m = d.mail, ss = d.supersaas, rows = [];
+  rows.push(m.enabled ? row('Email', m.failed ? `${m.failed} failed` : 'Working', `last sent ${ago(m.last_sent)} · ${m.waiting} waiting`, m.failed > 0)
+    : row('Email', 'Off', 'not set up on this server'));
+  if (ss) rows.push(row('Location bookings', ss.error ? 'Failed' : ss.last_round ? 'Working' : 'Starting',
+    (ss.error ? ss.error + ' · ' : '') + `last round ${ago(ss.last_round)} · ${ss.requested} to book · ${ss.cancels} to cancel`, !!ss.error));
+  $('backgroundRows').innerHTML = rows.join('');
+}
 
 // Sent emails (admins): the mail outbox of the last 90 days; page and status filter are kept in the URL.
 const MAIL_PAGE = 10;  // Sent mails: 10 per page, the pager below
@@ -223,7 +309,6 @@ async function loadMail() {
   const r = await fetch(`/api/admin/mail?offset=${mailState.page * MAIL_PAGE}&limit=${MAIL_PAGE}&status=${mailState.status}`);
   if (!r.ok) return;
   const d = await r.json();
-  if (!d.enabled && !d.total) return;  // email not set up and nothing sent before
   $('mailCard').hidden = false;
   $('mailStatus').value = mailState.status;
   $('mailCount').textContent = d.enabled ? '' : 'Email is off on this server.';
@@ -252,7 +337,6 @@ async function loadLoc() {
   const r = await fetch(`/api/admin/location-bookings?offset=${locState.page * LOC_PAGE}&limit=${LOC_PAGE}&action=${locState.action}`);
   if (!r.ok) return;
   const d = await r.json();
-  if (!d.total && !locState.action) return;  // nothing booked elsewhere yet
   $('locCard').hidden = false;
   $('locAction').value = locState.action;
   const when = t => { const x = new Date(t); return isNaN(x) ? '' : `${x.getDate()} ${x.toLocaleString('en-GB', {month: 'short'})} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };

@@ -346,7 +346,16 @@ hundred kB per log, so they are stored gzip-compressed in `aircraft.info_message
 To go back to an older Web UI, stop the service and undo the conversion first with
 `db.decompress_info_messages(<path to logs.db>)` (run from the `webui` directory with the venv's Python).
 
-**Storage on Statistics.** Admins see a Storage card (`GET /api/admin/storage`, `storage_usage.py`): what the
+**Statistics tabs.** `/stats` has the tabs **Flights** (everyone: the totals, monthly activity and the aircraft,
+project and crew tables under the flight filters) and, for administrators, **Server**, **Emails** (Sent emails) and
+**Location bookings**. The open tab is kept in the URL (`?tab=server|emails|locations`; Flights has none, so `/stats`
+stays as it was), and an admin tab loads its data only when first opened. **Server** shows the activity of the last
+30 days and the background work (`GET /api/admin/server`, admins): people signed in (`users.last_login`), logs uploaded,
+API keys used, logs waiting to parse and parse errors; for email the last mail sent and the mails waiting or failed; for
+SuperSaaS locations the worker's last round and error (`operations.LAST_ROUND`, in memory per process, so empty until
+the first round after a restart), the requested future slots and the cancels still to do.
+
+**Storage on Statistics.** Admins see a Storage card on the Server tab (`GET /api/admin/storage`, `storage_usage.py`): what the
 stored logs, flight paths, attachments (with PDF previews) and qualification evidence take on disk, the original
 size of the uploaded `.data` files, the database file and the free space on the log storage and the database disk.
 Walking the log storage can be slow on a network share, so a background thread measures it at most every six
