@@ -1320,9 +1320,10 @@ Logbook has no top-level project filter and no longer applies a previously saved
 The menu (`theme.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, when `LOGDB_BOOKINGS=1`), Training (`/training`, when
 `LOGDB_TRAINING=1`), Safety (`/safety`, when `LOGDB_SAFETY=1`) and **Directory ▾** (People, Aircraft, Projects, Locations,
 Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Sign out). Menus close on a click elsewhere or Escape.
-The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the menu
-on its own row, and on a phone the name menu as a person icon with the menu items closer together, so Directory ▾ stays
-visible without scrolling.
+The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the name
+menu as a person icon (one row, as on a phone held sideways), then the menu on its own row, and on a phone the menu items
+closer together, so Directory ▾ stays visible without scrolling. On a phone cards and pages have less padding, a list's
+search fills its title row and page tabs stay on one row that scrolls sideways.
 On a phone form fields are 16 px (smaller fields make iOS zoom into the page when tapped). The overview pages of an
 aircraft, person, project or location leave out the flight-time chart, breakdowns and takeoff map when no flight is
 shown (a location keeps its area map).

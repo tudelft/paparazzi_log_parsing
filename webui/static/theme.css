@@ -235,21 +235,11 @@ body > header .header-actions { display:flex; align-items:center; gap:8px; }
   body > header.has-flight-filters #nav a { padding-left:8px; padding-right:8px; }
 }
 /* When the header gets tight (up to 1280 px) the filter, Download and Upload shrink to their icons (the summary and
-   labels stay in the tooltips); below 900 px the menu gets a row of its own, and on phones the title too. */
+   labels stay in the tooltips); narrower, theme.js fitHeader moves the menu to a row of its own when it must. */
 @media (max-width:1280px) {
   #flightFiltersButton { padding:6px 8px; }
   #flightFiltersButton .filter-label { display:none; }
   #flightFiltersButton .filter-icon { width:16px; height:16px; }
-}
-@media (max-width:900px) {
-  body > header.has-flight-filters { flex-wrap:wrap; gap:8px; padding:10px 12px; }
-  body > header.has-flight-filters #nav { order:3; flex-basis:100%; }
-  body > header.has-flight-filters #nav a { padding-top:8px; padding-bottom:8px; }
-  body > header.has-flight-filters #flightFiltersMenu { order:1; margin-left:auto; }
-  body > header.has-flight-filters > .meta:not(#nav) { order:2; margin-left:0 !important; }
-}
-@media (max-width:750px) {
-  body > header.has-flight-filters h1 { flex:1 1 100%; width:auto; min-width:0; }
 }
 .pending { margin-top:6px; color:var(--warn); }
 #nightBtn .when-night { display:none; }
@@ -293,6 +283,11 @@ body > #nightBtn:hover { color:var(--txt); }
   border-radius: 6px 6px 0 0; padding: 8px 14px; white-space: nowrap; }
 .page-tabs [aria-selected="true"] { background: var(--card); border-bottom-color: var(--acc); font-weight: 600; }
 .page-tabs .n { color: var(--mute); font-weight: 400; margin-left: 4px; }
+/* phones: one row that scrolls sideways (theme.js keeps the chosen tab in view) instead of two rows of tabs */
+@media (max-width: 600px) {
+  .page-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; }
+  .page-tabs [role="tab"] { padding: 7px 11px; flex: none; }
+}
 .page-tabs .tabs-end { margin-left: auto; align-self: center; display: flex; gap: 6px; align-items: center; padding-bottom: 4px; }
 .page-tabs [role="tab"]:focus-visible, .seg-tabs [role="tab"]:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 details.card.tabbed > summary { display: none; }
@@ -588,17 +583,26 @@ body > header.header-wrap #flightFiltersMenu { order:1; margin-left:auto; }
 body > header.header-wrap > .meta:not(#nav) { order:2; }
 body > header.header-wrap > .meta:not(#nav):last-child { margin-left:auto; }
 body > header.header-wrap #flightFiltersMenu ~ .meta:not(#nav) { margin-left:0 !important; }
-/* phones: the name menu is a person icon (the name stays for screen readers and in the menu's tooltip) and the menu
-   items share the row, so Directory ▾ is visible without scrolling */
+/* a tight header: the name menu is a person icon (the name stays for screen readers); on phones the menu items also
+   share their row, so Directory ▾ is visible without scrolling */
 body > header.header-tight { gap:6px; padding-left:8px; padding-right:8px; }
 body > header.header-tight .site-brand { flex:0 1 auto; width:auto; min-width:0; }
-body > header.header-tight #userMenuBtn { font-size:0; max-width:none; display:inline-flex; align-items:center; gap:2px; padding:4px; }
-body > header.header-tight #userMenuBtn::before { content:''; width:22px; height:22px; background:currentColor;
+body > header.header-icon #userMenuBtn { font-size:0; max-width:none; display:inline-flex; align-items:center; gap:2px; padding:4px; }
+body > header.header-icon #userMenuBtn::before { content:''; width:22px; height:22px; background:currentColor;
   -webkit-mask:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c.8-4.6 4.2-7 8.5-7s7.7 2.4 8.5 7z"/></svg>') center/contain no-repeat;
   mask:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><circle cx="12" cy="8" r="4.2"/><path d="M3.5 21c.8-4.6 4.2-7 8.5-7s7.7 2.4 8.5 7z"/></svg>') center/contain no-repeat; }
-body > header.header-tight #userMenuBtn::after { content:'▾'; font-size:12px; }
+body > header.header-icon #userMenuBtn::after { content:'▾'; font-size:12px; }
 body > header.header-tight #nav { font-size:13px; margin:0 -6px; }
 body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { flex:1 0 auto; justify-content:center; padding-left:4px; padding-right:4px; }
+
+/* Phones: space is scarce, so less padding around the page and in cards (pages with their own phone spacing keep it) */
+@media (max-width:600px) {
+  body > main { padding:10px 8px 14px; }
+  body .card { padding:12px; margin-bottom:10px; }
+  /* a list's search fills the rest of its title row instead of taking a half-empty row of its own */
+  body main :is(.fleet-toolbar > input[type=search], .toolbar > input[type=search], .bar > input[type=search],
+    .directory-search, #logSearch) { flex:1 1 140px; width:auto; min-width:0; }
+}
 
 /* Phones: form fields at 16 px, so the browser does not zoom into the page when one is tapped (iOS zooms into any
    smaller field), and easier to read and hit */

@@ -134,6 +134,7 @@
   @media (max-width:900px) {
     .cols > .summary-kv { grid-template-columns:max-content minmax(0, 1fr); }
   }
+  @media (max-height:500px) { #map, #map3d { height:calc(100dvh - 70px); min-height:240px; } }  /* landscape phones: within the screen */
   @media (max-width:600px) {
     main { padding:10px; }
     .cols { gap:20px; }

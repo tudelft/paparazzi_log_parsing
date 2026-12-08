@@ -1226,6 +1226,9 @@ window.pageTabs = function (el, tabs, current, choose) {
       el.querySelector(`[data-tab="${next.dataset.tab}"]`)?.focus();
     };
   });
+  // a row that scrolls (phones): the chosen tab in view
+  const chosen = el.querySelector('[aria-selected="true"]');
+  if (chosen && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, chosen.offsetLeft - el.offsetLeft - 24);
 };
 
 // A person profile (profiles.py) as label/value pairs of a .kv grid; the number only when the viewer may see it.
@@ -1249,7 +1252,7 @@ window.profileHTML = function (p) {
 
 // Fit the header to the window: when the menu would have to scroll (it hides items such as Directory), first make the
 // header compact (shorter site name, icon-only filter/Download/Upload), and if that is not enough give the menu its own
-// row; on phones (still too wide) the name menu shrinks to an icon and the menu items move closer together. Measured, not fixed breakpoints, because the menu depends on the features that are on and on the user.
+// row. Before that the name menu shrinks to an icon, and on phones (still too wide) the menu items move closer together. Measured, not fixed breakpoints, because the menu depends on the features that are on and on the user.
 function fitHeader() {
   const header = document.querySelector('body > header');
   if (!header) return;
@@ -1264,12 +1267,14 @@ function fitHeader() {
   let queued = false;
   function fit() {
     queued = false;
-    header.classList.remove('header-compact', 'header-wrap', 'header-tight');
+    header.classList.remove('header-compact', 'header-icon', 'header-wrap', 'header-tight');
     if (fits()) return;
     header.classList.add('header-compact');
     if (fits()) return;
+    header.classList.add('header-icon');  // the name menu as an icon: one row still saves height (landscape phones)
+    if (fits()) return;
     header.classList.add('header-wrap');
-    if (!fits()) header.classList.add('header-tight');  // phones: the name menu becomes an icon, the menu tighter
+    if (!fits()) header.classList.add('header-tight');  // phones: the menu items closer together
   }
   const later = () => { if (!queued) { queued = true; requestAnimationFrame(fit); } };
   window.addEventListener('resize', later);
