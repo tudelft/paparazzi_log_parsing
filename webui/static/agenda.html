@@ -190,7 +190,9 @@
   .ss-grid th { font-weight:400; color:var(--mute); position:relative; }
   .ss-grid th.band { font-weight:600; border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .ss-grid th.fits { color:var(--ok); } .ss-grid th.usual { font-weight:700; color:var(--text); }
-  .ss-grid th.usual::after { content:'★'; color:#b08800; }
+  .ss-grid th.usual .n::after { content:'★'; color:#b08800; }
+  .ss-grid th { vertical-align:top; }
+  .ss-grid th .note { display:block; font-size:10px; font-weight:400; color:var(--mute); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ss-grid td { height:18px; border-radius:3px; }
   .ss-grid td.free { border:1px solid var(--line); cursor:pointer; text-align:center; }
   .ss-grid td.low { opacity:.5; } .ss-grid td.taken { background:var(--line); }
@@ -1247,9 +1249,12 @@ function paintBlocks() {
     last && last.k === k ? last.n++ : bands.push({k, n: 1, fits: f.max_m == null || f.max_m >= h}); });
   const short = f => (f.name.match(/(\d+)\s*$/) || [, f.name])[1];
   const tip = f => [f.name, f.min_m != null ? `${f.min_m}–${f.max_m} m` : '', f.note, f.use === 'usual' ? '★ usual' : ''].filter(Boolean).join(' · ');
-  el.innerHTML = head + `<table class="ss-grid"><tr><th style="width:3.2em">${rare.length || planSS.rare ? `<a href="#" style="font-size:11px;white-space:nowrap" title="${esc(planSS.rare ? 'Hide the rarely booked fields' : 'Rarely booked: ' + rare.map(f => f.name).join(', '))}" onclick="planSS.rare = !planSS.rare; paintBlocks(); return false">${planSS.rare ? '− fewer' : '+ ' + rare.length}</a>` : ''}</th>`
-    + bands.map((x, i) => `<th class="band${x.fits && x.k ? ' fits' : ''}" colspan="${x.n}" title="${esc(x.k ? x.k + ' m' + (x.fits ? '' : ' · lower than your ' + h + ' m') : '')}">${esc(x.k ? x.k + (i ? '' : ' m') : '')}</th>`).join('') + '</tr>'
-    + `<tr><th></th>${shown.map(f => `<th class="${f.use === 'usual' ? 'usual' : ''}" title="${esc(tip(f))}">${esc(short(f))}</th>`).join('')}</tr>`
+  // "+N" (the rarely booked fields) sits in the number row; the height row only when the fields have heights; each
+  // field's name (its note) in small text under its number.
+  const more = rare.length || planSS.rare ? `<a href="#" style="font-size:11px;white-space:nowrap" title="${esc(planSS.rare ? 'Hide the rarely booked fields' : 'Rarely booked: ' + rare.map(f => f.name).join(', '))}" onclick="planSS.rare = !planSS.rare; paintBlocks(); return false">${planSS.rare ? '− fewer' : '+' + rare.length}</a>` : '';
+  el.innerHTML = head + `<table class="ss-grid"><colgroup><col style="width:3.2em"></colgroup>`
+    + (bands.some(x => x.k) ? '<tr><th></th>' + bands.map((x, i) => `<th class="band${x.fits && x.k ? ' fits' : ''}" colspan="${x.n}" title="${esc(x.k ? x.k + ' m' + (x.fits ? '' : ' · lower than your ' + h + ' m') : '')}">${esc(x.k ? x.k + (i ? '' : ' m') : '')}</th>`).join('') + '</tr>' : '')
+    + `<tr><th>${more}</th>${shown.map(f => `<th class="${f.use === 'usual' ? 'usual' : ''}" title="${esc(tip(f))}"><span class="n">${esc(short(f))}</span>${f.note ? `<span class="note">${esc(f.note)}</span>` : ''}</th>`).join('')}</tr>`
     + g.blocks.map(k => `<tr><td class="mute">${k.start.slice(11)}</td>${shown.map(f => {
         const on = planSS.ticks.has(f.name + '|' + k.start), low = f.max_m != null && f.max_m < h;
         return ssIsFree(f.name, k.start) || on
@@ -1264,7 +1269,8 @@ function ssSummary() {
   if (!t.length) return '<span class="mute">Nothing ticked</span>';
   const by = {};
   t.forEach(k => (by[k.field] = by[k.field] || []).push(k));
-  return Object.entries(by).map(([field, ks]) => `<strong>${esc(field)}</strong>, ${ks.reduce((out, k) => { const last = out[out.length - 1];
+  const note = name => ((planSS.shown || []).find(f => f.name === name) || {}).note;
+  return Object.entries(by).map(([field, ks]) => `<strong>${esc(field)}</strong>${note(field) ? ` (${esc(note(field))})` : ''}, ${ks.reduce((out, k) => { const last = out[out.length - 1];
     last && last.end === k.start ? last.end = k.end : out.push({start: k.start, end: k.end}); return out; }, []).map(k => k.start.slice(11) + '–' + k.end.slice(11)).join(', ')}`).join('; ')
     + ` · ${t.length} block${t.length > 1 ? 's' : ''}`;
 }
