@@ -632,7 +632,7 @@ function paint(scroll) {
   days.forEach((day, i) => {
     const mine = pieces.filter(p => p.i === i);
     layout(mine);
-    html += `<div class="col${canBook ? ' bookable' : ''}" data-day="${day}" style="height:${hours * HOUR}px">` + free(day, first, canBook) + mine.map(p => {
+    html += `<div class="col${canBook ? ' bookable' : ''}" data-day="${day}" style="height:${hours * HOUR}px">` + free(day, first, canBook, mine) + mine.map(p => {
       const t = item(p.b.thing_id);
       const ticked = t.flags.filter(f => p.b.flags.includes(f.id));
       const flags = ticked.map(f => f.label);
@@ -705,7 +705,7 @@ function freeBands(days) {
   }
   const places = ssFree.places, h = t => +t.slice(11, 13) + t.slice(14, 16) / 60;
   const num = n => { const m = n.match(/(\d+)\s*$/); return m ? m[1] : n; };
-  return (day, first, canBook) => places.map(p => (p.days[day] || []).map(b => {
+  return (day, first, canBook, pieces = []) => places.map(p => (p.days[day] || []).map(b => {
     const shown = b.fields.filter(f => f.use !== 'rarely');
     if (!shown.length) return '';
     const where = p.provider || p.name;
@@ -714,7 +714,8 @@ function freeBands(days) {
     const tip = `Free at ${where}, ${b.start.slice(11)}–${b.end.slice(11)}: ` + b.fields.map(f => f.name + (f.note ? ` (${f.note})` : '')).join(', ')
       + (canBook ? ' · click to plan a flight here' : '');
     const top = (h(b.start) - first) * HOUR, height = (h(b.end) - h(b.start)) * HOUR;
-    const inner = canBook ? `<button type="button" data-place="${p.id}" data-start="${b.start}" data-end="${b.end}" title="${esc(tip)}">${esc(label)}</button>`
+    const hidden = pieces.some(x => x.b.status !== 'rejected' && x.s <= h(b.start) + 0.25 && x.e > h(b.start));  // a slot covers its label
+    const inner = hidden ? '' : canBook ? `<button type="button" data-place="${p.id}" data-start="${b.start}" data-end="${b.end}" title="${esc(tip)}">${esc(label)}</button>`
       : `<span title="${esc(tip)}">${esc(label)}</span>`;
     return `<div class="ss-free" style="top:${top}px;height:${height}px">${inner}</div>`;
   }).join('')).join('');
@@ -744,14 +745,15 @@ function bindSlotDrag(col, first) {
     let end = start + 4, moved = false;
     const ghost = document.createElement('div');
     ghost.className = 'ghost';
-    col.append(ghost);
+    if (!from) col.append(ghost);  // from a booking: only once the mouse drags (a click opens the booking)
     const draw = () => {
+      if (!ghost.isConnected) col.append(ghost);
       const a = Math.min(start, end), b = Math.max(start, end);
       ghost.style.top = a * QUARTER + 'px';
       ghost.style.height = Math.max(b - a, 1) * QUARTER + 'px';
       ghost.textContent = `${time(a).slice(11)}–${time(Math.max(b, a + 1)).slice(11)}`;
     };
-    draw();
+    if (!from) draw();
     col.setPointerCapture(e.pointerId);
     col.onpointermove = m => {
       const q = at(m.clientY - box.top);
@@ -1350,7 +1352,7 @@ async function openSlot(id) {
   let slot;
   try { slot = await api('/api/operations/' + id); } catch (e) { $('err').textContent = e.message; return; }
   slotOpen = slot;
-  $('slotTitle').textContent = `${slot.place} · ${span(slot.start, slot.end)}`;
+  $('slotTitle').innerHTML = `${esc(slot.place)} · ${esc(span(slot.start, slot.end))} <small class="mute" style="font-weight:400" title="The slot's reference: in its booking mails and on its bookings at the location (e.g. SuperSaaS's name)">S${slot.id}</small>`;
   const label = {approved: 'Booked', pending: 'Waiting for approval', rejected: 'Not approved'};
   const x = slot.external, utc = t => t ? span(inTz(t), inTz(t)).split('–')[0] : '';
   const extHTML = x && x.mode === 'supersaas' ? ssSlotHTML(slot) : x ? `<dl class="op-ext"><dt>${esc(x.provider || 'External booking')}</dt><dd><span class="op-st ${x.status === 'booked' ? 'approved' : 'pending'}">${x.status === 'booked' ? 'Booked' : 'Requested'}</span>
@@ -1393,7 +1395,23 @@ async function openSlot(id) {
 function ssSlotHTML(slot) {
   const x = slot.external, day = slot.start.slice(0, 10);
   const STATE = {waiting: 'waiting for approval or payment', approved: 'approved', paid: 'paid'};
-  const blocks = list => list.map(b => `${esc(b.field)} ${b.start.slice(11)}–${b.end.slice(11)}${b.id ? ` <span class="mute" title="${esc(b.status ? 'SuperSaaS: ' + b.status : '')}">no. ${esc(b.id)}${b.state ? ', ' + STATE[b.state] : b.status ? ', ' + esc(b.status) : ''}</span>` : ''}`).join(' · ');
+  const stateOf = b => b.state ? STATE[b.state] : b.status || '';
+  // One entry per field with its consecutive blocks as one time; the state once (or counted when they differ) and the
+  // booking numbers in the tooltip.
+  const blocks = list => {
+    const by = {};
+    [...list].sort((a, b) => a.start.localeCompare(b.start)).forEach(b => (by[b.field] = by[b.field] || []).push(b));
+    return Object.entries(by).map(([field, bs]) => {
+      const spans = bs.reduce((out, b) => { const last = out[out.length - 1];
+        last && last.end === b.start ? last.end = b.end : out.push({start: b.start, end: b.end}); return out; }, []);
+      const states = {};
+      bs.forEach(b => { const st = stateOf(b); if (st) states[st] = (states[st] || 0) + 1; });
+      const kinds = Object.entries(states);
+      const state = kinds.length === 1 ? kinds[0][0] : kinds.map(([st, n]) => `${n} ${st}`).join(', ');
+      const tip = bs.filter(b => b.id).map(b => `${b.start.slice(11)}–${b.end.slice(11)} no. ${b.id}${b.status ? ' (SuperSaaS: ' + b.status + ')' : ''}`).join('\n');
+      return `<span title="${esc(tip)}">${esc(field)} ${spans.map(k => k.start.slice(11) + '–' + k.end.slice(11)).join(', ')}${state ? ` <span class="mute">· ${esc(state)}</span>` : ''}</span>`;
+    }).join(' · ');
+  };
   const [cls, label, text] = x.status === 'booked' ? ['approved', 'Booked', blocks(x.found)]
     : x.error ? ['rejected', 'Not booked', esc(x.error) + (x.found.length ? ' · booked: ' + blocks(x.found) : '')]
     : x.status === 'requested' ? ['pending', x.blocks.length ? 'Booking…' : 'Requested', x.blocks.length ? blocks(x.blocks) : 'nothing ticked: the bookers were mailed']
