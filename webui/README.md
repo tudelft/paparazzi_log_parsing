@@ -57,7 +57,10 @@ Without a checklist, the PIC or anyone else who may edit the flight clicks
 location, airspace or weather that day and how you mitigate them, comes from the checklist item `special` (Special
 conditions), or is typed with the confirmation or on the paper record. The flight page always shows it for outdoor
 flights: *Nothing special* when the inspection is recorded without one, *Not recorded* without an inspection. Several flights at once: tick them and use **Change…**. The
-Logbook has a **Pre-flight** column (hidden by default, under **Columns**), and **Export CSV** includes it.
+Logbook has a **Pre-flight** column (hidden by default, under **Columns**), and **Export CSV** includes it. The Logbook asks you when
+your flights of the last 30 days (as PIC, or you uploaded the log) have no inspection recorded: a notice with
+**Confirm…**, the same dialog after an upload once the logs are parsed, and a reminder email the morning after the
+flight and then weekly, with a Confirm link per flight. Rules: [technical guide](TECHNICAL.md#pre-flight-reminders).
 
 | Page | What to do |
 |---|---|
@@ -381,7 +384,7 @@ it: who to call after an incident, per location and kind of incident, with tap-t
 ## Email
 
 When the server sends email, you get reminders 30 and 7 days before a qualification or your expected end date
-expires, and mails about your bookings. Choose per kind under **My account**, tab **Email**: immediately,
+expires, reminders to record the pre-flight inspection of your flights, and mails about your bookings. Choose per kind under **My account**, tab **Email**: immediately,
 in one daily summary, or off. Admins also choose how they get notices about approvals and failed logs (unless these
 go to a shared mailbox) and can follow everyone's expiry reminders; **Statistics** lists the mails sent. Rules:
 [technical guide](TECHNICAL.md#email-notifications).

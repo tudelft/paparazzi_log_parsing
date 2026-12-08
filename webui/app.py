@@ -475,7 +475,7 @@ def start_workers():
         ingest_jobs.put(r["id"])
     for _ in range(max(1, WORKERS)):
         threading.Thread(target=worker, daemon=True).start()
-    mail.start(lambda: conn())
+    mail.start(lambda: conn(), daily=[queue_preflight_reminders])
     operations.start_supersaas(lambda: conn())  # books and cancels at locations booked through SuperSaaS
     if configure_cache():  # STORAGE_DIR exists now
         local_cache.start(lambda: conn())
@@ -1103,7 +1103,7 @@ def no_cache_pages(resp):
     if resp.mimetype == "text/html":
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
-                          "/indiflight.js", "/upload.js", "/download.js", "/area_editor.js", "/uas_zones.js"):
+                          "/indiflight.js", "/upload.js", "/preflight.js", "/download.js", "/area_editor.js", "/uas_zones.js"):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -1161,6 +1161,11 @@ def uas_zones_js():
 @app.get("/upload.js")
 def upload_js():
     return send_from_directory(PAGES_DIR, "upload.js")
+
+
+@app.get("/preflight.js")
+def preflight_js():
+    return send_from_directory(PAGES_DIR, "preflight.js")
 
 
 @app.get("/download.js")
@@ -7834,6 +7839,111 @@ def apply_preflight(con, rows, source_rows):
         if status is None and (r.get("category") == "indoor" or (r.get("simulation") or {}).get("detected")):
             status = "not_needed"
         r.update(preflight=status, preflight_by=by, preflight_at=at, preflight_special=special)
+
+
+PREFLIGHT_REMIND_DAYS = 30  # flights older than this are no longer asked about (Logbook notice, upload, reminders)
+
+
+def preflight_missing(con, uploaded_since=None):
+    """Entries of the last PREFLIGHT_REMIND_DAYS days without a pre-flight inspection where the signed-in person is
+    the PIC or uploaded one of the logs and may confirm it: the Logbook notice, the dialog after an upload (only logs
+    uploaded since uploaded_since) and the reminder emails. Oldest first."""
+    cutoff = (datetime.now(timezone.utc) - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = [r for r in logbook_rows() if r["source_type"] == "telemetry" and r.get("preflight") is None
+            and r.get("can_edit_comment") and (r.get("takeoff_utc") or "") >= cutoff]
+    ids = [s["flight_id"] for r in rows for s in r["sources"]]
+    logs = {}
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        for x in con.execute("SELECT f.id, l.uploaded_by, l.uploaded_at FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
+                             f" JOIN logs l ON l.id=a.log_id WHERE f.id IN ({','.join('?' * len(chunk))})", chunk):
+            logs[x["id"]] = x
+    me, out = g.user["id"], []
+    for r in rows:
+        sources = [logs[s["flight_id"]] for s in r["sources"] if s["flight_id"] in logs]
+        pic = (r.get("pic_user") or {}).get("id") == me
+        uploader = any(s["uploaded_by"] == me for s in sources)
+        if not (pic or uploader):
+            continue
+        if uploaded_since and not any(s["uploaded_by"] == me and (s["uploaded_at"] or "") >= uploaded_since
+                                      for s in sources):
+            continue
+        out.append(dict(flight_id=r["flight_id"], flight_ids=[s["flight_id"] for s in r["sources"]],
+                        takeoff_utc=r.get("takeoff_utc"), aircraft=r.get("aircraft"), place=r.get("takeoff_place"),
+                        role="PIC" if pic else "Uploader"))
+    out.sort(key=lambda e: e["takeoff_utc"] or "")
+    return out
+
+
+@app.get("/api/preflight/missing")
+def preflight_missing_route():
+    """The signed-in person's flights still without a pre-flight inspection (see preflight_missing); ?since= limits
+    them to logs uploaded since then (the dialog after an upload)."""
+    since = request.args.get("since") or None
+    if since and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", since):
+        return jsonify(error="since must be a UTC time like 2026-01-31T12:00:00Z"), 400
+    return jsonify(flights=preflight_missing(conn(), since), days=PREFLIGHT_REMIND_DAYS)
+
+
+PREFLIGHT_REMIND_EVERY = 7  # days between reminders while flights stay open
+
+
+def queue_preflight_reminders(con, today=None):
+    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection, the morning after
+    the flight and then weekly while any stays open, one mail listing them all with a Confirm link each."""
+    today = today or datetime.now(timezone.utc).date()
+    users = {u["id"]: u for u in con.execute(
+        "SELECT * FROM users WHERE is_active=1 AND is_external=0 AND COALESCE(email, '')!=''").fetchall()}
+
+    def missing_for(user):
+        with app.test_request_context("/"):
+            g.user, g.via_key, g.key_scopes, g.real_user = user, False, None, None
+            return preflight_missing(con)
+
+    # one pass as an administrator finds the people concerned (PIC or uploader), then each one's own view decides
+    admin = next((u for u in users.values() if u["is_admin"]), None)
+    if admin is None:
+        return
+    with app.test_request_context("/"):
+        g.user, g.via_key, g.key_scopes, g.real_user = admin, False, None, None
+        cutoff = (datetime.now(timezone.utc) - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        open_rows = [r for r in logbook_rows() if r["source_type"] == "telemetry" and r.get("preflight") is None
+                     and (r.get("takeoff_utc") or "") >= cutoff]
+    concerned = {(r.get("pic_user") or {}).get("id") for r in open_rows}
+    ids = [s["flight_id"] for r in open_rows for s in r["sources"]]
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        concerned |= {x[0] for x in con.execute(
+            "SELECT l.uploaded_by FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
+            f" WHERE f.id IN ({','.join('?' * len(chunk))})", chunk)}
+    for uid in sorted(u for u in concerned if u in users):
+        user = users[uid]
+        if mail.mode_for(con, uid, "preflight") == "off":
+            continue
+        due = [e for e in missing_for(user) if (e["takeoff_utc"] or "")[:10] < today.isoformat()]
+        if not due:
+            continue
+        new = [e for e in due if not con.execute("SELECT 1 FROM mail_sent_keys WHERE key=?",
+                                                 (f"{user['id']}:preflight:f{e['flight_id']}",)).fetchone()]
+        last = con.execute("SELECT MAX(created_at) FROM mail_sent_keys WHERE key LIKE ?",
+                           (f"{user['id']}:preflight:day:%",)).fetchone()[0]
+        weekly = last is None or last[:10] <= (today - timedelta(days=PREFLIGHT_REMIND_EVERY)).isoformat()
+        if not new and not weekly:
+            continue
+        n = len(due)
+        lines = "\n".join(
+            f"- {(e['takeoff_utc'] or '')[:16].replace('T', ' ')} UTC · {e['aircraft'] or 'aircraft'}"
+            f"{' · ' + e['place'] if e['place'] else ''} · as {e['role'].lower() if e['role'] != 'PIC' else 'PIC'}: [Confirm…]({mail.link('/?preflight=' + str(e['flight_id']))})"
+            for e in due)
+        text = (f"{'This flight has' if n == 1 else f'These {n} flights have'} no pre-flight inspection recorded. "
+                f"Confirm {'it' if n == 1 else 'them'} in the logbook, with the last-minute risk assessment (LMRA): the risks of the location, "
+                "airspace or weather that day and how you mitigated them.\n\n" + lines)
+        if mail.notify(con, user["id"], "preflight", f"Pre-flight inspection not recorded: {n} flight{'s' * (n != 1)}",
+                       text, "/?preflight=all", key=f"preflight:day:{today.isoformat()}"):
+            for e in due:
+                con.execute("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
+                            (f"{user['id']}:preflight:f{e['flight_id']}", mail.now()))
+    con.commit()
 
 
 @app.route("/api/flights/<int:flight_id>/weather", methods=["GET", "POST"])

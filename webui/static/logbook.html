@@ -8,6 +8,7 @@
 <script src="/matlab.js"></script>
 <script src="/indiflight.js"></script>
 <script src="/attachments.js"></script>
+<script src="/preflight.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -146,6 +147,7 @@
 </header>
 <main>
   <div id="parseNotice" class="parse-notice" role="status" hidden></div>
+  <div id="preflightNotice" class="parse-notice" role="status" hidden></div>
   <section class="card">
     <div class="bar">
       <h2 class="bar-title">Logbook</h2><span class="mute" id="logbookCount" role="status" title="Flights shown (within the flight filters and the search)"></span>
@@ -293,6 +295,8 @@ window.fetch = async (...args) => {
 // The logbook itself (the largest answer) is asked for at once, next to the lists below; the first loadFlights uses it.
 let earlyLogbook = fetch('/api/logbook?compact=1');
 earlyLogbook.catch(() => {});
+// a link in a pre-flight reminder email: /?preflight=<flight> or /?preflight=all (read before the filters rewrite the address)
+const preflightWanted = new URLSearchParams(location.search).get('preflight');
 fetch('/api/me').then(r => r.json()).then(async d => {
   me = d.user;
   $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
@@ -304,7 +308,10 @@ fetch('/api/me').then(r => r.json()).then(async d => {
   syncEditUi();
   loadFlights();
   checkParsing();
+  window.Preflight.notice($('preflightNotice'));
+  if (preflightWanted) window.Preflight.open(preflightWanted === 'all' ? {all: true} : {flight: +preflightWanted || -1});
 });
+window.addEventListener('preflightconfirmed', () => { window.Preflight.notice($('preflightNotice')); loadFlights(); });
 async function loadFlights() {
   const generation = ++loadGeneration;
   pathCache.clear();
