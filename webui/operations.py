@@ -1446,7 +1446,7 @@ def register(app, connection, require_session, logbook=None):
             place = dict(id=r["id"], name=r["name"], provider=r["booking_provider"] or "", days={}, error=None)
             try:  # the days are asked at once (one SuperSaaS call each, unless cached)
                 with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
-                    rows = dict(zip(days, pool.map(lambda d: supersaas.free(cfg, d), days)))
+                    rows = dict(zip(days, pool.map(lambda d: supersaas.free(cfg, d, stale=True), days)))
                 for day in days:
                     g = supersaas.grid(cfg, day, rows[day])
                     fields = {f["name"]: f for f in g["fields"]}
