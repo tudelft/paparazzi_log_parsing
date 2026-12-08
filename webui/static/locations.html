@@ -169,7 +169,7 @@
             <label class="field" id="ssPageField" title="The address of their schedule page, e.g. https://www.supersaas.com/schedule/Account/Schedule">Schedule page<input id="ssPage" maxlength="300" placeholder="https://www.supersaas.com/schedule/…"></label>
             <div class="ss2"><label class="field" title="The shared SuperSaaS login the checksum belongs to">Login<input id="ssLogin" maxlength="200" autocomplete="off"></label>
               <label class="field" title="The checksum (MD5) from the location. Kept on the server and never shown again.">Checksum<input id="ssChecksum" type="password" maxlength="32" autocomplete="new-password"></label></div>
-            <div class="ss2"><label class="field" title="Put on every booking the logbook makes">Name on booking<input id="ssName" maxlength="50"></label>
+            <div class="ss2"><label class="field" title="Put on every booking the logbook makes, at most 50 characters. Tags: {reference} (the slot's number, S123; the logbook finds its bookings by it) and {booker} (who planned the slot)">Name on booking<input id="ssName" maxlength="50" placeholder="MAVLab {reference}"></label>
               <label class="field" title="Put on every booking the logbook makes">Mobile<input id="ssMobile" maxlength="31"></label></div>
             <div style="display:flex;align-items:center;gap:6px;font-size:13px"><span id="ssTestOut" class="mute">Test the settings before saving.</span>
               <label id="ssIdField" hidden style="display:flex;align-items:center;gap:4px;white-space:nowrap;font-size:12px" title="The schedule's number (rp_id in the page source when logged in), when the logbook cannot read it itself">Schedule no. <input id="ssScheduleId" inputmode="numeric" maxlength="9" style="width:6em;padding:1px 4px"></label>
@@ -282,7 +282,7 @@ function askName(mode, label, value, indoor = false, operatorId = null, category
   const ss = place.supersaas || {};
   $('ssPage').value = ss.page || ''; $('ssLogin').value = ss.login || ''; $('ssChecksum').value = '';
   $('ssChecksum').placeholder = ss.checksum_set ? 'saved · type to replace' : '32 characters from the location';
-  $('ssName').value = ss.name || ''; $('ssMobile').value = ss.mobile || '';
+  $('ssName').value = ss.name || 'MAVLab {reference}'; $('ssMobile').value = ss.mobile || '';
   $('ssFields').value = ss.fields || ''; $('ssForm').value = ss.form || ''; $('ssMinutes').value = ss.block_minutes || 120;
   $('ssMap').value = ''; ssMap = undefined; $('ssMapBrief').textContent = ss.has_map ? '· uploaded' : '· none';
   $('ssMapRemove').hidden = !ss.has_map;

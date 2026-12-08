@@ -332,9 +332,29 @@ class Session:
 
 
 def brief(b):
-    """One of our bookings as stored in operation_slots.supersaas_found: {id, field, start, end, status}."""
+    """One of our bookings as stored in operation_slots.supersaas_found: {id, field, start, end, status, ref} (ref: the
+    slot's number from its name, {reference}, or None)."""
+    m = REFERENCE.search(str(b.get("full_name") or ""))
     return dict(id=b.get("id"), field=b.get("res_name") or b.get("resource_name") or "", start=str(b.get("start"))[:16],
-                end=str(b.get("finish"))[:16], status=b.get("status_message") or "")
+                end=str(b.get("finish"))[:16], status=b.get("status_message") or "", ref=int(m[1]) if m else None)
+
+
+NAME_MAX = 50
+REFERENCE = re.compile(r"\bS(\d{1,9})\b")
+
+
+def booking_name(template, slot_id, booker=""):
+    """The name put on a booking: the location's name with {reference} (S<slot>) and {booker} filled in, at most
+    NAME_MAX characters; the other text is shortened so that the reference stays whole."""
+    ref = f"S{slot_id}"
+    text = template.replace("{booker}", booker or "")
+    before, tag, after = text.partition("{reference}")
+    if not tag:
+        return " ".join(text.split())[:NAME_MAX]
+    before, after = " ".join(before.split()), " ".join(after.split())
+    after = after[:max(0, NAME_MAX - len(ref) - len(before) - (len(before) > 0) - 1)] if after else ""
+    before = before[:max(0, NAME_MAX - len(ref) - (len(after) + 1 if after else 0) - 1)] if before else ""
+    return " ".join(x for x in (before, ref, after) if x)
 
 
 def covered(block, found):

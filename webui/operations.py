@@ -506,8 +506,8 @@ def mail_bookers(con, booking_id, event, was=None, skip=None):
 
 
 def sync_supersaas(con, place_id=None, booking_id=None, force=False):
-    """Find our bookings at SuperSaaS locations again: each slot that has not ended gets the bookings that overlap it
-    (operation_slots.supersaas_found); a requested slot is booked (external_ref: the fields) when they hold every ticked
+    """Find our bookings at SuperSaaS locations again: each slot that has not ended gets the bookings named with its
+    reference (S<slot>, see supersaas.booking_name), and those without one that overlap it (operation_slots.supersaas_found); a requested slot is booked (external_ref: the fields) when they hold every ticked
     block, requested again when not. One agenda call per location; a location is looked at again after SYNC_EVERY seconds (SYNC_OPEN for one
     slot that is opened), or now with force. Errors are kept quiet (the next look tries again). Commits."""
     today = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
@@ -537,8 +537,9 @@ def sync_supersaas(con, place_id=None, booking_id=None, force=False):
             continue
         stamp = utc_now()
         for s in rows:
-            here = [supersaas.brief(b) for b in ours
-                    if str(b.get("start"))[:16] < s["ends_at"] and str(b.get("finish"))[:16] > s["starts_at"]]
+            here = [supersaas.brief(b) for b in ours  # its reference, else (made by hand) the time
+                    if supersaas.brief(b)["ref"] == s["booking_id"] or supersaas.brief(b)["ref"] is None
+                    and str(b.get("start"))[:16] < s["ends_at"] and str(b.get("finish"))[:16] > s["starts_at"]]
             with db.write_lock:
                 x = con.execute("SELECT external, supersaas_blocks FROM operation_slots WHERE booking_id=?",
                                 (s["booking_id"],)).fetchone()
@@ -580,8 +581,10 @@ def book_supersaas(con, booking_id):
     mobile and form answers, checks again and keeps why anything is missing (operation_slots.supersaas_error, mailed to the
     bookers). A slot cancelled meanwhile has what was just booked cancelled again."""
     r = con.execute("SELECT s.place_id, s.external, s.external_status, b.starts_at, b.ends_at, b.status,"
-                    " s.supersaas_blocks AS blocks, s.supersaas_attempted AS attempted"
-                    " FROM operation_slots s JOIN bookings b ON b.id=s.booking_id WHERE s.booking_id=?",
+                    " s.supersaas_blocks AS blocks, s.supersaas_attempted AS attempted,"
+                    " COALESCE(u.display_name,u.username) AS booker"
+                    " FROM operation_slots s JOIN bookings b ON b.id=s.booking_id LEFT JOIN users u ON u.id=b.user_id"
+                    " WHERE s.booking_id=?",
                     (booking_id,)).fetchone()
     cfg = r and supersaas.config(con, r["place_id"])
     if not cfg or r["external"] != "supersaas" or r["external_status"] != "requested" or r["status"] == "rejected":
@@ -609,7 +612,7 @@ def book_supersaas(con, booking_id):
                 continue
             if day not in sessions:
                 sessions[day] = supersaas.Session(cfg, day)
-            sessions[day].book(row["resource_id"], row["start"], row["end"], cfg["booking_name"], cfg["mobile"],
+            sessions[day].book(row["resource_id"], row["start"], row["end"], supersaas.booking_name(cfg["booking_name"], booking_id, r["booker"]), cfg["mobile"],
                                supersaas.answers(cfg))
         except supersaas.SuperSaasError as exc:
             problems[label(b)] = f"could not be booked ({exc})"
