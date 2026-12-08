@@ -6,6 +6,7 @@ the Python mav parser. A log with a known hash is never stored or parsed twice. 
 the parser that produced the stored result is recorded so outdated results can be re-parsed later.
 """
 import bisect
+import collections
 import contextlib
 import copy
 import csv
@@ -60,6 +61,7 @@ import profiles
 import welcome
 import storage
 import storage_usage
+import local_cache
 import saml
 import config
 import qualifications
@@ -84,6 +86,15 @@ DATA_DIR = env_path("WEB_DATA")
 STORAGE_DIR = config.log_dir()
 STAGE_DIR = STORAGE_DIR / ".incoming"  # legacy queued uploads remain readable after upgrading
 LOCAL_STAGE_DIR = DATA_DIR / "incoming"
+CACHE_DIR = DATA_DIR / "cache"  # local copies of flight paths and recent attachments (local_cache.py)
+
+
+def configure_cache():
+    return local_cache.configure(STORAGE_DIR, CACHE_DIR, env_float("CACHE_GB") * 1e9, env_int("CACHE_DAYS"),
+                                 min_free=env_int("LOCAL_MIN_FREE_BYTES"))
+
+
+configure_cache()
 TMP_DIR = DATA_DIR / "tmp"
 DB_PATH = str(DATA_DIR / "logs.db")
 FASTREADER = str(env_path("FASTREADER"))
@@ -214,7 +225,7 @@ def write_atomic(path, data):
 def load_paths(paths_file):
     """All flight paths of one log. File names change on every parse, so the cache never goes stale."""
     try:
-        return db.unpack((STORAGE_DIR / paths_file).read_bytes()) or []
+        return db.unpack(local_cache.read_paths(paths_file, STORAGE_DIR)) or []
     except FileNotFoundError:
         return []
 
@@ -354,8 +365,10 @@ def parse_log(log_id):
                         env_bool("FIRMWARE_GITHUB_ENABLED"))
         seconds = time.time() - t0
         paths_rel = str(Path(row["data_path"]).parent / f"paths-{uuid.uuid4().hex[:12]}.json.gz")
-        write_atomic(STORAGE_DIR / paths_rel, db.pack(db.flight_paths(doc)))
+        packed = db.pack(db.flight_paths(doc))
+        write_atomic(STORAGE_DIR / paths_rel, packed)
         new_paths = STORAGE_DIR / paths_rel
+        local_cache.put_paths(paths_rel, packed)
         old_paths = None
 
         def save():
@@ -381,6 +394,7 @@ def parse_log(log_id):
         new_paths = None
         if old_paths and old_paths != paths_rel:
             (STORAGE_DIR / old_paths).unlink(missing_ok=True)
+            local_cache.drop_paths(old_paths)
     except Exception as e:  # noqa: BLE001 - any failure is reported on the log row
         try:
             con.rollback()
@@ -388,6 +402,7 @@ def parse_log(log_id):
             pass
         if new_paths is not None:
             new_paths.unlink(missing_ok=True)
+            local_cache.drop_paths(paths_rel)
 
         def mark_error():
             con.execute("UPDATE logs SET status='error', error=? WHERE id=?", (str(e)[:2000], log_id))
@@ -462,6 +477,8 @@ def start_workers():
         threading.Thread(target=worker, daemon=True).start()
     mail.start(lambda: conn())
     operations.start_supersaas(lambda: conn())  # books and cancels at locations booked through SuperSaaS
+    if configure_cache():  # STORAGE_DIR exists now
+        local_cache.start(lambda: conn())
     threading.Thread(target=compress_old_messages, daemon=True, name="compress-messages").start()
     for _ in range(max(1, INGEST_WORKERS)):
         threading.Thread(target=ingest_worker, daemon=True).start()
@@ -1004,6 +1021,9 @@ def user_public(u):
 # status, the upload size and how many of the gunicorn threads were busy, so a page that hung can be traced. A streamed
 # download is timed until its response starts, not until it is sent.
 _busy_lock, _busy = threading.Lock(), [0]
+# For the Server tab of Statistics, per process since it started: per route its count, total and slowest time and how
+# many were slow, and the last slow requests.
+REQUEST_STATS = {"since": None, "routes": {}, "slow": collections.deque(maxlen=20)}
 db.write_lock.slow_s = env_int("SLOW_REQUEST_MS") / 1000
 
 
@@ -1032,7 +1052,20 @@ def log_slow_request(exc):
         busy_now = _busy[0]
     db.activity.what = None
     seconds, limit = time.monotonic() - start, env_int("SLOW_REQUEST_MS") / 1000
-    if limit and seconds >= limit:
+    slow = bool(limit and seconds >= limit)
+    key = f"{request.method} {request.url_rule.rule if request.url_rule else '(no route)'}"
+    with _busy_lock:
+        REQUEST_STATS["since"] = REQUEST_STATS["since"] or now()
+        st = REQUEST_STATS["routes"].setdefault(key, [0, 0.0, 0.0, 0])
+        st[0] += 1
+        st[1] += seconds
+        st[2] = max(st[2], seconds)
+        st[3] += slow
+        if slow:
+            REQUEST_STATS["slow"].appendleft({"at": now(), "request": f"{request.method} {request.path}",
+                                              "seconds": round(seconds, 2),
+                                              "status": g.get("request_status", "error" if exc else None)})
+    if slow:
         user = g.get("user")
         app.logger.warning(
             "slow request: %s %s took %.1f s (status %s%s, user %s, %d of %s threads busy at the start, %d now)",
@@ -7421,7 +7454,24 @@ def admin_server():
                        requested=one("SELECT COUNT(*) FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
                                      " WHERE s.external='supersaas' AND s.external_status='requested' AND b.ends_at>?",
                                      datetime.now().strftime("%Y-%m-%dT%H:%M")),
-                       cancels=one("SELECT COUNT(*) FROM supersaas_cancels WHERE tries<3")) if supersaas_on else None)
+                       cancels=one("SELECT COUNT(*) FROM supersaas_cancels WHERE tries<3")) if supersaas_on else None,
+        cache=dict(local_cache.usage(), swept_at=local_cache.STATE["swept_at"], sweeping=local_cache.STATE["sweeping"],
+                   sweep_seconds=local_cache.STATE["sweep_seconds"], error=local_cache.STATE["error"])
+        if local_cache.STATE["on"] else None,
+        requests=server_requests())
+
+
+def server_requests():
+    """The request timings of this process for the Server tab: the routes that took the most time in all, with
+    their count, average, slowest and how many were slow, and the last slow requests."""
+    with _busy_lock:
+        routes = [dict(route=k, count=v[0], average=round(v[1] / v[0], 3), slowest=round(v[2], 3), slow=v[3],
+                       total=v[1]) for k, v in REQUEST_STATS["routes"].items()]
+        slow = list(REQUEST_STATS["slow"])
+    routes.sort(key=lambda r: -r["total"])
+    for r in routes:
+        del r["total"]
+    return dict(since=REQUEST_STATS["since"], slow_ms=env_int("SLOW_REQUEST_MS"), routes=routes[:12], slow=slow)
 
 
 LOCATION_LOG_ACTIONS = {"booked": ("booked",), "cancelled": ("cancelled",), "failed": ("not_booked", "cancel_failed"),

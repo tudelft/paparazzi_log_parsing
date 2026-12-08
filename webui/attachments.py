@@ -17,6 +17,7 @@ from werkzeug.http import dump_options_header
 
 import db
 import historical
+import local_cache
 import storage
 from storage import view_type
 
@@ -355,9 +356,11 @@ def prune(con, root):
     for row in rows:
         with con:
             (root / row["path"]).unlink(missing_ok=True)
+            local_cache.drop_file(row["path"])
             con.execute("DELETE FROM attachments WHERE id=?", (row["id"],))
             if not con.execute("SELECT 1 FROM attachments WHERE sha256=?", (row["sha256"],)).fetchone():
                 (root / PREVIEWS / f"{row['sha256']}.pdf").unlink(missing_ok=True)
+                local_cache.drop_file(f"{PREVIEWS}/{row['sha256']}.pdf")
                 if THUMBS["dir"] is not None:
                     for suffix in (".jpg", ".none"):
                         (THUMBS["dir"] / f"{row['sha256']}{suffix}").unlink(missing_ok=True)
@@ -563,6 +566,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                 replaced = supersede(con, cur.lastrowid, filename, targets, stamp)
                 inherit_category(con, cur.lastrowid, replaced)
             final = None
+            local_cache.put_file(relative)  # a new file is likely opened soon
             return jsonify(id=cur.lastrowid, duplicate=False, replaces=replaced), 201
         except RequestEntityTooLarge:
             return jsonify(error=f"File exceeds the {limit / (1 << 30):g} GiB limit."), 413
@@ -579,7 +583,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         mimetype = view_type(row["filename"]) if inline else "application/octet-stream"
         if not mimetype:
             raise Error("This file type cannot be viewed in the browser; download it instead.", 415)
-        path = root / row["path"]
+        path = local_cache.file_path(row["path"], root)  # the local copy when there is one
         if problem := storage.stored_file_problem(path):
             app.logger.error("Missing attachment %s (%s): %s", row["id"], path, problem)
             raise Error(storage.UNAVAILABLE, 503)
@@ -598,15 +602,20 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         return response
 
     def send_converted(row):
-        path = root / row["path"]
+        path = local_cache.file_path(row["path"], root)
         if problem := storage.stored_file_problem(path):
             app.logger.error("Missing attachment %s (%s): %s", row["id"], path, problem)
             raise Error(storage.UNAVAILABLE, 503)
-        preview = root / PREVIEWS / f"{row['sha256']}.pdf"
+        preview_rel = f"{PREVIEWS}/{row['sha256']}.pdf"
+        preview = local_cache.file_path(preview_rel, root)
         with _convert_lock:
-            if not preview.is_file() and not convert(path, row["compressed"], Path(row["filename"]).suffix.lower(),
-                                                     app.config["ATTACHMENT_OFFICE"], preview):
-                raise Error("This document could not be converted for viewing; download it instead.", 422)
+            if not preview.is_file():
+                preview = root / preview_rel
+                if not preview.is_file():
+                    if not convert(path, row["compressed"], Path(row["filename"]).suffix.lower(),
+                                   app.config["ATTACHMENT_OFFICE"], preview):
+                        raise Error("This document could not be converted for viewing; download it instead.", 422)
+                    local_cache.put_file(preview_rel)
         name = Path(row["filename"]).stem + ".pdf"
         response = send_file(preview, mimetype="application/pdf", conditional=True)
         response.headers["Content-Disposition"] = dump_options_header(
@@ -724,7 +733,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             raise Error("No thumbnail for this file.", 404)
         thumb, failed = folder / f"{row['sha256']}.jpg", folder / f"{row['sha256']}.none"
         if not thumb.is_file():
-            path = root / row["path"]
+            path = local_cache.file_path(row["path"], root, copy=False)  # a thumbnail is made only once
             if failed.is_file() or storage.stored_file_problem(path):
                 raise Error("No thumbnail for this file.", 404)
             with _thumb_slots:
