@@ -351,7 +351,9 @@ project and crew tables under the flight filters) and, for administrators, **Ser
 **Location bookings**. The open tab is kept in the URL (`?tab=server|emails|locations`; Flights has none, so `/stats`
 stays as it was), and an admin tab loads its data only when first opened. **Server** shows the activity of the last
 30 days and the background work (`GET /api/admin/server`, admins): people signed in (`users.last_login`), logs uploaded,
-API keys used, logs waiting to parse and parse errors; for email the last mail sent and the mails waiting or failed; for
+API keys used, flights and flight hours (telemetry flights as uploaded plus paper records), linked PICs who flew,
+files uploaded, agenda bookings and planned flights (`operation_teams`) made, logs waiting to parse, parse errors and
+what waits for approval now (bookings, flight plans, qualification submissions); for email the last mail sent and the mails waiting or failed; for
 SuperSaaS locations the worker's last round and error (`operations.LAST_ROUND`, in memory per process, so empty until
 the first round after a restart), the requested future slots and the cancels still to do; and the
 [local cache](#storage-and-backup). **Requests** lists the routes that took the most server time since the process

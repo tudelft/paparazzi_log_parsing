@@ -812,6 +812,7 @@ class LocalCacheTests(AttachmentTests):
         self.addCleanup(shutil.rmtree, self.local, True)
         saved = dict(local_cache.STATE)
         self.addCleanup(local_cache.STATE.update, saved)
+        self.local = self.local / "cache"  # not there yet, as on a server before the first start
         local_cache.configure(self.ns["STORAGE_DIR"], self.local, 10**6, 365, force=True)
 
     def recent_log(self, day):
