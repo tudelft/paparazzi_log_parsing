@@ -800,3 +800,64 @@ class StorageTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "exceeds"):
                 storage.save_attachment(io.BytesIO(b"x" * 2000), directory, 1000)
             self.assertEqual(list(Path(directory).iterdir()), [])
+
+
+class LocalCacheTests(AttachmentTests):
+    """local_cache.py: copies of flight paths and attachments on the local disk, the share stays the real storage."""
+    def setUp(self):
+        super().setUp()
+        import local_cache
+        self.cache = local_cache
+        self.local = Path(tempfile.mkdtemp(prefix="logdb-cache-"))
+        self.addCleanup(shutil.rmtree, self.local, True)
+        saved = dict(local_cache.STATE)
+        self.addCleanup(local_cache.STATE.update, saved)
+        local_cache.configure(self.ns["STORAGE_DIR"], self.local, 10**6, 365, force=True)
+
+    def recent_log(self, day):
+        log, flight = self.log()
+        self.con.execute("UPDATE flights SET takeoff_utc=? WHERE id=?", (day, flight["id"]))
+        self.con.commit()
+        return log, flight
+
+    def test_paths_copied_and_removed_when_gone(self):
+        log, _ = self.log()
+        (self.ns["STORAGE_DIR"] / "p").mkdir(exist_ok=True)
+        (self.ns["STORAGE_DIR"] / "p/paths-1.json.gz").write_bytes(db.pack([[[0, 52.0, 4.3]]]))
+        self.addCleanup((self.ns["STORAGE_DIR"] / "p/paths-1.json.gz").unlink, True)
+        self.con.execute("UPDATE logs SET paths_file='p/paths-1.json.gz' WHERE id=?", (log["id"],))
+        self.con.commit()
+        self.cache.sweep(self.con)
+        self.assertTrue((self.local / "paths/p/paths-1.json.gz").is_file())
+        (self.ns["STORAGE_DIR"] / "p/paths-1.json.gz").unlink()  # read from the copy now
+        self.assertEqual(db.unpack(self.cache.read_paths("p/paths-1.json.gz", self.ns["STORAGE_DIR"])), [[[0, 52.0, 4.3]]])
+        self.con.execute("UPDATE logs SET paths_file=NULL")
+        self.con.commit()
+        self.cache.sweep(self.con)
+        self.assertFalse((self.local / "paths/p/paths-1.json.gz").exists())
+
+    def test_recent_files_first_within_the_limit_and_served_locally(self):
+        from datetime import datetime, timedelta, timezone
+        day = lambda n: (datetime.now(timezone.utc) - timedelta(days=n)).strftime("%Y-%m-%dT%H:%M:%SZ")  # noqa: E731
+        ids = {}
+        for n, age in (("new", 1), ("older", 30), ("old", 800)):
+            _, flight = self.recent_log(day(age))
+            r = self.upload_file([flight], os.urandom(400_000), f"{n}.bin")
+            ids[n] = r.json["id"]
+        path = {n: self.con.execute("SELECT path FROM attachments WHERE id=?", (i,)).fetchone()[0] for n, i in ids.items()}
+        while not self.cache._wanted.empty():  # the uploads asked for copies; the sweep decides here
+            self.cache._wanted.get()
+        self.cache.sweep(self.con)
+        local = {n: (self.local / "files" / p).is_file() for n, p in path.items()}
+        self.assertEqual(local, {"new": True, "older": True, "old": False})  # 1 MB: two fit; the 800-day one is too old
+        data = (self.ns["STORAGE_DIR"] / path["new"]).read_bytes()
+        (self.ns["STORAGE_DIR"] / path["new"]).unlink()  # served from the copy
+        self.assertEqual(self.client.get(f"/api/attachments/{ids['new']}/download").data, data)
+        (self.ns["STORAGE_DIR"] / path["new"]).write_bytes(data)
+        self.cache.STATE["limit"] = 500_000  # only one fits now: the newest stays
+        self.cache.sweep(self.con)
+        self.assertEqual([(self.local / "files" / path[n]).is_file() for n in ("new", "older")], [True, False])
+        self.con.execute("DELETE FROM attachment_links")
+        self.con.commit()
+        attachments.prune(self.con, self.ns["STORAGE_DIR"])
+        self.assertFalse((self.local / "files" / path["new"]).exists())

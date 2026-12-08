@@ -353,7 +353,10 @@ stays as it was), and an admin tab loads its data only when first opened. **Serv
 30 days and the background work (`GET /api/admin/server`, admins): people signed in (`users.last_login`), logs uploaded,
 API keys used, logs waiting to parse and parse errors; for email the last mail sent and the mails waiting or failed; for
 SuperSaaS locations the worker's last round and error (`operations.LAST_ROUND`, in memory per process, so empty until
-the first round after a restart), the requested future slots and the cancels still to do.
+the first round after a restart), the requested future slots and the cancels still to do; and the
+[local cache](#storage-and-backup). **Requests** lists the routes that took the most server time since the process
+started (count, average, slowest, how many over `LOGDB_SLOW_REQUEST_MS`) and **Slow requests** the last 20 slow ones
+(in memory per process; the service log has each with more detail).
 
 **Storage on Statistics.** Admins see a Storage card on the Server tab (`GET /api/admin/storage`, `storage_usage.py`): what the
 stored logs, flight paths, attachments (with PDF previews) and qualification evidence take on disk, the original
@@ -850,6 +853,23 @@ test uploads and re-upload their originals. There is no automatic conversion or 
 The database, accounts and paper records do not need to be deleted. Attachments live under
 `LOG_DIR/attachments`; include them in the log-directory backup, alongside the compressed source logs.
 
+**Local cache** (`local_cache.py`). When `LOG_DIR` is on another disk than `WEB_DATA` (a share), the server keeps
+copies under `WEB_DATA/cache`, so pages need not wait for the share:
+
+- `paths/`: every flight path file (small; about 0.6 GB for 600 GB of logs). A parse writes the share and the copy;
+  a path not copied yet is copied when first read; the first sweep copies the rest, newest logs first.
+- `files/`: attachments and their PDF previews, up to `LOGDB_CACHE_GB` (default 20; 0 turns this part off). The sweep
+  fills it with the current files of flights, logs and paper records of the last `LOGDB_CACHE_DAYS` days (default
+  365), newest first; a file opened from the share and a new upload or preview are copied in the background. A
+  copy's modification time is its rank (the flight's date, or when it was last opened), and when the cache is full
+  the lowest rank goes first. Video and audio are stored uncompressed (they do not compress and must allow seeking),
+  so one long video can take several GB of the cache.
+
+The share stays the real storage and the only one backed up: files are written there first and the cache can be
+deleted at any time (it refills). Stored files never change, so a copy never goes stale. A sweep runs a minute after
+start and every six hours, copies what is missing and removes copies of files that are gone; it keeps
+`LOGDB_LOCAL_MIN_FREE_BYTES` free on the local disk. Statistics → Server shows its size and last sweep.
+
 A Samba share can be mounted with the service user as owner, in `/etc/fstab`:
 
     //fileserver/share  /mnt/flight-logs  cifs  credentials=/etc/flight-logs/smb.cred,uid=logdb,gid=logdb,file_mode=0660,dir_mode=0770,_netdev,nofail,x-systemd.automount,x-systemd.mount-timeout=30  0 0
@@ -972,6 +992,8 @@ a missing parser, unwritable directories and http/https mismatches. `install.sh`
 | `WORKERS` | `1` | Logs parsed in parallel; increase only with sufficient RAM and temporary disk |
 | `INGEST_WORKERS` | `1` | Threads that hash, deduplicate and unzip uploads |
 | `PATH_RATE` | `5` | Flight path points per second (`0`: no map path) |
+| `CACHE_GB` | `20` | Local disk (GB) for copies of attachments of recent flights and files opened lately, when `LOG_DIR` is on another disk ([Local cache](#storage-and-backup)); `0` off; flight paths are always copied |
+| `CACHE_DAYS` | `365` | Attachments of flights this many days back are copied ahead of time, newest first |
 | `ATTACHMENT_MAX_BYTES` | `10737418240` | Maximum original bytes per attachment (10 GiB) |
 | `ATTACHMENT_CATEGORIES` | `Preparation & permits, Notes, Media, Data, Analysis, Archive` | Attachment categories, comma-separated, in display order |
 | `BULK_MAX_PENDING` | `8` | Shared pending-job budget for bulk scripts |

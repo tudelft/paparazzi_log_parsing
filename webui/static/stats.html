@@ -66,6 +66,8 @@
   .meter > i { display:block; height:100%; background:var(--acc); }
   .totals-small { grid-template-columns:repeat(3, minmax(0, 1fr)) !important; }
   .bad { color:var(--err); }
+  table.req-log { table-layout:fixed; } table.req-log td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  table.req-log th.num { width:5.5em; }
   button { font:inherit; background:var(--sec); color:var(--txt); border:0; border-radius:6px; padding:6px 12px; cursor:pointer; }
 </style>
 </head>
@@ -168,9 +170,25 @@
     </section>
     <section class="card">
       <div class="section-heading"><h2>Background work</h2>
-        <details><summary>Help</summary><p>The work the server does on its own. <em>Email</em> sends the queued notifications; details are under Emails. <em>Location bookings</em> books and cancels blocks at locations booked through SuperSaaS, every few minutes; details are under Location bookings. A red line needs a look.</p></details>
+        <details><summary>Help</summary><p>The work the server does on its own. <em>Email</em> sends the queued notifications; details are under Emails. <em>Location bookings</em> books and cancels blocks at locations booked through SuperSaaS, every few minutes; details are under Location bookings. <em>Local cache</em> keeps copies of all flight paths and of the attachments of recent flights and files opened lately on the server's own disk, so they need not come from the (slower) log storage; it is checked every six hours. A red line needs a look.</p></details>
       </div>
       <table><tbody id="backgroundRows"></tbody></table>
+    </section>
+  </div>
+  <div class="cols">
+    <section class="card">
+      <div class="section-heading"><h2>Requests</h2><span class="mute" id="requestsSince" style="font-size:12px;float:left"></span>
+        <details><summary>Help</summary><p>The pages and API calls that took the most server time in all since the server started, with how often they ran, their average and slowest time and how many were slow (over <span id="slowMs"></span>). A download is timed until it starts. Times include waiting for the log storage; files from the local cache are read from the local disk.</p></details>
+      </div>
+      <div class="scroll"><table class="req-log"><thead><tr><th>Request</th><th class="num">Count</th><th class="num">Average</th><th class="num">Slowest</th><th class="num">Slow</th></tr></thead>
+        <tbody id="requestRows"></tbody></table></div>
+    </section>
+    <section class="card">
+      <div class="section-heading"><h2>Slow requests</h2>
+        <details><summary>Help</summary><p>The last 20 slow requests since the server started, newest first. The service log has each with more detail (who, how busy the server was).</p></details>
+      </div>
+      <div class="scroll"><table class="req-log"><thead><tr><th>When</th><th>Request</th><th class="num">Time</th><th class="num">Status</th></tr></thead>
+        <tbody id="slowRows"></tbody></table></div>
     </section>
   </div>
   <section class="card" id="storageCard" hidden>
@@ -292,7 +310,21 @@ async function loadServer() {
     : row('Email', 'Off', 'not set up on this server'));
   if (ss) rows.push(row('Location bookings', ss.error ? 'Failed' : ss.last_round ? 'Working' : 'Starting',
     (ss.error ? ss.error + ' · ' : '') + `last round ${ago(ss.last_round)} · ${ss.requested} to book · ${ss.cancels} to cancel`, !!ss.error));
+  const c = d.cache;
+  rows.push(c ? row('Local cache', c.error ? 'Failed' : c.sweeping ? 'Copying' : c.swept_at ? 'Working' : 'Starting',
+    (c.error ? c.error + ' · ' : '') + `paths ${bytesText(c.paths.bytes)} · files ${bytesText(c.files.bytes)} of ${bytesText(c.files.limit)}`
+    + ` (${c.files.files.toLocaleString()}) · last sweep ${ago(c.swept_at)}`, !!c.error)
+    : row('Local cache', 'Off', 'the log storage is on the same disk, or LOGDB_CACHE_GB is 0'));
   $('backgroundRows').innerHTML = rows.join('');
+  const q = d.requests, secs = x => x < 1 ? Math.round(x * 1000) + ' ms' : x.toFixed(1) + ' s';
+  $('slowMs').textContent = q.slow_ms ? secs(q.slow_ms / 1000) : 'the limit, which is off';
+  $('requestsSince').textContent = q.since ? 'since ' + q.since.replace('T', ' ').slice(0, 16) + ' UTC' : '';
+  $('requestRows').innerHTML = q.routes.map(r => `<tr><td title="${esc(r.route)}">${esc(r.route)}</td><td class="num">${r.count.toLocaleString()}</td>`
+    + `<td class="num">${secs(r.average)}</td><td class="num">${secs(r.slowest)}</td><td class="num${r.slow ? ' bad' : ''}">${r.slow || ''}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="mute">No requests yet.</td></tr>';
+  $('slowRows').innerHTML = q.slow.map(r => `<tr><td>${esc(ago(r.at))}</td><td title="${esc(r.request)}">${esc(r.request)}</td>`
+    + `<td class="num">${secs(r.seconds)}</td><td class="num">${esc(r.status ?? '')}</td></tr>`).join('')
+    || '<tr><td colspan="4" class="mute">None.</td></tr>';
 }
 
 // Sent emails (admins): the mail outbox of the last 90 days; page and status filter are kept in the URL.
