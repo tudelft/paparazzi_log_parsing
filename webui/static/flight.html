@@ -697,6 +697,43 @@ function pathSegments() {
   }
   return segments;
 }
+// Breaks in the map path (a gap over 5 s or samples without a position, e.g. datalink loss) are bridged by an
+// estimate: a straight line at constant speed, drawn dashed, with the moving marker faded while it is on it.
+let geoCache = null;
+function geoIndexes() {  // indexes of the D.path points with a map position
+  const source = pathSource();
+  if (geoCache?.path !== D.path || geoCache.source !== source) {
+    geoCache = {path: D.path, source, idx: (D.path || []).flatMap((p, i) => geographicPosition(mapPos(p)) ? [i] : [])};
+  }
+  return geoCache.idx;
+}
+const isBreak = (a, b) => b - a > 1 || D.path[b].time_s - D.path[a].time_s > 5;
+// The estimate at time t when it falls in a break: the points before (a) and after (b) it and the fraction f between.
+function estimateAt(t) {
+  const idx = geoIndexes();
+  if (idx.length < 2 || !Number.isFinite(t)) return null;
+  let lo = 0, hi = idx.length - 1;
+  if (t <= D.path[idx[lo]].time_s || t >= D.path[idx[hi]].time_s) return null;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; D.path[idx[mid]].time_s <= t ? lo = mid : hi = mid; }
+  const a = idx[lo], b = idx[hi], t0 = D.path[a].time_s, t1 = D.path[b].time_s;
+  if (t === t0 || !isBreak(a, b)) return null;
+  return {a, b, f: t1 > t0 ? (t - t0) / (t1 - t0) : 0, seconds: t1 - t0};
+}
+function estimatedLatLng(e) {
+  const p = mapPos(D.path[e.a]), q = mapPos(D.path[e.b]);
+  return [p.lat + (q.lat - p.lat) * e.f, p.lon + (q.lon - p.lon) * e.f];
+}
+function addGapLines(group, weight) {
+  const idx = geoIndexes();
+  for (let k = 1; k < idx.length; k++) {
+    const [a, b] = [idx[k - 1], idx[k]];
+    if (!isBreak(a, b)) continue;
+    const p = mapPos(D.path[a]), q = mapPos(D.path[b]);
+    L.polyline([[p.lat, p.lon], [q.lat, q.lon]], {color: '#1f6feb', weight, opacity: .6, dashArray: '4 8'})
+      .bindTooltip(`No position for ${(D.path[b].time_s - D.path[a].time_s).toFixed(1)} s: dashed is a straight-line estimate`,
+        {sticky: true}).addTo(group);
+  }
+}
 // Small read-only path on the Overview; clicking it opens Path & charts.
 let overviewMap = null;
 function drawOverviewMap() {
@@ -711,6 +748,7 @@ function drawOverviewMap() {
     if (points.length > 1) L.polyline(points, {color: '#1f6feb', weight: 3}).addTo(group);
     else L.circleMarker(points[0], {radius: 3, color: '#1f6feb', fillOpacity: 1}).addTo(group);
   }
+  addGapLines(group, 2);
   overviewMap.fitBounds(group.getBounds().pad(0.15), {maxZoom: pathSource() === 'ins' ? 21 : 18});
 }
 // Takeoff → landing value for one measurement, e.g. battery "16.70 V → 14.90 V".
@@ -1355,13 +1393,13 @@ function localTrack(path, position, at) {
   const first = path.find(p => geographicPosition(position(p)) && alt(p) != null), h0 = first ? alt(first) : 0;
   const pieces = [], samples = [];
   let piece = null, last = null;
-  for (const p of path) {
+  path.forEach((p, i) => {
     const q = position(p);
-    if (!geographicPosition(q)) { piece = null; continue; }
+    if (!geographicPosition(q)) { piece = null; return; }
     const v = at(q.lat, q.lon, Math.max(0, (alt(p) ?? h0) - h0) * heightScale());
     if (!piece || p.time_s - last > 5) pieces.push(piece = []);
-    piece.push(v); samples.push({t: p.time_s, v, p}); last = p.time_s;
-  }
+    piece.push(v); samples.push({t: p.time_s, v, p, i}); last = p.time_s;
+  });
   return {pieces, samples};
 }
 function addTrack(scene, track, color, opacity = 1) {
@@ -1425,15 +1463,22 @@ function addWaypoints(scene, at, size, ball) {
     canvas.width = Math.ceil(g.measureText(text).width) + 16; canvas.height = 48;
     g.font = '600 36px system-ui'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.fillStyle = color; g.textBaseline = 'middle';
     g.strokeText(text, 8, 24); g.fillText(text, 8, 24);
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(canvas), depthTest: false}));
-    const k = size * .03 / 48;
-    label.scale.set(canvas.width * k, canvas.height * k, 1);
-    label.position.set(v.x, v.y + size * .025, v.z);
+    // A fixed size on screen (as on the map), whatever the zoom: scaled to pixels by scaleLabels; just above the dot.
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(canvas), depthTest: false,
+      sizeAttenuation: false}));
+    label.userData.px = [canvas.width * 13 / 36, canvas.height * 13 / 36];  // 13 px text
+    label.center.set(.5, -.15);
+    label.position.copy(v);
     scene.add(label);
   }
   if (lines.length) scene.add(heightLine(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),
     new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity: .6}))
     .computeLineDistances()));
+}
+// Screen-size labels: a sprite without size attenuation of scale 1 is 1 / tan(fov / 2) half viewport heights high.
+function scaleLabels(scene, camera, height) {
+  const k = 2 / (height * camera.projectionMatrix.elements[5]);
+  scene.traverse(o => { if (o.userData.px) o.scale.set(o.userData.px[0] * k, o.userData.px[1] * k, 1); });
 }
 // Show the map when 3D cannot be drawn (no positions, three.js or WebGL unavailable), keeping the URL.
 function fallbackToMap() {
@@ -1484,6 +1529,13 @@ async function build3d() {
   if ($('showPlan').checked) for (const w of (D.flight_plan?.waypoints || []).filter(geographicPosition)) {
     if (!(typeof w.name === 'string' && w.name.startsWith('_'))) ground.expandByPoint(at(w.lat, w.lon, 0));
   }
+  const bridges = main.pieces.slice(1).flatMap((piece, k) => [main.pieces[k][main.pieces[k].length - 1], piece[0]]);
+  if (bridges.length) {  // the estimate across each break of this flight's path, dashed
+    scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(bridges),
+      new THREE.LineDashedMaterial({color: '#1f6feb', dashSize: size * .008, gapSize: size * .01, transparent: true, opacity: .7}))
+      .computeLineDistances());
+  }
+  main.byIndex = new Map(main.samples.map(s => [s.i, s]));
   const margin = Math.max(size * .6, 150);
   ground.expandByVector(new THREE.Vector3(margin, 0, margin));
   addGround(scene, ground, ref, at, render);
@@ -1525,10 +1577,12 @@ async function build3d() {
     camera.position.set(center.x + size * .9, Math.max(box.max.y, size * .2) + size * .7, center.z + size * 1.1);
   }
   controls.update();
+  scaleLabels(scene, camera, el.clientHeight);
   const resize = new ResizeObserver(() => {
     if (!el.clientWidth) return;
     renderer.setSize(el.clientWidth, el.clientHeight);
-    camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); render();
+    camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix();
+    scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
   view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, ghostLine, resize};
@@ -1554,7 +1608,13 @@ function update3d(i) {
       marker.rotation.set((e.pitch || 0) * rad, -(e.yaw || 0) * rad, -(e.roll || 0) * rad, 'YXZ');
     }
   }
-  placeGhost(nearest(view3d.main.samples));
+  const a = estimate && view3d.main.byIndex.get(estimate.a), b = estimate && view3d.main.byIndex.get(estimate.b);
+  if (a && b) {  // in a break: on the dashed estimate, faded, keeping the last known attitude
+    view3d.marker.position.lerpVectors(a.v, b.v, estimate.f);
+    view3d.marker.visible = true;
+  }
+  fade(view3d.marker, !!(a && b));
+  placeGhost(a && b ? null : nearest(view3d.main.samples));
   if ($('follow').checked && view3d.marker.visible) {  // keep the camera's offset to the aircraft
     const move = view3d.marker.position.clone().sub(view3d.controls.target);
     view3d.controls.target.add(move);
@@ -1564,6 +1624,19 @@ function update3d(i) {
   view3d.render();
 }
 
+// The marker see-through (on an estimated part of the path) or back to normal.
+function fade(model, on) {
+  if (!!model.userData.faded === on) return;
+  model.userData.faded = on;
+  model.traverse(o => {
+    const m = o.material;
+    if (!m) return;
+    m.userData.solid ??= {opacity: m.opacity, transparent: m.transparent, depthWrite: m.depthWrite};
+    const solid = m.userData.solid;
+    Object.assign(m, on ? {opacity: solid.opacity * .3, transparent: true, depthWrite: false} : solid);
+    m.needsUpdate = true;
+  });
+}
 // The ghost at the requested attitude (missing yaw: the measured one), moved by the position target's offset when known.
 function placeGhost(s) {
   const {ghost, ghostLine, marker} = view3d, sp = s?.p.setpoint;
@@ -1603,8 +1676,9 @@ function startPlay() {
     if (!playing) return;
     playing.t += Math.min((now - playing.last) / 1000, .25) * +$('playSpeed').value;  // no jump after a hidden tab
     playing.last = now;
-    const j = nearestIndex(Math.min(playing.t, end));
-    if (j !== +$('scrub').value) show(j);
+    const t = Math.min(playing.t, end), j = nearestIndex(t);
+    if (j !== +$('scrub').value) show(j, t);
+    else if (estimate || estimateAt(t)) placeMarkers(j, t);  // moving along an estimated part
     if (playing.t >= end) { stopPlay(); return; }
     playing.frame = requestAnimationFrame(step);
   };
@@ -1638,12 +1712,13 @@ function initMap() {
     if (points.length > 1) L.polyline(points, {color: '#1f6feb', weight: 4}).addTo(group);
     else L.circleMarker(points[0], {radius: 3, color: '#1f6feb', fillOpacity: 1}).addTo(group);
   }
+  addGapLines(group, 3);
   if (ll.length) {
     L.circleMarker(ll[0], {radius: 4, color: '#1f6feb', fillOpacity: .9}).bindTooltip('First recorded position').addTo(group);
     L.circleMarker(ll[ll.length - 1], {radius: 4, color: '#1f6feb', fillOpacity: .9}).bindTooltip('Last recorded position').addTo(group);
     marker = L.circleMarker(ll[0], {radius: 8, color: '#000', weight: 2, fillColor: '#ffd33d', fillOpacity: 1});
     $('mapMsg').textContent = path.length < D.path.length || segments.length > 1
-      ? 'Partial path: samples without valid geographic coordinates and gaps over 5 seconds are not connected.' : '';
+      ? 'Partial path: samples without valid geographic coordinates and gaps over 5 seconds are bridged by a dashed straight line, an estimate.' : '';
     const borrowed = D.path_points_from_other_log || 0;
     if (borrowed) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}Includes ${borrowed} points from the other log of this flight (missing positions and gaps).`;
     const recovered = source === 'ins' ? 0 : path.filter(p => p.position.source === 'navigation').length;
@@ -1728,21 +1803,30 @@ function initMap() {
   setView3d(is3d());
 }
 
-function show(i) {
+// Markers at path point i, or at time t (playback) on the estimate when t falls in a break of the path.
+let estimate = null;
+function placeMarkers(i, t = pt(i).time_s) {
   const p = pt(i);
-  if (!p) { $('readout').innerHTML = ''; return; }
+  estimate = estimateAt(t);
   if (marker) {
-    if (geographicPosition(mapPos(p))) {
-      marker.setLatLng([mapPos(p).lat, mapPos(p).lon]).addTo(map);
+    if (estimate || geographicPosition(mapPos(p))) {
+      marker.setLatLng(estimate ? estimatedLatLng(estimate) : [mapPos(p).lat, mapPos(p).lon]).addTo(map)
+        .setStyle(estimate ? {opacity: .45, fillOpacity: .3, dashArray: '3 3'} : {opacity: 1, fillOpacity: 1, dashArray: null});
       if ($('follow').checked && !view3d) map.panTo(marker.getLatLng(), {animate: false});
     } else marker.remove();
   }
-  moveOverlapMarkers(i);
   update3d(i);
+}
+function show(i, t) {
+  const p = pt(i);
+  if (!p) { $('readout').innerHTML = ''; return; }
+  moveOverlapMarkers(i);
+  placeMarkers(i, t);
   $('scrub').value = i;
   const a = alt(p), g = gs(p), m = p.flight_mode, n = p.nav, at = p.attitude?.euler_deg;
   const cell = (k, v) => v == null || v === '' ? '' : `<div><b>${k}</b>${v}</div>`;
   $('readout').innerHTML = cell('Time', rel(p.time_s) + ' · ' + esc(fmtTime(p.utc).slice(11)))
+    + cell('Position', estimate ? `Estimated: no data for ${estimate.seconds.toFixed(1)} s` : null)
     + cell('Position source', p.position?.source === 'navigation' ? 'GPS-validated navigation'
       : p.from_other_log ? esc(p.from_other_log) : null)
     + cell('Distance flown', p.distance_m != null ? fmtDist(p.distance_m) : null)

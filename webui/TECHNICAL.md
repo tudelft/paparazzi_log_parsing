@@ -289,7 +289,9 @@ firmware revision header. Rebuild `blackbox_decode` with the C++ parser; Blackbo
 uploads need a reparse, existing PX4/ArduPilot/tlog results do not.
 
 The flight map uses only finite, in-range geographic coordinates, not barometer-only position
-objects. Missing coordinates and sample gaps over five seconds split the displayed line; isolated
+objects. Missing coordinates and sample gaps over five seconds (e.g. datalink loss) split the displayed line;
+the 2D and 3D views bridge each break with a dashed straight line, an estimate at constant speed, and playback
+moves a faded marker along it (readout: Estimated position) with the last known attitude. Isolated
 positions remain visible as dots. First/last recorded-position markers are distinct from takeoff/
 landing markers, which require coordinates in the recorded endpoint itself. The scrubber marker
 is hidden when its selected sample has no geographic position. Sensor-only paths still support charts.
