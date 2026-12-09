@@ -1463,15 +1463,22 @@ function addWaypoints(scene, at, size, ball) {
     canvas.width = Math.ceil(g.measureText(text).width) + 16; canvas.height = 48;
     g.font = '600 36px system-ui'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.fillStyle = color; g.textBaseline = 'middle';
     g.strokeText(text, 8, 24); g.fillText(text, 8, 24);
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(canvas), depthTest: false}));
-    const k = size * .03 / 48;
-    label.scale.set(canvas.width * k, canvas.height * k, 1);
-    label.position.set(v.x, v.y + size * .025, v.z);
+    // A fixed size on screen (as on the map), whatever the zoom: scaled to pixels by scaleLabels; just above the dot.
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(canvas), depthTest: false,
+      sizeAttenuation: false}));
+    label.userData.px = [canvas.width * 13 / 36, canvas.height * 13 / 36];  // 13 px text
+    label.center.set(.5, -.15);
+    label.position.copy(v);
     scene.add(label);
   }
   if (lines.length) scene.add(heightLine(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),
     new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity: .6}))
     .computeLineDistances()));
+}
+// Screen-size labels: a sprite without size attenuation of scale 1 is 1 / tan(fov / 2) half viewport heights high.
+function scaleLabels(scene, camera, height) {
+  const k = 2 / (height * camera.projectionMatrix.elements[5]);
+  scene.traverse(o => { if (o.userData.px) o.scale.set(o.userData.px[0] * k, o.userData.px[1] * k, 1); });
 }
 // Show the map when 3D cannot be drawn (no positions, three.js or WebGL unavailable), keeping the URL.
 function fallbackToMap() {
@@ -1570,10 +1577,12 @@ async function build3d() {
     camera.position.set(center.x + size * .9, Math.max(box.max.y, size * .2) + size * .7, center.z + size * 1.1);
   }
   controls.update();
+  scaleLabels(scene, camera, el.clientHeight);
   const resize = new ResizeObserver(() => {
     if (!el.clientWidth) return;
     renderer.setSize(el.clientWidth, el.clientHeight);
-    camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix(); render();
+    camera.aspect = el.clientWidth / el.clientHeight; camera.updateProjectionMatrix();
+    scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
   view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, ghostLine, resize};
