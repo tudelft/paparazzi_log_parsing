@@ -346,5 +346,7 @@ class AgendaOffTests(AppTests):
         self.assertEqual(self.client.get("/agenda").status_code, 404)
         me = self.client.get("/api/me").json
         self.assertEqual((me["bookings"], me["operations"]), (False, False))
-        home = self.client.get("/api/home").json["bookings"]
-        self.assertEqual((home["enabled"], home["upcoming"]), (False, []))
+        home = self.client.get("/api/home").json
+        self.assertNotIn("bookings", home)  # the Home parts come with the module's page script
+        self.assertNotIn("coming", home["cards"]["order"])
+        self.assertNotIn("/modules/agenda/", self.client.get("/theme.js").get_data(as_text=True))

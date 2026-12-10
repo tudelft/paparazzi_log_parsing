@@ -1143,7 +1143,8 @@ def theme_js():
     with open(os.path.join(PAGES_DIR, "theme.js"), encoding="utf-8") as f:
         source = f.read()
     site = json.dumps(branding.site()).replace("<", "\\u003c")
-    resp = Response(f"window.SITE = {site};\n{source}", mimetype="text/javascript")
+    scripts = json.dumps(MODULES.scripts()).replace("<", "\\u003c")  # page scripts of modules (theme.js loads them)
+    resp = Response(f"window.SITE = {site};\nwindow.MODULE_SCRIPTS = {scripts};\n{source}", mimetype="text/javascript")
     resp.add_etag()  # with Cache-Control: no-cache the browser asks again and gets 304 while unchanged
     return resp.make_conditional(request)
 
@@ -6712,8 +6713,7 @@ def home_data():
         cards=home_cards(con),
         logs=dict(undated=undated, failed=failed),
         review=len(review_queue().get_json()["cases"]),
-        **{"bookings": dict(enabled=False, upcoming=[], upcoming_all=[], today=[], to_approve=dict(count=0)),
-           **MODULES.extend("home", con, g.user)},  # e.g. the agenda's bookings
+        **MODULES.extend("home", con, g.user),  # e.g. the agenda's bookings
         places=[dict(id=p["id"], name=p["name"]) for p in choices],
         place_id=home.default_place(choices, stored), place_saved=stored if stored in {p["id"] for p in choices} else None,
         thumbnails=bool(app.config.get("ATTACHMENT_FFMPEG")))
@@ -6740,12 +6740,22 @@ def home_weather():
 
 
 # The cards of the Home page that each user may show, hide and order (Customize); the notices and Needs your attention
-# stay at the top for everyone. By default only the original cards are on (Flying, Coming up, Today, Recent flights,
-# Latest media); the others are added with Customize. Flying and Coming up each have an Only mine tick box
-# (flying_mine, default on; coming_mine, default off), kept with the cards.
-HOME_CARDS = ("flying", "coming", "weather", "recent", "media", "qualifications", "training", "aircraft", "documents")
+# stay at the top for everyone. By default only the original cards are on (Flying, Today, Recent flights, Latest
+# media); the others are added with Customize. Flying has an Only mine tick box (flying_mine, default on), kept with
+# the cards. Modules add their cards with the home_cards hook (the agenda: Coming up, with coming_mine).
+HOME_CARDS = ("flying", "weather", "recent", "media", "qualifications", "training", "aircraft", "documents")
 HOME_CARDS_OFF = ("qualifications", "training", "aircraft", "documents")
-HOME_OPTIONS = {"flying_mine": True, "coming_mine": False}
+HOME_OPTIONS = {"flying_mine": True}
+
+
+def home_card_set():
+    """(cards, off by default, Only mine options): the base cards with those of modules after the card they name."""
+    cards, off, options = list(HOME_CARDS), list(HOME_CARDS_OFF), dict(HOME_OPTIONS)
+    for c in MODULES.collect("home_cards"):
+        cards.insert(cards.index(c["after"]) + 1 if c.get("after") in cards else len(cards), c["key"])
+        off += [c["key"]] if c.get("off") else []
+        options.update(c.get("options") or {})
+    return cards, off, options
 
 
 def home_saved(con):
@@ -6761,12 +6771,13 @@ def home_cards(con):
     """The user's Home cards: {order, off, saved} and the Only mine choices; the default when none is saved. Cards
     added later are appended, off when they are off by default; cards no longer offered are dropped."""
     saved = home_saved(con)
-    options = {k: bool(saved.get(k, v)) for k, v in HOME_OPTIONS.items()}
+    cards, default_off, defaults = home_card_set()
+    options = {k: bool(saved.get(k, v)) for k, v in defaults.items()}
     if not isinstance(saved.get("order"), list):
-        return dict(order=list(HOME_CARDS), off=list(HOME_CARDS_OFF), saved=False, **options)
-    order = [c for c in saved["order"] if c in HOME_CARDS]
-    new = [c for c in HOME_CARDS if c not in order]
-    off = [c for c in saved.get("off") or [] if c in HOME_CARDS] + [c for c in new if c in HOME_CARDS_OFF]
+        return dict(order=cards, off=default_off, saved=False, **options)
+    order = [c for c in saved["order"] if c in cards]
+    new = [c for c in cards if c not in order]
+    off = [c for c in saved.get("off") or [] if c in cards] + [c for c in new if c in default_off]
     return dict(order=order + new, off=off, saved=True, **options)
 
 
@@ -6778,16 +6789,17 @@ def set_home_cards():
     body = request.get_json(silent=True) or {}
     con = conn()
     saved = home_saved(con)
+    cards, _, options = home_card_set()
     if body.get("default"):
         saved.pop("order", None)
         saved.pop("off", None)
     elif "order" in body or "off" in body:
         order, off = body.get("order"), body.get("off")
-        if not (isinstance(order, list) and isinstance(off, list) and all(c in HOME_CARDS for c in order + off)
+        if not (isinstance(order, list) and isinstance(off, list) and all(c in cards for c in order + off)
                 and len(set(order)) == len(order)):
             return jsonify(error="Unknown Home cards."), 400
         saved.update(order=order, off=sorted(set(off)))
-    for key in HOME_OPTIONS:
+    for key in options:
         if key in body:
             if not isinstance(body[key], bool):
                 return jsonify(error=f"{key} must be true or false."), 400

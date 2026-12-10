@@ -2545,26 +2545,34 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
 - `core.migration(step, sql_or_function)`: schema steps, run once per database in the order added, at every start
   (recorded in `module_migrations`). Use tables of your own, named after the module, with `IF NOT EXISTS`; read core
   tables (`users`, `projects`, `drones`, …) but never change them. Never edit a deployed step: add a new one.
-- `core.nav(href, label, place="main"|"directory", admin=False)`: a menu tab after Safety, or an entry under
-  Directory ▾ before Logs. `/api/me` returns the entries the user may see as `module_nav`; `theme.js` keeps them like
+- `core.nav(href, label, place="main"|"directory", admin=False, after=None)`: a menu tab after Safety (or after the
+  tab whose href is `after`), or an entry under Directory ▾ before Logs. `/api/me` returns the entries the user may see as `module_nav`; `theme.js` keeps them like
   the other feature switches.
 - `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
-  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `place` and
+  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `home_cards` (Home
+  cards: key, the card it follows, off by default, its Only mine options), `place` and
   `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
   and category), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
   `approval_history` (People, approval queue). The base gives defaults for what its pages read, so they work
   without the module.
+- `core.script(file, pages)`: a script of its `static/` folder that base pages load (through `/theme.js`, before
+  their own code) when their path is one of `pages` or below one. It adds to the page with
+  `Modules.on(hook, fn)`; the page calls its hooks where it offers them (`Modules.call`, `.html`, `.first`; a failing
+  hook is logged and skipped). The page hooks are named `<page>.<what>` and described where the page calls them:
+  `home.attention`, `home.cards`, `home.today`; `stats.tabs`, `stats.activity`, `stats.waiting`, `stats.background`,
+  `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.details`,
+  `.panel`, `.area`; `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`.
 
 `webui/tests/fixtures/modules/example_module` is a small working module (page, routes, table, menu entries) and the
 starting point for a new one; `tests/test_modules.py` shows how to test one. A module outside this repository keeps
 its own tests and documentation there.
 
-**The agenda as a module.** `modules/agenda` uses only `core` and its hooks. Two parts still live in the base for
-now: its tables are created by `db.py` (they existed before it was a module, and categories and operators count
-planned slots), and the base pages (Home, People, Locations, Statistics, the flight page) keep their agenda parts,
-shown when its data is there. Next: those page parts move into module scripts (a page-script hook), then the tables
-into the module's own steps.
+**The agenda as a module.** `modules/agenda` uses only `core` and its hooks; its parts of the base pages (Home,
+People, Locations, Statistics, the flight page) are its page scripts in `modules/agenda/static/`. One part still lives
+in the base for now: its tables (and the location columns of Outdoor operations) are created by `db.py` (they existed
+before it was a module, and categories and operators count planned slots). Next: the tables move into the module's
+own steps.
 
 ## Uploading with a script
 

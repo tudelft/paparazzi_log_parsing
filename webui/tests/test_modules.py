@@ -7,7 +7,9 @@ from unittest.mock import patch
 from flask import Flask
 
 import modules
-from .test_historical import AppTests
+import json
+
+from .test_historical import AgendaAppTests, AppTests
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "modules"
 
@@ -85,3 +87,15 @@ class RegistryTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PageScriptTests(AgendaAppTests):
+    def test_theme_js_lists_the_page_scripts_and_they_are_served(self):
+        body = self.client.get("/theme.js").get_data(as_text=True)
+        line = next(l for l in body.splitlines() if l.startswith("window.MODULE_SCRIPTS = "))
+        scripts = json.loads(line[len("window.MODULE_SCRIPTS = "):].rstrip(";"))
+        self.assertIn({"src": "/modules/agenda/people.js", "pages": ["/people"]}, scripts)
+        for s in scripts:
+            r = self.client.get(s["src"])
+            self.assertEqual(r.status_code, 200, s["src"])
+            r.close()

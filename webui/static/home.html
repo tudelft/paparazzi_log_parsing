@@ -113,9 +113,6 @@
   /* lists */
   ul.rows { list-style:none; margin:0; padding:0; }
   /* Coming up does not set the row height: its list scrolls inside the card, as tall as the cards beside it */
-  #comingCard:not([hidden]) { display:flex; flex-direction:column; }
-  #coming { flex:1 1 0; contain:size; min-height:260px; overflow-y:auto; }
-  @media (max-width: 760px) { #coming { flex:none; contain:none; min-height:0; max-height:360px; } }  /* one column: as tall as its list */
   ul.rows li { display:flex; align-items:center; gap:10px; padding:6px 0; border-top:1px solid var(--line); min-width:0; }
   ul.rows li:first-child { border-top:0; padding-top:0; }
   .date { flex:0 0 44px; text-align:center; border-radius:6px; background:var(--chip); padding:2px 0; line-height:1.15; }
@@ -178,10 +175,6 @@
     <section class="card" id="flyingCard" data-card="flying">
       <h3>Flying <span class="count" id="flyingScope">as PIC</span><span class="end"><label class="only-mine" title="Only your own flights as PIC; untick for all flights in your projects"><input type="checkbox" id="flyingMine" checked> Only mine</label> <a href="/stats">Statistics</a></span></h3>
       <div id="flying"><span class="empty">Loading…</span></div>
-    </section>
-    <section class="card" id="comingCard" data-card="coming">
-      <h3>Coming up <span class="end"><label class="only-mine" title="Only your own bookings"><input type="checkbox" id="onlyMine"> Only mine</label> <a href="/agenda">Agenda</a></span></h3>
-      <div id="coming"><span class="empty">Loading…</span></div>
     </section>
     <section class="card" id="weatherCard" data-card="weather">
       <h3><span class="ellipsis">Today</span> <span class="end"><select id="placeSelect" aria-label="Weather location"></select></span></h3>
@@ -286,9 +279,6 @@ async function paintTodo() {
   if (data.logs.failed) add('', data.logs.failed, plural(data.logs.failed, 'log') + ' could not be read', 'Your uploads · see the error', '/logs?status=errors');
   if (data.logs.undated) add('info', data.logs.undated, plural(data.logs.undated, 'log') + ' without a date', 'Your uploads · set the date', '/logs?status=date_unknown');
   if (data.review) add('info', data.review, plural(data.review, 'case') + ' to review', 'Paper records next to logs', '/review');
-  const ask = data.bookings.to_approve || {count: 0};  // admins decide them in the approval queue, approvers in the agenda
-  if (ask.count) add('info', ask.count, plural(ask.count, 'booking') + ' to approve', me.is_admin ? 'Admin · approval queue' : 'Agenda · as approver',
-    me.is_admin ? '/people?tab=approvals&kind=booking' : `/agenda?item=${ask.thing_id}&week=${ask.week}`);
   if (me.is_admin) {
     const pending = await api('/api/admin/qualification-pending').catch(() => null);
     const subs = pending?.submissions || [];
@@ -298,9 +288,8 @@ async function paintTodo() {
     const ext = flags.training ? await api('/api/admin/extension-pending').catch(() => null) : null;
     const extensions = (ext?.extensions || []).length;
     if (extensions) add('info', extensions, plural(extensions, 'access extension') + ' to approve', 'Admin · approval queue', '/people?tab=approvals&kind=extension');
-    const plans = flags.operations ? ((await api('/api/admin/operation-pending').catch(() => null))?.teams || []).length : 0;
-    if (plans) add('info', plans, plural(plans, 'flight plan') + ' to approve', 'Admin · approval queue', '/people?tab=approvals&kind=operation');
   }
+  await Promise.all(Modules.call('home.attention', {data, me, flags, add, api, plural}));  // e.g. the agenda's approvals
   $('todoCard').hidden = !items.length;
   $('todoCount').textContent = items.length || '';
   $('todo').innerHTML = items.map(i => `<a class="${i.kind}" href="${esc(i.href)}" title="${esc(i.title + ' · ' + i.detail)}">
@@ -309,7 +298,7 @@ async function paintTodo() {
 
 // Your flying (as PIC) and All flying (every flight you may see, your projects): the same tiles and chart.
 // Flying: your own flights as PIC, or (Only mine unticked) every flight in your projects; the choice is saved for the
-// account (flying_mine), like Only mine on Coming up.
+// account (flying_mine).
 function paintFlying() {
   const mine = data.cards?.flying_mine !== false;
   $('flyingMine').checked = mine;
@@ -344,24 +333,6 @@ function dateBox(text) {
   const d = new Date(text.slice(0, 10) + 'T12:00:00');
   return `<span class="date"><small>${DAYS[d.getDay()]}</small><b>${d.getDate()}</b></span>`;
 }
-// Coming up: everyone's bookings on the items you can view (as in the agenda), or only yours (Only mine, saved for
-// the account as coming_mine).
-function paintComing() {
-  const b = data.bookings;
-  $('comingCard').hidden = !b.enabled;
-  if (!b.enabled) return;
-  const mine = !!data.cards?.coming_mine;
-  $('onlyMine').checked = mine;
-  const list = mine ? b.upcoming : (b.upcoming_all || b.upcoming);
-  $('coming').innerHTML = list.length ? `<ul class="rows">${list.map(x => {
-    const day = x.start.slice(0, 10), endDay = x.end.slice(0, 10);
-    const when = `${x.start.slice(11, 16)}–${endDay === day ? x.end.slice(11, 16) : endDay + ' ' + x.end.slice(11, 16)}`;
-    const detail = [when, mine || x.mine ? '' : x.person, x.place, x.description].filter(Boolean).join(' · ');
-    return `<li>${dateBox(x.start)}<span class="grow"><div class="ellipsis" title="${esc(x.thing)}"><a href="/agenda?week=${esc(day)}&amp;item=${x.thing_id}">${esc(x.thing)}</a></div>
-      <div class="d ellipsis" title="${esc(detail)}">${esc(detail)}</div></span>${x.pending ? '<span class="chip" title="Waiting for approval; it holds the time">Pending</span>' : ''}${x.flags.map(f => `<span class="chip" title="${esc(f)}">${esc(f)}</span>`).join('')}</li>`;
-  }).join('')}</ul>` : `<p class="empty">${mine ? 'You have no bookings' : 'No bookings'} in the next two weeks.</p>`;
-}
-$('onlyMine').onchange = () => { if (!data) return; saveOption('coming_mine', $('onlyMine').checked); paintComing(); };
 
 // ---- Today: weather at the chosen place (?place= in the URL; the default comes from My account) ----
 const WMO = [[0, '☀️', 'Clear'], [2, '⛅', 'Partly cloudy'], [3, '☁️', 'Overcast'], [48, '🌫️', 'Fog'], [57, '🌦️', 'Drizzle'],
@@ -393,10 +364,10 @@ async function paintWeather() {
     if (asked === place) $('weather').innerHTML = `<p class="empty">${esc(e.message)}</p>`;
   }
 }
+// A line below the weather from modules (page hook home.today: text), e.g. the agenda's bookings of today.
 function paintToday() {
-  const today = data.bookings.today || [];
-  $('flyingToday').hidden = !today.length;
-  const text = 'Booked today: ' + today.map(b => `${b.thing} (${b.start.slice(11, 16)}, ${b.person})`).join(', ');
+  const text = Modules.call('home.today', data).filter(Boolean).join(' · ');
+  $('flyingToday').hidden = !text;
   $('flyingToday').innerHTML = `<div class="ellipsis" title="${esc(text)}">${esc(text)}</div>`;
 }
 $('placeSelect').onchange = () => {
@@ -437,11 +408,19 @@ function paintMedia() {
 }
 
 // ---- The customizable cards: order and on/off per user (data.cards from /api/home, PUT /api/home/cards) ----
-const CARD_LABELS = {flying: 'Flying (yours or all, Only mine)', coming: 'Coming up', weather: 'Today (weather)', recent: 'Recent flights',
+const CARD_LABELS = {flying: 'Flying (yours or all, Only mine)', weather: 'Today (weather)', recent: 'Recent flights',
   media: 'Latest media', qualifications: 'Your qualifications', training: 'Training', aircraft: 'Your aircraft',
   documents: 'Documents (recently updated)'};
-const CARD_NOTES = {coming: 'with bookings on', weather: 'with outdoor places', media: 'when there is media',
-  training: 'with trainings on'};
+const CARD_NOTES = {weather: 'with outdoor places', media: 'when there is media', training: 'with trainings on'};
+// Cards of modules (page hook home.cards): {key, label, note, html (the <section data-card=key>), paint(data, page)},
+// as the server's home_cards hook; the server's order places them.
+const MODULE_CARDS = Modules.call('home.cards').flat().filter(c => c && c.key && !CARD_LABELS[c.key]);
+for (const c of MODULE_CARDS) {
+  CARD_LABELS[c.key] = c.label;
+  if (c.note) CARD_NOTES[c.key] = c.note;
+  document.querySelector('.grid').insertAdjacentHTML('beforeend', c.html);
+}
+const paintModuleCards = () => MODULE_CARDS.forEach(c => c.paint && c.paint(data, {saveOption, dateBox, esc, layout}));
 // by default the original cards; the others are added with Customize (as HOME_CARDS_OFF in app.py)
 const DEFAULT_CARDS = {order: Object.keys(CARD_LABELS), off: ['qualifications', 'training', 'aircraft', 'documents']};
 // Packs the shown cards into rows of 12 columns in the user's order (small cards a third, wide ones half; on a
@@ -582,7 +561,7 @@ async function load() {
   place = data.places.some(p => p.id === wanted) ? wanted : data.place_id;
   paintMessages();
   paintFlying();
-  paintComing();
+  paintModuleCards();
   paintRecent();
   paintMedia();
   paintToday();

@@ -39,6 +39,7 @@ HOOKS = {
     "mail_round": "call",     # (con): every round of the mail thread (about a minute), e.g. reminders to queue
     "me": "dict",             # (): switches for the pages, added to /api/me (and read by the base, e.g. Locations)
     "home": "dict",           # (con, user): added to /api/home
+    "home_cards": "list",     # (): Home cards, dict(key, after=card, off=off by default, options={Only mine: default})
     "place": "dict",          # (con, row, admin): added to each location in /api/places (row: the places row)
     "place_save": "dict",     # (con, body, place_id, row): columns of places to save with an edited location;
                               #   ValueError refuses the change (400) and undoes what the hook wrote
@@ -153,14 +154,27 @@ class Core:
         token in its path): the name of its view function."""
         self._module.public.add(f"{self.name}.{endpoint}")
 
-    def nav(self, href, label, place="main", admin=False):
-        """A menu entry: a tab (main) or an entry under Directory ▾; admin=True shows it to administrators only.
-        Hiding is not protection: the routes check access themselves."""
+    def script(self, filename, pages):
+        """A script of the module's static/ folder that base pages load before their own code (theme.js), on the pages
+        whose path is one of `pages` or starts with one of them and "/" (e.g. ["/home", "/flight"]). It adds to a page
+        through the page hooks of window.Modules (TECHNICAL.md, Modules)."""
+        if self._module.blueprint is None or not self._module.blueprint.has_static_folder:
+            raise ModuleError(f"module {self.name}: a script needs core.blueprint() and a static/ folder first")
+        if not re.fullmatch(r"[\w.-]+\.js", filename):
+            raise ModuleError(f"module {self.name}: a script is a .js file directly in static/, not {filename!r}")
+        if not pages or any(not p.startswith("/") or p.startswith("//") for p in pages):
+            raise ModuleError(f"module {self.name}: script pages are paths of this site, not {pages!r}")
+        self._module.scripts.append(dict(src=f"/modules/{self.name}/{filename}", pages=list(pages)))
+
+    def nav(self, href, label, place="main", admin=False, after=None):
+        """A menu entry: a tab (main) or an entry under Directory ▾; admin=True shows it to administrators only;
+        after: the href of the tab it follows (default: the end). Hiding is not protection: the routes check access
+        themselves."""
         if place not in PLACES:
             raise ModuleError(f"module {self.name}: nav place must be one of {PLACES}, not {place!r}")
         if not href.startswith("/") or href.startswith("//"):
             raise ModuleError(f"module {self.name}: nav href must be a path of this site, not {href!r}")
-        self._module.nav.append(dict(href=href, label=str(label), place=place, admin=bool(admin)))
+        self._module.nav.append(dict(href=href, label=str(label), place=place, admin=bool(admin), after=after))
 
     def migration(self, step, change):
         """A schema change, run once per database in the order added (recorded in module_migrations): SQL text
@@ -187,7 +201,7 @@ class Core:
 class Module:
     def __init__(self, name, package):
         self.name, self.package = name, package
-        self.blueprint, self.nav, self.migrations, self.public = None, [], [], set()
+        self.blueprint, self.nav, self.migrations, self.public, self.scripts = None, [], [], set(), []
 
 
 class Registry:
@@ -246,8 +260,12 @@ class Registry:
                     run_step(con, module.name, step, change)
 
     def nav(self, is_admin):
-        return [dict(href=e["href"], label=e["label"], place=e["place"])
+        return [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
                 for m in self.modules for e in m.nav if is_admin or not e["admin"]]
+
+    def scripts(self):
+        """The page scripts of the modules, for theme.js: [{src, pages}]."""
+        return [s for m in self.modules for s in m.scripts]
 
     # --- calling the hooks
     def call(self, hook, *args):
