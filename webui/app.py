@@ -9320,7 +9320,7 @@ if __name__ == "__main__" and len(sys.argv) > 1:
 
 start_workers()
 if not conn().execute("SELECT 1 FROM users LIMIT 1").fetchone():
-    print("No accounts yet. Create one with:  python3 app.py create-user <username> --admin", file=sys.stderr)
+    print("No accounts yet. Create one with:  python3 app.py create-user <username> --admin --email <address>", file=sys.stderr)
 
 if __name__ == "__main__":
     host, port = config.bind_address()
