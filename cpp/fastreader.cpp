@@ -1337,7 +1337,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.17.0";
+constexpr const char *PARSER_VERSION = "1.18.0";
 
 struct GpsClock {
   size_t count = 0;
@@ -1740,9 +1740,9 @@ int main(int argc, char *argv[])
   enum { ST_MODE, ST_IN_FLIGHT, ST_MOTORS, ST_H_MODE, ST_V_MODE, ST_VSUPPLY };
   const MsgFields st_f = resolve_fields(hdr, "ROTORCRAFT_STATUS", {"ap_mode", "ap_in_flight", "ap_motors_on?",
                                                                    "ap_h_mode?", "ap_v_mode?", "vsupply?"});
-  enum { GPS_EX, GPS_EY, GPS_EZ, GPS_LAT, GPS_LON, GPS_ALT, GPS_NUMSV, GPS_FIX, GPS_PDOP, GPS_PACC };
+  enum { GPS_EX, GPS_EY, GPS_EZ, GPS_LAT, GPS_LON, GPS_ALT, GPS_NUMSV, GPS_FIX, GPS_PDOP, GPS_PACC, GPS_HMSL };
   const MsgFields gps_f = resolve_fields(hdr, "GPS_INT", {"ecef_x", "ecef_y", "ecef_z", "lat", "lon", "alt",
-                                                          "numsv", "fix", "pdop?", "pacc?"});
+                                                          "numsv", "fix", "pdop?", "pacc?", "hmsl?"});
   enum { SOL_PACC, SOL_PDOP, SOL_NUMSV };
   const MsgFields gps_sol_f = hdr.telemetry.count("GPS_SOL")
       ? resolve_fields(hdr, "GPS_SOL", {"Pacc?", "PDOP?", "numSV?"}) : MsgFields{};
@@ -1990,7 +1990,15 @@ int main(int argc, char *argv[])
     return true;
   };
 
-  struct Fix { double t, lat, lon, alt; bool optitrack; };
+  // alt: above the WGS84 ellipsoid (GPS_INT) or mean sea level (GPS), as logged; geoid: GPS_INT alt - hmsl [m]
+  // (NAN without a usable hmsl: older protocols, unfilled or implausible).
+  struct Fix { double t, lat, lon, alt, geoid; bool optitrack; };
+  auto gps_int_geoid = [&](const Picked &f, int32_t alt, double unit) {
+    int32_t hmsl;
+    if (!to_num(f[GPS_HMSL], hmsl) || hmsl == 0) { return double(NAN); }
+    const double sep = (alt - hmsl) * unit;
+    return std::fabs(sep) < 150 ? sep : double(NAN);
+  };
   auto read_fix = [&](const char *q, const char *eol, Fix &fix) {
     if (!gps_f.split) { return false; }
     const Picked f = pick(gps_f, q, eol);
@@ -2001,6 +2009,7 @@ int main(int argc, char *argv[])
         !to_num(f[GPS_FIX], quality) || quality < 3) { return false; }
     to_num(f[GPS_NUMSV], satellites);
     fix.lat = lat * 1e-7; fix.lon = lon * 1e-7; fix.alt = alt * 1e-3;
+    double unit = 1e-3;
     fix.optitrack = satellites == 0;
     double elat, elon, ealt;
     if (ecef_to_lla(ex / 100.0, ey / 100.0, ez / 100.0, elat, elon, ealt)) {
@@ -2010,12 +2019,13 @@ int main(int argc, char *argv[])
           earth_distance_m(fix.lat, fix.lon, elat, elon) > 500) {
         const double lat6 = lat * 1e-6, lon6 = lon * 1e-6;
         if (earth_distance_m(lat6, lon6, elat, elon) < 500) {
-          fix.lat = lat6; fix.lon = lon6; fix.alt = alt * 1e-2;
+          fix.lat = lat6; fix.lon = lon6; fix.alt = alt * 1e-2; unit = 1e-2;
         } else {
           fix.lat = elat; fix.lon = elon; fix.alt = ealt;
         }
       }
     }
+    fix.geoid = gps_int_geoid(f, alt, unit);
     return Flight::plausible_ll(fix.lat, fix.lon);
   };
   auto read_utm_fix = [&](const char *q, const char *eol, Fix &fix, int &speed) {
@@ -2076,7 +2086,8 @@ int main(int argc, char *argv[])
   double index_prev = -1, index_offset = 0;
   const bool index_positions = (origin_f.split && (compact_f.split || position_f.split))
       || (fw_ref_f.split && fw_pos_f.split);
-  for (const char *scan = base; index_positions && scan < end;) {
+  // GPS_INT fixes are also indexed for their geoid separation (below).
+  for (const char *scan = base; (index_positions || gps_f.split) && scan < end;) {
     const char *nl = static_cast<const char *>(memchr(scan, '\n', end - scan));
     if (!nl) { nl = end; }
     const char *line = scan, *q = scan;
@@ -2101,17 +2112,33 @@ int main(int argc, char *argv[])
       }
     } else if (name == "GPS_INT" || name == "GPS") {
       gps_streams.insert(ac);
-      Fix fix{t, 0, 0, 0, false};
+      Fix fix{t, 0, 0, 0, NAN, false};
       int speed = 0;
       if (name == "GPS_INT" ? read_fix(q, nl, fix) : read_utm_fix(q, nl, fix, speed)) {
         fixes[ac].push_back(fix);
       }
     }
   }
+  // GPS_INT alt is above the WGS84 ellipsoid; paths and endpoints use mean sea level like the GPS (UTM) message and
+  // local positions. The geoid separation hardly changes within a log, so the median of the logged alt - hmsl per
+  // aircraft is used: single fixes can carry a wrong hmsl. Without hmsl the ellipsoid height stays.
+  std::map<int, double> geoid_sep;
   for (auto &entry : fixes) {
     std::stable_sort(entry.second.begin(), entry.second.end(),
                      [](const Fix &a, const Fix &b) { return a.t < b.t; });
+    std::vector<double> seps;
+    for (const Fix &fix : entry.second) {
+      if (std::isfinite(fix.geoid)) { seps.push_back(fix.geoid); }
+    }
+    if (!seps.empty()) {
+      std::nth_element(seps.begin(), seps.begin() + seps.size() / 2, seps.end());
+      geoid_sep[entry.first] = seps[seps.size() / 2];
+    }
   }
+  auto msl = [&](int ac, double ellipsoid) {
+    const auto it = geoid_sep.find(ac);
+    return it == geoid_sep.end() ? ellipsoid : ellipsoid - it->second;
+  };
 
   uint64_t ground_msgs = 0;
   const char *p = base;
@@ -2251,7 +2278,7 @@ int main(int argc, char *argv[])
           s.local_frame_usable = converted;
           if (!converted) {
             ++rejected_local_positions[ac];
-            s.ins.valid = false;
+            s.ins.has_ll = false;  // NED values stay for the charts; only their map position is untrusted
             if (s.position_time > s.direct_gps_time) { s.has_gps = false; }
             if (s.in_flight && !s.flights.empty()) {
               s.flights.back().has_prev_ins = false;
@@ -2456,8 +2483,9 @@ int main(int argc, char *argv[])
           s.sol_pdop = to_num(f[SOL_PDOP], pdop) ? pdop / 100.0 : NAN;
           s.sol_pacc_m = to_num(f[SOL_PACC], pacc) ? pacc / 100.0 : NAN;
         } else if (name == "GPS_INT") {
-          const GpsQuality quality = read_gps_int_quality(q, eol, t);
-          Fix fix{t, 0, 0, 0, false};
+          GpsQuality quality = read_gps_int_quality(q, eol, t);
+          if (std::isfinite(quality.alt)) { quality.alt = msl(ac, quality.alt); }
+          Fix fix{t, 0, 0, 0, NAN, false};
           if (!read_fix(q, eol, fix)) {
             auto it = acs.find(ac);
             if (quality.known && it != acs.end()) { note_raw_gps(it->second, quality); }
@@ -2467,9 +2495,9 @@ int main(int argc, char *argv[])
           if (quality.known) { note_raw_gps(s, quality); }
           s.direct_gps_time = t;
           if (fix.optitrack) { s.has_optitrack = true; }
-          use_gps(ac, t, fix.lat, fix.lon, fix.alt);
+          use_gps(ac, t, fix.lat, fix.lon, msl(ac, fix.alt));
         } else if (name == "GPS") {
-          Fix fix{t, 0, 0, 0, false};
+          Fix fix{t, 0, 0, 0, NAN, false};
           int speed_cm = 0;
           auto found = acs.find(ac);
           GpsQuality quality = read_gps_utm_quality(q, eol, t, found == acs.end() ? nullptr : &found->second);
@@ -2612,8 +2640,9 @@ int main(int argc, char *argv[])
         }
         if (name == "INS") {
           if (!ins_f.split) { break; }
-          AircraftState &state = touch(ac, t);
-          if (!state.local_frame_usable) { state.ins.valid = false; break; }
+          // In a rejected local frame the NED values still give height, speed and acceleration for the charts,
+          // but no map position and no distance or flight-assessment evidence.
+          const bool frame_usable = touch(ac, t).local_frame_usable;
           // x y z (north, east, down; 8 fractional bits), xd yd zd (19 bits), xdd ydd zdd (10 bits)
           const Picked f = pick(ins_f, q, eol);
           int32_t v[9];
@@ -2628,6 +2657,7 @@ int main(int argc, char *argv[])
             n.acc[i] = v[6 + i] / 1024.0;
           }
           n.has_ll = false;
+          if (!frame_usable) { break; }
           if (const Origin &o = origins[ac]; o.valid) {
             const double sp = std::sin(o.lat), cp = std::cos(o.lat), sl = std::sin(o.lon), cl = std::cos(o.lon);
             const double e = n.pos[1], no = n.pos[0], u = -n.pos[2];
@@ -2759,7 +2789,7 @@ int main(int argc, char *argv[])
   // Report (JSON)
   for (const auto &entry : rejected_local_positions) {
     std::cerr << " - aircraft " << entry.first << ": ignored " << entry.second
-              << " local positions without a compatible reference/GPS frame; associated INS fallback disabled\n";
+              << " local positions without a compatible reference/GPS frame; their INS samples are kept for charts only (no map position or distance)\n";
   }
   for (const auto &entry : rejected_navigation_positions) {
     std::cerr << " - aircraft " << entry.first << ": ignored " << entry.second
