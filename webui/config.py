@@ -44,6 +44,10 @@ SETTINGS = {
                          "(passwords, API keys and script sign-ins stay blocked; start and stop are logged)"),
         "PERSON_PROFILE": ("0", "1 asks everyone who signs in for their role, department, supervisors, expected end "
                                 "date and student/employee number (again once the end date has passed)"),
+        "MODULES": (None, "Optional modules to load, comma-separated Python package names, e.g. a private "
+                          "mavlab_finance (default: none). A module that cannot load stops the start"),
+        "MODULES_PATH": (None, "Folders with module packages that are not installed with pip, comma-separated, "
+                               "e.g. a checkout of a private repository (default: none)"),
     },
     "Appearance": {
         "SITE_NAME": ("Flight logbook", "Name in tab titles, on the sign-in page, in email subjects and in the header "
@@ -311,6 +315,8 @@ def check():
         errors.append(f"LOGDB_PATH_RATE must be a number, not {env('PATH_RATE')!r}")
     import branding
     errors.extend(branding.problems())
+    import modules
+    errors.extend(modules.problems(env("MODULES"), env("MODULES_PATH")))
     host, _, port = env("BIND").rpartition(":")
     if not host or not port.isdigit():
         errors.append(f"LOGDB_BIND must look like 127.0.0.1:8000, not {env('BIND')!r}")

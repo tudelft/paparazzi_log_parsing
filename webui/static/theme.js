@@ -832,6 +832,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   const DOCUMENTS_KEY = 'logdbDocuments';
   const SAFETY_KEY = 'logdbSafety';
   const UPLOAD_KEY = 'logdbCanUpload';
+  const MODULE_NAV_KEY = 'logdbModuleNav';  // menu entries of optional modules (LOGDB_MODULES), from /api/me
   // There is no Edit mode any more (UI rule): every page offers its changes per item. Forget the old setting.
   try { localStorage.removeItem('logdbEdit'); } catch (e) {}
   // Menu: Home · Logbook · Agenda · Training · Documents · Safety (each when enabled) · Directory ▾ (People … Logs, Statistics); Upload logs and the name menu on the right
@@ -860,8 +861,16 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   function cachedSafety() {
     try { return localStorage.getItem(SAFETY_KEY) === '1'; } catch (e) { return false; }
   }
+  function cachedModuleNav() {
+    try {
+      const items = JSON.parse(localStorage.getItem(MODULE_NAV_KEY) || '[]');
+      return Array.isArray(items) ? items.filter(i => i && typeof i.href === 'string' && i.href.startsWith('/')) : [];
+    } catch (e) { return []; }
+  }
   function currentTab() {
     const p = location.pathname;
+    for (const item of cachedModuleNav())
+      if (p === item.href || p.startsWith(item.href + '/')) return item.href;
     if (p === '/logbook' || p === '/review' || p.startsWith('/flight/') || p.startsWith('/historical/')) return '/';
     if (p === '/home') return '/home';
     if (p === '/training' || p.startsWith('/training/')) return '/training';
@@ -912,12 +921,19 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     if (!nav) return;
     const here = currentTab();
     const tab = (href, label) => `<a href="${href}"${href === here ? ' class="cur" aria-current="page"' : ''}>${label}</a>`;
-    const inDirectory = DIRECTORY.some(item => item && item[0] === here);
+    const modules = cachedModuleNav();
+    const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
+    // module entries: tabs after Safety; Directory entries after the built-in reference lists (before Logs)
+    const directory = DIRECTORY.filter(item => !item || item[0] !== '/documents' || cachedDocuments());
+    const extra = modules.filter(m => m.place === 'directory').map(m => [escape(m.href), escape(m.label)]);
+    directory.splice(directory.indexOf(null), 0, ...extra);
+    const inDirectory = directory.some(item => item && item[0] === here);
     // what people use daily first; the reference lists, Documents, Logs and Statistics under Directory
     nav.innerHTML = tab('/home', 'Home') + tab('/', 'Logbook')
       + (cachedBookings() ? tab('/agenda', 'Agenda') : '')
       + (cachedTraining() ? tab('/training', 'Training') : '')
       + (cachedSafety() ? tab('/safety', 'Safety') : '')
+      + modules.filter(m => m.place === 'main').map(m => tab(escape(m.href), escape(m.label))).join('')
       + `<button type="button" class="nav-drop${inDirectory ? ' cur' : ''}" id="directoryBtn">Directory ▾</button>`;
     let panel = document.getElementById('directoryMenu');
     if (!panel) {
@@ -928,7 +944,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       panel.hidden = true;
       document.body.appendChild(panel);
     }
-    panel.innerHTML = DIRECTORY.filter(item => !item || item[0] !== '/documents' || cachedDocuments()).map(item => item
+    panel.innerHTML = directory.map(item => item
       ? `<a href="${item[0]}" role="menuitem"${item[0] === here ? ' class="cur" aria-current="page"' : ''}>${item[1]}</a>` : '<hr>').join('');
     bindMenu(document.getElementById('directoryBtn'), panel, false);
   }
@@ -1187,7 +1203,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   if (!/^\/(login|setup|cli-login|profile|welcome)/.test(location.pathname)) {
     fetch('/api/me').then(async r => {
       if (r.status === 401) {
-        try { localStorage.removeItem(ADMIN_KEY); localStorage.removeItem(TRAINING_KEY); localStorage.removeItem(BOOKINGS_KEY); localStorage.removeItem(DOCUMENTS_KEY); localStorage.removeItem(SAFETY_KEY); } catch (e) {}
+        try { localStorage.removeItem(ADMIN_KEY); localStorage.removeItem(TRAINING_KEY); localStorage.removeItem(BOOKINGS_KEY); localStorage.removeItem(DOCUMENTS_KEY); localStorage.removeItem(SAFETY_KEY); localStorage.removeItem(MODULE_NAV_KEY); } catch (e) {}
         return;
       }
       if (!r.ok) throw new Error(`Could not load account and Web UI version (${r.status})`);
@@ -1200,6 +1216,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       try { localStorage.setItem(BOOKINGS_KEY, d.bookings ? '1' : '0'); } catch (e) {}
       try { localStorage.setItem(DOCUMENTS_KEY, d.documents ? '1' : '0'); } catch (e) {}
       try { localStorage.setItem(SAFETY_KEY, d.safety ? '1' : '0'); } catch (e) {}
+      try { localStorage.setItem(MODULE_NAV_KEY, JSON.stringify(d.module_nav || [])); } catch (e) {}
       try { localStorage.setItem(UPLOAD_KEY, d.can_upload === false ? '0' : '1'); } catch (e) {}
       paintUpload();
       paintNav();

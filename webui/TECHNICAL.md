@@ -14,6 +14,7 @@ For everyday use, start with the [user guide](README.md). Coding assistants shou
 - [Training questionnaires](#training-questionnaires)
 - [Person profiles](#person-profiles)
 - [Private licences and qualifications](#private-licences-and-qualifications)
+- [Modules](#modules)
 - [Uploading with a script](#uploading-with-a-script)
 - [How it works](#how-it-works)
 
@@ -662,7 +663,7 @@ Manager on that target (`can_edit`); it does not affect other links; the stored 
 is removed. Deleting a flight's parent log or a paper record removes the corresponding links.
 Re-parsing retains links to flights with the same aircraft ID, flight index and takeoff time; if that
 flight no longer exists, its file links move to the parent log instead of losing the file.
-**API key scopes** (`scopes.py`, issue 235). A key has scopes (`api_keys.scopes`, space-separated) that narrow what
+<a id="api-key-scopes"></a>**API key scopes** (`scopes.py`, issue 235). A key has scopes (`api_keys.scopes`, space-separated) that narrow what
 it may do on top of its user's rights: `read` (every GET and HEAD, plus the MATLAB export requests
 `POST /api/logs/<id>/matlab` and `POST /api/flights/<id>/matlab`, which only read), `logs:upload` (log upload and
 reservations, `logs/check`, attachments: upload and share, paper records: single and CSV), `logs:edit` (project, date,
@@ -2515,6 +2516,44 @@ page scrolls as one instead of a scroll area inside it), and receives
 `{type: 'logbook-night', night}` when the logbook's Night button is used. Only messages from that frame are read and
 only the height is used. A page can tell it is inside the logbook from `window.top !== window.self` (for example to
 leave out its own header).
+
+### Modules
+
+Optional features can live in their own Python package, for example in a private repository, and be loaded with
+`LOGDB_MODULES` (comma-separated package names). The package is installed into the server's environment
+(`pip install git+…`) or its folder is listed in `LOGDB_MODULES_PATH`. Without modules nothing changes. A module that
+cannot be imported, needs another module API version or uses a path of the Web UI stops the start with the reason;
+`python3 app.py check-config` reports modules that cannot be found.
+
+A module has a `register(core)` function and optionally `LOGDB_API = 1` (the version of `core` it was written for).
+`core` (`modules.Core`) is the only part of the Web UI it uses:
+
+- `core.blueprint(api_keys=False)`: a Flask blueprint for its pages and `/api/...` routes, registered after the
+  built-in routes. Every route needs a signed-in user (as everywhere). API keys are refused unless `api_keys=True`;
+  then the [key scopes](#api-key-scopes) apply (`read` for GET, every change refused to a
+  scoped key). Files in the package's `static/` folder are served at `/modules/<name>/`; `core.page(file)` serves
+  one of them as a page. Pages use `/theme.css` and `/theme.js` like the built-in pages and follow the
+  [UI rule](#ui-rule).
+- `core.require_session()`, `core.require_admin()`, `core.user()`, `core.is_admin()`: the access checks. Each route
+  checks access itself; a menu entry hidden from someone is not protection.
+- `core.conn()`, `core.write_lock`, `core.now()`: the database connection of the request, the lock every write takes
+  and the timestamp format.
+- `core.migration(step, sql_or_function)`: schema steps, run once per database in the order added, at every start
+  (recorded in `module_migrations`). Use tables of your own, named after the module, with `IF NOT EXISTS`; read core
+  tables (`users`, `projects`, `drones`, …) but never change them. Never edit a deployed step: add a new one.
+- `core.nav(href, label, place="main"|"directory", admin=False)`: a menu tab after Safety, or an entry under
+  Directory ▾ before Logs. `/api/me` returns the entries the user may see as `module_nav`; `theme.js` keeps them like
+  the other feature switches.
+
+`webui/tests/fixtures/modules/example_module` is a small working module (page, routes, table, menu entries) and the
+starting point for a new one; `tests/test_modules.py` shows how to test one. A module keeps its own tests and
+documentation in its own repository.
+
+**Planned extension points.** Modules only add pages for now. Parts of built-in pages (a section on a person,
+project, aircraft or flight page, a Home card, an action in a ⋯ menu) will be added to `core` when a module needs
+them: the page asks `/api/me` (or its own data) for the module sections of that entity and loads each from the
+module's own route, so the built-in page never reads module tables. Additions keep `LOGDB_API = 1`; a change that
+breaks existing modules raises it.
 
 ## Uploading with a script
 

@@ -79,6 +79,7 @@ import mail
 import weather
 import mav_parse
 import firmware
+import modules
 from config import env, env_bool, env_float, env_int, env_path, parse_categories
 
 HERE = Path(__file__).resolve().parent
@@ -453,6 +454,7 @@ def start_workers():
     LOCAL_STAGE_DIR.mkdir(parents=True, exist_ok=True)
     db.init(DB_PATH)
     con = conn()
+    MODULES.migrate(con, db.write_lock)
     HAVE_PATH_GZ = "path_gz" in {r[1] for r in con.execute("PRAGMA table_info(flights)")}
     backfill_gps_positions(con)
     seed_drone_projects_from_defaults(con)
@@ -1941,7 +1943,8 @@ def me():
                    if g.get("real_user") else None, training=env_bool("TRAINING"), bookings=env_bool("BOOKINGS"),
                    operations=operations.enabled(),
                    documents=env_bool("DOCUMENTS"), safety=env_bool("SAFETY"),
-                   can_upload=can_upload_any(conn()), person_profile=profiles.enabled(), email=mail.enabled())
+                   can_upload=can_upload_any(conn()), person_profile=profiles.enabled(), email=mail.enabled(),
+                   module_nav=MODULES.nav(bool(g.user["is_admin"])))
 
 
 @app.get("/api/people")
@@ -2108,6 +2111,7 @@ def cli(argv):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     db.init(DB_PATH)
     con = conn()
+    MODULES.migrate(con, db.write_lock)
 
     if a.cmd == "backfill-gps-positions":
         backfill_gps_positions(con)
@@ -9312,6 +9316,10 @@ operations.register(app, lambda: conn(), session_required, lambda: logbook_rows(
 documents.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR)
 safety.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR, session_required)
 uas_zones.register(app, lambda: conn(), admin_required)
+# Optional modules (LOGDB_MODULES, modules.py): registered after the built-in routes, so they cannot take their paths
+modules.add_path(env("MODULES_PATH"))
+MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), lambda: conn(), db.write_lock, now,
+                                  session_required, admin_required)
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:

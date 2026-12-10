@@ -708,6 +708,12 @@ CREATE TABLE IF NOT EXISTS data_migrations (  -- one-time data fixes already don
     name TEXT PRIMARY KEY,
     done_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS module_migrations (  -- schema steps of optional modules already done (modules.py)
+    module TEXT NOT NULL,
+    step TEXT NOT NULL,
+    done_at TEXT NOT NULL,
+    PRIMARY KEY (module, step)
+);
 CREATE TABLE IF NOT EXISTS mail_sent_keys (  -- once-only mails already queued, e.g. "12:expiry:q34:2026-12-01:30"
     key TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
