@@ -30,8 +30,7 @@ SETTINGS = {
         "HIDE_UNLINKED_AIRCRAFT": ("0", "Exclude flights without a linked fleet aircraft from statistics, logbook "
                                       "person details and locations; admins still link them under Unlinked names on Aircraft"),
         "TRAINING": ("0", "1 shows Training: in-app questionnaires that can grant a qualification on a pass"),
-        "BOOKINGS": ("0", "1 shows Agenda: a week agenda of bookable items that administrators set up"),
-        "OPERATIONS": ("0", "1 adds Outdoor operations to the Agenda (needs LOGDB_BOOKINGS): plan and book outdoor "
+        "OPERATIONS": ("0", "1 adds Outdoor operations to the Agenda (needs LOGDB_MODULES=agenda): plan and book outdoor "
                             "flights at bookable locations, shared by teams"),
         "NOTAM_URL": (None, "Page Plan flight links to for checking NOTAMs and drone zones (default: no link)"),
         "TIME_ZONE": ("Europe/Amsterdam", "Time zone of the Agenda's local times (slots, Plan flight, the forecast, "
@@ -44,7 +43,8 @@ SETTINGS = {
                          "(passwords, API keys and script sign-ins stay blocked; start and stop are logged)"),
         "PERSON_PROFILE": ("0", "1 asks everyone who signs in for their role, department, supervisors, expected end "
                                 "date and student/employee number (again once the end date has passed)"),
-        "MODULES": (None, "Optional modules to load, comma-separated Python package names, e.g. a private "
+        "MODULES": (None, "Modules to load, comma-separated: agenda (a week agenda of bookable items that "
+                          "administrators set up, shown as Agenda) or modules of your own, e.g. a private "
                           "mavlab_finance (default: none). A module that cannot load stops the start"),
         "MODULES_PATH": (None, "Folders with module packages that are not installed with pip, comma-separated, "
                                "e.g. a checkout of a private repository (default: none)"),
@@ -267,6 +267,27 @@ def example():
     return "\n".join(out).rstrip("\n")
 
 
+# Settings that no longer exist, with what replaced them: a leftover one stops the start (python3 app.py) and
+# `config.py check` reports it, so a server never loses a feature without notice.
+RETIRED = {"BOOKINGS": ("agenda", "LOGDB_BOOKINGS was replaced by the agenda module: set LOGDB_MODULES=agenda "
+                                  "and remove LOGDB_BOOKINGS")}
+
+
+def retired():
+    """(errors, warnings) for retired settings still set: an error while the feature they turned on is not loaded
+    the new way, else a warning to remove them."""
+    import modules
+    loaded = modules.configured(env("MODULES"))
+    errors, warnings = [], []
+    for name, (module, message) in RETIRED.items():
+        value = os.environ.get("LOGDB_" + name, FILE_VALUES.get(name))
+        if value is None or value.strip() == "":
+            continue
+        on = value.strip().lower() in ("1", "true", "yes", "on")
+        (errors if on and module not in loaded else warnings).append(message)
+    return errors, warnings
+
+
 def check():
     """Print the effective settings and problems. Returns the number of errors."""
     import shutil
@@ -298,7 +319,10 @@ def check():
     for setting in ("BULK_MAX_PENDING", "BULK_MAX_BYTES", "LOCAL_MIN_FREE_BYTES"):
         if env_int(setting) <= 0:
             errors.append(f"LOGDB_{setting} must be positive")
-    known = set(ALL) | CLIENT_ONLY
+    known = set(ALL) | CLIENT_ONLY | set(RETIRED)
+    old_errors, old_warnings = retired()
+    errors.extend(old_errors)
+    warnings.extend(old_warnings)
     for key in FILE_VALUES:
         if key not in known:
             errors.append(f"unknown setting LOGDB_{key} in {CONFIG_FILE} (typo?)")

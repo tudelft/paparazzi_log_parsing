@@ -10,12 +10,12 @@ from unittest.mock import patch
 import db
 import scopes
 
-from .test_historical import AppTests
+from .test_historical import AgendaAppTests
 
 PDF = b"%PDF-1.4\nTest\n%%EOF\n"
 
 
-class ApiKeyScopeTests(AppTests):
+class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are checked too
     """Issue 235: a key's scopes narrow what it may do; endpoints without a scope are refused (fail closed)."""
 
     def setUp(self):
@@ -133,7 +133,15 @@ class ApiKeyScopeTests(AppTests):
                    "set_home_cards", "set_home_place", "dismiss_home_message", "add_notice", "edit_notice",
                    "delete_notice", "upload_emergency", "remove_emergency", "save_welcome",
                    # Training order, booking review and moving an account off single sign-on
-                   "training_order", "review_booking", "admin_remove_sso"}
+                   "training_order", "review_booking", "admin_remove_sso",
+                   # SuperSaaS of the agenda: retrying a slot's booking and testing a location's settings
+                   "retry_supersaas", "admin_test_supersaas"}
+        agenda = {"add_booking", "delete_booking", "edit_booking", "review_booking", "new_calendar_link",
+                  "remove_calendar_link", "add_booking_thing", "edit_booking_thing", "delete_booking_thing",
+                  "order_booking_things", "operation_prepare", "plan_flight", "join_slot", "edit_team", "leave_slot",
+                  "move_slot", "cancel_slot", "review_team", "link_flight", "set_external", "retry_supersaas",
+                  "admin_test_supersaas"}  # routes of the agenda module: named agenda.<function>
+        refused = {f"agenda.{e}" if e in agenda else e for e in refused}
         unmapped = {rule.endpoint for rule in self.app.url_map.iter_rules()
                     if rule.rule.startswith("/api/") and rule.methods - {"GET", "HEAD", "OPTIONS"}
                     and rule.endpoint not in scopes.READ_POSTS | scopes.WRITE_ANY

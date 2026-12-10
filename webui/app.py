@@ -34,6 +34,7 @@ import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 
 from flask import (Flask, Response, abort, g, jsonify, make_response, redirect, request, send_file, send_from_directory,
@@ -66,8 +67,6 @@ import saml
 import config
 import qualifications
 import training
-import bookings
-import operations
 import retention
 import tags
 import ground_risk
@@ -175,6 +174,14 @@ app.config.update(
 jobs: "queue.Queue[int]" = queue.Queue()
 ingest_jobs: "queue.Queue[int]" = queue.Queue()
 HAVE_PATH_GZ = False  # older databases kept each flight path on the flight row
+
+
+def local_zone():
+    """The time zone of local times (LOGDB_TIME_ZONE): the agenda, and local times next to UTC times of flights."""
+    try:
+        return ZoneInfo(env("TIME_ZONE") or "Europe/Amsterdam")
+    except (ZoneInfoNotFoundError, ValueError):
+        return ZoneInfo("UTC")
 
 
 def now():
@@ -478,8 +485,8 @@ def start_workers():
         ingest_jobs.put(r["id"])
     for _ in range(max(1, WORKERS)):
         threading.Thread(target=worker, daemon=True).start()
-    mail.start(lambda: conn(), daily=[queue_preflight_reminders])
-    operations.start_supersaas(lambda: conn())  # books and cancels at locations booked through SuperSaaS
+    mail.start(lambda: conn(), daily=[queue_preflight_reminders], rounds=[lambda con: MODULES.call("mail_round", con)])
+    MODULES.call("start", lambda: conn())  # background work of modules (the agenda: SuperSaaS bookings)
     if configure_cache():  # STORAGE_DIR exists now
         local_cache.start(lambda: conn())
     threading.Thread(target=compress_old_messages, daemon=True, name="compress-messages").start()
@@ -990,7 +997,7 @@ def upload():
 #   https://login.tudelft.nl/sso/saml2/idp/metadata.php
 PUBLIC_ENDPOINTS = {"login_page", "login", "login_options", "setup_page", "setup_info", "setup_password",
                     "theme_css", "theme_js", "favicon", "logo", "saml_login", "saml_acs", "saml_metadata", "saml_sls",
-                    "cli_login_start", "cli_login_token", "calendar_feed"}
+                    "cli_login_start", "cli_login_token"}  # modules add theirs (the agenda: agenda.calendar_feed)
 SETUP_HOURS = 48
 MAX_FAILURES, FAILURE_WINDOW_S = 8, 300
 _failures: dict = {}
@@ -1940,8 +1947,8 @@ def account_email_test():
 def me():
     return jsonify(user=user_public(g.user), webui_version=WEBUI_VERSION,
                    viewing_as_by=dict(id=g.real_user["id"], display_name=g.real_user["display_name"] or g.real_user["username"])
-                   if g.get("real_user") else None, training=env_bool("TRAINING"), bookings=env_bool("BOOKINGS"),
-                   operations=operations.enabled(),
+                   if g.get("real_user") else None, training=env_bool("TRAINING"),
+                   **{"bookings": False, "operations": False, **MODULES.extend("me")},  # the agenda turns them on
                    documents=env_bool("DOCUMENTS"), safety=env_bool("SAFETY"),
                    can_upload=can_upload_any(conn()), person_profile=profiles.enabled(), email=mail.enabled(),
                    module_nav=MODULES.nav(bool(g.user["is_admin"])))
@@ -3224,16 +3231,13 @@ def list_places():
                    max_height_m=r["max_height_m"], flight_area=json.loads(r["flight_area"]) if r["flight_area"] else None,
                    flight_area_inside=ground_risk.assess(json.loads(r["flight_area"]) if r["flight_area"] else None,
                                                          r["max_height_m"], json.loads(r["shape"]))["inside"],
-                   booking_mode=r["booking_mode"], booking_provider=r["booking_provider"],
-                   booking_lead_hours=r["booking_lead_hours"],
-                   **({"booking_mail_to": r["booking_mail_to"], "booking_mail_text": r["booking_mail_text"],
-                       "supersaas": operations.supersaas_settings(con, r)} if admin else {}),
+                   **MODULES.extend("place", con, r, admin),  # e.g. the agenda's booking settings
                    shape=json.loads(r["shape"]),
                    country=r["country"], operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
                    **stats.get(r["id"], {"flights": 0, "seconds": 0.0, "last": None}))
               for r in con.execute("SELECT * FROM places ORDER BY name") if admin or r["id"] in visible_places]
     return jsonify(places=places, points=[{"lat": k[0], "lon": k[1], **n} for k, n in pts.items()],
-                   admin=admin, countries=countries.choices(), operations=operations.enabled())
+                   admin=admin, countries=countries.choices(), operations=bool(MODULES.extend("me").get("operations")))
 
 
 @app.post("/api/admin/places")
@@ -3289,10 +3293,6 @@ def admin_update_place(place_id):
             json.loads(row["flight_area"]) if row["flight_area"] else None)
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    try:  # outdoor operations: booked elsewhere (by mail)
-        booking = operations.parse_booking_settings(body, row)
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
     operator_id = operators.parse_id(con, body["operator_id"]) if "operator_id" in body else row["operator_id"]
     if operator_id is False:
         return jsonify(error="no such operator"), 400
@@ -3306,37 +3306,20 @@ def admin_update_place(place_id):
         country = countries.parse(body["country"]) if "country" in body else row["country"]
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
-    try:  # booked through SuperSaaS (the settings are only read here; saved below)
-        supersaas_cfg = operations.supersaas_from_body(con, body, place_id) \
-            if body.get("booking_mode") == "supersaas" else None
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    try:
-        operations.parse_supersaas_settings(con, body, place_id, supersaas_cfg)
+    try:  # settings of modules (the agenda: how the location is booked); they may write their own settings here
+        extra = MODULES.extend("place_save", con, body, place_id, row)
     except ValueError as exc:
         con.rollback()
         return jsonify(error=str(exc)), 400
-    con.execute("UPDATE places SET name=?, indoor=?, shape=?, operator_id=?, category=?, authorisation_id=?, country=?,"
-                " bookable=?, max_height_m=?, flight_area=?, booking_mode=?, booking_provider=?, booking_lead_hours=?,"
-                " booking_mail_to=?, booking_mail_text=? WHERE id=?",
-                (name, indoor, json.dumps(shape), operator_id, category, authorisation_id, country, bookable, height,
-                 json.dumps(area) if area else None, *booking, place_id))
+    unknown = set(extra) - {c[1] for c in con.execute("PRAGMA table_info(places)")}
+    if unknown:
+        raise ValueError(f"a module saves unknown location columns: {sorted(unknown)}")
+    fields = dict(name=name, indoor=indoor, shape=json.dumps(shape), operator_id=operator_id, category=category,
+                  authorisation_id=authorisation_id, country=country, bookable=bookable, max_height_m=height,
+                  flight_area=json.dumps(area) if area else None, **extra)
+    con.execute(f"UPDATE places SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), place_id))
     con.commit()
     return jsonify(ok=True)
-
-
-@app.post("/api/admin/places/<int:place_id>/supersaas/test")
-def admin_test_supersaas(place_id):
-    """Test a location's SuperSaaS settings as sent (not saved): what they reach, or why not."""
-    admin_required()
-    con = conn()
-    if not con.execute("SELECT 1 FROM places WHERE id=?", (place_id,)).fetchone():
-        abort(404)
-    try:
-        cfg = operations.supersaas_from_body(con, request.get_json(silent=True) or {}, place_id)
-    except ValueError as exc:
-        return jsonify(error=str(exc))
-    return jsonify(operations.test_supersaas(cfg))
 
 
 @app.delete("/api/admin/places/<int:place_id>")
@@ -6713,8 +6696,6 @@ def home_data():
         " AND (l.start_utc IS NULL OR l.start_utc < ?)", (*params, *mine_params, f"{CLOCK_MIN_YEAR:04d}-01-01")).fetchone()[0]
     failed = con.execute(f"SELECT COUNT(*) FROM logs l WHERE {where} AND {mine} AND l.status='error'",
                          (*params, *mine_params)).fetchone()[0]
-    now_local = datetime.now()  # bookings are local wall-clock times
-    on = bookings.enabled()
     return jsonify(
         user=dict(id=g.user["id"], display_name=g.user["display_name"] or g.user["username"],
                   is_admin=bool(g.user["is_admin"])),
@@ -6731,10 +6712,8 @@ def home_data():
         cards=home_cards(con),
         logs=dict(undated=undated, failed=failed),
         review=len(review_queue().get_json()["cases"]),
-        bookings=dict(enabled=on, upcoming=home.upcoming_bookings(con, g.user, now_local) if on else [],
-                      upcoming_all=home.upcoming_bookings(con, g.user, now_local, everyone=True) if on else [],
-                      today=home.bookings_today(con, g.user, now_local) if on else [],
-                      to_approve=home.bookings_to_approve(con, g.user) if on else dict(count=0)),
+        **{"bookings": dict(enabled=False, upcoming=[], upcoming_all=[], today=[], to_approve=dict(count=0)),
+           **MODULES.extend("home", con, g.user)},  # e.g. the agenda's bookings
         places=[dict(id=p["id"], name=p["name"]) for p in choices],
         place_id=home.default_place(choices, stored), place_saved=stored if stored in {p["id"] for p in choices} else None,
         thumbnails=bool(app.config.get("ATTACHMENT_FFMPEG")))
@@ -7451,7 +7430,6 @@ def admin_server():
     since = (datetime.now(timezone.utc) - timedelta(days=30)).strftime("%Y-%m-%dT%H:%M:%SZ")
     one = lambda sql, *args: con.execute(sql, args).fetchone()[0]  # noqa: E731
     parse = dict(con.execute("SELECT status, COUNT(*) FROM logs WHERE status IN ('queued','parsing','error') GROUP BY status").fetchall())
-    supersaas_on = bool(one("SELECT COUNT(*) FROM places WHERE booking_mode='supersaas'"))
     return jsonify(
         activity=dict(signed_in=one("SELECT COUNT(*) FROM users WHERE last_login>=?", since),
                       uploads=one("SELECT COUNT(*) FROM logs WHERE uploaded_at>=?", since),
@@ -7461,11 +7439,7 @@ def admin_server():
         mail=dict(enabled=mail.enabled(), last_sent=one("SELECT MAX(sent_at) FROM mail_outbox"),
                   waiting=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['waiting']}"),
                   failed=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['failed']}")),
-        supersaas=dict(enabled=supersaas_on, last_round=operations.LAST_ROUND["at"], error=operations.LAST_ROUND["error"],
-                       requested=one("SELECT COUNT(*) FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
-                                     " WHERE s.external='supersaas' AND s.external_status='requested' AND b.ends_at>?",
-                                     datetime.now().strftime("%Y-%m-%dT%H:%M")),
-                       cancels=one("SELECT COUNT(*) FROM supersaas_cancels WHERE tries<3")) if supersaas_on else None,
+        **{"supersaas": None, **MODULES.extend("server", con)},  # e.g. the agenda's SuperSaaS worker
         cache=dict(local_cache.usage(), swept_at=local_cache.STATE["swept_at"], sweeping=local_cache.STATE["sweeping"],
                    sweep_seconds=local_cache.STATE["sweep_seconds"], error=local_cache.STATE["error"])
         if local_cache.STATE["on"] else None,
@@ -7474,8 +7448,8 @@ def admin_server():
 
 def activity_counts(con, since):
     """More of the Server tab's activity since `since` (UTC): flights, hours and PICs as in the logbook (all projects for
-    an administrator), files uploaded, agenda bookings and planned flights made; and
-    what waits for approval now."""
+    an administrator), files uploaded, and what waits for approval now; modules add theirs (the agenda: bookings and
+    planned flights made, and those waiting)."""
     one = lambda sql, *args: con.execute(sql, args).fetchone()  # noqa: E731
     # flights, hours and pilots as the logbook and Statistics count them (its read model: paired logs once, PICs
     # linked by name too), dated as there: the corrected or estimated date, else the takeoff
@@ -7483,16 +7457,14 @@ def activity_counts(con, since):
               if (f.get("takeoff_utc") or f.get("date_override") or "" if f.get("date_ok") else f.get("date_override") or "")[:10]
               >= since[:10]]
     files = one("SELECT COUNT(*), COALESCE(SUM(size_bytes),0) FROM attachments WHERE uploaded_at>=?", since)
+    extra = MODULES.extend("activity", con, since)
     return dict(
+        **{"bookings": 0, "planned": 0, **{k: v for k, v in extra.items() if k != "waiting"}},
         flights=sum(f.get("flight_count") or 1 for f in recent),
         flight_seconds=round(sum(f.get("duration_s") or 0 for f in recent)),
         pilots=len({(f.get("pic_user") or {}).get("id") for f in recent} - {None}),
         files=files[0], file_bytes=files[1],
-        bookings=one("SELECT COUNT(*) FROM bookings b WHERE created_at>=? AND NOT EXISTS"
-                     " (SELECT 1 FROM operation_slots s WHERE s.booking_id=b.id)", since)[0],
-        planned=one("SELECT COUNT(*) FROM operation_teams WHERE created_at>=?", since)[0],
-        waiting=dict(bookings=one("SELECT COUNT(*) FROM bookings WHERE status='pending'")[0],
-                     plans=one("SELECT COUNT(*) FROM operation_teams WHERE status='pending'")[0],
+        waiting=dict({"bookings": 0, "plans": 0, **extra.get("waiting", {})},
                      qualifications=one("SELECT COUNT(*) FROM qualification_submissions WHERE status='pending'")[0]))
 
 
@@ -7507,32 +7479,6 @@ def server_requests():
     for r in routes:
         del r["total"]
     return dict(since=REQUEST_STATS["since"], slow_ms=env_int("SLOW_REQUEST_MS"), routes=routes[:12], slow=slow)
-
-
-LOCATION_LOG_ACTIONS = {"booked": ("booked",), "cancelled": ("cancelled",), "failed": ("not_booked", "cancel_failed"),
-                        "requested": ("requested",)}
-
-
-@app.get("/api/admin/location-bookings")
-def admin_location_bookings():
-    """What the logbook did at locations booked elsewhere (SuperSaaS and mail) for the Statistics page (admins),
-    newest first; ?action=booked|cancelled|failed|requested."""
-    admin_required()
-    con = conn()
-    actions = LOCATION_LOG_ACTIONS.get(request.args.get("action", ""))
-    where, args = ("l.action IN (%s)" % ",".join("?" * len(actions)), list(actions)) if actions else ("1", [])
-    offset = max(0, request.args.get("offset", 0, type=int))
-    limit = min(100, max(1, request.args.get("limit", 25, type=int)))
-    total = con.execute(f"SELECT COUNT(*) FROM location_booking_log l WHERE {where}", args).fetchone()[0]
-    rows = con.execute(
-        "SELECT l.*, p.name AS place, COALESCE(u.display_name, u.username) AS actor,"
-        " EXISTS(SELECT 1 FROM bookings b WHERE b.id=l.booking_id) AS slot_exists FROM location_booking_log l"
-        " LEFT JOIN places p ON p.id=l.place_id LEFT JOIN users u ON u.id=l.actor_id"
-        f" WHERE {where} ORDER BY l.id DESC LIMIT ? OFFSET ?", args + [limit, offset]).fetchall()
-    return jsonify(total=total, offset=offset, limit=limit, entries=[
-        {"id": r["id"], "created_at": r["created_at"], "place": r["place"] or "", "slot": r["booking_id"],
-         "slot_exists": bool(r["slot_exists"]), "action": r["action"], "blocks": r["blocks"], "refs": r["refs"],
-         "reason": r["reason"], "actor": r["actor"] or ""} for r in rows])
 
 
 @app.get("/api/admin/mail/<int:mail_id>")
@@ -7821,7 +7767,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         r["date_ok"] = bool(r.get("date_override")) or not clock_implausible(r.get("log_start_utc"))
     out.extend(historical.rows(con, g.user, request.args.get("project"), hidden=hidden))
     out = links.combine(con, add_people(out, person_resolver(con)))
-    booked = operations.chosen(con, out)  # what a planned slot chose for its flights (Plan flight)
+    booked = MODULES.extend("logbook", con, out)  # e.g. what an agenda slot chose for its flights (Plan flight)
     operators.apply(con, out, {r["flight_id"]: r["operator_id"] for r in prepared if r["operator_id"]}, booked)
     categories.apply(con, out, {r["flight_id"]: (r["category"], r["authorisation_id"]) for r in prepared if r["category"]},
                      booked)
@@ -8234,7 +8180,7 @@ def flight_detail(flight_id):
     return gzip_json(jsonify(
         track_origin=origin,
         entry=entry, flight_id=flight_id, log_id=row["log_id"], log_type=_type_of(dict(row)),
-        operation=operations.flight_operation(con, entry), time_zone=operations.zone().key,
+        **{"operation": None, "time_zone": local_zone().key, **MODULES.extend("flight", con, entry)},
         previous_flight_id=previous_flight_id, next_flight_id=next_flight_id,
         overlapping_flights=overlapping_flights(rows, entry),
         aircraft_model_3d=(con.execute("SELECT model_3d FROM drones WHERE id=?", (entry["drone_id"],)).fetchone()
@@ -9306,20 +9252,22 @@ attachments.register(app, lambda: conn(), STORAGE_DIR, session_required, now, en
                      same_day=same_day_flights, flights_on=flights_on_dates, thumbs=DATA_DIR / "thumbs",
                      ffmpeg=env("FFMPEG"), staging=DATA_DIR / "incoming-attachments",
                      min_free=env_int("LOCAL_MIN_FREE_BYTES"))
-qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required)
+qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required,
+                        history_items=lambda con, start: MODULES.collect("approval_history", con, start))
 tags.register(app, lambda: conn(), db.write_lock, admin_required)
 training.register(app, lambda: conn(), DATA_DIR, session_required)
 profiles.register(app, lambda: conn(), session_required, now, PAGES_DIR)
 welcome.register(app, lambda: conn(), session_required, now, PAGES_DIR)
-bookings.register(app, lambda: conn(), session_required, PAGES_DIR)
-operations.register(app, lambda: conn(), session_required, lambda: logbook_rows())
 documents.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR)
 safety.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR, session_required)
 uas_zones.register(app, lambda: conn(), admin_required)
-# Optional modules (LOGDB_MODULES, modules.py): registered after the built-in routes, so they cannot take their paths
+# Modules (LOGDB_MODULES, modules/): registered after the built-in routes, so they cannot take their paths
+if config.retired()[0]:
+    sys.exit("; ".join(config.retired()[0]))
 modules.add_path(env("MODULES_PATH"))
-MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), lambda: conn(), db.write_lock, now,
-                                  session_required, admin_required)
+MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLIC_ENDPOINTS, conn=lambda: conn(),
+                                  write_lock=db.write_lock, now=now, require_session=session_required,
+                                  require_admin=admin_required, logbook_rows=lambda: logbook_rows())
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:

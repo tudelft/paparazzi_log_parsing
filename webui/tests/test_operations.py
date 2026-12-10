@@ -6,20 +6,20 @@ import unittest
 from unittest.mock import patch
 
 import db
-import operations
 import uas_zones
 import weather
-from .test_historical import AppTests
+from modules.agenda import operations
+from .test_historical import AgendaAppTests
 
 DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 FORECAST = {"timezone": "Europe/Amsterdam", "fetched_at": "now", "note": None,
             "hours": [{"time": f"{DAY}T10:00", "wind_speed_ms": 5.0, "wind_gusts_ms": 8.0}]}
 
 
-class OperationsTests(AppTests):
+class OperationsTests(AgendaAppTests):
     def setUp(self):
         super().setUp()
-        env = patch.dict(os.environ, LOGDB_BOOKINGS="1", LOGDB_OPERATIONS="1", LOGDB_NOTAM_URL="https://notam.example.org")
+        env = patch.dict(os.environ, LOGDB_OPERATIONS="1", LOGDB_NOTAM_URL="https://notam.example.org")
         env.start()
         self.addCleanup(env.stop)
         forecast = patch.object(operations.weather, "forecast_window", return_value=FORECAST)

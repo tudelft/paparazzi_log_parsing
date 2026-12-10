@@ -3,9 +3,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-import operations
-import supersaas
-from .test_historical import AppTests
+from modules.agenda import operations, supersaas
+from .test_historical import AgendaAppTests
 from .test_operations import FORECAST
 
 DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
@@ -54,10 +53,10 @@ class FakeSuperSaas:
         return Session
 
 
-class SuperSaasTests(AppTests):
+class SuperSaasTests(AgendaAppTests):
     def setUp(self):
         super().setUp()
-        for p in (patch.dict(os.environ, LOGDB_BOOKINGS="1", LOGDB_OPERATIONS="1", LOGDB_SMTP_HOST="smtp.example.org"),
+        for p in (patch.dict(os.environ, LOGDB_OPERATIONS="1", LOGDB_SMTP_HOST="smtp.example.org"),
                   patch.object(operations.weather, "forecast_window", return_value=FORECAST)):
             p.start()
             self.addCleanup(p.stop)

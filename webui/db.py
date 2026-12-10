@@ -708,7 +708,7 @@ CREATE TABLE IF NOT EXISTS data_migrations (  -- one-time data fixes already don
     name TEXT PRIMARY KEY,
     done_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS module_migrations (  -- schema steps of optional modules already done (modules.py)
+CREATE TABLE IF NOT EXISTS module_migrations (  -- schema steps of modules already done (modules/__init__.py)
     module TEXT NOT NULL,
     step TEXT NOT NULL,
     done_at TEXT NOT NULL,

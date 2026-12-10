@@ -1,8 +1,9 @@
-"""Optional modules (LOGDB_MODULES): features kept in their own Python package, for example in a private repository.
+"""Modules (LOGDB_MODULES): features kept apart from the base Web UI, loaded by name.
 
-A module is an importable package with a register(core) function. It gets a Core: the only part of the Web UI it
-may use, so the access checks stay in one place. Rules, an example and the planned extension points are in
-TECHNICAL.md (Modules).
+A module is a package with a register(core) function. Modules that ship with the Web UI are folders in this one
+(webui/modules/<name>, such as agenda); other modules, for example from a private repository, are found in the
+folders of LOGDB_MODULES_PATH or installed into the Python environment. A module gets a Core: the only part of the
+Web UI it uses, so the access checks stay in one place. Rules, an example and the hooks are in TECHNICAL.md (Modules).
 
     LOGDB_API = 1                    # optional: the Core version the module was written for
 
@@ -10,6 +11,7 @@ TECHNICAL.md (Modules).
         bp = core.blueprint()        # routes of the module; its static/ folder is served at /modules/<name>/
         core.migration("1-budgets", "CREATE TABLE IF NOT EXISTS finance_budgets (id INTEGER PRIMARY KEY, ...)")
         core.nav("/finance", "Finance", admin=True)
+        core.on("home", lambda con, user: {"finance": ...})   # a hook: add to a built-in page's data
 
         @bp.get("/finance")
         def finance_page():
@@ -25,8 +27,28 @@ from pathlib import Path
 from flask import Blueprint, abort, g, jsonify
 
 API_VERSION = 1
+HERE = Path(__file__).resolve().parent
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 PLACES = ("main", "directory")  # a tab in the menu, or an entry in Directory ▾
+
+# Hooks: where a module adds to the base Web UI (Core.on). Each is called with the arguments shown; "dict" hooks
+# return a dict that is merged into the base's answer (nested dicts one level deep), "list" hooks a list that is
+# added to it, "call" hooks return nothing.
+HOOKS = {
+    "start": "call",          # (connect): at the start of the server, after the database is ready (background work)
+    "mail_round": "call",     # (con): every round of the mail thread (about a minute), e.g. reminders to queue
+    "me": "dict",             # (): switches for the pages, added to /api/me (and read by the base, e.g. Locations)
+    "home": "dict",           # (con, user): added to /api/home
+    "place": "dict",          # (con, row, admin): added to each location in /api/places (row: the places row)
+    "place_save": "dict",     # (con, body, place_id, row): columns of places to save with an edited location;
+                              #   ValueError refuses the change (400) and undoes what the hook wrote
+    "logbook": "dict",        # (con, rows): flight id of an entry -> (operator id, category, authorisation id) its
+                              #   planned slot chose (operators.apply, categories.apply)
+    "flight": "dict",         # (con, entry): added to a flight's page data (/api/flights/<id>)
+    "server": "dict",         # (con): added to the Server tab of Statistics (/api/admin/server)
+    "activity": "dict",       # (con, since): added to the Server tab's activity counts (its "waiting" dict merges)
+    "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
+}
 
 
 class ModuleError(Exception):
@@ -35,6 +57,15 @@ class ModuleError(Exception):
 
 def configured(value):
     return [name.strip() for name in (value or "").split(",") if name.strip()]
+
+
+def built_in(name):
+    """True for a module that ships with the Web UI (a folder in webui/modules)."""
+    return bool(NAME.match(name)) and (HERE / name / "__init__.py").is_file()
+
+
+def import_name(name):
+    return f"{__name__}.{name}" if built_in(name) else name
 
 
 def add_path(path):
@@ -50,6 +81,8 @@ def problems(value, path):
     add_path(path)
     out = []
     for name in configured(value):
+        if built_in(name):
+            continue
         try:
             found = importlib.util.find_spec(name) is not None
         except (ImportError, ValueError):
@@ -63,11 +96,15 @@ class Core:
     """What a module may use. Added to only in a backward-compatible way; a breaking change raises API_VERSION."""
     api_version = API_VERSION
 
-    def __init__(self, module, conn, write_lock, now, require_session, require_admin):
-        self._module = module
+    def __init__(self, registry, module, base):
+        self._registry, self._module = registry, module
         self.name = module.name
-        self.conn, self.write_lock, self.now = conn, write_lock, now
-        self._require_session, self._require_admin = require_session, require_admin
+        self.conn, self.write_lock, self.now = base["conn"], base["write_lock"], base["now"]
+        self._base = base
+
+    def logbook_rows(self):
+        """The logbook entries the signed-in user may see (the logbook's read model: flights and paper records)."""
+        return self._base["logbook_rows"]()
 
     # --- who is asking (the person, also while an administrator views as them)
     @staticmethod
@@ -80,10 +117,10 @@ class Core:
 
     def require_session(self):
         """Refuse API keys (scripts): a signed-in browser only."""
-        self._require_session()
+        self._base["require_session"]()
 
     def require_admin(self):
-        self._require_admin()
+        self._base["require_admin"]()
 
     # --- routes, pages, menu and tables
     def blueprint(self, api_keys=False):
@@ -111,6 +148,11 @@ class Core:
             abort(404)
         return bp.send_static_file(filename)
 
+    def public(self, endpoint):
+        """A route of the module reachable without signing in (it checks something else itself, such as a secret
+        token in its path): the name of its view function."""
+        self._module.public.add(f"{self.name}.{endpoint}")
+
     def nav(self, href, label, place="main", admin=False):
         """A menu entry: a tab (main) or an entry under Directory ▾; admin=True shows it to administrators only.
         Hiding is not protection: the routes check access themselves."""
@@ -128,46 +170,66 @@ class Core:
             raise ModuleError(f"module {self.name}: migration {step!r} added twice")
         self._module.migrations.append((str(step), change))
 
+    def on(self, hook, fn):
+        """Add to the base Web UI at one of the HOOKS (see there for the arguments and what to return)."""
+        if hook not in HOOKS:
+            raise ModuleError(f"module {self.name}: unknown hook {hook!r} (one of: {', '.join(HOOKS)})")
+        self._registry.hooks.setdefault(hook, []).append((self.name, fn))
+
+    def mail_kind(self, kind, label, help_text, modes=("immediate", "daily", "off"), default="immediate",
+                  admin=False, visible=None, after=None):
+        """A kind of notification mail people choose how to receive (My account), listed after the kind `after`;
+        visible(user, con) may hide it from someone. Mails of it are sent while the module is loaded."""
+        import mail
+        mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after)
+
 
 class Module:
     def __init__(self, name, package):
         self.name, self.package = name, package
-        self.blueprint, self.nav, self.migrations = None, [], []
+        self.blueprint, self.nav, self.migrations, self.public = None, [], [], set()
 
 
 class Registry:
     def __init__(self):
-        self.modules = []
+        self.modules, self.hooks = [], {}
 
-    def load(self, app, names, conn, write_lock, now, require_session, require_admin):
+    def loaded(self, name):
+        return any(m.name == name for m in self.modules)
+
+    def load(self, app, names, public_endpoints=None, **base):
         """Import and register each module. A module that cannot load stops the start, with the reason: a missing
-        feature should not go unnoticed."""
-        for import_name in names:
-            short = import_name.rsplit(".", 1)[-1]
-            if not NAME.match(short) or any(m.name == short for m in self.modules):
-                raise ModuleError(f"LOGDB_MODULES: invalid or repeated module name {import_name!r}")
+        feature should not go unnoticed. base: what Core offers (conn, write_lock, now, require_session,
+        require_admin, logbook_rows)."""
+        for name in names:
+            short = name.rsplit(".", 1)[-1]
+            if not NAME.match(short) or self.loaded(short):
+                raise ModuleError(f"LOGDB_MODULES: invalid or repeated module name {name!r}")
             try:
-                package = importlib.import_module(import_name)
+                package = importlib.import_module(import_name(name))
             except Exception as exc:
-                raise ModuleError(f"LOGDB_MODULES: cannot import {import_name!r}: {exc}") from exc
+                raise ModuleError(f"LOGDB_MODULES: cannot import {name!r}: {exc}") from exc
             wanted = getattr(package, "LOGDB_API", API_VERSION)
             if wanted != API_VERSION:
-                raise ModuleError(f"module {import_name!r} was written for module API {wanted}; "
-                                  f"this Web UI has {API_VERSION}")
+                raise ModuleError(f"module {name!r} was written for module API {wanted}; this Web UI has {API_VERSION}")
             register = getattr(package, "register", None)
             if not callable(register):
-                raise ModuleError(f"module {import_name!r} has no register(core) function")
+                raise ModuleError(f"module {name!r} has no register(core) function")
             module = Module(short, package)
-            register(Core(module, conn, write_lock, now, require_session, require_admin))
+            register(Core(self, module, base))
             if module.blueprint is not None:
                 taken = {rule.rule for rule in app.url_map.iter_rules()}
                 app.register_blueprint(module.blueprint)
                 clash = sorted({rule.rule for rule in app.url_map.iter_rules()
                                 if rule.endpoint.startswith(short + ".") and rule.rule in taken})
                 if clash:
-                    raise ModuleError(f"module {import_name!r} uses paths of the Web UI: {', '.join(clash)}")
+                    raise ModuleError(f"module {name!r} uses paths of the Web UI: {', '.join(clash)}")
+            if module.public:
+                if public_endpoints is None:
+                    raise ModuleError(f"module {name!r}: public routes are not possible here")
+                public_endpoints.update(module.public)
             self.modules.append(module)
-            app.logger.info("module %s loaded", import_name)
+            app.logger.info("module %s loaded", name)
         return self
 
     def migrate(self, con, write_lock=None):
@@ -186,6 +248,26 @@ class Registry:
     def nav(self, is_admin):
         return [dict(href=e["href"], label=e["label"], place=e["place"])
                 for m in self.modules for e in m.nav if is_admin or not e["admin"]]
+
+    # --- calling the hooks
+    def call(self, hook, *args):
+        for _, fn in self.hooks.get(hook, ()):
+            fn(*args)
+
+    def extend(self, hook, *args):
+        """The merged dicts of a "dict" hook."""
+        out = {}
+        for _, fn in self.hooks.get(hook, ()):
+            for key, value in (fn(*args) or {}).items():
+                if isinstance(value, dict) and isinstance(out.get(key), dict):
+                    out[key] = {**out[key], **value}
+                else:
+                    out[key] = value
+        return out
+
+    def collect(self, hook, *args):
+        """The joined lists of a "list" hook."""
+        return [item for _, fn in self.hooks.get(hook, ()) for item in (fn(*args) or ())]
 
 
 def run_step(con, module, step, change):

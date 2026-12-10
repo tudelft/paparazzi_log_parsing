@@ -14,8 +14,8 @@
 - `webui/app.py`: Flask routes, ingestion/parsing coordination and shared logbook read model.
 - `webui/db.py`: SQLite schema and migrations; `config.py`: `LOGDB_*` configuration.
 - `webui/historical.py`: paper records; `mav_parse.py`: other telemetry formats.
-- `webui/modules.py`: optional (private) modules loaded with `LOGDB_MODULES`; see the technical guide's
-  [Modules](webui/TECHNICAL.md#modules).
+- `webui/modules/`: modules loaded with `LOGDB_MODULES` (the loader and its hooks in `__init__.py`; built-in
+  `agenda/`: bookings, Outdoor operations, SuperSaaS); see the technical guide's [Modules](webui/TECHNICAL.md#modules).
 - `webui/qualifications.py`, `training.py`, `attachments.py`, `weather.py`, `storage.py`, `saml.py`: feature-specific helpers.
 - `python/mavlab-logbook-client/`: Python package `mavlab-logbook-client` (PyPI; browser login, cached downloads, uploads), sharing its
   login and cache with `matlab/` (`+pprz/config.m`); released to PyPI only when a merged pull request raises

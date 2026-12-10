@@ -6,8 +6,8 @@ a current approved qualification of one of them may choose it, and nothing liste
 also needs the rule of its category. Our own operator, OPEN and "nothing set" (the defaults) are free for everyone, and
 administrators may always choose. A choice must be allowed for the person who makes it and for the flight's PIC."""
 
-import bookings
 import categories
+import qualifications
 
 KINDS = ("operator", "authorisation", "category")
 FREE_CATEGORIES = ("open",)
@@ -72,7 +72,7 @@ def needs(con, operator_id=None, category=None, authorisation_id=None):
 
 
 def holds(con, user_id, types):
-    return any(bookings.has_qualification(con, user_id, t) for t in types)
+    return any(qualifications.has_qualification(con, user_id, t) for t in types)
 
 
 def person(con, user_id):

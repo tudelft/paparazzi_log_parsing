@@ -29,7 +29,7 @@ import db
 import profiles
 import qualification_import
 import storage
-from bookings import has_qualification
+from qualifications import has_qualification
 from config import env_bool
 
 MAX_BYTES = 100 * 2**20

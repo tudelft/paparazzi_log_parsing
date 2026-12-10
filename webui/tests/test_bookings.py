@@ -2,17 +2,14 @@ import datetime
 import os
 from unittest.mock import patch
 
-from .test_historical import AppTests
+from .test_historical import AgendaAppTests, AppTests
 
 
-class BookingTests(AppTests):
+class BookingTests(AgendaAppTests):
     """Users: 1 Admin, 2 Pilot and 3 Viewer hold the briefing; 4 Outsider does not (fixtures in AppTests)."""
 
     def setUp(self):
         AppTests.setUp(self)  # also BookingApprovalTests' setup
-        settings = patch.dict(os.environ, LOGDB_BOOKINGS="1")
-        settings.start()
-        self.addCleanup(settings.stop)
         self.con.execute("INSERT INTO qualification_types(id,name,requires_evidence) VALUES (7,'Arena safety briefing',0)")
         self.con.execute("INSERT INTO trainings(id,name,type_id) VALUES (3,'Briefing',7)")
         for uid in (1, 2, 3):
@@ -170,11 +167,6 @@ class BookingTests(AppTests):
         self.sign_in(2)
         self.assertNotIn(self.arena, [t["id"] for t in self.week().json["things"]])
 
-    def test_hidden_when_not_enabled(self):
-        with patch.dict(os.environ, LOGDB_BOOKINGS="0"):
-            self.assertEqual(self.week().status_code, 404)
-            self.assertFalse(self.client.get("/api/me").json["bookings"])
-
     def test_calendar_feed_by_private_link(self):
         day = (datetime.date.today() + datetime.timedelta(days=2)).isoformat()
         self.assertEqual(self.book(start=f"{day}T10:00", end=f"{day}T12:00", flags=[self.shared]).status_code, 201)
@@ -211,7 +203,7 @@ class BookingTests(AppTests):
         self.assertEqual([t["id"] for t in self.week().json["things"]], [self.room, self.arena])
 
 
-class BookingApprovalTests(AppTests):
+class BookingApprovalTests(AgendaAppTests):
     """The meeting room needs approval; 3 Viewer approves it. 1 Admin, 2 Pilot (books), 4 Outsider."""
     MAIL = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org",
             "LOGDB_PUBLIC_URL": "https://logs.example.org"}
@@ -344,3 +336,15 @@ class BookingApprovalTests(AppTests):
             self.sign_in(uid)
             ask = self.client.get("/api/home").json["bookings"]["to_approve"]
             self.assertEqual((ask["count"], ask["thing_id"], ask["week"]), (1, self.room, "2030-01-07"))
+
+
+class AgendaOffTests(AppTests):
+    """Without the agenda module there is no Agenda: its routes do not exist and /api/me says it is off."""
+
+    def test_hidden_when_not_loaded(self):
+        self.assertEqual(self.client.get("/api/bookings?from=2026-01-05&to=2026-01-11").status_code, 404)
+        self.assertEqual(self.client.get("/agenda").status_code, 404)
+        me = self.client.get("/api/me").json
+        self.assertEqual((me["bookings"], me["operations"]), (False, False))
+        home = self.client.get("/api/home").json["bookings"]
+        self.assertEqual((home["enabled"], home["upcoming"]), (False, []))

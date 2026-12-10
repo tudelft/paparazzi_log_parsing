@@ -13,7 +13,7 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "modules"
 
 
 class ModuleTests(AppTests):
-    """LOGDB_MODULES loads optional packages (modules.py) next to the built-in features."""
+    """LOGDB_MODULES loads modules (modules/__init__.py) next to the built-in features."""
 
     @classmethod
     def setUpClass(cls):
@@ -69,7 +69,7 @@ class RegistryTests(unittest.TestCase):
         modules.add_path(str(FIXTURES))
 
     def load(self, app, name="example_module"):
-        return modules.Registry().load(app, [name], lambda: None, None, lambda: "now", lambda: None, lambda: None)
+        return modules.Registry().load(app, [name], conn=lambda: None, write_lock=None, now=lambda: "now", require_session=lambda: None, require_admin=lambda: None, logbook_rows=lambda: [])
 
     def test_module_cannot_take_a_web_ui_path(self):
         app = Flask(__name__)

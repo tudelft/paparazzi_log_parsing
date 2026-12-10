@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 import mail
-from .test_historical import AppTests
+from .test_historical import AgendaAppTests
 
 MAIL_ENV = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org",
             "LOGDB_PUBLIC_URL": "https://logs.example.org"}
@@ -20,7 +20,7 @@ class FakeSMTP:
         pass
 
 
-class MailTests(AppTests):
+class MailTests(AgendaAppTests):
     def setUp(self):
         super().setUp()
         patcher = patch.dict(os.environ, MAIL_ENV)
@@ -128,39 +128,37 @@ class MailTests(AppTests):
     def test_admin_books_for_someone_and_moves_it(self):
         self.con.execute("INSERT INTO booking_things(id,name) VALUES (1,'Arena')")
         self.con.commit()
-        with patch.dict(os.environ, {"LOGDB_BOOKINGS": "1"}):
-            self.sign_in(1)
-            body = {"thing_id": 1, "description": "Demo", "start": "2026-11-16T10:00", "end": "2026-11-16T11:00", "user_id": 2}
-            bid = self.client.post("/api/bookings", json=body).json["id"]
-            msg, = self.send()
-            self.assertEqual((msg["To"], msg["Subject"]), ("Pilot <pic@example.org>", "Booked: Arena, Mon 16 Nov 2026 10:00–11:00"))
-            self.assertIn("Admin booked Arena for you", msg.get_body(("plain",)).get_content())
-            moved = {**body, "start": "2026-11-17T10:00", "end": "2026-11-17T11:00"}
-            self.assertEqual(self.client.put(f"/api/bookings/{bid}", json=moved).status_code, 200)
-            msg, = self.send()
-            self.assertEqual((msg["To"], msg["Subject"]), ("Pilot <pic@example.org>", "Changed: your booking of Arena"))
+        self.sign_in(1)
+        body = {"thing_id": 1, "description": "Demo", "start": "2026-11-16T10:00", "end": "2026-11-16T11:00", "user_id": 2}
+        bid = self.client.post("/api/bookings", json=body).json["id"]
+        msg, = self.send()
+        self.assertEqual((msg["To"], msg["Subject"]), ("Pilot <pic@example.org>", "Booked: Arena, Mon 16 Nov 2026 10:00–11:00"))
+        self.assertIn("Admin booked Arena for you", msg.get_body(("plain",)).get_content())
+        moved = {**body, "start": "2026-11-17T10:00", "end": "2026-11-17T11:00"}
+        self.assertEqual(self.client.put(f"/api/bookings/{bid}", json=moved).status_code, 200)
+        msg, = self.send()
+        self.assertEqual((msg["To"], msg["Subject"]), ("Pilot <pic@example.org>", "Changed: your booking of Arena"))
 
     def test_bookings_and_admin_notices(self):
         self.con.execute("INSERT INTO booking_things(id,name,colour) VALUES (1,'Arena','#2da44e')")
         self.con.execute("INSERT INTO booking_flags(id,thing_id,label) VALUES (1,1,'Shared')")
         self.con.commit()
-        with patch.dict(os.environ, {"LOGDB_BOOKINGS": "1"}):
-            self.sign_in(2)
-            first = self.client.post("/api/bookings", json={"thing_id": 1, "description": "Hover tests", "start": "2026-11-16T10:00",
-                                                            "end": "2026-11-16T12:00", "flags": [1]})
-            self.assertEqual(first.status_code, 201, first.json)
-            msg, = self.send()
-            self.assertEqual(msg["Subject"], "Booked: Arena, Mon 16 Nov 2026 10:00–12:00")
-            self.sign_in(3)
-            self.client.post("/api/bookings", json={"thing_id": 1, "description": "Swarm", "start": "2026-11-16T11:00",
-                                                    "end": "2026-11-16T13:00", "flags": [1]})
-            to = sorted((m["To"], m["Subject"]) for m in self.send())
-            self.assertEqual(to, [("Pilot <pic@example.org>", "Arena: Viewer booked during your booking"),
-                                  ("Viewer <viewer@example.org>", "Booked: Arena, Mon 16 Nov 2026 11:00–13:00")])
-            self.sign_in(1)
-            self.assertEqual(self.client.delete(f"/api/bookings/{first.json['id']}").status_code, 200)
-            msg, = self.send()
-            self.assertEqual((msg["To"], msg["Subject"]), ("Pilot <pic@example.org>", "Removed: your booking of Arena"))
+        self.sign_in(2)
+        first = self.client.post("/api/bookings", json={"thing_id": 1, "description": "Hover tests", "start": "2026-11-16T10:00",
+                                                        "end": "2026-11-16T12:00", "flags": [1]})
+        self.assertEqual(first.status_code, 201, first.json)
+        msg, = self.send()
+        self.assertEqual(msg["Subject"], "Booked: Arena, Mon 16 Nov 2026 10:00–12:00")
+        self.sign_in(3)
+        self.client.post("/api/bookings", json={"thing_id": 1, "description": "Swarm", "start": "2026-11-16T11:00",
+                                                "end": "2026-11-16T13:00", "flags": [1]})
+        to = sorted((m["To"], m["Subject"]) for m in self.send())
+        self.assertEqual(to, [("Pilot <pic@example.org>", "Arena: Viewer booked during your booking"),
+                              ("Viewer <viewer@example.org>", "Booked: Arena, Mon 16 Nov 2026 11:00–13:00")])
+        self.sign_in(1)
+        self.assertEqual(self.client.delete(f"/api/bookings/{first.json['id']}").status_code, 200)
+        msg, = self.send()
+        self.assertEqual((msg["To"], msg["Subject"]), ("Pilot <pic@example.org>", "Removed: your booking of Arena"))
         mail.notify_admins(self.con, "Log 5 failed to parse", "bad file", "/logs#log5")
         self.con.commit()
         self.assertEqual([m["To"] for m in self.send()], ["Admin <admin@example.org>"])

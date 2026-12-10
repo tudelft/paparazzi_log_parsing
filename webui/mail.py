@@ -27,11 +27,6 @@ KINDS = {
     "account": ("Account", "Links to set or reset your password.", ("immediate",), "immediate", False),
     "expiry": ("Expiry reminders", "30 and 7 days before a qualification or your expected end date expires.",
                ("immediate", "daily", "off"), "immediate", False),
-    "bookings": ("Bookings", "When you book, when someone else changes or removes your booking, and when a new "
-                 "booking overlaps one of yours.", ("immediate", "daily", "off"), "immediate", False),
-    "booking_requests": ("Booking approvals", "Agendas that need approval: whether your booking is approved or not "
-                         "(with the reason), and (administrators and approvers) new requests to decide.",
-                         ("immediate", "daily", "off"), "immediate", False),
     "reviews": ("Qualification reviews", "When an administrator does not approve your qualification or training pass, "
                 "with the reason.", ("immediate", "daily", "off"), "immediate", False),
     "requests": ("Aircraft requests", "When your aircraft request is approved or rejected, and (project managers) new "
@@ -39,9 +34,6 @@ KINDS = {
     "preflight": ("Pre-flight reminders", "Flights of the last 30 days where you are PIC or uploaded the log and no "
                   "pre-flight inspection is recorded: the morning after the flight, then weekly while any is open.",
                   ("daily", "immediate", "off"), "daily", False),
-    "external_booking": ("Location bookings", "Bookers of a location booked through SuperSaaS: when the logbook could "
-                         "not book a planned flight there, or a slot needs booking by hand.",
-                         ("immediate", "daily", "off"), "immediate", False),
     "expiry_all": ("Others' expiry reminders", "A copy of everyone's expiry reminders (30 and 7 days before).",
                    ("off", "immediate", "daily"), "off", True),
     "admin": ("Administrator notices", "Qualifications waiting for approval and logs that failed to parse.",
@@ -77,14 +69,26 @@ def shared_admin_box():
     return env("MAIL_ADMIN_TO") or None
 
 
+VISIBLE = {}  # kind: visible(user, con) for kinds of modules that only some people choose (add_kind)
+
+
+def add_kind(kind, spec, visible=None, after=None):
+    """A kind of a module (modules.Core.mail_kind): spec as in KINDS; placed after the kind `after` (else at the end)."""
+    global KINDS
+    items = [(k, v) for k, v in KINDS.items() if k != kind]
+    at = next((i + 1 for i, (k, _) in enumerate(items) if k == after), len(items))
+    KINDS = dict(items[:at] + [(kind, spec)] + items[at:])
+    if visible is not None:
+        VISIBLE[kind] = visible
+    else:
+        VISIBLE.pop(kind, None)
+
+
 def kinds_for(user, con=None):
     """Kinds this person can choose; admin notices and safety reports only when they do not go to the shared mailbox,
-    the safety kinds only when Safety is on (LOGDB_SAFETY) and location bookings only for administrators and the
-    bookers of a location."""
-    booker = bool(user["is_admin"]) or bool(con and con.execute(
-        "SELECT 1 FROM place_bookers WHERE user_id=?", (user["id"],)).fetchone())
+    the safety kinds only when Safety is on (LOGDB_SAFETY), and a module's kind when its visible() says so."""
     return [k for k, v in KINDS.items()
-            if (not k.startswith("safety") or env_bool("SAFETY")) and (k != "external_booking" or booker)
+            if (not k.startswith("safety") or env_bool("SAFETY")) and (k not in VISIBLE or VISIBLE[k](user, con))
             and (not v[4] or (user["is_admin"] and not (k in SHARED_KINDS and shared_admin_box())))]
 
 
@@ -106,6 +110,8 @@ def set_preferences(con, user, choices):
 
 
 def mode_for(con, user_id, kind):
+    if kind not in KINDS:  # a kind of a module that is no longer loaded
+        return "off"
     row = con.execute("SELECT mode FROM mail_prefs WHERE user_id=? AND kind=?", (user_id, kind)).fetchone()
     return row["mode"] if row and row["mode"] in KINDS[kind][2] else KINDS[kind][3]
 
@@ -118,7 +124,7 @@ def notify(con, user_id, kind, subject, text, path=None, key=None):
     user = con.execute("SELECT id, email, is_active, is_external, is_admin FROM users WHERE id=?", (user_id,)).fetchone()
     if user is None or not user["email"] or not user["is_active"] or user["is_external"]:
         return False
-    if KINDS[kind][4] and not user["is_admin"]:
+    if kind not in KINDS or (KINDS[kind][4] and not user["is_admin"]):
         return False
     mode = mode_for(con, user_id, kind)
     if mode == "off":
@@ -487,7 +493,7 @@ def queue_reminders(con, today=None):
     con.commit()
 
 
-def _loop(connect_db, daily_jobs=()):
+def _loop(connect_db, daily_jobs=(), round_jobs=()):
     last_day = None
     while True:
         _wake.wait(POLL_SECONDS)
@@ -506,9 +512,13 @@ def _loop(connect_db, daily_jobs=()):
                         import logging
                         logging.getLogger(__name__).exception("daily mail job failed")
                         con.rollback()
-            if env_bool("OPERATIONS"):  # outdoor operations still waiting to be booked close to their deadline
-                import operations
-                operations.queue_booking_reminders(con)
+            for job in round_jobs:  # every round, e.g. a module's reminders (modules.HOOKS "mail_round")
+                try:
+                    job(con)
+                except Exception:
+                    import logging
+                    logging.getLogger(__name__).exception("mail round job failed")
+                    con.rollback()
             send_due(con, digests=daily)
             if daily:
                 last_day = local.date()
@@ -525,11 +535,11 @@ def _loop(connect_db, daily_jobs=()):
                 pass
 
 
-def start(connect_db, daily=()):
+def start(connect_db, daily=(), rounds=()):
     global _started
     if enabled() and not _started:
         _started = True
-        threading.Thread(target=_loop, args=(connect_db, tuple(daily)), daemon=True, name="mail").start()
+        threading.Thread(target=_loop, args=(connect_db, tuple(daily), tuple(rounds)), daemon=True, name="mail").start()
 
 
 def send_test(user):

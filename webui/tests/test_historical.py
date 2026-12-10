@@ -72,6 +72,15 @@ class AppTests(unittest.TestCase):
         return self.client.post("/api/historical", json={**self.body, **changes})
 
 
+class AgendaAppTests(AppTests):
+    """AppTests with the agenda module loaded (LOGDB_MODULES=agenda)."""
+
+    @classmethod
+    def setUpClass(cls):
+        with patch.dict(os.environ, LOGDB_MODULES="agenda"):
+            super().setUpClass()
+
+
 class HistoricalTests(AppTests):
     def test_overviews_show_recorded_place_for_both_paper_endpoints(self):
         self.assertEqual(self.create().status_code, 201)
