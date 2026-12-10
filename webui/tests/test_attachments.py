@@ -809,6 +809,15 @@ class AttachmentTests(test_historical.AppTests):
                     self.assertEqual(archive.namelist(), ["test.mat", "attachments/onboard.mp4",
                                                           "attachments/notes.txt", "attachments/attachments.csv"])
                     self.assertEqual(archive.read("test.mat"), mat.read_bytes())
+
+            class Single(Jobs):  # the export of one log (Logs page)
+                status = staticmethod(lambda job_id: dict(status="ready", log_id=log["id"], filename="test.mat"))
+                path = staticmethod(lambda job_id: mat)
+
+            with patch.dict(self.ns, export_jobs=lambda: Single):
+                response = self.client.get(f'/api/matlab-exports/{"a" * 32}/download?logs={log["id"]}&attachments=1')
+                with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+                    self.assertEqual(archive.namelist()[:2], ["test.mat", "attachments/onboard.mp4"])
         # Like the single downloads: nothing the user may not see, and no empty or unbounded selection.
         self.sign_in(4)
         self.assertEqual(self.client.get(f'/api/downloads?logs={log["id"]}').status_code, 404)

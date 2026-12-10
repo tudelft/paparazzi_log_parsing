@@ -786,8 +786,8 @@ folder `<id>_<name>/` each); with `attachments=1` it adds the current (not super
 logs, to their visible flights (every flight of a named log, only the named flights otherwise) and to the paper
 records, in `attachments/` with an index `attachments.csv` (file, bytes, category, description, linked to). Every
 item is checked as for its own download (404 otherwise). `GET /api/downloads` returns the counts and original sizes
-for the buttons (Logs page: *With attachments (size)*, shown only when there are any; logbook selection bar:
-*Download ▾*). *MATLAB + attachments* in that menu starts the logbook's MATLAB bulk export (`POST /api/matlab-bulk`,
+for the menus (Logs page: *With attachments ▾*, shown only when there are any, with the original log or the
+MATLAB export of the whole log; logbook selection bar: *Download ▾*). *MATLAB + attachments* in that menu starts the logbook's MATLAB bulk export (`POST /api/matlab-bulk`,
 the ticked flights; not with logs without flights) and, once it is ready, downloads
 `/api/matlab-exports/<id>/download?<selection>&attachments=1`: the `.mat` files with the same attachments. The ZIP is written while it is sent (ZIP64, no temporary file); logs are deflated at level 1,
 attachments stored at level 0 (video is compressed already), so a large download costs no disk and little CPU, but

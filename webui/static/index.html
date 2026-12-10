@@ -501,7 +501,7 @@ async function loadDetail(id) {
       </div></span></div>`;
   const el = $('d' + id);
   if (el && detailHtml.get(id) !== h) el.innerHTML = h;  // unchanged details stay as they are (no flicker)
-  if (el) zipDownload.button(el.querySelector(`[data-zip-log="${id}"]`), {logs: [id]});
+  if (el) zipDownload.button(el.querySelector(`[data-zip-log="${id}"]`), {logs: [id]}, !!l.has_log && MatlabExport.available([{log_type: l.log_type}]));
   detailHtml.set(id, h);
 }
 
