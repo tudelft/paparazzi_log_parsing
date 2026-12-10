@@ -9103,6 +9103,20 @@ def matlab_export_download(job_id):
     job = visible_export(job_id)
     if job["status"] != "ready":
         return jsonify(error="The export is not ready yet."), 409
+    if request.args.get("attachments") == "1":  # the .mat files with the attachments of ?logs=&flights=&records=
+        _, files, links = download_selection(conn())
+        unique = unique_names()
+        parts = export_jobs().bundle_files(job_id) if job.get("bundle") else \
+            [(export_jobs().path(job_id), job["filename"])]
+        entries = [(unique(name), path, False, 0) for path, name in parts]
+        try:
+            entries += attachment_entries(files, links, unique)
+        except UnavailableFile as error:
+            return jsonify(error=str(error)), 503
+        name = posixpath.splitext(job["filename"])[0] + "_attachments.zip"
+        headers = {"Content-Disposition": f'attachment; filename="{safe_filename(name)}"',
+                   "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        return Response(stream_with_context(zip_stream(entries)), mimetype="application/zip", headers=headers)
     if job.get("bundle"):
         import matlab_export
         files = export_jobs().bundle_files(job_id)
@@ -9165,15 +9179,145 @@ class _Sink:
 
 
 def zip_stream(files):
-    """Stream original log files into a compressed ZIP without building it on disk."""
+    """Stream stored files into a ZIP without building it on disk. `files`: (name in the ZIP, path, gzip-stored,
+    deflate level); level 0 copies a file that is compressed already (video, images) at almost no CPU. A bytes path
+    is written as is (a small listing)."""
     sink = _Sink()
     with zipfile.ZipFile(sink, "w", zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as z:
-        for arc, path in files:
+        for arc, path, compressed, level in files:
+            z.compresslevel = level
             with z.open(arc, "w", force_zip64=True) as dst:
-                for chunk in storage.chunks(path, compressed=True):
+                for chunk in [path] if isinstance(path, bytes) else storage.chunks(path, compressed=compressed):
                     dst.write(chunk)
                     yield sink.take()
     yield sink.take()
+
+
+DOWNLOAD_MAX_ITEMS = 1000  # logs + flights + paper records in one ZIP download
+
+
+def download_ids(name):
+    values = request.args.get(name, "")
+    try:
+        return sorted({int(v) for v in values.split(",") if v.strip()})
+    except ValueError:
+        abort(400)
+
+
+def download_selection(con):
+    """What a ZIP download of ?logs=..&flights=..&records=.. (comma-separated IDs) holds, checked like the single
+    downloads (404 for anything the user may not see): the whole logs (those named and those of the flights) and the
+    current attachments linked to them, to their visible flights (all of a named log, only the named flights of
+    another log) and to the paper records."""
+    logs, flights, records = download_ids("logs"), download_ids("flights"), download_ids("records")
+    if not logs and not flights and not records or len(logs) + len(flights) + len(records) > DOWNLOAD_MAX_ITEMS:
+        abort(400)
+    where, params = flight_own_clause()
+    flight_rows = []
+    for flight_id in flights:
+        row = con.execute("SELECT f.id, a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
+                          f" JOIN logs l ON l.id=a.log_id WHERE f.id=? AND {where}", (flight_id, *params)).fetchone()
+        if row is None:
+            abort(404)
+        flight_rows.append(row)
+    log_rows = [visible_log(con, log_id, "id, name, size_bytes, data_path, log_path")
+                for log_id in sorted(set(logs) | {r["log_id"] for r in flight_rows})]
+    for record_id in records:
+        try:
+            historical.visible(con, g.user, record_id)
+        except historical.RecordError:
+            abort(404)
+    flight_ids = {r["id"] for r in flight_rows}
+    for log_id in logs:  # every flight of a whole log, as far as the user may see it
+        flight_ids |= {r["id"] for r in con.execute(
+            "SELECT f.id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
+            f" WHERE l.id=? AND {where}", (log_id, *params))}
+    links = collections.defaultdict(list)  # attachment id -> the selected items it is linked to
+    for column, kind, ids in (("log_id", "log", [r["id"] for r in log_rows]), ("flight_id", "flight", flight_ids),
+                              ("record_id", "paper record", records)):
+        ids = sorted(ids)
+        for i in range(0, len(ids), 500):
+            chunk = ids[i:i + 500]
+            for row in con.execute(f"SELECT attachment_id, {column} AS target FROM attachment_links"
+                                   f" WHERE superseded_by IS NULL AND {column} IN ({','.join('?' * len(chunk))})",
+                                   chunk):
+                links[row["attachment_id"]].append(f"{kind} {row['target']}")
+    files = [con.execute("SELECT id, filename, description, category, path, compressed, size_bytes"
+                         " FROM attachments WHERE id=?", (identity,)).fetchone() for identity in sorted(links)]
+    return log_rows, [f for f in files if f is not None], links
+
+
+class UnavailableFile(Exception):
+    """A stored file that cannot be read just now (503)."""
+
+
+def unique_names():
+    """A function that returns a name not given before (case-insensitive), as "name (2).ext" when it was."""
+    names = set()
+
+    def unique(name):
+        stem, ext = posixpath.splitext(name)
+        n = 1
+        while name.lower() in names:
+            n += 1
+            name = f"{stem} ({n}){ext}"
+        names.add(name.lower())
+        return name
+    return unique
+
+
+def attachment_entries(files, links, unique):
+    """zip_stream entries for the attachments of download_selection: attachments/<file> and attachments.csv."""
+    entries, index = [], io.StringIO()
+    out = csv.writer(index)
+    out.writerow(["file", "bytes", "category", "description", "linked to"])
+    for f in files:
+        name = unique("attachments/" + (f["filename"].replace("/", "_").replace("\\", "_").lstrip(".") or "file"))
+        path = local_cache.file_path(f["path"], STORAGE_DIR, copy=False)
+        if problem := storage.stored_file_problem(path):
+            app.logger.error("Missing attachment %s (%s): %s", f["id"], path, problem)
+            raise UnavailableFile(f"{f['filename']}: {storage.UNAVAILABLE}")
+        entries.append((name, path, bool(f["compressed"]), 0))
+        out.writerow([name[len("attachments/"):], f["size_bytes"], f["category"] or "", f["description"],
+                      "; ".join(links[f["id"]])])
+    entries.append((unique("attachments/attachments.csv"), index.getvalue().encode(), False, 6))
+    return entries
+
+
+@app.get("/api/downloads")
+def download_size():
+    """Sizes of a ZIP download (see download_selection), for its buttons."""
+    log_rows, files, _ = download_selection(conn())
+    return jsonify(logs=len(log_rows), log_bytes=sum(r["size_bytes"] or 0 for r in log_rows),
+                   attachments=len(files), attachment_bytes=sum(f["size_bytes"] for f in files))
+
+
+@app.get("/api/downloads/zip")
+def download_zip():
+    """One ZIP with whole logs, and with ?attachments=1 also their attachments in attachments/ (with an index,
+    attachments.csv), streamed from storage. One log keeps its files at the top, several get a folder each."""
+    con = conn()
+    log_rows, files, links = download_selection(con)
+    if any(not rel.endswith(".gz") for r in log_rows for rel in (r["data_path"], r["log_path"]) if rel):
+        return jsonify(error="Uncompressed legacy storage is unsupported; delete and re-upload this test log."), 409
+    entries, unique = [], unique_names()
+    for r in log_rows:
+        stem = safe_filename(posixpath.splitext(posixpath.basename(r["name"]))[0])
+        folder = "" if len(log_rows) == 1 else f"{r['id']}_{stem}/"
+        entries += [(unique(folder + posixpath.basename(rel)[:-3]), STORAGE_DIR / rel, True, 1)
+                    for rel in (r["data_path"], r["log_path"]) if rel]
+    if request.args.get("attachments") == "1" and files:
+        try:
+            entries += attachment_entries(files, links, unique)
+        except UnavailableFile as error:
+            return jsonify(error=str(error)), 503
+    if len(log_rows) == 1:
+        stem = safe_filename(posixpath.splitext(posixpath.basename(log_rows[0]["name"]))[0])
+    else:
+        stem = f"logs-{len(log_rows)}" if log_rows else "attachments"
+    headers = {"Content-Disposition": f'attachment; filename="{stem}.zip"', "Cache-Control": "private, no-store",
+               "X-Content-Type-Options": "nosniff"}
+    return Response(stream_with_context(zip_stream(entries)), mimetype="application/zip", headers=headers)
 
 
 @app.get("/api/logs/<int:log_id>/download")
@@ -9182,7 +9326,8 @@ def download_both(log_id):
     row = visible_log(conn(), log_id, "name, data_path, log_path")
     if any(not rel.endswith(".gz") for rel in (row["data_path"], row["log_path"]) if rel):
         return jsonify(error="Uncompressed legacy storage is unsupported; delete and re-upload this test log."), 409
-    files = [(posixpath.basename(rel)[:-3], STORAGE_DIR / rel) for rel in (row["data_path"], row["log_path"]) if rel]
+    files = [(posixpath.basename(rel)[:-3], STORAGE_DIR / rel, True, 1)
+             for rel in (row["data_path"], row["log_path"]) if rel]
     if len(files) == 1:
         return download(log_id, "data")
     stem = posixpath.splitext(posixpath.basename(row["name"]))[0]

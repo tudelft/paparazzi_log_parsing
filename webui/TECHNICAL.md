@@ -780,6 +780,19 @@ routes; inline text and images also get `Content-Security-Policy: sandbox` (not 
 browser viewers break under a sandbox). Video and audio get `default-src 'none'; media-src 'self'` instead: a sandbox
 stops the browser's player. Video and audio are stored uncompressed, so range requests (seeking) always work.
 
+**ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
+at most 1000 in all) streams one ZIP of the whole logs (named and of the flights; one log at the top, several in a
+folder `<id>_<name>/` each); with `attachments=1` it adds the current (not superseded) attachments linked to those
+logs, to their visible flights (every flight of a named log, only the named flights otherwise) and to the paper
+records, in `attachments/` with an index `attachments.csv` (file, bytes, category, description, linked to). Every
+item is checked as for its own download (404 otherwise). `GET /api/downloads` returns the counts and original sizes
+for the menus (Logs page: *With attachments ▾*, shown only when there are any, with the original log or the
+MATLAB export of the whole log; logbook selection bar: *Download ▾*). *MATLAB + attachments* in that menu starts the logbook's MATLAB bulk export (`POST /api/matlab-bulk`,
+the ticked flights; not with logs without flights) and, once it is ready, downloads
+`/api/matlab-exports/<id>/download?<selection>&attachments=1`: the `.mat` files with the same attachments. The ZIP is written while it is sent (ZIP64, no temporary file); logs are deflated at level 1,
+attachments stored at level 0 (video is compressed already), so a large download costs no disk and little CPU, but
+it holds one server thread for as long as it runs and cannot be resumed.
+
 **Word documents.** When LibreOffice is available (`LOGDB_OFFICE`, default `auto`: `soffice` on PATH;
 `off` disables), `.docx` attachments up to 50 MB are viewable too: `/view` converts the file to PDF
 and serves that inline. The conversion runs on a temporary copy with a throwaway LibreOffice profile

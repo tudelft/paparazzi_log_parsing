@@ -191,6 +191,7 @@
     <div id="selBar" class="sel-bar" hidden role="region" aria-label="Selected entries">
       <strong id="selCount"></strong>
       <button type="button" id="selCopy">Copy numbers</button>
+      <span id="selDownload"></span>
       <span id="selMatlab"></span>
       <button type="button" id="bulkTags" hidden onclick="openTags()" title="Add or remove tags of the ticked entries">Tags…</button>
       <button type="button" id="bulkChange" hidden onclick="openBulk()" title="Project, crew or pre-flight inspection of the ticked entries (operator and category: per flight in Edit flight, or by project)">Change…</button>
@@ -1124,6 +1125,9 @@ function renderSelBar() {
   if (!copiedTimer) $('selCopy').textContent = 'Copy numbers';
   $('selCopy').dataset.title = `Copy the flight numbers (${selectedNumbers().join(', ')}), e.g. into ml.fetch([…]) in Python or pprz_fetch([…]) in MATLAB`;
   allow($('selCopy'), noNumber ? `${plural(noNumber, 'ticked entry has', 'ticked entries have')} no flight number (paper records, logs without flights); untick ${noNumber === 1 ? 'it' : 'them'} to copy the numbers` : '');
+  zipDownload.menu($('selDownload'), {logs: logs.map(l => l.id), records: picked.filter(f => f.manual_id).map(f => f.manual_id),
+    flights: picked.flatMap(f => (f.sources || []).map(s => s.flight_id)).filter(id => id != null),
+    matlab: logs.length ? null : matlabEntries()});
   const noLog = picked.filter(f => !exportable(f)).length + logs.filter(l => !MatlabExport.available([logSource(l)])).length;
   if (logs.length && !noLog && (picked.length || logs.length > 1)) {
     $('selMatlab').innerHTML = '<button type="button" disabled title="MATLAB of a log without flights: tick it on its own">MATLAB ▾</button>';
