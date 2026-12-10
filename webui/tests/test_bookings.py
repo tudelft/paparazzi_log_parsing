@@ -350,3 +350,44 @@ class AgendaOffTests(AppTests):
         self.assertNotIn("bookings", home)  # the Home parts come with the module's page script
         self.assertNotIn("coming", home["cards"]["order"])
         self.assertNotIn("/modules/agenda/", self.client.get("/theme.js").get_data(as_text=True))
+
+
+class AgendaSchemaTests(AgendaAppTests):
+    """The agenda's tables are its own schema steps; a database from before (made by db.py) keeps its data."""
+
+    def test_steps_leave_an_existing_database_alone(self):
+        import sqlite3
+        import db
+        from modules.agenda import schema
+        con = sqlite3.connect(":memory:")
+        con.execute("PRAGMA foreign_keys=ON")
+        con.executescript(db.SCHEMA)
+        con.executescript(schema.TABLES)  # what db.py created before
+        con.execute("INSERT INTO users(id,username,created_at) VALUES (1,'a','now')")
+        con.execute("INSERT INTO places(id,name,shape) VALUES (1,'Field','{}')")
+        con.execute("INSERT INTO drones(id,name,unique_id,created_at) VALUES (1,'D','U','now')")
+        con.execute("INSERT INTO booking_things(id,name,colour) VALUES (1,'Room','#123456')")
+        con.execute("INSERT INTO bookings(id,thing_id,user_id,description,starts_at,ends_at,created_at)"
+                    " VALUES (1,1,1,'x','2026-01-05T10:00','2026-01-05T11:00','now')")
+        con.execute("INSERT INTO operation_slots(booking_id,place_id) VALUES (1,1)")
+        con.execute("INSERT INTO operation_teams(id,booking_id,pic_id,drone_id,status,created_at) VALUES (1,1,1,1,'approved','now')")
+        for name in ("operation_drones_from_teams", "operation_projects_from_teams"):  # done long ago by db.py
+            con.execute("INSERT INTO data_migrations(name, done_at) VALUES (?, 'now')", (name,))
+        con.commit()
+        registry = self.ns["MODULES"]
+        self.assertEqual(registry.migrate(con), 2)
+        self.assertEqual(registry.migrate(con), 0)  # once
+        self.assertEqual(con.execute("SELECT colour FROM booking_things").fetchall(), [("#123456",)])
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM bookings").fetchone()[0], 1)
+        # the team's aircraft was taken off by hand afterwards: the old data fix does not bring it back
+        self.assertEqual(con.execute("SELECT COUNT(*) FROM operation_drones").fetchone()[0], 0)
+
+    def test_a_new_database_gets_the_tables_from_the_module(self):
+        import sqlite3
+        import db
+        con = sqlite3.connect(":memory:")
+        con.executescript(db.SCHEMA)
+        tables = lambda: {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+        self.assertNotIn("bookings", tables())  # without the agenda there are none
+        self.ns["MODULES"].migrate(con)
+        self.assertTrue({"bookings", "booking_things", "operation_teams", "calendar_tokens"} <= tables())

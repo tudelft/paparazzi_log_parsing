@@ -86,12 +86,12 @@ def _save(con, values, stamp, operator_id):
     return operator_id
 
 
-def usage(con, operator_id):
-    """How many flights, paper records, projects, places and people name this operator."""
+def usage(con, operator_id, extra=()):
+    """How many flights, paper records, projects, places, people and what modules add (extra: (label, table)) name
+    this operator."""
     return {label: con.execute(f"SELECT COUNT(*) FROM {table} WHERE operator_id=?", (operator_id,)).fetchone()[0]
             for label, table in (("flights", "flights"), ("paper records", "flight_records"),
-                                 ("projects", "projects"), ("places", "places"), ("people", "users"),
-                                 ("planned slots", "operation_teams"))}
+                                 ("projects", "projects"), ("places", "places"), ("people", "users"), *extra)}
 
 
 def parse_id(con, raw):

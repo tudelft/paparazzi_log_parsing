@@ -453,6 +453,14 @@ def requeue_no_gps_logs(con):
                        " WHERE status='done' AND instr(name, '_no_GPS') > 0")
 
 
+def migrate_modules(con):
+    """The schema steps of the modules; tables they created get the logbook's triggers (db.init made them before)."""
+    if MODULES.migrate(con, db.write_lock):
+        with db.write_lock:
+            db.logbook_version_triggers(con)
+            con.commit()
+
+
 def start_workers():
     global HAVE_PATH_GZ
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
@@ -461,7 +469,7 @@ def start_workers():
     LOCAL_STAGE_DIR.mkdir(parents=True, exist_ok=True)
     db.init(DB_PATH)
     con = conn()
-    MODULES.migrate(con, db.write_lock)
+    migrate_modules(con)
     HAVE_PATH_GZ = "path_gz" in {r[1] for r in con.execute("PRAGMA table_info(flights)")}
     backfill_gps_positions(con)
     seed_drone_projects_from_defaults(con)
@@ -2119,7 +2127,7 @@ def cli(argv):
     DATA_DIR.mkdir(parents=True, exist_ok=True)
     db.init(DB_PATH)
     con = conn()
-    MODULES.migrate(con, db.write_lock)
+    migrate_modules(con)
 
     if a.cmd == "backfill-gps-positions":
         backfill_gps_positions(con)
@@ -3403,7 +3411,7 @@ def admin_delete_operator(operator_id):
     con = conn()
     if not con.execute("SELECT 1 FROM operators WHERE id=?", (operator_id,)).fetchone():
         return jsonify(error="no such operator"), 404
-    used = {label: n for label, n in operators.usage(con, operator_id).items() if n}
+    used = {label: n for label, n in operators.usage(con, operator_id, MODULES.collect("choice_tables")).items() if n}
     if used:
         return jsonify(error="This operator is used by " + ", ".join(f"{n} {label}" for label, n in used.items())
                        + ". Choose another operator there first."), 409
@@ -3419,7 +3427,8 @@ def list_authorisations():
     con = conn()
     used = {}  # where each authorisation is set by hand (flights by the date rule are not counted)
     for table, key in (("flights", "flights"), ("flight_records", "paper_records"), ("projects", "projects"),
-                       ("places", "locations"), ("operation_teams", "planned_slots")):
+                       ("places", "locations"),
+                       *[(t, label.replace(" ", "_")) for label, t in MODULES.collect("choice_tables")]):
         for row in con.execute(f"SELECT authorisation_id, COUNT(*) FROM {table} WHERE authorisation_id IS NOT NULL"
                                " GROUP BY authorisation_id"):
             used.setdefault(row[0], {})[key] = row[1]
@@ -3460,7 +3469,7 @@ def admin_save_authorisation(authorisation_id=None):
     body = request.get_json(silent=True)
     try:
         values = categories.validate(con, body, authorisation_id)
-        authorisation_id = categories.save(con, values, now(), authorisation_id)
+        authorisation_id = categories.save(con, values, now(), authorisation_id, MODULES.collect("choice_tables"))
         if "qualification_types" in body:  # who may choose it (choices.py)
             choices.set_types(con, "authorisation", authorisation_id,
                               choices.parse_types(con, body["qualification_types"]))
@@ -3477,7 +3486,7 @@ def admin_delete_authorisation(authorisation_id):
     con = conn()
     if not con.execute("SELECT 1 FROM authorisations WHERE id=?", (authorisation_id,)).fetchone():
         return jsonify(error="no such authorisation"), 404
-    used = {label: n for label, n in categories.usage(con, authorisation_id).items() if n}
+    used = {label: n for label, n in categories.usage(con, authorisation_id, MODULES.collect("choice_tables")).items() if n}
     if used:
         return jsonify(error="This authorisation is used by " + ", ".join(f"{n} {label}" for label, n in used.items())
                        + ". Choose another one there first."), 409
@@ -9279,7 +9288,8 @@ if config.retired()[0]:
 modules.add_path(env("MODULES_PATH"))
 MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLIC_ENDPOINTS, conn=lambda: conn(),
                                   write_lock=db.write_lock, now=now, require_session=session_required,
-                                  require_admin=admin_required, logbook_rows=lambda: logbook_rows())
+                                  require_admin=admin_required, logbook_rows=lambda: logbook_rows(),
+                                  logbook_unrelated=db.LOGBOOK_UNRELATED.update)
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:

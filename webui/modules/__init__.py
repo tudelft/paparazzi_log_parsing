@@ -39,6 +39,8 @@ HOOKS = {
     "mail_round": "call",     # (con): every round of the mail thread (about a minute), e.g. reminders to queue
     "me": "dict",             # (): switches for the pages, added to /api/me (and read by the base, e.g. Locations)
     "home": "dict",           # (con, user): added to /api/home
+    "choice_tables": "list",  # (): (label, table) of tables that name an operator, category or authorisation (they
+                              # count where one is used, and follow an authorisation's category)
     "home_cards": "list",     # (): Home cards, dict(key, after=card, off=off by default, options={Only mine: default})
     "place": "dict",          # (con, row, admin): added to each location in /api/places (row: the places row)
     "place_save": "dict",     # (con, body, place_id, row): columns of places to save with an edited location;
@@ -184,6 +186,11 @@ class Core:
             raise ModuleError(f"module {self.name}: migration {step!r} added twice")
         self._module.migrations.append((str(step), change))
 
+    def logbook_unrelated(self, *tables):
+        """Tables of the module the logbook never reads: writes to them leave the logbook cache alone (any other table
+        empties it, which is only slower)."""
+        self._base["logbook_unrelated"](tables)
+
     def on(self, hook, fn):
         """Add to the base Web UI at one of the HOOKS (see there for the arguments and what to return)."""
         if hook not in HOOKS:
@@ -247,7 +254,8 @@ class Registry:
         return self
 
     def migrate(self, con, write_lock=None):
-        """Run the steps not done yet in this database (also at every start: done steps are skipped)."""
+        """Run the steps not done yet in this database (also at every start: done steps are skipped); the number run."""
+        ran = 0
         for module in self.modules:
             for step, change in module.migrations:
                 if con.execute("SELECT 1 FROM module_migrations WHERE module=? AND step=?",
@@ -258,6 +266,8 @@ class Registry:
                         run_step(con, module.name, step, change)
                 else:
                     run_step(con, module.name, step, change)
+                ran += 1
+        return ran
 
     def nav(self, is_admin):
         return [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))

@@ -30,7 +30,7 @@ CATEGORIES = {"national": "National rules (ROC / ROC-light)", "open": "OPEN", "s
 AUTHORISED = ("national", "specific", "luc")  # categories an authorisation can have
 SOURCES = ("flight", "indoor", "booking", "project", "place", "date", "default")
 EU_RULES_FROM = "2020-12-31"  # Regulation (EU) 2019/947 applies; before it only national rules existed
-TABLES = ("flights", "flight_records", "projects", "places", "operation_teams")
+TABLES = ("flights", "flight_records", "projects", "places")  # and modules' (the choice_tables hook)
 
 
 class CategoryError(ValueError):
@@ -95,7 +95,7 @@ def validate(con, body, authorisation_id=None):
     return out
 
 
-def save(con, values, stamp, authorisation_id=None):
+def save(con, values, stamp, authorisation_id=None, extra=()):
     keys = ("name", "category", "operator_id", "valid_from", "valid_until", "link", "note", "exemption")
     try:
         if authorisation_id is None:
@@ -104,7 +104,7 @@ def save(con, values, stamp, authorisation_id=None):
         con.execute(f"UPDATE authorisations SET {', '.join(k + '=?' for k in keys)} WHERE id=?",
                     (*[values[k] for k in keys], authorisation_id))
         # a flight, project or place that names it keeps a category that matches it
-        for table in TABLES:
+        for table in (*TABLES, *(t for _, t in extra)):
             con.execute(f"UPDATE {table} SET category=? WHERE authorisation_id=?", (values["category"], authorisation_id))
         return authorisation_id
     except sqlite3.IntegrityError:  # a concurrent change took the name
@@ -112,10 +112,11 @@ def save(con, values, stamp, authorisation_id=None):
         raise CategoryError("An authorisation with that name already exists.", 409) from None
 
 
-def usage(con, authorisation_id):
+def usage(con, authorisation_id, extra=()):
+    """How many flights, paper records, projects, places and what modules add (extra: (label, table)) name it."""
     return {label: con.execute(f"SELECT COUNT(*) FROM {table} WHERE authorisation_id=?", (authorisation_id,)).fetchone()[0]
             for label, table in (("flights", "flights"), ("paper records", "flight_records"),
-                                 ("projects", "projects"), ("places", "places"), ("planned slots", "operation_teams"))}
+                                 ("projects", "projects"), ("places", "places"), *extra)}
 
 
 def parse(con, body):

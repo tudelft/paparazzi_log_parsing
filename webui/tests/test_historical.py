@@ -39,6 +39,7 @@ class AppTests(unittest.TestCase):
         self.con.row_factory = sqlite3.Row
         self.con.execute("PRAGMA foreign_keys=ON")
         self.con.executescript(db.SCHEMA)
+        self.ns["MODULES"].migrate(self.con)  # the tables of loaded modules (the agenda's)
         self.ns["conn"] = lambda: self.con
         self.ns["current_version"] = lambda: "test"
         self.con.executemany("INSERT INTO users(id,username,display_name,is_admin,created_at) VALUES (?,?,?,?,?)",

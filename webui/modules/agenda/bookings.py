@@ -27,6 +27,8 @@ import db
 import mail
 from qualifications import has_qualification
 
+from . import schema
+
 MAX_DESCRIPTION = 500
 MAX_DAYS = 7
 MAX_FLAGS = 10
@@ -602,7 +604,7 @@ def register(app, connection, require_session, page):
                 f"SELECT COUNT(*) FROM users WHERE is_active=1 AND is_external=0 AND id IN ({','.join('?' * len(ids))})",
                 ids).fetchone()[0]:
             raise BookingError("Approvers must be active accounts.")
-        colour = parse_colour(body.get("colour")) or db.item_colour(cid)  # every item has a colour
+        colour = parse_colour(body.get("colour")) or schema.item_colour(cid)  # every item has a colour
         return ((name, description, place_id, type_id, mode, colour, int(active), order,
                  int(needs)), parsed, ids)
 

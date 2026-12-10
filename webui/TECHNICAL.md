@@ -2545,12 +2545,15 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
 - `core.migration(step, sql_or_function)`: schema steps, run once per database in the order added, at every start
   (recorded in `module_migrations`). Use tables of your own, named after the module, with `IF NOT EXISTS`; read core
   tables (`users`, `projects`, `drones`, …) but never change them. Never edit a deployed step: add a new one.
+  `core.logbook_unrelated(*tables)` names the module's tables the logbook never reads (writes to them keep the
+  logbook cache; any other table empties it, which is only slower).
 - `core.nav(href, label, place="main"|"directory", admin=False, after=None)`: a menu tab after Safety (or after the
-  tab whose href is `after`), or an entry under Directory ▾ before Logs. `/api/me` returns the entries the user may see as `module_nav`; `theme.js` keeps them like
-  the other feature switches.
+  tab whose href is `after`), or an entry under Directory ▾ before Logs. `/api/me` returns the entries the user may
+  see as `module_nav`; `theme.js` keeps them like the other feature switches.
 - `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
-  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `home_cards` (Home
+  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `choice_tables`
+  (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home
   cards: key, the card it follows, off by default, its Only mine options), `place` and
   `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
   and category), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
@@ -2569,10 +2572,11 @@ starting point for a new one; `tests/test_modules.py` shows how to test one. A m
 its own tests and documentation there.
 
 **The agenda as a module.** `modules/agenda` uses only `core` and its hooks; its parts of the base pages (Home,
-People, Locations, Statistics, the flight page) are its page scripts in `modules/agenda/static/`. One part still lives
-in the base for now: its tables (and the location columns of Outdoor operations) are created by `db.py` (they existed
-before it was a module, and categories and operators count planned slots). Next: the tables move into the module's
-own steps.
+People, Locations, Statistics, the flight page) are its page scripts in `modules/agenda/static/`, and its tables are its
+own steps (`modules/agenda/schema.py`). Until it was a module `db.py` created them, so in such a database the steps
+create nothing and its once-only data fixes keep their names in `data_migrations`; a server without the agenda creates
+none of them. Only its columns of `places` (bookable, height, flight area, external booking, SuperSaaS) stay in
+`db.py`.
 
 ## Uploading with a script
 

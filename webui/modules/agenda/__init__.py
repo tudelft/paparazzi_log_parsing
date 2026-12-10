@@ -3,11 +3,10 @@
 agenda).
 
 A module that ships with the Web UI: it uses only the module interface (modules.Core), like any other module.
-Its tables are still created by db.py (they existed before the agenda was a module, and the approval history,
-categories and operators of the base still read them); its parts of the base pages (Home, People, Locations,
-Statistics, the flight page) are page scripts in static/ (core.script).
+Its tables are its own schema steps (schema.py); only its columns of places stay in db.py. Its parts of the base
+pages (Home, People, Locations, Statistics, the flight page) are page scripts in static/ (core.script).
 """
-from . import bookings, cards, history, operations
+from . import bookings, cards, history, operations, schema
 
 LOGDB_API = 1
 
@@ -19,6 +18,10 @@ def register(core):
     core.public("calendar_feed")  # the private calendar feed: its link carries a secret token instead of a sign-in
     operations.register(bp, core.conn, core.require_session, core.logbook_rows)
     operations.register_admin(bp, core.conn, core.require_admin)
+    # its tables: created by db.py until it became a module, so these steps change nothing in an existing database
+    core.migration("tables", schema.TABLES)
+    core.migration("columns-from-before", schema.upgrade)
+    core.logbook_unrelated(*schema.LOGBOOK_UNRELATED)
     core.nav("/agenda", "Agenda", after="/")  # after Logbook
     # its parts of base pages: page scripts at their page hooks (window.Modules)
     core.script("flight.js", ["/flight"])
@@ -31,6 +34,7 @@ def register(core):
     core.on("mail_round", lambda con: operations.queue_booking_reminders(con) if operations.enabled() else None)
     core.on("me", lambda: dict(bookings=True, operations=operations.enabled()))
     core.on("home", cards.home_data)
+    core.on("choice_tables", lambda: [("planned slots", "operation_teams")])
     core.on("home_cards", lambda: [dict(key="coming", after="flying", options={"coming_mine": False})])
     core.on("place", operations.place_fields)
     core.on("place_save", operations.place_save)
