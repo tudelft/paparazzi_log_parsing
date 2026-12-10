@@ -559,7 +559,9 @@ if [ -z "$(app_cmd list-users)" ]; then
     say "First administrator account"
     ask ADMIN "User name" "admin"
     ask ADMIN_NAME "Full name (optional)" ""
-    app_cmd create-user "$ADMIN" --admin ${ADMIN_NAME:+--name "$ADMIN_NAME"}
+    ADMIN_EMAIL=""
+    while [ -z "$ADMIN_EMAIL" ]; do ask ADMIN_EMAIL "Email address" ""; done
+    app_cmd create-user "$ADMIN" --admin --email "$ADMIN_EMAIL" ${ADMIN_NAME:+--name "$ADMIN_NAME"}
 fi
 
 if [ -n "$BACKUP_DIR" ] && [ -z "$RESTORE_DIR" ]; then
