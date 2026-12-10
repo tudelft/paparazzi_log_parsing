@@ -156,6 +156,67 @@ window.logDownloadButtons = function (sources, extraClass = '') {
     .join('');
 };
 
+// ZIP download of whole logs, flights and paper records, optionally with their attachments (GET /api/downloads/zip).
+// Attachments can be gigabytes of video, so the buttons show the size first (GET /api/downloads).
+// sel: {logs: [ids], flights: [ids], records: [ids]}.
+window.fmtBytes = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB'
+  : Math.max(1, Math.ceil(n / 1e3)) + ' kB';
+window.zipDownload = (() => {
+  const query = sel => ['logs', 'flights', 'records'].filter(k => sel[k]?.length).map(k => `${k}=${sel[k].join(',')}`).join('&');
+  const cache = new Map();  // query -> [time, promise]: pages re-render often; sizes are fetched again after a minute
+  const sizes = sel => {
+    const q = query(sel), hit = cache.get(q);
+    if (hit && Date.now() - hit[0] < 60e3) return hit[1];
+    const p = fetch('/api/downloads?' + q).then(r => r.ok ? r.json() : null).catch(() => null);
+    cache.set(q, [Date.now(), p]);
+    return p;
+  };
+  const href = (sel, attachments) => `/api/downloads/zip?${query(sel)}${attachments ? '&attachments=1' : ''}`;
+  const plural = (n, one) => `${n} ${one}${n === 1 ? '' : 's'}`;
+  document.addEventListener('click', event => {  // the selection bar's Download ▾ menu
+    const button = event.target.closest('[data-zip-menu]');
+    document.querySelectorAll('.zip-menu .menu-pop').forEach(pop => {
+      if (button && pop.parentNode === button.parentNode) return;
+      pop.hidden = true;
+      pop.parentNode.querySelector('[data-zip-menu]').setAttribute('aria-expanded', 'false');
+    });
+    if (!button) return;
+    const pop = button.nextElementSibling;
+    pop.hidden = !pop.hidden;
+    button.setAttribute('aria-expanded', String(!pop.hidden));
+  });
+  let pending = 0;
+  return {
+    // "With attachments (4.2 GB)" beside a log's own Download button; nothing when the log has no attachments.
+    async button(el, sel) {
+      if (!el) return;
+      const s = await sizes(sel);
+      if (!s?.attachments || !el.isConnected) return;
+      el.innerHTML = `<a class="btn sec" href="${href(sel, true)}" download onclick="event.stopPropagation()"
+        title="A .zip with the log and ${plural(s.attachments, 'attachment')} (${fmtBytes(s.attachment_bytes)}) of the log and its flights">With attachments (${fmtBytes(s.log_bytes + s.attachment_bytes)})</a>`;
+    },
+    // Download ▾ for a selection: the logs only, or the logs with their attachments, each with its size.
+    async menu(el, sel) {
+      if (el.dataset.query === query(sel) && el.innerHTML) return;  // unchanged selection: keep an open menu open
+      const mine = ++pending;
+      el.dataset.query = query(sel);
+      if (!query(sel)) { el.innerHTML = ''; return; }
+      el.innerHTML = '<button type="button" disabled>Download ▾</button>';
+      const s = await sizes(sel);
+      if (mine !== pending) return;  // the selection changed meanwhile
+      if (!s) { el.innerHTML = '<button type="button" disabled title="These entries cannot be downloaded">Download ▾</button>'; return; }
+      const item = (attachments, label, size, title) => `<a class="ext-item" role="menuitem" href="${href(sel, attachments)}" download
+        title="${title}">${label} <span class="mute">${fmtBytes(size)}</span></a>`;
+      el.innerHTML = `<span class="menu-wrap zip-menu"><button type="button" data-zip-menu aria-haspopup="menu" aria-expanded="false"
+        title="Download the logs of the ticked entries as one .zip">Download ▾</button><div class="menu-pop" role="menu" hidden>
+        ${s.logs ? item(false, plural(s.logs, 'log'), s.log_bytes, 'The whole logs of the ticked entries') : ''}
+        ${s.attachments ? item(true, `${s.logs ? plural(s.logs, 'log') + ' + ' : ''}${plural(s.attachments, 'attachment')}`,
+          s.log_bytes + s.attachment_bytes, 'The logs and the files attached to them, their flights and paper records (videos can be large)') : ''}
+        ${!s.logs && !s.attachments ? '<button type="button" class="ext-item" disabled>Nothing to download</button>' : ''}</div></span>`;
+    },
+  };
+})();
+
 // A stored file: its name opens it in the browser when it can be viewed there (else downloads it), with a
 // small download button beside a viewable one. `attrs` adds attributes such as a class or title to the name.
 // Photos, videos and sound (by `filename`) open in the media viewer on the page instead of a new tab.

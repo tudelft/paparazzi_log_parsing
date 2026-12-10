@@ -754,6 +754,51 @@ class AttachmentTests(test_historical.AppTests):
             self.addCleanup((root / row["paths_file"]).unlink, missing_ok=True)
             self.assertEqual(list(self.ns["TMP_DIR"].glob("parse-*")), [])
 
+    def test_zip_download_with_attachments(self):
+        log, flight = self.log()
+        root = self.ns["STORAGE_DIR"]
+        raw, xml = b"12.0 7 GPS 1 2 3\n" * 1000, b"<protocol>test</protocol>"
+        with tempfile.TemporaryDirectory() as directory:
+            (Path(directory) / "sample.data").write_bytes(raw)
+            (Path(directory) / "sample.log").write_bytes(xml)
+            sha = hashlib.sha256(raw).hexdigest()
+            data_rel, log_rel = self.ns["store_files"](sha, "sample.data", Path(directory) / "sample.data",
+                                                       Path(directory) / "sample.log")
+        self.addCleanup((root / data_rel).unlink, missing_ok=True)
+        self.addCleanup((root / log_rel).unlink, missing_ok=True)
+        self.con.execute("UPDATE logs SET data_path=?,log_path=?,sha256=?,size_bytes=? WHERE id=?",
+                         (data_rel, log_rel, sha, len(raw), log["id"]))
+        self.con.commit()
+        video = os.urandom(5000)
+        self.assertEqual(self.upload_file([flight], video, "onboard.mp4").status_code, 201)
+        self.assertEqual(self.upload_file([log], b"notes\n" * 100, "notes.txt").status_code, 201)
+        paper = self.paper()
+        self.assertEqual(self.upload_file([paper], b"scan", "notes.txt").status_code, 201)
+        sizes = self.client.get(f'/api/downloads?logs={log["id"]}').json
+        self.assertEqual(sizes, dict(logs=1, log_bytes=len(raw), attachments=2, attachment_bytes=5600))
+        response = self.client.get(f'/api/downloads/zip?logs={log["id"]}')
+        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+            self.assertEqual(archive.namelist(), ["sample.data", "sample.log"])
+        response = self.client.get(f'/api/downloads/zip?flights={flight["id"]}&records={paper["id"]}&attachments=1')
+        self.assertIn('filename="test.zip"', response.headers["Content-Disposition"])
+        with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+            self.assertEqual(archive.namelist(), ["sample.data", "sample.log", "attachments/onboard.mp4",
+                                                  "attachments/notes.txt", "attachments/notes (2).txt",
+                                                  "attachments/attachments.csv"])
+            self.assertEqual(archive.read("sample.data"), raw)
+            self.assertEqual(archive.read("attachments/onboard.mp4"), video)
+            self.assertEqual(archive.read("attachments/notes (2).txt"), b"scan")
+            self.assertIn(f"onboard.mp4,5000,,Wind tunnel,flight {flight['id']}",
+                          archive.read("attachments/attachments.csv").decode())
+        # Like the single downloads: nothing the user may not see, and no empty or unbounded selection.
+        self.sign_in(4)
+        self.assertEqual(self.client.get(f'/api/downloads?logs={log["id"]}').status_code, 404)
+        self.assertEqual(self.client.get(f'/api/downloads/zip?flights={flight["id"]}').status_code, 404)
+        self.assertEqual(self.client.get("/api/downloads").status_code, 400)
+        self.assertEqual(self.client.get("/api/downloads?logs=x").status_code, 400)
+        self.assertEqual(self.client.get("/api/downloads?logs=" + ",".join(map(str, range(1, 1002)))).status_code,
+                         400)
+
 
 class StorageTests(unittest.TestCase):
     def test_local_compression_transfers_only_finished_gzip_and_cleans_up(self):

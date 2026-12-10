@@ -487,6 +487,7 @@ async function loadDetail(id) {
   h += `<div class="actions">
     <button type="button" class="sec" onclick="event.stopPropagation(); openLogFiles(${id})">Additional files</button>
     <a class="btn sec" href="/api/logs/${id}/download" onclick="event.stopPropagation()">Download ${downloadLabel(l.log_type)}</a>
+    <span data-zip-log="${id}" style="display:contents"></span>
     ${l.has_log ? window.MatlabExport.button([{log_id: id, log_type: l.log_type, log_name: l.name,
       flights: l.aircraft.reduce((n, a) => n + a.flights.length, 0)}], 'sec') : ''}
     <span style="flex:1"></span>
@@ -500,6 +501,7 @@ async function loadDetail(id) {
       </div></span></div>`;
   const el = $('d' + id);
   if (el && detailHtml.get(id) !== h) el.innerHTML = h;  // unchanged details stay as they are (no flicker)
+  if (el) zipDownload.button(el.querySelector(`[data-zip-log="${id}"]`), {logs: [id]});
   detailHtml.set(id, h);
 }
 
