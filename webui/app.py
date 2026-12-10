@@ -9103,6 +9103,20 @@ def matlab_export_download(job_id):
     job = visible_export(job_id)
     if job["status"] != "ready":
         return jsonify(error="The export is not ready yet."), 409
+    if request.args.get("attachments") == "1":  # the .mat files with the attachments of ?logs=&flights=&records=
+        _, files, links = download_selection(conn())
+        unique = unique_names()
+        parts = export_jobs().bundle_files(job_id) if job.get("bundle") else \
+            [(export_jobs().path(job_id), job["filename"])]
+        entries = [(unique(name), path, False, 0) for path, name in parts]
+        try:
+            entries += attachment_entries(files, links, unique)
+        except UnavailableFile as error:
+            return jsonify(error=str(error)), 503
+        name = posixpath.splitext(job["filename"])[0] + "_attachments.zip"
+        headers = {"Content-Disposition": f'attachment; filename="{safe_filename(name)}"',
+                   "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+        return Response(stream_with_context(zip_stream(entries)), mimetype="application/zip", headers=headers)
     if job.get("bundle"):
         import matlab_export
         files = export_jobs().bundle_files(job_id)
@@ -9233,6 +9247,43 @@ def download_selection(con):
     return log_rows, [f for f in files if f is not None], links
 
 
+class UnavailableFile(Exception):
+    """A stored file that cannot be read just now (503)."""
+
+
+def unique_names():
+    """A function that returns a name not given before (case-insensitive), as "name (2).ext" when it was."""
+    names = set()
+
+    def unique(name):
+        stem, ext = posixpath.splitext(name)
+        n = 1
+        while name.lower() in names:
+            n += 1
+            name = f"{stem} ({n}){ext}"
+        names.add(name.lower())
+        return name
+    return unique
+
+
+def attachment_entries(files, links, unique):
+    """zip_stream entries for the attachments of download_selection: attachments/<file> and attachments.csv."""
+    entries, index = [], io.StringIO()
+    out = csv.writer(index)
+    out.writerow(["file", "bytes", "category", "description", "linked to"])
+    for f in files:
+        name = unique("attachments/" + (f["filename"].replace("/", "_").replace("\\", "_").lstrip(".") or "file"))
+        path = local_cache.file_path(f["path"], STORAGE_DIR, copy=False)
+        if problem := storage.stored_file_problem(path):
+            app.logger.error("Missing attachment %s (%s): %s", f["id"], path, problem)
+            raise UnavailableFile(f"{f['filename']}: {storage.UNAVAILABLE}")
+        entries.append((name, path, bool(f["compressed"]), 0))
+        out.writerow([name[len("attachments/"):], f["size_bytes"], f["category"] or "", f["description"],
+                      "; ".join(links[f["id"]])])
+    entries.append((unique("attachments/attachments.csv"), index.getvalue().encode(), False, 6))
+    return entries
+
+
 @app.get("/api/downloads")
 def download_size():
     """Sizes of a ZIP download (see download_selection), for its buttons."""
@@ -9249,36 +9300,17 @@ def download_zip():
     log_rows, files, links = download_selection(con)
     if any(not rel.endswith(".gz") for r in log_rows for rel in (r["data_path"], r["log_path"]) if rel):
         return jsonify(error="Uncompressed legacy storage is unsupported; delete and re-upload this test log."), 409
-    entries, names = [], set()
-
-    def unique(name):
-        stem, ext = posixpath.splitext(name)
-        n = 1
-        while name.lower() in names:
-            n += 1
-            name = f"{stem} ({n}){ext}"
-        names.add(name.lower())
-        return name
-
+    entries, unique = [], unique_names()
     for r in log_rows:
         stem = safe_filename(posixpath.splitext(posixpath.basename(r["name"]))[0])
         folder = "" if len(log_rows) == 1 else f"{r['id']}_{stem}/"
         entries += [(unique(folder + posixpath.basename(rel)[:-3]), STORAGE_DIR / rel, True, 1)
                     for rel in (r["data_path"], r["log_path"]) if rel]
     if request.args.get("attachments") == "1" and files:
-        index = io.StringIO()
-        out = csv.writer(index)
-        out.writerow(["file", "bytes", "category", "description", "linked to"])
-        for f in files:
-            name = unique("attachments/" + (f["filename"].replace("/", "_").replace("\\", "_").lstrip(".") or "file"))
-            path = local_cache.file_path(f["path"], STORAGE_DIR, copy=False)
-            if problem := storage.stored_file_problem(path):
-                app.logger.error("Missing attachment %s (%s): %s", f["id"], path, problem)
-                return jsonify(error=f"{f['filename']}: {storage.UNAVAILABLE}"), 503
-            entries.append((name, path, bool(f["compressed"]), 0))
-            out.writerow([name[len("attachments/"):], f["size_bytes"], f["category"] or "", f["description"],
-                          "; ".join(links[f["id"]])])
-        entries.append((unique("attachments/attachments.csv"), index.getvalue().encode(), False, 6))
+        try:
+            entries += attachment_entries(files, links, unique)
+        except UnavailableFile as error:
+            return jsonify(error=str(error)), 503
     if len(log_rows) == 1:
         stem = safe_filename(posixpath.splitext(posixpath.basename(log_rows[0]["name"]))[0])
     else:

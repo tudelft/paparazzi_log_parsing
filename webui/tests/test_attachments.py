@@ -790,6 +790,25 @@ class AttachmentTests(test_historical.AppTests):
             self.assertEqual(archive.read("attachments/notes (2).txt"), b"scan")
             self.assertIn(f"onboard.mp4,5000,,Wind tunnel,flight {flight['id']}",
                           archive.read("attachments/attachments.csv").decode())
+        # MATLAB + attachments: the .mat files of a ready (bulk) export with the attachments of the selection.
+        with tempfile.TemporaryDirectory() as directory:
+            mat = Path(directory) / "export.mat"
+            mat.write_bytes(b"MATLAB 5.0 MAT-file")
+
+            class Jobs:
+                status = staticmethod(lambda job_id: None)
+                bundle_status = staticmethod(lambda job_id: dict(status="ready", bundle=True, log_id=[log["id"]],
+                                                                 filename="logbook_1_flights.zip"))
+                bundle_files = staticmethod(lambda job_id: [(mat, "test.mat")])
+
+            with patch.dict(self.ns, export_jobs=lambda: Jobs):
+                response = self.client.get(f'/api/matlab-exports/{"a" * 32}/download?flights={flight["id"]}'
+                                           '&attachments=1')
+                self.assertIn('filename="logbook_1_flights_attachments.zip"', response.headers["Content-Disposition"])
+                with zipfile.ZipFile(io.BytesIO(response.data)) as archive:
+                    self.assertEqual(archive.namelist(), ["test.mat", "attachments/onboard.mp4",
+                                                          "attachments/notes.txt", "attachments/attachments.csv"])
+                    self.assertEqual(archive.read("test.mat"), mat.read_bytes())
         # Like the single downloads: nothing the user may not see, and no empty or unbounded selection.
         self.sign_in(4)
         self.assertEqual(self.client.get(f'/api/downloads?logs={log["id"]}').status_code, 404)

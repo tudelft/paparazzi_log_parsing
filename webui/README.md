@@ -444,7 +444,7 @@ without an approval-status label; management still shows pending, expired and pr
 **Additional files:** drop files on the file list, or use **Upload files** in a flight's Files tab, a paper record's Additional files section or a
 log's **Additional files** on the Logs page to attach photos, video or other recordings (default limit **10 GiB** per file).
 Clicking a photo, video or sound file opens it on the page (← / → for the next one in the list); a PDF or text file opens in a new tab. The small arrow beside it downloads it.
-To download a log together with its files, use **With attachments (size)** on the Logs page, or tick entries in the logbook and use **Download ▾** in the selection bar (the size is shown first; videos can make it gigabytes).
+To download a log together with its files, use **With attachments (size)** on the Logs page, or tick entries in the logbook and use **Download ▾** in the selection bar: the logs, the logs with their files, or the MATLAB export with the files (the size is shown first; videos can make it gigabytes).
 Other files download from the name. Word files (`.docx`) open as PDF when LibreOffice is installed on the server.
 Qualification evidence works the same way.
 Uploading a file that is already stored only links it; a file with the name of an existing one replaces it

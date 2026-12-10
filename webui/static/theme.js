@@ -185,8 +185,10 @@ window.zipDownload = (() => {
     pop.hidden = !pop.hidden;
     button.setAttribute('aria-expanded', String(!pop.hidden));
   });
-  let pending = 0;
-  return {
+  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const matlabJobs = {};  // menu key -> MATLAB bulk export status
+  let pending = 0, current = null;
+  const api = {
     // "With attachments (4.2 GB)" beside a log's own Download button; nothing when the log has no attachments.
     async button(el, sel) {
       if (!el) return;
@@ -195,26 +197,73 @@ window.zipDownload = (() => {
       el.innerHTML = `<a class="btn sec" href="${href(sel, true)}" download onclick="event.stopPropagation()"
         title="A .zip with the log and ${plural(s.attachments, 'attachment')} (${fmtBytes(s.attachment_bytes)}) of the log and its flights">With attachments (${fmtBytes(s.log_bytes + s.attachment_bytes)})</a>`;
     },
-    // Download ▾ for a selection: the logs only, or the logs with their attachments, each with its size.
+    // Download ▾ for a selection: the logs only, the logs with their attachments, or (sel.matlab: the logbook's
+    // MATLAB entries, see MatlabExport.bulkButton) the .mat exports with the attachments, each with its size.
     async menu(el, sel) {
-      if (el.dataset.query === query(sel) && el.innerHTML) return;  // unchanged selection: keep an open menu open
+      const q = query(sel) + '|' + JSON.stringify(sel.matlab || null);
+      if (el.dataset.query === q && el.innerHTML) return;  // unchanged selection: keep an open menu open
       const mine = ++pending;
-      el.dataset.query = query(sel);
+      el.dataset.query = q;
+      current = null;
       if (!query(sel)) { el.innerHTML = ''; return; }
       el.innerHTML = '<button type="button" disabled>Download ▾</button>';
       const s = await sizes(sel);
       if (mine !== pending) return;  // the selection changed meanwhile
       if (!s) { el.innerHTML = '<button type="button" disabled title="These entries cannot be downloaded">Download ▾</button>'; return; }
-      const item = (attachments, label, size, title) => `<a class="ext-item" role="menuitem" href="${href(sel, attachments)}" download
-        title="${title}">${label} <span class="mute">${fmtBytes(size)}</span></a>`;
-      el.innerHTML = `<span class="menu-wrap zip-menu"><button type="button" data-zip-menu aria-haspopup="menu" aria-expanded="false"
-        title="Download the logs of the ticked entries as one .zip">Download ▾</button><div class="menu-pop" role="menu" hidden>
-        ${s.logs ? item(false, plural(s.logs, 'log'), s.log_bytes, 'The whole logs of the ticked entries') : ''}
-        ${s.attachments ? item(true, `${s.logs ? plural(s.logs, 'log') + ' + ' : ''}${plural(s.attachments, 'attachment')}`,
-          s.log_bytes + s.attachment_bytes, 'The logs and the files attached to them, their flights and paper records (videos can be large)') : ''}
-        ${!s.logs && !s.attachments ? '<button type="button" class="ext-item" disabled>Nothing to download</button>' : ''}</div></span>`;
+      current = {el, sel, s, key: q};
+      render();
     },
   };
+
+  function render() {
+    if (!current) return;
+    const {el, sel, s, key} = current, job = matlabJobs[key];
+    const item = (attachments, label, size, title) => `<a class="ext-item" role="menuitem" href="${href(sel, attachments)}" download
+      title="${title}">${label} <span class="mute">${fmtBytes(size)}</span></a>`;
+    const mat = `MATLAB${s.attachments ? ' + ' + plural(s.attachments, 'attachment') : ''}`;
+    const matTip = 'The .mat exports of the ticked flights (one per log, as MATLAB ▾) with the files attached to them, their logs and paper records';
+    let matlab;
+    if (!sel.matlab?.length) {
+      matlab = `<button type="button" class="ext-item" disabled title="${sel.matlab ? 'None of the ticked flights has a Paparazzi SD or GCS log'
+        : 'MATLAB of a log without flights: use MATLAB ▾ on that log'}">${mat}</button>`;
+    } else if (job?.status === 'ready') {
+      matlab = `<a class="ext-item" role="menuitem" href="/api/matlab-exports/${job.id}/download?${query(sel)}&attachments=1" download
+        title="${matTip}">${mat} <span class="mute">${fmtBytes(job.size_bytes + s.attachment_bytes)}</span></a>`;
+    } else {
+      const busy = job?.status === 'queued' || job?.status === 'running';
+      const state = job?.status === 'queued' ? 'waiting' : job?.status === 'running' ? `preparing ${Math.round(job.progress * 100)}%`
+        : job?.status === 'failed' ? `<span class="warn">${esc(job.error)}</span>` : `${fmtBytes(s.attachment_bytes)} + .mat`;
+      matlab = `<button type="button" class="ext-item" role="menuitem" data-zip-matlab${busy ? ' disabled' : ''}
+        title="${matTip}; prepared on the server first">${mat} <span class="mute">${state}</span></button>`;
+    }
+    const pop = el.querySelector('.menu-pop'), open = pop && !pop.hidden;
+    el.innerHTML = `<span class="menu-wrap zip-menu"><button type="button" data-zip-menu aria-haspopup="menu" aria-expanded="${open}"
+      title="Download the logs of the ticked entries as one .zip">Download ▾</button><div class="menu-pop" role="menu"${open ? '' : ' hidden'}>
+      ${s.logs ? item(false, plural(s.logs, 'log'), s.log_bytes, 'The whole logs of the ticked entries') : ''}
+      ${s.attachments ? item(true, `${s.logs ? plural(s.logs, 'log') + ' + ' : ''}${plural(s.attachments, 'attachment')}`,
+        s.log_bytes + s.attachment_bytes, 'The logs and the files attached to them, their flights and paper records (videos can be large)') : ''}
+      ${'matlab' in sel ? matlab : ''}
+      ${!s.logs && !s.attachments ? '<button type="button" class="ext-item" disabled>Nothing to download</button>' : ''}</div></span>`;
+  }
+
+  // MATLAB + attachments: the logbook's MATLAB bulk export (POST /api/matlab-bulk), polled until it is ready.
+  async function startMatlab() {
+    const {key, sel} = current, set = job => { matlabJobs[key] = job; render(); };
+    set({status: 'queued', progress: 0});
+    const r = await fetch('/api/matlab-bulk', {method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({entries: sel.matlab})});
+    const d = await r.json().catch(() => ({}));
+    set(r.ok ? d : {status: 'failed', error: d.error || `Export failed (HTTP ${r.status}).`});
+    while (['queued', 'running'].includes(matlabJobs[key]?.status)) {
+      await new Promise(resolve => setTimeout(resolve, 2000));
+      const p = await fetch(`/api/matlab-exports/${matlabJobs[key].id}`);
+      set(p.ok ? await p.json() : {status: 'failed', error: 'The export was lost (server restart?); try again.'});
+    }
+  }
+  document.addEventListener('click', event => {
+    if (event.target.closest('[data-zip-matlab]') && current) { event.stopPropagation(); startMatlab(); }
+  }, true);
+  return api;
 })();
 
 // A stored file: its name opens it in the browser when it can be viewed there (else downloads it), with a

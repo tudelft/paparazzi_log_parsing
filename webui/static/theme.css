@@ -324,6 +324,7 @@ dialog.entry-dialog button.primary { background:var(--btn); color:#fff; border-c
 .sel-bar .mute { color:#9fb0c3; }
 .sel-bar .x { margin-left:auto; }
 .sel-bar .menu-pop { top:auto; bottom:calc(100% + 6px); left:0; right:auto; }
+.sel-bar .menu-pop .ext-item { padding:5px 6px; }
 /* Manage ▾ and ⋯ menus (UI rule) */
 .menu-wrap { position:relative; display:inline-flex; }
 .menu-pop { position:absolute; z-index:1100; top:calc(100% + 6px); right:0; min-width:200px; padding:6px; background:var(--card);
