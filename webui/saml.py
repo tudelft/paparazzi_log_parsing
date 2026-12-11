@@ -183,7 +183,9 @@ def identity_from_auth(auth):
     subject = ((uid or email) if transient else (nameid or uid or email)) or nameid
     username = (uid or (email.split("@")[0] if email else "") or "user")
     username = re.sub(r"[^A-Za-z0-9._-]+", "", username)[:40] or "user"
+    # the NetID, lowercase, only when TU Delft sent one (an eduPersonPrincipalName loses its @scope); None otherwise
+    netid = re.sub(r"[^a-z0-9._-]+", "", uid.split("@")[0].lower())[:40] if uid else ""
     # everything TU Delft sent, kept for administrators (lists of strings, as python3-saml gives them)
     sent = {str(k): [str(v) for v in (vals if isinstance(vals, (list, tuple)) else [vals])] for k, vals in attrs.items()}
-    return {"subject": subject, "email": email, "username": username, "display_name": display,
+    return {"subject": subject, "email": email, "username": username, "netid": netid or None, "display_name": display,
             "attributes": {"NameID": [nameid], **sent} if nameid else sent}

@@ -1235,6 +1235,13 @@ value can still be corrected), and an empty email can still be filled in. Everyt
 (`users.saml_attributes`, JSON, with `saml_attributes_at`) is shown to administrators only, under People → Details →
 TU Delft SSO data (`GET /api/admin/users/<id>/sso`); it moves with the sign-in on Move TU Delft sign-in and merges.
 At TU Delft that is `uid`, `displayName`, `givenName`, `sn`, `mail`, `eduPersonAffiliation` and `preferredLanguage`.
+The username follows the NetID (`uid`, lowercase; `saml.identity_from_auth` gives it as `netid`): a new account
+gets it, and an existing one is renamed at sign-in (`sync_saml_username`), so an administrator's other name lasts only
+until the next sign-in. Nothing is renamed when another account has that username (ignoring case), without a `uid`,
+or while a local account still has a working password (`provider='local'`, a `password_hash` and no ended
+`password_until`): its password sign-in asks for the username, so only a change of case is applied then. Everything
+else refers to people by user id; usernames are not log aliases, so log matching is unchanged. Imports that name
+people by username (person profiles CSV, qualification CSV, aircraft manager) need the new username afterwards.
 
 **Silent check.** With `SAML_PASSIVE=1` (default) the first visit to `/login` in a browser session first asks TU Delft,
 without showing anything, whether the person is already signed in there (SAML `IsPassive`). If so they are signed in

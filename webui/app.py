@@ -1390,7 +1390,7 @@ def login_saml_identity(ident):
                 if row:
                     break
     if row is None:
-        username = unique_username(con, ident.get("username") or "user")
+        username = unique_username(con, ident.get("netid") or ident.get("username") or "user")
         cur = con.execute(
             "INSERT INTO users (username, display_name, email, password_hash, is_admin, provider, subject, created_at)"
             " VALUES (?,?,?,?,0,'saml',?,?)",
@@ -1414,6 +1414,7 @@ def login_saml_identity(ident):
             if prov in ("", "log", "saml"):
                 prov = "saml"
             con.execute("UPDATE users SET subject=?, provider=? WHERE id=?", (subject, prov, row["id"]))
+        sync_saml_username(con, row, ident.get("netid"))
         row = con.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
     stamp = now()
     sent = json.dumps(ident.get("attributes") or {}, ensure_ascii=False, sort_keys=True)
@@ -1424,6 +1425,24 @@ def login_saml_identity(ident):
     session.permanent = True
     session["uid"] = row["id"]
     return row, None
+
+
+def sync_saml_username(con, row, netid):
+    """The username follows the NetID TU Delft sends (lowercase), unless another account already has that username
+    (ignoring case), or the account still has a working local password: that password sign-in asks for the username,
+    so another name would silently lock the person out of it (an administrator can still rename it in Edit account;
+    a change of case only is fine, as the password sign-in ignores case)."""
+    if not netid or netid == row["username"]:
+        return
+    if (netid != row["username"].casefold() and row["provider"] == "local" and row["password_hash"]
+            and not password_ended(row)):
+        app.logger.info("username of user %s kept: the account still signs in with a password", row["id"])
+        return
+    if con.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE AND id!=?", (netid, row["id"])).fetchone():
+        app.logger.warning("NetID of user %s not taken as username: another account has it", row["id"])
+        return
+    app.logger.info("username of user %s follows the TU Delft NetID", row["id"])
+    con.execute("UPDATE users SET username=? WHERE id=?", (netid, row["id"]))
 
 
 SSO_EMAIL_LOCKED = "The email comes from TU Delft (it follows their address at every sign-in)."
