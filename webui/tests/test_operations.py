@@ -363,6 +363,12 @@ class OperationsTests(AgendaAppTests):
         self.assertEqual([(m[0], m[1].split(":")[0]) for m in mails],
                          [(u, s) for u in (2, 5) for s in ("Added", "New time", "Cancelled")])  # not the admin who did it
 
+    def test_coming_up_only_mine_has_slots_where_you_fly(self):
+        self.plan(pic_id=2, crew=[5])  # the admin plans for Pilot with crew
+        for user in (2, 5):
+            self.sign_in(user)
+            self.assertEqual([b["mine"] for b in self.client.get("/api/home").json["bookings"]["upcoming"]], [True])
+
     def test_cancel_slot(self):
         self.sign_in(2)
         bid = self.plan().json["id"]
