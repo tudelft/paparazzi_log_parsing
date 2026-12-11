@@ -49,7 +49,8 @@ class ModuleTests(AppTests):
         self.assertEqual(self.client.get("/api/me").json["module_nav"],
                          [{"href": "/example", "label": "Example", "place": "main"}])
         self.sign_in(1)
-        self.assertEqual(len(self.client.get("/api/me").json["module_nav"]), 2)
+        self.assertEqual([e["href"] for e in self.client.get("/api/me").json["module_nav"]],
+                         ["/example", "/example/admin", "/admin/module-scopes"])  # no scope: no scoped entry
 
     def test_access_checks(self):
         self.assertEqual(self.client.get("/api/example/admin").status_code, 403)
@@ -64,6 +65,68 @@ class ModuleTests(AppTests):
         key = self.key(2)
         self.assertEqual(self.client.get("/api/me", headers=key).status_code, 200)
         self.assertEqual(self.client.get("/api/example/notes", headers=key).status_code, 403)
+
+
+class ModuleScopeTests(ModuleTests):
+    """Admin scopes of modules (LOGDB_SCOPES): granted per person by an administrator, never by default."""
+
+    def grant(self, uid, scope="example", by=1):
+        self.sign_in(by)
+        return self.client.post("/api/admin/module-scopes", json={"user_id": uid, "scope": scope})
+
+    def nav(self, uid):
+        self.sign_in(uid)
+        return [e["href"] for e in self.client.get("/api/me").json["module_nav"]]
+
+    def test_nobody_has_a_scope_by_default_not_even_an_administrator(self):
+        self.sign_in(1)
+        self.assertEqual(self.client.get("/api/example/scoped").status_code, 403)
+        self.assertNotIn("/example/scoped", self.nav(1))
+
+    def test_an_administrator_grants_and_removes_a_scope(self):
+        self.assertEqual(self.grant(2, by=3).status_code, 403)      # not an administrator
+        self.assertEqual(self.grant(2, scope="other").status_code, 400)
+        self.assertEqual(self.grant(2).status_code, 200)
+        self.sign_in(2)
+        self.assertEqual(self.client.get("/api/example/scoped").status_code, 200)
+        self.assertIn("/example/scoped", self.nav(2))
+        listed = self.client.get("/api/admin/module-scopes")
+        self.assertEqual(listed.status_code, 403)
+        self.sign_in(1)
+        listed = self.client.get("/api/admin/module-scopes").json
+        self.assertEqual(listed["scopes"], [{"scope": "example", "module": "example_module"}])
+        self.assertEqual([(g["username"], g["scope"]) for g in listed["grants"]], [("pic", "example")])
+        self.assertEqual(self.client.delete("/api/admin/module-scopes/2/example").status_code, 200)
+        self.sign_in(2)
+        self.assertEqual(self.client.get("/api/example/scoped").status_code, 403)
+
+    def test_view_as_and_api_keys_get_no_scope(self):
+        self.grant(1)
+        self.grant(2)
+        with patch.dict(os.environ, LOGDB_VIEW_AS="1"):
+            self.sign_in(1)
+            self.assertEqual(self.client.post("/api/view-as/2").status_code, 200)
+            self.assertEqual(self.client.get("/api/example/scoped").status_code, 403)
+            self.assertNotIn("/example/scoped", [e["href"] for e in self.client.get("/api/me").json["module_nav"]])
+        key = self.key(2)
+        self.assertEqual(self.client.get("/api/example/scoped", headers=key).status_code, 403)
+
+    def test_view_as_an_administrator_cannot_grant(self):
+        self.con.execute("UPDATE users SET is_admin=1 WHERE id=3")
+        self.con.commit()
+        with patch.dict(os.environ, LOGDB_VIEW_AS="1"):
+            self.sign_in(1)
+            self.assertEqual(self.client.post("/api/view-as/3").status_code, 200)
+            self.assertEqual(self.client.post("/api/admin/module-scopes", json={"user_id": 3, "scope": "example"})
+                             .status_code, 403)
+
+    def test_page_is_served_to_administrators(self):
+        self.sign_in(1)
+        page = self.client.get("/admin/module-scopes")
+        self.assertEqual(page.status_code, 200)
+        page.close()
+        self.sign_in(2)
+        self.assertEqual(self.client.get("/admin/module-scopes").status_code, 403)
 
 
 class RegistryTests(unittest.TestCase):
@@ -93,6 +156,16 @@ class RegistryTests(unittest.TestCase):
             self.assertEqual(hrefs(8), ["/open"])
         with self.assertRaises(modules.ModuleError):
             core.nav("/x", "X", visible=True)
+
+    def test_scopes_are_names_and_declared_once(self):
+        package = type("P", (), {"LOGDB_SCOPES": "servers"})
+        with self.assertRaisesRegex(modules.ModuleError, "LOGDB_SCOPES"):
+            modules.declared_scopes(package, "p")
+        registry = modules.Registry()
+        registry.scopes["example"] = "other"
+        with self.assertRaisesRegex(modules.ModuleError, "declared by module 'other'"):
+            registry.load(Flask(__name__), ["example_module"], conn=lambda: None, write_lock=None, now=lambda: "now",
+                          require_session=lambda: None, require_admin=lambda: None, logbook_rows=lambda: [])
 
     def test_missing_module_stops_the_start_and_is_reported(self):
         with self.assertRaisesRegex(modules.ModuleError, "cannot import"):

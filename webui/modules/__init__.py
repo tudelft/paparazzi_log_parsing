@@ -6,6 +6,7 @@ folders of LOGDB_MODULES_PATH or installed into the Python environment. A module
 Web UI it uses, so the access checks stay in one place. Rules, an example and the hooks are in TECHNICAL.md (Modules).
 
     LOGDB_API = 1                    # optional: the Core version the module was written for
+    LOGDB_SCOPES = ["finance"]       # optional: admin scopes of the module (an administrator grants them per person)
 
     def register(core):
         bp = core.blueprint()        # routes of the module; its static/ folder is served at /modules/<name>/
@@ -126,6 +127,27 @@ class Core:
     def require_admin(self):
         self._base["require_admin"]()
 
+    # --- admin scopes: LOGDB_SCOPES of a module, granted per person by an administrator (Module admins); nobody has one
+    #     by default, administrators included
+    def has_scope(self, scope, user=None):
+        """True when the person (default: who is asking) was granted this admin scope. Never while an administrator
+        views the site as someone else, and never through an API key. Being an administrator gives no scope."""
+        if scope not in self._registry.scopes:
+            raise ModuleError(f"module {self.name}: scope {scope!r} is not declared in any module's LOGDB_SCOPES")
+        if g.get("real_user") is not None or g.get("via_key"):
+            return False
+        user = g.get("user") if user is None else user
+        if not user:
+            return False
+        return self.conn().execute("SELECT 1 FROM module_scopes WHERE user_id=? AND scope=?",
+                                   (user["id"], scope)).fetchone() is not None
+
+    def require_scope(self, scope):
+        """Refuse (403) everyone without this admin scope, and API keys."""
+        self.require_session()
+        if not self.has_scope(scope):
+            abort(403)
+
     # --- routes, pages, menu and tables
     def blueprint(self, api_keys=False):
         """The module's routes. API keys are refused on every route unless api_keys=True (then the key scopes apply:
@@ -217,7 +239,7 @@ class Module:
 
 class Registry:
     def __init__(self):
-        self.modules, self.hooks = [], {}
+        self.modules, self.hooks, self.scopes = [], {}, {}
 
     def loaded(self, name):
         return any(m.name == name for m in self.modules)
@@ -240,6 +262,10 @@ class Registry:
             register = getattr(package, "register", None)
             if not callable(register):
                 raise ModuleError(f"module {name!r} has no register(core) function")
+            for scope in declared_scopes(package, name):
+                if scope in self.scopes:
+                    raise ModuleError(f"module {name!r}: scope {scope!r} is declared by module {self.scopes[scope]!r} too")
+                self.scopes[scope] = short
             module = Module(short, package)
             register(Core(self, module, base))
             if module.blueprint is not None:
@@ -275,10 +301,13 @@ class Registry:
 
     def nav(self, is_admin, user=None, con=None):
         """The menu entries for this person: admin entries for administrators only, and an entry with visible() only
-        when it accepts them (user, con)."""
-        return [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
-                for m in self.modules for e in m.nav
-                if (is_admin or not e["admin"]) and (e["visible"] is None or shown(m.name, e, user, con))]
+        when it accepts them (user, con). Administrators also get Module admins when a module has admin scopes."""
+        entries = [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
+                   for m in self.modules for e in m.nav
+                   if (is_admin or not e["admin"]) and (e["visible"] is None or shown(m.name, e, user, con))]
+        if is_admin and self.scopes:
+            entries.append(dict(href="/admin/module-scopes", label="Module admins", place="directory"))
+        return entries
 
     def scripts(self):
         """The page scripts of the modules, for theme.js: [{src, pages}]."""
@@ -303,6 +332,13 @@ class Registry:
     def collect(self, hook, *args):
         """The joined lists of a "list" hook."""
         return [item for _, fn in self.hooks.get(hook, ()) for item in (fn(*args) or ())]
+
+
+def declared_scopes(package, name):
+    scopes = getattr(package, "LOGDB_SCOPES", ())
+    if isinstance(scopes, str) or not all(isinstance(s, str) and NAME.match(s) for s in scopes):
+        raise ModuleError(f"module {name!r}: LOGDB_SCOPES must be a list of names like 'servers', not {scopes!r}")
+    return list(scopes)
 
 
 def shown(module, entry, user, con):

@@ -2562,6 +2562,13 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   follow the [UI rule](#ui-rule).
 - `core.require_session()`, `core.require_admin()`, `core.user()`, `core.is_admin()`: the access checks. Each route
   checks access itself; a menu entry hidden from someone is not protection.
+- **Admin scopes** (admin roles of a module, such as `servers` or `github`): a module declares its own with
+  `LOGDB_SCOPES = ["servers"]` next to `LOGDB_API` (names like module names; a scope declared by two modules stops
+  the start). An administrator grants them per person on **Module admins** (`/admin/module-scopes`, under Directory ▾
+  while a loaded module declares one; table `module_scopes`; each grant and removal is logged). Nobody has a scope by
+  default: being an administrator gives none. `core.has_scope(scope, user=None)` and `core.require_scope(scope)` (403)
+  check them; both refuse while an administrator views the site as someone else and for API keys, and Module admins
+  itself is refused while viewing as someone else. A new module needs no change of the base for its own role.
 - `core.conn()`, `core.write_lock`, `core.now()`: the database connection of the request, the lock every write takes
   and the timestamp format; `core.logbook_rows()`: the logbook entries the user may see.
 - `core.migration(step, sql_or_function)`: schema steps, run once per database in the order added, at every start

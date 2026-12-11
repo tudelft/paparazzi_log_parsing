@@ -1566,7 +1566,8 @@ def logout():
 # page, list and change follows their access and is recorded in their name) and g.real_user is the administrator.
 # Credentials stay out of reach: changing the password, managing API keys and approving script sign-ins are refused.
 VIEW_AS_BLOCKED = {"change_password", "create_key", "narrow_key", "revoke_all_keys", "delete_key", "cli_login_decide",
-                   "dismiss_home_message"}  # dismissing a Home message is the person's own step
+                   "dismiss_home_message",  # dismissing a Home message is the person's own step
+                   "module_scopes_page", "module_scopes_list", "grant_module_scope", "revoke_module_scope"}
 
 
 def view_as_target(con, admin, uid):
@@ -3590,6 +3591,73 @@ def places_csv_template():
 def admin_required():
     if not g.user["is_admin"]:
         abort(403)
+
+
+# --- Module admins: admin scopes of modules (LOGDB_SCOPES, modules/__init__.py) granted to people. Administrators grant
+# them; nobody has one by default (being an administrator gives none); refused while viewing as someone else.
+def module_scopes_required():
+    session_required()
+    admin_required()
+    if not MODULES.scopes:
+        abort(404)
+
+
+@app.get("/admin/module-scopes")
+def module_scopes_page():
+    module_scopes_required()
+    return send_from_directory(PAGES_DIR, "module_scopes.html")
+
+
+@app.get("/api/admin/module-scopes")
+def module_scopes_list():
+    module_scopes_required()
+    con = conn()
+    grants = [dict(r) for r in con.execute(
+        "SELECT s.user_id, u.username, u.display_name, s.scope, s.granted_at, b.username AS granted_by"
+        " FROM module_scopes s JOIN users u ON u.id=s.user_id LEFT JOIN users b ON b.id=s.granted_by"
+        " ORDER BY s.scope, u.username")]
+    people = [dict(r) for r in con.execute("SELECT id, username, display_name FROM users"
+                                           " WHERE is_active=1 AND is_external=0 AND provider!='log' ORDER BY username")]
+    return jsonify(scopes=[dict(scope=k, module=v) for k, v in sorted(MODULES.scopes.items())], grants=grants,
+                   people=people)
+
+
+@app.post("/api/admin/module-scopes")
+def grant_module_scope():
+    module_scopes_required()
+    body = request.get_json(silent=True) or {}
+    scope = body.get("scope")
+    if scope not in MODULES.scopes:
+        return jsonify(error="no such scope"), 400
+    con = conn()
+    try:
+        user_id = int(body.get("user_id"))
+    except (TypeError, ValueError):
+        return jsonify(error="choose a person"), 400
+    if not con.execute("SELECT 1 FROM users WHERE id=? AND is_active=1 AND is_external=0 AND provider!='log'",
+                       (user_id,)).fetchone():
+        return jsonify(error="choose a person"), 400
+    with db.write_lock:
+        con.execute("INSERT OR IGNORE INTO module_scopes(user_id, scope, granted_at, granted_by) VALUES (?,?,?,?)",
+                    (user_id, scope, now(), g.user["id"]))
+        con.commit()
+    app.logger.warning("module scope: admin %s (%s) granted %s to user %s", g.user["id"], g.user["username"], scope,
+                       user_id)
+    return jsonify(ok=True)
+
+
+@app.delete("/api/admin/module-scopes/<int:user_id>/<scope>")
+def revoke_module_scope(user_id, scope):
+    module_scopes_required()
+    con = conn()
+    with db.write_lock:
+        gone = con.execute("DELETE FROM module_scopes WHERE user_id=? AND scope=?", (user_id, scope)).rowcount
+        con.commit()
+    if not gone:
+        abort(404)
+    app.logger.warning("module scope: admin %s (%s) removed %s from user %s", g.user["id"], g.user["username"], scope,
+                       user_id)
+    return jsonify(ok=True)
 
 
 @app.get("/locations")
