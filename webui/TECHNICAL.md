@@ -1728,9 +1728,9 @@ flow, so change both together.
 
 Off unless `LOGDB_PERSON_PROFILE=1` (`profiles.py`). A profile holds role, department or section (from the list,
 or typed), supervisors (people whose role can supervise, or an external name), expected end date or Indefinite,
-student/employee number. (A GitHub account is no longer part of the profile: the private `github` module adds it
-as its own section of the profile form. The column `user_profiles.github` stays, unused, only so that module can copy
-the names entered before; it is dropped in a later step.) Each role limits the end date: `max_years` (the date is at
+student/employee number. (A GitHub account is no longer part of the profile: the private `github` module shows it
+as a tab of My account. The old column `user_profiles.github` is dropped at start once its names are in that
+module's `github_links`, or when it is empty (`db.drop_profile_github`); until then it stays.) Each role limits the end date: `max_years` (the date is at
 most that many years ahead; empty: no limit) and `allow_indefinite` (may tick Indefinite). The default roles start
 with Bachelor Student 1, Master Student 2 and PhD Student 5 years, and only Staff and Extern may be indefinite; a
 database made before these settings gets the same values once for those role names. The profile form caps the date and

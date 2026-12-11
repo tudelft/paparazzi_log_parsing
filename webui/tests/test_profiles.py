@@ -163,18 +163,25 @@ class ProfileTests(AppTests):
             "SELECT name, max_years, allow_indefinite FROM profile_roles ORDER BY id")],
             [("master student", 2, 0), ("Staff", 9, 1), ("Visitor", None, 1)])
 
-    def test_saving_keeps_the_old_github_column(self):
-        # user_profiles.github is no longer the profile's: kept only for the github module to copy, never cleared
-        self.assertEqual(self.save(2).status_code, 200)
+    def test_old_github_column_is_dropped_only_once_copied(self):
+        db = self.ns["db"]
+        def has_column():
+            return "github" in {r["name"] for r in self.con.execute("PRAGMA table_info(user_profiles)")}
+        self.assertFalse(has_column())  # a new database never has it
+        self.save(2)
+        self.con.execute("ALTER TABLE user_profiles ADD COLUMN github TEXT")  # an older database
         self.con.execute("UPDATE user_profiles SET github='octocat' WHERE user_id=2")
-        self.con.commit()
-        saved = self.save(2, number="456", github="")
-        self.assertEqual(saved.status_code, 200, saved.json)
+        db.drop_profile_github(self.con)
+        self.assertTrue(has_column())  # no github module yet: kept
+        self.con.execute("CREATE TABLE github_links (user_id INTEGER PRIMARY KEY, login TEXT)")
+        db.drop_profile_github(self.con)
+        self.assertTrue(has_column())  # not copied yet: kept
+        self.con.execute("INSERT INTO github_links VALUES (2, 'octocat')")
+        db.drop_profile_github(self.con)
+        self.assertFalse(has_column())
+        saved = self.save(2, number="456", github="ignored")
+        self.assertEqual(saved.status_code, 200)
         self.assertNotIn("github", saved.json["profile"])
-        self.assertEqual(self.con.execute("SELECT github FROM user_profiles WHERE user_id=2").fetchone()[0], "octocat")
-        self.sign_in(1)
-        self.assertEqual(self.client.put("/api/users/2/profile", json=self.form(github="-bad-")).status_code, 200)
-        self.assertEqual(self.con.execute("SELECT github FROM user_profiles WHERE user_id=2").fetchone()[0], "octocat")
         self.assertEqual(self.client.get("/api/profile/github?name=octocat").status_code, 404)
 
     def test_profile_page_offers_module_sections(self):
@@ -272,7 +279,7 @@ class ProfileTests(AppTests):
         self.assertEqual([s["name"] for s in viewer["supervisors"]], ["Uploader", "Dr. Partner"])
         uploader = self.profiles.profile(self.con, 5)
         self.assertEqual((uploader["role"], uploader["number"]), ("Staff", "123"))
-        self.assertIsNone(self.con.execute("SELECT github FROM user_profiles WHERE user_id=5").fetchone()[0])
+        self.assertNotIn("github", {r["name"] for r in self.con.execute("PRAGMA table_info(user_profiles)")})  # ignored
         # complete but imported: the person still checks it at the next sign-in, and saving it confirms
         self.sign_in(3)
         self.assertEqual(self.client.get("/logbook").status_code, 302)
