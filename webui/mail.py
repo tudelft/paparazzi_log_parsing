@@ -206,10 +206,10 @@ def signature():
     return (env("MAIL_FOOTER") or sender_name()).replace("\\n", "\n").strip()
 
 
-ACCESS_NOTE = "Access request, sent by the flight logbook after a training was passed."
+ACCESS_NOTE = "Access request, sent automatically after a training was passed."
 # Mails to fixed addresses (mail_outbox.kind), with the note at their end; their text keeps a little markup.
 EXTERNAL = {"access": ACCESS_NOTE,
-            "booking": "Booking request, sent by the flight logbook for a planned outdoor operation."}
+            "booking": "Booking request, sent automatically for a planned outdoor operation."}
 
 
 def footer(shared=False):
@@ -223,7 +223,7 @@ URL = re.compile(r"https?://[^\s<>\"]+")
 
 def button_label(url):
     return ("Set your password" if "/setup/" in url else "Confirm all in the logbook" if "preflight=all" in url
-            else "Open in the flight logbook")
+            else f"Open in {branding.site_name()}")
 
 
 # [label](address) in a mail text: a link with that label in the HTML part (the plain text keeps it as written)
@@ -547,7 +547,7 @@ def send_test(user):
     server = smtp()
     try:
         msg = compose(user["display_name"] or user["username"], f"{branding.site_name()}: test email",
-                      "This is a test email from the flight logbook. Sending email works.")
+                      f"This is a test email from {branding.site_name()}. Sending email works.")
         msg["To"] = formataddr((user["display_name"] or "", user["email"]))
         server.send_message(msg)
     finally:

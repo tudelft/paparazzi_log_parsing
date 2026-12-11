@@ -5596,7 +5596,7 @@ def mail_setup_link(con, user_id, url, expires_at, new):
     action = "set a password for your new account" if new else "choose a new password"
     username = con.execute("SELECT username FROM users WHERE id=?", (user_id,)).fetchone()["username"]
     if not mail.notify(con, user_id, "account", branding.site_name() + ": " + ("your new account" if new else "set a new password"),
-                       f"Open this link to {action} in the flight logbook. It works once, until "
+                       f"Open this link to {action} for {branding.site_name()}. It works once, until "
                        f"{expires_at.replace('T', ' ').replace('Z', ' UTC')}.\n\n{url}\n\n"
                        f"Your username, to sign in with afterwards: {username}"):
         return None
@@ -6161,8 +6161,8 @@ def notify_new_admin(con, user_id, actor):
     who = (actor["display_name"] or actor["username"]) + f" ({actor['username']})" if actor else "the command line on the server"
     name = u["display_name"] or u["username"]
     mail.notify_security(con, f"Security notice: {name} is now an administrator",
-                         f"{name} (username {u['username']}, email {u['email'] or '-'}) became an administrator of the"
-                         f" flight logbook.\nBy: {who}\nAt: {now()}\n\nIf this was not intended, remove the rights"
+                         f"{name} (username {u['username']}, email {u['email'] or '-'}) became an administrator of"
+                         f" {branding.site_name()}.\nBy: {who}\nAt: {now()}\n\nIf this was not intended, remove the rights"
                          " on the People page and check the account's API keys.", f"/people/{user_id}", skip=user_id)
 
 

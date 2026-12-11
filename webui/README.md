@@ -1,4 +1,4 @@
-# Flight logbook
+# User guide
 
 ## Setup and further help
 
