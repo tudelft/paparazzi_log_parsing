@@ -133,6 +133,24 @@ class CompactPositionTests(unittest.TestCase):
         self.assertIsNone(flight["assessment"]["metrics"]["ins_horizontal_m"])
         self.assertEqual(flight["assessment"]["metrics"]["max_speed_ms"], 0)
 
+    def test_rejected_frame_keeps_ins_for_charts_and_gps_height_is_above_sea_level(self):
+        messages = {"GPS_INT": ("ecef_x", "ecef_y", "ecef_z", "lat", "lon", "alt", "hmsl", "numsv", "fix"),
+                    "INS": ("ins_x", "ins_y", "ins_z", "ins_xd", "ins_yd", "ins_zd",
+                            "ins_xdd", "ins_ydd", "ins_zdd")}
+        flight = self.parse([
+            "0 5 INS_REF -637813700 0 0 0 1800000000 0 -30000",
+            "1 5 ROTORCRAFT_FP_MIN 0 0 0 0",
+            "2 5 ROTORCRAFT_STATUS 13 1 242",
+            "3 5 INS 0 0 -512 0 0 0 0 0 0",
+            "5 5 GPS_INT 0 637813700 0 0 900000000 50000 4000 8 3",
+            "6 5 ROTORCRAFT_STATUS 13 0 230",
+        ], extra_messages=messages)
+        point = flight["path"][-1]
+        self.assertEqual(point["ins"]["position_ned_m"]["down"], -2)
+        self.assertNotIn("lat", point["ins"])
+        self.assertEqual(point["position"]["gps_alt_m"], 4)
+        self.assertEqual(flight["distance_m"], 0)
+
     def test_legacy_bat_timer_positions_voltage_and_navigation(self):
         flight = self.parse([
             "0 5 " + self.origin, "1 5 NAVIGATION 7 2",

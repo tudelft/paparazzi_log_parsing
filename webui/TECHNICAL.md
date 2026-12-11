@@ -146,6 +146,12 @@ exist, defaulting to the INS path whenever it exists (also for the overview map,
 and the logbook's small map); the choice is kept in the URL (`?path=gps|ins`). With the INS path, the takeoff and landing markers are its first and last point. The
 maps zoom to level 23 (tiles above 19 are scaled up). Distances and the logbook places still come from GPS.
 
+**GPS altitude (parser 1.18.0).** `gps_alt_m` and endpoint `alt_m` are above mean sea level: `GPS_INT` `alt` (WGS84
+ellipsoid) minus the aircraft's median `alt - hmsl` over the log (single fixes can carry a wrong `hmsl`), the datum of
+the `GPS` (UTM) message and of local positions. Older protocols without `hmsl`, or an unfilled `hmsl` (0), keep the
+ellipsoid height. Before, the two GPS messages differed by
+the geoid (about 46 m in the Netherlands); reparse affected logs.
+
 <a id="setpoint"></a>**Setpoints (parser 1.17.0).** Path points carry `setpoint` when the autopilot logged one in the
 last 2 s: `euler_deg` (requested attitude) and `offset_m` (position target minus the measured position, east/north/up
 in metres, so no origin is needed). Attitude, latest message wins: `AHRS_REF_QUAT` `ref_q*` (15 fractional bits),
@@ -210,7 +216,9 @@ Nearby future GPS is used only to check a frame, not to fabricate an earlier end
 Rejected local frames also disable associated INS fallback until a compatible local sample
 is received, avoiding initialization jumps in distance/assessment metrics. The parser
 reports rejected local-position counts on stderr. Sensor data in a rejected INS frame is
-not treated as trustworthy flight evidence. Reparse to remove previously stored bad paths
+not treated as trustworthy flight evidence. Since parser 1.18.0 its INS samples still go into
+the path (`ins` without `lat`/`lon`) so the Height, speed and acceleration charts work, for example
+when `INS_REF` reports the flight plan origin far from where the aircraft flies. Reparse to remove previously stored bad paths
 and metrics. The web UI's existing endpoint-inference rules still apply to null endpoints.
 `ROTORCRAFT_STATUS.vsupply` with the protocol unit `decivolt` is converted to volts;
 volt-valued and unitless protocols retain their previous scaling.
@@ -772,6 +780,19 @@ never run script in the site's origin. `nosniff` and `Cache-Control: private, no
 routes; inline text and images also get `Content-Security-Policy: sandbox` (not PDF, whose built-in
 browser viewers break under a sandbox). Video and audio get `default-src 'none'; media-src 'self'` instead: a sandbox
 stops the browser's player. Video and audio are stored uncompressed, so range requests (seeking) always work.
+
+**ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
+at most 1000 in all) streams one ZIP of the whole logs (named and of the flights; one log at the top, several in a
+folder `<id>_<name>/` each); with `attachments=1` it adds the current (not superseded) attachments linked to those
+logs, to their visible flights (every flight of a named log, only the named flights otherwise) and to the paper
+records, in `attachments/` with an index `attachments.csv` (file, bytes, category, description, linked to). Every
+item is checked as for its own download (404 otherwise). `GET /api/downloads` returns the counts and original sizes
+for the menus (Logs page: *With attachments ▾*, shown only when there are any, with the original log or the
+MATLAB export of the whole log; logbook selection bar: *Download ▾*). *MATLAB + attachments* in that menu starts the logbook's MATLAB bulk export (`POST /api/matlab-bulk`,
+the ticked flights; not with logs without flights) and, once it is ready, downloads
+`/api/matlab-exports/<id>/download?<selection>&attachments=1`: the `.mat` files with the same attachments. The ZIP is written while it is sent (ZIP64, no temporary file); logs are deflated at level 1,
+attachments stored at level 0 (video is compressed already), so a large download costs no disk and little CPU, but
+it holds one server thread for as long as it runs and cannot be resumed.
 
 **Word documents.** When LibreOffice is available (`LOGDB_OFFICE`, default `auto`: `soffice` on PATH;
 `off` disables), `.docx` attachments up to 50 MB are viewable too: `/view` converts the file to PDF
