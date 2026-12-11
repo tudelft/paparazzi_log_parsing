@@ -50,8 +50,8 @@ SETTINGS = {
                                "e.g. a checkout of a private repository (default: none)"),
     },
     "Appearance": {
-        "SITE_NAME": ("Flight logbook", "Name in tab titles, on the sign-in page, in email subjects and in the header "
-                                        "when no logo is set"),
+        "SITE_NAME": ("Lab portal", "Name in tab titles, on the sign-in page, in the footer, in email texts and subjects "
+                                    "and in the header when no logo is set"),
         "SITE_LOGO": (None, "Logo in the header and on the sign-in page: NAME of static/logos/NAME.svg (NAME-white.svg "
                             "is used on dark backgrounds when present). When unset the header shows LOGDB_SITE_NAME"),
         "FOOTER_TEXT": (None, "Text at the bottom of every page, before the Web UI version (default: LOGDB_SITE_NAME)"),

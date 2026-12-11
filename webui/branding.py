@@ -9,7 +9,7 @@ LOGO_NAME = re.compile(r"[A-Za-z0-9_-]+")
 
 
 def site_name():
-    return env("SITE_NAME").strip() or "Flight logbook"
+    return env("SITE_NAME").strip() or "Lab portal"
 
 
 def logo(name, href=None):

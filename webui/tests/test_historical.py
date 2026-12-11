@@ -134,7 +134,7 @@ class HistoricalTests(AppTests):
             source = self.client.get("/theme.js").get_data(as_text=True)
         site = json.loads(source.partition("window.SITE = ")[2].partition(";\n")[0])
         self.assertEqual((site["name"], site["logo"], site["footer_text"], site["footer_logos"]),
-                         ("Flight logbook", None, "Flight logbook", []))
+                         ("Lab portal", None, "Lab portal", []))
 
     def test_home_is_logbook_and_logs_has_own_route(self):
         for path in ("/", "/logbook"):

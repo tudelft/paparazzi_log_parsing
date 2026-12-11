@@ -1027,7 +1027,7 @@ a missing parser, unwritable directories and http/https mismatches. `install.sh`
 | `SAFETY` | `0` | `1` shows [Safety](#safety) (`/safety`): danger, incident and accident reports. The Operations Manual links `/safety`: keep it on in production (`check-config` warns when it is off) |
 | `VIEW_AS` | `0` | `1` lets administrators [view as another user](#view-as-another-user) |
 | `PERSON_PROFILE` | `0` | `1` asks everyone who signs in for a [person profile](#person-profiles) |
-| `SITE_NAME` | `Flight logbook` | Name in tab titles, on the sign-in page, in email subjects and the sender name |
+| `SITE_NAME` | `Lab portal` | Name in tab titles, the header (without `SITE_LOGO`), the footer, on the sign-in page, in email texts and subjects and the sender name |
 | `SITE_LOGO` | (empty) | Logo in the header and on the sign-in page: `NAME` of `static/logos/NAME.svg` (`NAME-white.svg` on dark backgrounds when present); without it the header shows `SITE_NAME` |
 | `FOOTER_TEXT` | `SITE_NAME` | Text at the bottom of every page, before the Web UI version |
 | `FOOTER_LOGOS` | (empty) | Footer logos: comma-separated `NAME` or `NAME=https://link` |

@@ -38,7 +38,7 @@
 })();
 
 // Site name, logos and footer text; the server puts the configured values (LOGDB_SITE_*, LOGDB_FOOTER_*) before this file.
-window.SITE = Object.assign({name: 'Flight logbook', logo: null, footer_text: '', footer_logos: []}, window.SITE || {});
+window.SITE = Object.assign({name: 'Lab portal', logo: null, footer_text: '', footer_logos: []}, window.SITE || {});
 
 // Modules (LOGDB_MODULES, TECHNICAL.md Modules): their page scripts (window.MODULE_SCRIPTS, put before this file by the
 // server) load here, before the page's own code, and only register functions at hooks of the page:

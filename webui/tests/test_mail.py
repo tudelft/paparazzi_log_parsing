@@ -57,10 +57,10 @@ class MailTests(AgendaAppTests):
         self.assertIn("Hello Pilot,", body)
         self.assertIn("https://logs.example.org/agenda", body)
         self.assertIn("https://logs.example.org/account?tab=email", body)
-        self.assertIn("-- \nFlight logbook\nChange which emails", body)
+        self.assertIn("-- \nLab portal\nChange which emails", body)
         page = msg.get_body(("html",)).get_content()
         self.assertIn('href="https://logs.example.org/agenda"', page)
-        self.assertIn("Open in the flight logbook", page)
+        self.assertIn("Open in Lab portal", page)
         with patch.dict(os.environ, {"LOGDB_MAIL_FOOTER": "MAVLab\\nFaculty of Aerospace Engineering",
                                      "LOGDB_MAIL_FROM_NAME": "MAVLab logbook"}):
             mail.notify(self.con, 2, "bookings", "Booked: bench", "You booked the bench.")
@@ -79,7 +79,7 @@ class MailTests(AgendaAppTests):
         self.con.commit()
         self.assertEqual(self.send(), [])            # waits for the daily summary
         msg, = self.send(digests=True)
-        self.assertEqual(msg["Subject"], "Flight logbook: 2 notices")
+        self.assertEqual(msg["Subject"], "Lab portal: 2 notices")
         self.assertIn("* Booked 2", msg.get_body(("plain",)).get_content())
         self.client.put("/api/account/email", json={"modes": {"bookings": "off"}})
         self.assertFalse(mail.notify(self.con, 2, "bookings", "s", "t"))
@@ -207,7 +207,7 @@ class MailTests(AgendaAppTests):
         self.con.commit()
         mail.send_due(self.con, lambda: (_ for _ in ()).throw(OSError("relay down")))
         self.con.execute("UPDATE mail_outbox SET attempts=5 WHERE user_id=3")
-        mail.notify(self.con, 2, "account", "Flight logbook: set a new password", "https://x/setup/secret")
+        mail.notify(self.con, 2, "account", "Lab portal: set a new password", "https://x/setup/secret")
         self.con.commit()
         self.send()
         self.assertEqual(self.client.get("/api/admin/mail").status_code, 403)
