@@ -1686,6 +1686,7 @@ function renderPersonPanel() {
       ${editRow('default_project', 'Default project', esc(project?.name || 'No default'))}
       ${editRow('operator', 'Flies for', esc(operatorLabelById(user.operator_id)))}
       ${editRow('is_admin', 'Access', user.is_admin ? 'Administrator' : user.is_external ? 'External crew' : 'Standard account')}
+      ${people.module_roles?.length && !user.is_external ? editRow('module_roles', 'Admin roles', esc((user.module_roles || []).map(s => `${s} admin`).join(', '))) : ''}
       ${plainRow('Sign-in', esc(signIn))}
       ${plainRow('Last sign-in', user.last_login ? esc(user.last_login.replace('T', ' ').replace('Z', ' UTC')) : 'Never')}
       ${user.is_external ? '' : plainRow('Password', user.provider === 'saml' ? 'Managed by identity provider'
@@ -1799,6 +1800,9 @@ async function openEditPerson(focus) {
       ${user.is_external ? '' : `<label><input type="checkbox" name="is_admin"${user.is_admin ? ' checked' : ''}${self ? ' disabled title="Ask another administrator to remove your admin rights."' : ''}> Administrator <span class="mute">(all projects, accounts and private qualification evidence)</span></label>`}
       ${self || user.is_admin ? '' : `<label><input type="checkbox" name="is_external"${user.is_external ? ' checked' : ''}> External <span class="mute">(crew of another operator: cannot sign in, loses project access; flights stay linked)</span></label>`}
       <span class="field-error" data-error="access"></span></div>
+    ${people.module_roles?.length && !user.is_external ? `<div class="field" data-field="module_roles">Admin roles
+      ${people.module_roles.map((r, i) => `<label><input type="checkbox" name="role_${esc(r.scope)}"${i ? '' : ' id="module_roles"'}${(user.module_roles || []).includes(r.scope) ? ' checked' : ''}> ${esc(r.scope)} admin <span class="mute">(admin parts of the ${esc(r.module)} module; being Administrator gives no role)</span></label>`).join('')}
+      <span class="field-error" data-error="module_roles"></span></div>` : ''}
   </div>`, async out => {
     let failed = 0;
     const account = [['handle', 'username'], ['display_name', 'display_name'], ['email', 'email']]
@@ -1814,6 +1818,12 @@ async function openEditPerson(focus) {
         && !await call('PUT', `/api/admin/users/${user.id}/admin`, {is_admin: val('is_admin').checked}, out('access'))) failed++;
     if (val('is_external') && val('is_external').checked !== !!user.is_external
         && !await call('PUT', `/api/admin/users/${user.id}/external`, {is_external: val('is_external').checked}, out('access'))) failed++;
+    for (const r of (user.is_external ? [] : people.module_roles || [])) {
+      const box = val(`role_${r.scope}`), had = (user.module_roles || []).includes(r.scope);
+      if (box && box.checked !== had && !await call(box.checked ? 'POST' : 'DELETE', box.checked ? '/api/admin/module-scopes'
+          : `/api/admin/module-scopes/${user.id}/${encodeURIComponent(r.scope)}`, box.checked ? {user_id: user.id, scope: r.scope} : undefined,
+          out('module_roles'))) failed++;
+    }
     if (account && self) me = await adminApi('/api/me').then(x => x.user);
     return failed;
   }, focus === 'is_admin' ? (user.is_external ? 'is_external' : 'is_admin') : focus);

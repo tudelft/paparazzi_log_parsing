@@ -2564,12 +2564,13 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   checks access itself; a menu entry hidden from someone is not protection.
 - **Admin scopes** (admin roles of a module, such as `servers` or `github`): a module declares its own with
   `LOGDB_SCOPES = ["servers"]` next to `LOGDB_API` (names like module names; a scope declared by two modules stops
-  the start). An administrator grants them per person on **Module admins** (`/admin/module-scopes`, under Directory ▾
-  while a loaded module declares one; table `module_scopes`; each grant and removal is logged). Nobody has a scope by
+  the start). An administrator grants them per person in **People** (the person's Edit account, **Admin roles**: a tick
+  box per role while a loaded module declares one; `POST`/`DELETE /api/admin/module-scopes`; table `module_scopes`;
+  each grant and removal is logged). Nobody has a scope by
   default: being an administrator gives none. `core.has_scope(scope, user=None)` and `core.require_scope(scope)` (403)
   check them, and `core.scope_users(scope)` lists the active people who hold one (id, username, display name, email; e.g. to
-  mail them); the checks refuse while an administrator views the site as someone else and for API keys, and Module admins
-  itself is refused while viewing as someone else. The person whose role is granted or removed gets a mail (kind
+  mail them); the checks refuse while an administrator views the site as someone else and for API keys, and granting is
+  refused while viewing as someone else. The person whose role is granted or removed gets a mail (kind
   `module_roles`, always at once). A new module needs no change of the base for its own role.
 - `core.conn()`, `core.write_lock`, `core.now()`: the database connection of the request, the lock every write takes
   and the timestamp format; `core.logbook_rows()`: the logbook entries the user may see.

@@ -50,7 +50,7 @@ class ModuleTests(AppTests):
                          [{"href": "/example", "label": "Example", "place": "main"}])
         self.sign_in(1)
         self.assertEqual([e["href"] for e in self.client.get("/api/me").json["module_nav"]],
-                         ["/example", "/example/admin", "/admin/module-scopes"])  # no scope: no scoped entry
+                         ["/example", "/example/admin"])  # no role: no scoped entry
 
     def test_access_checks(self):
         self.assertEqual(self.client.get("/api/example/admin").status_code, 403)
@@ -144,13 +144,14 @@ class ModuleScopeTests(ModuleTests):
             self.assertEqual(self.client.post("/api/admin/module-scopes", json={"user_id": 3, "scope": "example"})
                              .status_code, 403)
 
-    def test_page_is_served_to_administrators(self):
+    def test_people_lists_each_persons_roles_for_edit_account(self):
+        self.grant(2)
         self.sign_in(1)
-        page = self.client.get("/admin/module-scopes")
-        self.assertEqual(page.status_code, 200)
-        page.close()
-        self.sign_in(2)
-        self.assertEqual(self.client.get("/admin/module-scopes").status_code, 403)
+        d = self.client.get("/api/admin/people").json
+        self.assertEqual(d["module_roles"], [{"scope": "example", "module": "example_module"}])
+        self.assertEqual({u["id"]: u["module_roles"] for u in d["users"]}[2], ["example"])
+        self.assertEqual({u["id"]: u["module_roles"] for u in d["users"]}[1], [])
+        self.assertEqual(self.client.get("/admin/module-scopes").status_code, 404)  # no page of its own
 
 
 class RegistryTests(unittest.TestCase):
