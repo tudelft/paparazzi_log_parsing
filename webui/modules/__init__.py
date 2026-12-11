@@ -53,6 +53,8 @@ HOOKS = {
     "server": "dict",         # (con): added to the Server tab of Statistics (/api/admin/server)
     "activity": "dict",       # (con, since): added to the Server tab's activity counts (its "waiting" dict merges)
     "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
+    "approval_queue": "list",    # (con, user): waiting items for the People approval queue that this administrator may
+                                 #   see, each a dict (qualifications.module_queue_item); read-only unless can_approve
 }
 
 

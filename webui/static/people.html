@@ -224,6 +224,8 @@
   .aq-caret { background:none; border:0; padding:0; color:var(--mute); font-size:12px; cursor:pointer; width:20px; }
   .aq-acts { display:flex; gap:6px; justify-content:flex-end; }
   .aq-acts button { font-size:13px; padding:3px 11px; }
+  .aq-acts a.aq-link { font-size:13px; padding:3px 11px; border-radius:6px; background:var(--sec); color:var(--txt); text-decoration:none; }
+  .aq-acts a.aq-link:hover { text-decoration:underline; }
   button.aq-reject { background:none; color:var(--err); border:1px solid color-mix(in srgb, var(--err) 45%, transparent); }
   .aq-open { background:var(--detail); border-top:1px solid var(--line); padding:10px 14px 12px 64px; display:grid; grid-template-columns:minmax(0,260px) minmax(0,1fr); gap:16px; }
   .aq-open.no-preview { grid-template-columns:minmax(0,1fr); }
@@ -1071,8 +1073,37 @@ const AQ_LABELS = {training: 'Training', qualification: 'Certificate', extension
   ...Object.fromEntries(Object.values(AQ_MODULE).map(k => [k.kind, k.label]))};
 const AQ_PLURALS = {extension: 'Extensions', ...Object.fromEntries(Object.values(AQ_MODULE).map(k => [k.kind, k.plural]))};
 const aqRequested = kind => kind === 'extension' || !!AQ_MODULE[kind];  // requested rather than submitted
+// Kinds that modules list on the server (hook approval_queue, GET /api/admin/module-pending): each item brings its
+// kind's tag and filter, a page where it is handled (href) and, when it cannot be approved here, a hint saying how it
+// is decided (shown read-only: no checkbox, Approve or Reject, but Open). Ids -(3e9 + a hash of kind and key).
+const AQ_SERVED = new Set();
+function aqServedKind(i) {
+  if (AQ_MODULE[i.kind] && !AQ_SERVED.has(i.kind)) return false;  // a kind the page already knows: not taken over
+  if (!AQ_SERVED.has(i.kind)) {
+    AQ_SERVED.add(i.kind);
+    AQ_KINDS.push(i.kind);
+    AQ_LABELS[i.kind] = i.label;
+    AQ_PLURALS[i.kind] = i.plural;
+    AQ_MODULE[i.kind] = {kind: i.kind, label: i.label, plural: i.plural, review: s => s.review,
+      details: s => s.can_approve ? s.detail || '' : [s.detail, s.hint].filter(Boolean).join(' · '),
+      panel(s, dd) {
+        dd(s.label, `<a href="${esc(s.href)}">${esc(s.category)}</a>`);
+        dd('Details', esc(s.detail));
+        if (s.user_id) dd('Person', `<a href="/people/${s.user_id}">${esc(s.person)}</a>`);
+        if (!s.can_approve) dd('Decided', `<span class="aq-warn">${esc(s.hint) || 'Not in this queue'}</span>`);
+      },
+      reject: s => `${s.person} · ${s.category}.`};
+  }
+  return true;
+}
+function aqKey(text) {  // a stable number for an item of a module (its row id)
+  let h = 0;
+  for (const c of text) h = (Math.imul(h, 31) + c.codePointAt(0)) >>> 0;
+  return -(3e9 + h % 1e9);
+}
 const aqParams = new URLSearchParams(location.search);
-let aqKind = AQ_KINDS.includes(aqParams.get('kind')) ? aqParams.get('kind') : '';
+const aqAskedKind = aqParams.get('kind') || '';  // also a kind of the server's list, known once that is read
+let aqKind = AQ_KINDS.includes(aqAskedKind) ? aqAskedKind : '';
 let aqQuery = aqParams.get('q') || '', aqOpen = +aqParams.get('open') || 0;
 const aqSelection = new Set(), aqHeld = new Map(), aqErrors = new Map();
 let aqTimer = null, aqFocus = 0, aqRejecting = null;
@@ -1099,10 +1130,14 @@ const aqUntil = e => `until ${aqDate(e.end_date)}` + (e.previous_end ? ` (now ${
 // modules add (optional(url, key): that list, empty when it cannot be read).
 async function aqLoad() {
   const optional = (url, key) => fetch(url).then(r => r.ok ? r.json() : {[key]: []}).catch(() => ({[key]: []}));
-  const [queue, extensions, ...more] = await Promise.all([adminApi('/api/admin/qualification-pending'),
-    optional('/api/admin/extension-pending', 'extensions'),
-    ...Object.values(AQ_MODULE).map(k => Promise.resolve(k.load(optional)).catch(() => []))]);
-  return [...queue.submissions,
+  const [queue, extensions, served, ...more] = await Promise.all([adminApi('/api/admin/qualification-pending'),
+    optional('/api/admin/extension-pending', 'extensions'), optional('/api/admin/module-pending', 'items'),
+    ...Object.values(AQ_MODULE).filter(k => k.load).map(k => Promise.resolve(k.load(optional)).catch(() => []))]);
+  const servedItems = served.items.filter(aqServedKind).map(i => ({...i, id: aqKey(i.kind + ':' + i.key), category: i.what,
+    blocked_reason: i.hint || 'Decided elsewhere', served: true}));
+  const asked = new URLSearchParams(location.search);
+  if (!aqKind && AQ_SERVED.has(aqAskedKind) && asked.get('kind') === aqAskedKind && asked.get('view') !== 'decided') aqKind = aqAskedKind;
+  return [...queue.submissions, ...servedItems,
     ...extensions.extensions.map(e => ({...e, id: -(1e9 + e.id), extension_id: e.id, kind: 'extension',
       category: e.training, can_approve: true})),
     ...more.flat()];
@@ -1134,7 +1169,7 @@ function aqVisible() {
   const q = aqQuery.trim().toLowerCase();
   return pendingQualifications.filter(s => !aqHeld.has(s.id)
     && (!aqKind || aqKind === aqKindOf(s))
-    && (!q || [s.person, s.category, s.training, s.number, s.briefed_by, s.description, s.note, s.project, s.goal].some(v => v && v.toLowerCase().includes(q))));
+    && (!q || [s.person, s.category, s.training, s.number, s.briefed_by, s.description, s.note, s.project, s.goal, s.detail].some(v => v && v.toLowerCase().includes(q))));
 }
 function aqPanel(s) {
   const rows = [];
@@ -1213,8 +1248,9 @@ function renderQueue() {
         <span class="aq-ell aq-what" title="${esc(aqWhat(s))}"><span class="aq-kind ${aqKindOf(s)}">${AQ_LABELS[aqKindOf(s)]}</span>${esc(aqWhat(s))}</span>
         ${err ? `<span class="aq-ell aq-err" title="${esc(err)}">${esc(err)}</span>` : aqDetails(s)}
         <span class="aq-small" title="${esc(String(s.submitted_at || '').replace('T', ' ').replace(/Z$/, ' UTC'))}">${esc(aqWhen(s.submitted_at))}</span>
-        <span class="aq-acts">${s.can_approve ? `<button type="button" onclick="aqApprove([${s.id}])">Approve</button>`
-          : `<button type="button" class="sec" onclick="selectPerson(${s.user_id},'qualifications')">Edit</button>`}<button type="button" class="aq-reject" onclick="aqReject(${s.id})">Reject</button></span>
+        <span class="aq-acts">${s.served && !s.can_approve ? `<a class="aq-link" href="${esc(s.href)}" title="${esc(s.blocked_reason)}">Open</a>`
+          : `${s.can_approve ? `<button type="button" onclick="aqApprove([${s.id}])">Approve</button>`
+          : `<button type="button" class="sec" onclick="selectPerson(${s.user_id},'qualifications')">Edit</button>`}<button type="button" class="aq-reject" onclick="aqReject(${s.id})">Reject</button>`}</span>
       </div>${open ? aqPanel(s) : ''}`;
     }).join('')}</div>`
     : `<p class="mute">${all.length ? 'Nothing matches.' : 'Nothing is waiting for approval.'}</p>`;
@@ -1234,7 +1270,10 @@ function aqSearch(v) {
   clearTimeout(ahTimer);  // the history is searched on the server: wait for a pause in typing
   ahTimer = setTimeout(renderQueue, 300);
 }
-function aqSetView(v) { aqView = v; aqOpen = 0; ahOpen = ''; ahPage = 0; aqUrl(true); renderQueue(); }
+function aqSetView(v) {
+  if (v === 'decided' && AQ_SERVED.has(aqKind)) aqKind = '';  // no history for these kinds
+  aqView = v; aqOpen = 0; ahOpen = ''; ahPage = 0; aqUrl(true); renderQueue();
+}
 function ahSetPeriod(v) { ahPeriod = v; ahPage = 0; ahOpen = ''; aqUrl(true); renderQueue(); }
 function ahToggle(key) { ahOpen = ahOpen === key ? '' : key; aqUrl(true); renderQueue(); }
 
@@ -1243,7 +1282,7 @@ async function renderHistory() {
   const query = new URLSearchParams({kind: aqKind, q: aqQuery.trim(), period: ahPeriod, page: ahPage + 1}).toString();
   if ($('aqSearch').value !== aqQuery) $('aqSearch').value = aqQuery;
   $('ahPeriod').value = ahPeriod;
-  $('aqKinds').innerHTML = [['', 'All'], ['training', 'Training passes'], ['qualification', 'Qualifications'], ...Object.entries(AQ_PLURALS)]
+  $('aqKinds').innerHTML = [['', 'All'], ['training', 'Training passes'], ['qualification', 'Qualifications'], ...Object.entries(AQ_PLURALS).filter(([k]) => !AQ_SERVED.has(k))]
     .map(([k, label]) => `<button type="button" aria-pressed="${aqKind === k}" onclick="aqSetKind('${k}')">${label}</button>`).join('');
   if (!ahData || ahData.query !== query) {
     const seq = ++ahSeq;
@@ -1388,7 +1427,7 @@ window.addEventListener('pagehide', () => aqSend(true));
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') aqSend(true); });
 function aqReject(id) {
   const s = pendingQualifications.find(x => x.id === id);
-  if (!s) return;
+  if (!s || (s.served && !s.can_approve)) return;  // decided elsewhere
   aqRejecting = id; aqFocus = id;
   $('aqRejectTitle').textContent = 'Reject · ' + aqWhat(s);
   $('aqRejectWhat').textContent = aqModule(s) ? aqModule(s).reject(s)

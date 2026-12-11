@@ -9499,7 +9499,8 @@ attachments.register(app, lambda: conn(), STORAGE_DIR, session_required, now, en
                      ffmpeg=env("FFMPEG"), staging=DATA_DIR / "incoming-attachments",
                      min_free=env_int("LOCAL_MIN_FREE_BYTES"))
 qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required,
-                        history_items=lambda con, start: MODULES.collect("approval_history", con, start))
+                        history_items=lambda con, start: MODULES.collect("approval_history", con, start),
+                        queue_items=lambda con, user: MODULES.collect("approval_queue", con, user))
 tags.register(app, lambda: conn(), db.write_lock, admin_required)
 training.register(app, lambda: conn(), DATA_DIR, session_required)
 profiles.register(app, lambda: conn(), session_required, now, PAGES_DIR)

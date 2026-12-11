@@ -33,6 +33,16 @@ def register(core):
 
     core.nav("/example/scoped", "Example scoped", visible=lambda user, con: core.has_scope("example", user))
 
+    def waiting(con, user):  # in the People approval queue for holders of the scope: decided elsewhere, read-only
+        if not core.has_scope("example", user):
+            return []
+        return [{"key": "7", "kind": "example", "label": "Example", "person": "pic", "user_id": 2, "what": "Example 7",
+                 "detail": "for testing", "submitted_at": "2026-01-02T03:04:05Z", "href": "/example/7",
+                 "hint": "Decided with a command"},
+                {"key": "8", "kind": "example", "label": "Example", "person": "pic", "what": "Elsewhere",
+                 "href": "https://example.org/8"}]  # not a page of this site: left out
+    core.on("approval_queue", waiting)
+
     @bp.get("/api/example/scoped")
     def scoped():
         core.require_scope("example")

@@ -796,8 +796,39 @@ def place_in_group(con, type_id, grp):
     con.executemany("UPDATE qualification_types SET sort_order=? WHERE id=?", [(n, i) for n, i in enumerate(ids, 1)])
 
 
-def register(app, connection, root, require_session, history_items=None):
-    """history_items(con, start): approval history items of modules (modules.HOOKS "approval_history")."""
+# What a module's waiting item (modules.HOOKS "approval_queue") may hold; the others are required.
+QUEUE_TEXT = {"kind": 32, "label": 40, "plural": 40, "person": 200, "what": 200, "detail": 500, "submitted_at": 40,
+              "hint": 300, "href": 500, "review": 500}
+QUEUE_OPTIONAL = {"plural", "detail", "submitted_at", "hint", "review"}
+
+
+def module_queue_item(item):
+    """One waiting item of a module for the approval queue, checked and trimmed: key (unique in the module), kind (a
+    lower-case name, its filter), label (its tag), plural (its filter, default label + "s"), person, user_id
+    (optional), what, detail, submitted_at (ISO time), href (a page of this site where it is handled), can_approve
+    with review (the POST URL taking {action: approve|reject, reason}) or else read-only with hint (how it is
+    decided, e.g. a command elsewhere). None for an item that does not fit."""
+    if not isinstance(item, dict) or not item.get("key") or not re.fullmatch(r"[a-z]{1,32}", str(item.get("kind", ""))):
+        return None
+    out = {"key": str(item["key"])[:100], "user_id": item.get("user_id") if isinstance(item.get("user_id"), int) else None}
+    for name, size in QUEUE_TEXT.items():
+        value = item.get(name)
+        if value in (None, "") and name not in QUEUE_OPTIONAL:
+            return None
+        out[name] = str(value)[:size] if value not in (None, "") else None
+    for name in ("href", "review"):
+        if out[name] and not re.match(r"/(?!/)", out[name]):  # a page of this site, never another host
+            return None
+    out["plural"] = out["plural"] or out["label"] + "s"
+    out["can_approve"] = bool(item.get("can_approve")) and bool(out["review"])
+    if not out["can_approve"]:
+        out["review"] = None
+    return out
+
+
+def register(app, connection, root, require_session, history_items=None, queue_items=None):
+    """history_items(con, start): approval history items of modules (modules.HOOKS "approval_history");
+    queue_items(con, user): their waiting items (modules.HOOKS "approval_queue")."""
     reading, reading_lock = set(), threading.Lock()  # people whose chosen file is being read (one process, threads)
     app.config["QUALIFICATION_EVIDENCE_DIR"] = Path(root) / "qualification-evidence"
     app.config.setdefault("QUALIFICATION_IMPORT_DIR", Path(root).parent / "tmp" / "qual-import")
@@ -951,6 +982,14 @@ def register(app, connection, root, require_session, history_items=None):
                 "can_approve": problem is None, "blocked_reason": problem,
             })
         return jsonify(submissions=out)
+
+    @app.get("/api/admin/module-pending")
+    def module_pending():
+        """What modules add to the approval queue (the "approval_queue" hook), oldest first; an item that does not
+        fit (module_queue_item) is left out."""
+        admin()
+        items = [i for i in map(module_queue_item, queue_items(connection(), g.user) if queue_items else ()) if i]
+        return jsonify(items=sorted(items, key=lambda i: (i["submitted_at"] or "", i["kind"], i["key"])))
 
     @app.get("/api/admin/approval-history")
     def approval_history_list():

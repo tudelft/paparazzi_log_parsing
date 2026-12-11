@@ -130,6 +130,30 @@ class ModuleScopeTests(ModuleTests):
         with self.assertRaises(modules.ModuleError):
             core.scope_users("nope")
 
+    def test_approval_queue_lists_what_modules_wait_for(self):
+        self.sign_in(1)
+        self.assertEqual(self.client.get("/api/admin/module-pending").json["items"], [])  # no role, nothing
+        self.grant(1)
+        items = self.client.get("/api/admin/module-pending").json["items"]
+        self.assertEqual(len(items), 1)
+        self.assertEqual({k: items[0][k] for k in ("key", "kind", "label", "plural", "what", "href", "hint",
+                                                    "can_approve", "review", "user_id")},
+                         {"key": "7", "kind": "example", "label": "Example", "plural": "Examples", "what": "Example 7",
+                          "href": "/example/7", "hint": "Decided with a command", "can_approve": False, "review": None,
+                          "user_id": 2})
+        self.grant(3)
+        self.sign_in(3)
+        self.assertEqual(self.client.get("/api/admin/module-pending").status_code, 403)  # the queue is for administrators
+
+    def test_queue_items_are_checked(self):
+        import qualifications
+        item = {"key": 1, "kind": "x", "label": "X", "person": "p", "what": "w", "href": "/x/1"}
+        self.assertFalse(qualifications.module_queue_item(item)["can_approve"])
+        self.assertFalse(qualifications.module_queue_item({**item, "can_approve": True})["can_approve"])  # no review URL
+        self.assertTrue(qualifications.module_queue_item({**item, "can_approve": True, "review": "/api/x/1/review"})["can_approve"])
+        for bad in ({"kind": "X1"}, {"href": "//evil.example/x"}, {"person": ""}, {"key": None}):
+            self.assertIsNone(qualifications.module_queue_item({**item, **bad}), bad)
+
     def test_view_as_and_api_keys_get_no_scope(self):
         self.grant(1)
         self.grant(2)
