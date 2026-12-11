@@ -2,6 +2,7 @@
 from flask import jsonify, request
 
 LOGDB_API = 1
+LOGDB_SCOPES = ["example"]  # an admin role of this module, granted by an administrator (Module admins)
 
 
 def register(core):
@@ -28,6 +29,13 @@ def register(core):
             con.execute("INSERT INTO example_module_notes(user_id, text) VALUES (?,?)",
                         (core.user()["id"], str((request.get_json(silent=True) or {}).get("text", ""))[:200]))
             con.commit()
+        return jsonify(ok=True)
+
+    core.nav("/example/scoped", "Example scoped", visible=lambda user, con: core.has_scope("example", user))
+
+    @bp.get("/api/example/scoped")
+    def scoped():
+        core.require_scope("example")
         return jsonify(ok=True)
 
     @bp.get("/api/example/admin")

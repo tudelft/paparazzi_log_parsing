@@ -6,6 +6,7 @@ folders of LOGDB_MODULES_PATH or installed into the Python environment. A module
 Web UI it uses, so the access checks stay in one place. Rules, an example and the hooks are in TECHNICAL.md (Modules).
 
     LOGDB_API = 1                    # optional: the Core version the module was written for
+    LOGDB_SCOPES = ["finance"]       # optional: admin scopes of the module (an administrator grants them per person)
 
     def register(core):
         bp = core.blueprint()        # routes of the module; its static/ folder is served at /modules/<name>/
@@ -20,6 +21,7 @@ Web UI it uses, so the access checks stay in one place. Rules, an example and th
 """
 import importlib
 import importlib.util
+import logging
 import re
 import sys
 from pathlib import Path
@@ -125,6 +127,36 @@ class Core:
     def require_admin(self):
         self._base["require_admin"]()
 
+    # --- admin scopes: LOGDB_SCOPES of a module, granted per person by an administrator (Module admins); nobody has one
+    #     by default, administrators included
+    def has_scope(self, scope, user=None):
+        """True when the person (default: who is asking) was granted this admin scope. Never while an administrator
+        views the site as someone else, and never through an API key. Being an administrator gives no scope."""
+        if scope not in self._registry.scopes:
+            raise ModuleError(f"module {self.name}: scope {scope!r} is not declared in any module's LOGDB_SCOPES")
+        if g.get("real_user") is not None or g.get("via_key"):
+            return False
+        user = g.get("user") if user is None else user
+        if not user:
+            return False
+        return self.conn().execute("SELECT 1 FROM module_scopes WHERE user_id=? AND scope=?",
+                                   (user["id"], scope)).fetchone() is not None
+
+    def scope_users(self, scope):
+        """The active people who hold this admin scope (e.g. to mail every github admin): rows with id, username,
+        display_name, email. Read-only; a scope no module declares raises ModuleError."""
+        if scope not in self._registry.scopes:
+            raise ModuleError(f"module {self.name}: scope {scope!r} is not declared in any module's LOGDB_SCOPES")
+        return self.conn().execute(
+            "SELECT u.id, u.username, u.display_name, u.email FROM module_scopes s JOIN users u ON u.id=s.user_id"
+            " WHERE s.scope=? AND u.is_active=1 AND u.is_external=0 ORDER BY u.username", (scope,)).fetchall()
+
+    def require_scope(self, scope):
+        """Refuse (403) everyone without this admin scope, and API keys."""
+        self.require_session()
+        if not self.has_scope(scope):
+            abort(403)
+
     # --- routes, pages, menu and tables
     def blueprint(self, api_keys=False):
         """The module's routes. API keys are refused on every route unless api_keys=True (then the key scopes apply:
@@ -168,15 +200,18 @@ class Core:
             raise ModuleError(f"module {self.name}: script pages are paths of this site, not {pages!r}")
         self._module.scripts.append(dict(src=f"/modules/{self.name}/{filename}", pages=list(pages)))
 
-    def nav(self, href, label, place="main", admin=False, after=None):
+    def nav(self, href, label, place="main", admin=False, after=None, visible=None):
         """A menu entry: a tab (main) or an entry under Directory ▾; admin=True shows it to administrators only;
-        after: the href of the tab it follows (default: the end). Hiding is not protection: the routes check access
-        themselves."""
+        visible(user, con) -> bool shows it only to the people it accepts (an error hides it); after: the href of the
+        tab it follows (default: the end). Hiding is not protection: the routes check access themselves."""
+        if visible is not None and not callable(visible):
+            raise ModuleError(f"module {self.name}: nav visible must be a function(user, con), not {visible!r}")
         if place not in PLACES:
             raise ModuleError(f"module {self.name}: nav place must be one of {PLACES}, not {place!r}")
         if not href.startswith("/") or href.startswith("//"):
             raise ModuleError(f"module {self.name}: nav href must be a path of this site, not {href!r}")
-        self._module.nav.append(dict(href=href, label=str(label), place=place, admin=bool(admin), after=after))
+        self._module.nav.append(dict(href=href, label=str(label), place=place, admin=bool(admin), after=after,
+                                     visible=visible))
 
     def migration(self, step, change):
         """A schema change, run once per database in the order added (recorded in module_migrations): SQL text
@@ -204,6 +239,13 @@ class Core:
         import mail
         mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after)
 
+    def notify(self, user_id, kind, subject, text, path=None, key=None):
+        """Queue a mail of one of the module's kinds (mail_kind) to one person, in the caller's transaction (commit it
+        under write_lock). It follows their choice on My account; nothing is queued without mail set up, for an
+        inactive account or without an address. key makes it once-only. True when queued."""
+        import mail
+        return mail.notify(self.conn(), user_id, kind, subject, text, path=path, key=key)
+
 
 class Module:
     def __init__(self, name, package):
@@ -213,7 +255,7 @@ class Module:
 
 class Registry:
     def __init__(self):
-        self.modules, self.hooks = [], {}
+        self.modules, self.hooks, self.scopes = [], {}, {}
 
     def loaded(self, name):
         return any(m.name == name for m in self.modules)
@@ -236,6 +278,10 @@ class Registry:
             register = getattr(package, "register", None)
             if not callable(register):
                 raise ModuleError(f"module {name!r} has no register(core) function")
+            for scope in declared_scopes(package, name):
+                if scope in self.scopes:
+                    raise ModuleError(f"module {name!r}: scope {scope!r} is declared by module {self.scopes[scope]!r} too")
+                self.scopes[scope] = short
             module = Module(short, package)
             register(Core(self, module, base))
             if module.blueprint is not None:
@@ -269,9 +315,15 @@ class Registry:
                 ran += 1
         return ran
 
-    def nav(self, is_admin):
-        return [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
-                for m in self.modules for e in m.nav if is_admin or not e["admin"]]
+    def nav(self, is_admin, user=None, con=None):
+        """The menu entries for this person: admin entries for administrators only, and an entry with visible() only
+        when it accepts them (user, con). Administrators also get Module admins when a module has admin scopes."""
+        entries = [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
+                   for m in self.modules for e in m.nav
+                   if (is_admin or not e["admin"]) and (e["visible"] is None or shown(m.name, e, user, con))]
+        if is_admin and self.scopes:
+            entries.append(dict(href="/admin/module-scopes", label="Module admins", place="directory"))
+        return entries
 
     def scripts(self):
         """The page scripts of the modules, for theme.js: [{src, pages}]."""
@@ -296,6 +348,21 @@ class Registry:
     def collect(self, hook, *args):
         """The joined lists of a "list" hook."""
         return [item for _, fn in self.hooks.get(hook, ()) for item in (fn(*args) or ())]
+
+
+def declared_scopes(package, name):
+    scopes = getattr(package, "LOGDB_SCOPES", ())
+    if isinstance(scopes, str) or not all(isinstance(s, str) and NAME.match(s) for s in scopes):
+        raise ModuleError(f"module {name!r}: LOGDB_SCOPES must be a list of names like 'servers', not {scopes!r}")
+    return list(scopes)
+
+
+def shown(module, entry, user, con):
+    try:
+        return bool(entry["visible"](user, con))
+    except Exception:  # noqa: BLE001 - a failing check hides the entry instead of breaking every page
+        logging.getLogger(__name__).exception("module %s: nav visible() for %s failed", module, entry["href"])
+        return False
 
 
 def run_step(con, module, step, change):

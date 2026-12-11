@@ -558,6 +558,13 @@ CREATE TABLE IF NOT EXISTS module_migrations (  -- schema steps of modules alrea
     done_at TEXT NOT NULL,
     PRIMARY KEY (module, step)
 );
+CREATE TABLE IF NOT EXISTS module_scopes (  -- admin scopes of modules (LOGDB_SCOPES) granted to people; Module admins
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    scope TEXT NOT NULL,
+    granted_at TEXT NOT NULL,
+    granted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    PRIMARY KEY (user_id, scope)
+);
 CREATE TABLE IF NOT EXISTS mail_sent_keys (  -- once-only mails already queued, e.g. "12:expiry:q34:2026-12-01:30"
     key TEXT PRIMARY KEY,
     created_at TEXT NOT NULL
@@ -1238,7 +1245,7 @@ def init(path):
 # counts, including tables added later, so a missing entry here only costs a cache refresh, never stale data. Modules
 # add their own (core.logbook_unrelated).
 LOGBOOK_UNRELATED = {
-    "api_keys", "cli_logins", "drone_requests", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
+    "api_keys", "cli_logins", "module_scopes", "drone_requests", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
     "firmware_cache", "qualification_audit", "trainings", "training_questions", "training_choices",
     "training_progress", "training_briefers", "training_extensions", "choice_qualifications",
     "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",

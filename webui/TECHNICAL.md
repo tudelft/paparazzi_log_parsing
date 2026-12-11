@@ -2562,6 +2562,15 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   follow the [UI rule](#ui-rule).
 - `core.require_session()`, `core.require_admin()`, `core.user()`, `core.is_admin()`: the access checks. Each route
   checks access itself; a menu entry hidden from someone is not protection.
+- **Admin scopes** (admin roles of a module, such as `servers` or `github`): a module declares its own with
+  `LOGDB_SCOPES = ["servers"]` next to `LOGDB_API` (names like module names; a scope declared by two modules stops
+  the start). An administrator grants them per person on **Module admins** (`/admin/module-scopes`, under Directory ▾
+  while a loaded module declares one; table `module_scopes`; each grant and removal is logged). Nobody has a scope by
+  default: being an administrator gives none. `core.has_scope(scope, user=None)` and `core.require_scope(scope)` (403)
+  check them, and `core.scope_users(scope)` lists the active people who hold one (id, username, display name, email; e.g. to
+  mail them); the checks refuse while an administrator views the site as someone else and for API keys, and Module admins
+  itself is refused while viewing as someone else. The person whose role is granted or removed gets a mail (kind
+  `module_roles`, always at once). A new module needs no change of the base for its own role.
 - `core.conn()`, `core.write_lock`, `core.now()`: the database connection of the request, the lock every write takes
   and the timestamp format; `core.logbook_rows()`: the logbook entries the user may see.
 - `core.migration(step, sql_or_function)`: schema steps, run once per database in the order added, at every start
@@ -2569,10 +2578,15 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   tables (`users`, `projects`, `drones`, …) but never change them. Never edit a deployed step: add a new one.
   `core.logbook_unrelated(*tables)` names the module's tables the logbook never reads (writes to them keep the
   logbook cache; any other table empties it, which is only slower).
-- `core.nav(href, label, place="main"|"directory", admin=False, after=None)`: a menu tab after Safety (or after the
-  tab whose href is `after`), or an entry under Directory ▾ before Logs. `/api/me` returns the entries the user may
-  see as `module_nav`; `theme.js` keeps them like the other feature switches.
-- `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account.
+- `core.nav(href, label, place="main"|"directory", admin=False, after=None, visible=None)`: a menu tab after Safety
+  (or after the tab whose href is `after`), or an entry under Directory ▾ before Logs. `admin=True` shows it to
+  administrators only; `visible(user, con)` shows it only to the people it returns true for (a module's own role; an
+  exception hides it). `/api/me` returns the entries the user may see as `module_nav`; `theme.js` keeps them like the
+  other feature switches.
+- `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account. `core.notify(user_id,
+  kind, subject, text, path=None, key=None)` queues a mail of such a kind to one person in the caller's transaction
+  (commit under `write_lock`). Mail policy: mail the person whose access changes; mail all holders of a role only for
+  a request waiting in a queue; the history stays in the app.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
   `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `choice_tables`
   (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home

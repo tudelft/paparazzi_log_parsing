@@ -1566,7 +1566,8 @@ def logout():
 # page, list and change follows their access and is recorded in their name) and g.real_user is the administrator.
 # Credentials stay out of reach: changing the password, managing API keys and approving script sign-ins are refused.
 VIEW_AS_BLOCKED = {"change_password", "create_key", "narrow_key", "revoke_all_keys", "delete_key", "cli_login_decide",
-                   "dismiss_home_message"}  # dismissing a Home message is the person's own step
+                   "dismiss_home_message",  # dismissing a Home message is the person's own step
+                   "module_scopes_page", "module_scopes_list", "grant_module_scope", "revoke_module_scope"}
 
 
 def view_as_target(con, admin, uid):
@@ -1960,7 +1961,7 @@ def me():
                    **{"bookings": False, "operations": False, **MODULES.extend("me")},  # the agenda turns them on
                    documents=env_bool("DOCUMENTS"), safety=env_bool("SAFETY"),
                    can_upload=can_upload_any(conn()), person_profile=profiles.enabled(), email=mail.enabled(),
-                   module_nav=MODULES.nav(bool(g.user["is_admin"])))
+                   module_nav=MODULES.nav(bool(g.user["is_admin"]), g.user, conn()))
 
 
 @app.get("/api/people")
@@ -3590,6 +3591,84 @@ def places_csv_template():
 def admin_required():
     if not g.user["is_admin"]:
         abort(403)
+
+
+# --- Module admins: admin scopes of modules (LOGDB_SCOPES, modules/__init__.py) granted to people. Administrators grant
+# them; nobody has one by default (being an administrator gives none); refused while viewing as someone else.
+def scope_actor(user):
+    return user["display_name"] or user["username"]
+
+
+def module_scopes_required():
+    session_required()
+    admin_required()
+    if not MODULES.scopes:
+        abort(404)
+
+
+@app.get("/admin/module-scopes")
+def module_scopes_page():
+    module_scopes_required()
+    return send_from_directory(PAGES_DIR, "module_scopes.html")
+
+
+@app.get("/api/admin/module-scopes")
+def module_scopes_list():
+    module_scopes_required()
+    con = conn()
+    grants = [dict(r) for r in con.execute(
+        "SELECT s.user_id, u.username, u.display_name, s.scope, s.granted_at, b.username AS granted_by"
+        " FROM module_scopes s JOIN users u ON u.id=s.user_id LEFT JOIN users b ON b.id=s.granted_by"
+        " ORDER BY s.scope, u.username")]
+    people = [dict(r) for r in con.execute("SELECT id, username, display_name FROM users"
+                                           " WHERE is_active=1 AND is_external=0 AND provider!='log' ORDER BY username")]
+    return jsonify(scopes=[dict(scope=k, module=v) for k, v in sorted(MODULES.scopes.items())], grants=grants,
+                   people=people)
+
+
+@app.post("/api/admin/module-scopes")
+def grant_module_scope():
+    module_scopes_required()
+    body = request.get_json(silent=True) or {}
+    scope = body.get("scope")
+    if scope not in MODULES.scopes:
+        return jsonify(error="no such scope"), 400
+    con = conn()
+    try:
+        user_id = int(body.get("user_id"))
+    except (TypeError, ValueError):
+        return jsonify(error="choose a person"), 400
+    if not con.execute("SELECT 1 FROM users WHERE id=? AND is_active=1 AND is_external=0 AND provider!='log'",
+                       (user_id,)).fetchone():
+        return jsonify(error="choose a person"), 400
+    with db.write_lock:
+        added = con.execute("INSERT OR IGNORE INTO module_scopes(user_id, scope, granted_at, granted_by)"
+                            " VALUES (?,?,?,?)", (user_id, scope, now(), g.user["id"])).rowcount
+        if added:  # the person whose access changes is told; the history stays on Module admins and in the log
+            mail.notify(con, user_id, "module_roles", f"You are now {scope} admin",
+                        f"{scope_actor(g.user)} gave you the {scope} admin role (module {MODULES.scopes[scope]}). It gives you "
+                        f"the admin parts of that module; ask an administrator if this is not right.")
+        con.commit()
+    app.logger.warning("module scope: admin %s (%s) granted %s to user %s", g.user["id"], g.user["username"], scope,
+                       user_id)
+    return jsonify(ok=True)
+
+
+@app.delete("/api/admin/module-scopes/<int:user_id>/<scope>")
+def revoke_module_scope(user_id, scope):
+    module_scopes_required()
+    con = conn()
+    with db.write_lock:
+        gone = con.execute("DELETE FROM module_scopes WHERE user_id=? AND scope=?", (user_id, scope)).rowcount
+        if gone:
+            mail.notify(con, user_id, "module_roles", f"Your {scope} admin role was removed",
+                        f"{scope_actor(g.user)} removed your {scope} admin role (module {MODULES.scopes.get(scope, '-')}).")
+        con.commit()
+    if not gone:
+        abort(404)
+    app.logger.warning("module scope: admin %s (%s) removed %s from user %s", g.user["id"], g.user["username"], scope,
+                       user_id)
+    return jsonify(ok=True)
 
 
 @app.get("/locations")
@@ -9435,6 +9514,12 @@ MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLI
                                   write_lock=db.write_lock, now=now, require_session=session_required,
                                   require_admin=admin_required, logbook_rows=lambda: logbook_rows(),
                                   logbook_unrelated=db.LOGBOOK_UNRELATED.update)
+if MODULES.scopes:  # Module admins: the person whose role changes is told (always, at once)
+    mail.add_kind("module_roles", ("Admin roles", "When an administrator gives you an admin role of a module (such "
+                                   "as servers) or removes it.", ("immediate",), "immediate", False),
+                  lambda user, con: con is not None and con.execute(
+                      "SELECT 1 FROM module_scopes WHERE user_id=?", (user["id"],)).fetchone() is not None,
+                  after="account")  # listed on My account for role holders; sent also when the last role goes
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:
