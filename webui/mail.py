@@ -27,8 +27,8 @@ KINDS = {
     "account": ("Account", "Links to set or reset your password.", ("immediate",), "immediate", False),
     "expiry": ("Expiry reminders", "30 and 7 days before a qualification or your expected end date expires.",
                ("immediate", "daily", "off"), "immediate", False),
-    "reviews": ("Qualification reviews", "When an administrator does not approve your qualification or training pass, "
-                "with the reason.", ("immediate", "daily", "off"), "immediate", False),
+    "reviews": ("Qualification reviews", "When an administrator approves your qualification or access extension, or "
+                "does not (with the reason).", ("immediate", "daily", "off"), "immediate", False),
     "requests": ("Aircraft requests", "When your aircraft request is approved or rejected, and (project managers) new "
                  "requests to decide.", ("immediate", "daily", "off"), "immediate", False),
     "preflight": ("Pre-flight reminders", "Flights of the last 30 days where you are PIC or uploaded the log and no "

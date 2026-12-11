@@ -1344,6 +1344,9 @@ def register(app, connection, root, require_session, history_items=None):
             state = {"approve": "approved", "reject": "rejected", "withdraw": "withdrawn"}[action]
             con.execute("UPDATE qualification_submissions SET status=?,reviewed_by=?,reviewed_at=?,review_note=? WHERE id=?",
                         (state, g.user["id"], _utc_now(), reason or None, sid))
+            if action == "approve" and row["user_id"] != g.user["id"]:
+                mail.notify(con, row["user_id"], "reviews", f"Approved: {row['category']}",
+                            f"An administrator approved your {row['category']}.", "/account")
             if action == "reject":
                 mail.notify(con, row["user_id"], "reviews", f"Not approved: {row['category']}",
                             f"An administrator did not approve your {row['category']}."

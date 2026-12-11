@@ -1302,6 +1302,9 @@ def register(app, connection, root, require_session):
             row = training_row(cid, ext["training_id"])
             if action == "approve":
                 send_extension(cid, ext, row, decided_by=g.user["id"])
+                mail.notify(cid, ext["user_id"], "reviews", f"Approved: access extension for {row['name']}",
+                            f"An administrator approved your access extension for {row['name']} until"
+                            f" {ext['end_date']}.", f"/training?id={row['id']}")
             else:
                 reason = reason.strip()
                 cid.execute("UPDATE training_extensions SET status='rejected', decided_by=?, decided_at=?, review_note=?"

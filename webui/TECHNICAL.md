@@ -1932,11 +1932,14 @@ each location for that default; `GET /api/operations/<booking id>` (the slot wit
 for the whole slot; one PIC may have several teams, for example for different projects or aircraft; a flight goes to
 the team whose aircraft flew it, else to the first team whose PIC or crew flew it); `PUT`/`DELETE /api/operations/teams/<id>` (edit or leave: the team's PIC, whoever
 added it, or an administrator; the slot is removed with its last team); `DELETE /api/operations/<id>` (cancel the slot with all its teams: administrators, approvers, or who planned or flies
-every team; the other PICs get a mail, the location's mailbox the cancellation; removing someone else's team also
-mails its PIC); `PUT /api/operations/<id>` (change the time:
+every team; the location's mailbox gets the cancellation); `PUT /api/operations/<id>` (change the time:
 administrators, approvers or a slot's only team); `POST /api/operations/teams/<id>/review` (approve or reject with an
 optional reason). The booker and the PIC both need a rule qualification (403 otherwise); when either only has one that
 needs approval the team is `pending`. An edited team stays approved while its PIC is the same.
+The PICs and crew of a slot get a mail (kind `operations`, *Outdoor flights* in My account; `operations.mail_slot`, never
+to whoever did it) when they are added to or taken out of a team, another team joins or leaves, the time changes, the
+location booking is confirmed (booking number entered, or found in SuperSaaS) and the slot is cancelled; approval or
+rejection goes to the team's PIC, crew and creator (kind `booking_requests`).
 
 **Flight area and ground risk buffer** (`ground_risk.py`, the operations manual's 1:1 rule; SORA 2.5 terms such as
 the contingency volume come later). A bookable location may have a maximum height (`places.max_height_m`, Edit
