@@ -198,6 +198,12 @@ class ProfileTests(AppTests):
         page = self.client.get("/account").get_data(as_text=True)
         self.assertIn("Modules.call('account.tabs', d)", page)
 
+    def test_detail_page_offers_module_cards(self):
+        self.sign_in(1)
+        self.assertEqual(self.client.put("/api/profile", json=self.form()).status_code, 200)
+        page = self.client.get("/projects/1").get_data(as_text=True)
+        self.assertIn("Modules.call('detail.cards', ctx)", page)
+
     def test_migration_seeds_the_lists_once(self):
         db = self.ns["db"]
         self.con.execute("DROP TABLE user_supervisors")
