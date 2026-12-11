@@ -591,7 +591,7 @@ def sync_supersaas(con, place_id=None, booking_id=None, force=False):
                     if supersaas.brief(b)["ref"] == s["booking_id"] or supersaas.brief(b)["ref"] is None
                     and str(b.get("start"))[:16] < until and str(b.get("finish"))[:16] > since]
             with db.write_lock:
-                x = con.execute("SELECT external, supersaas_blocks FROM operation_slots WHERE booking_id=?",
+                x = con.execute("SELECT external, external_status, supersaas_blocks FROM operation_slots WHERE booking_id=?",
                                 (s["booking_id"],)).fetchone()
                 if x is None:  # gone meanwhile
                     continue
@@ -602,6 +602,8 @@ def sync_supersaas(con, place_id=None, booking_id=None, force=False):
                     con.execute("UPDATE operation_slots SET external_status=?, external_ref=?,"
                                 " booked_at=CASE WHEN ? AND booked_at IS NULL THEN ? ELSE booked_at END WHERE booking_id=?",
                                 ("booked" if done else "requested", fields_ref(here), done, stamp, s["booking_id"]))
+                    if done and x["external_status"] != "booked":
+                        mail_booked(con, s["booking_id"], fields_ref(here))
                 con.commit()
 
 
@@ -954,6 +956,31 @@ def slot_teams(con, booking_id):
                                  " ORDER BY id", (booking_id,))}
 
 
+def slot_people(con, booking_id):
+    """PICs and crew of a slot's teams that were not rejected."""
+    return set().union(set(), *(people for people, _ in slot_teams(con, booking_id).values()))
+
+
+def mail_booked(con, booking_id, ref=None):
+    """Tell a slot's PICs and crew that its location booking is confirmed."""
+    mail_slot(con, booking_id, slot_people(con, booking_id), "Booked",
+              "The location is booked for your outdoor flight at {where}" + (f" (booking number {ref})." if ref else "."),
+              key=f"operation-booked:{booking_id}:{ref or ''}")
+
+
+def mail_slot(con, booking_id, people, subject, text, skip=None, key=None, gone=False):
+    """Mail people (kind operations) about a slot: "{where}" in text becomes the place and time. Never to skip
+    (who did it). gone: the slot is being removed, so the link opens its week."""
+    r = con.execute("SELECT b.thing_id, b.starts_at, b.ends_at, p.name FROM bookings b JOIN operation_slots s"
+                    " ON s.booking_id=b.id JOIN places p ON p.id=s.place_id WHERE b.id=?", (booking_id,)).fetchone()
+    span = when(r["starts_at"], r["ends_at"])
+    for uid in set(people) - {skip, None}:
+        mail.notify(con, uid, "operations", f"{subject}: {r['name']}, {span}",
+                    text.replace("{where}", f"{r['name']} for {span}"),
+                    f"/agenda?item={r['thing_id']}&" + (f"week={r['starts_at'][:10]}" if gone else f"slot={booking_id}"),
+                    key=key and f"{key}:{uid}")
+
+
 def last_flown_project(rows, user_id, allowed):
     """The project of the user's latest real flight (PIC, PAC or GCS; telemetry or paper) among the logbook rows
     the user may see, if it is one of `allowed` project ids; else None."""
@@ -1294,14 +1321,20 @@ def register(app, connection, require_session, logbook=None):
                         else f"/agenda?item={thing['id']}&week={slot['starts_at'][:10]}",
                         key=f"operation-request:{team_id}:{uid}")
 
+    def team_people(cid, team_id):
+        row = cid.execute("SELECT pic_id FROM operation_teams WHERE id=?", (team_id,)).fetchone()
+        return {row[0], *(c["id"] for c in crew_of(cid, team_id))} if row else set()
+
+    def mail_added(cid, booking_id, people):
+        mail_slot(cid, booking_id, people, "Added", f"{person_name(cid, g.user['id'])} added you to a team for the"
+                  " outdoor flight at {where}.", skip=g.user["id"])
+
     def mail_joined(cid, slot, team_id):
-        span = when(slot["starts_at"], slot["ends_at"])
-        for r in cid.execute("SELECT DISTINCT pic_id FROM operation_teams WHERE booking_id=? AND id!=?"
-                             " AND status!='rejected'", (slot["id"], team_id)).fetchall():
-            if r[0] != g.user["id"]:
-                mail.notify(cid, r[0], "bookings", f"Joined: {slot['place']}, {span}",
-                            f"{person_name(cid, g.user['id'])} joined your slot at {slot['place']} for {span}.",
-                            f"/agenda?week={slot['starts_at'][:10]}")
+        team = team_people(cid, team_id)
+        mail_added(cid, slot["id"], team)
+        pic = cid.execute("SELECT pic_id FROM operation_teams WHERE id=?", (team_id,)).fetchone()[0]
+        mail_slot(cid, slot["id"], slot_people(cid, slot["id"]) - team, "Joined",
+                  f"{person_name(cid, pic)}'s team joined your slot at {{where}}.", skip=g.user["id"])
 
     def choice_label(cid, row):
         """What a team chose for its flights, as text ("" when nothing: the defaults)."""
@@ -1445,6 +1478,7 @@ def register(app, connection, require_session, logbook=None):
             tid = insert_team(cid, bid, team, crew, status, preparation(cid, thing, place["id"], start, end, team, crew))
             sync_slot(cid, bid)
             external_event(cid, bid, "request")
+            mail_added(cid, bid, team_people(cid, tid))
             if status == "pending":
                 mail_waiting(cid, thing, slot_row(cid, bid), tid, team["pic_id"])
         return jsonify(ok=True, id=bid, team_id=tid, status=status), 201
@@ -1609,6 +1643,7 @@ def register(app, connection, require_session, logbook=None):
             thing = operations_item(cid)
             row = own_team(cid, team_id)
             slot = slot_row(cid, row["booking_id"])
+            before = team_people(cid, team_id)
             team, crew, status = parse_team(cid, thing, body, slot["starts_at"], place_geometry(cid, slot["place_id"]), row)
             if row["status"] == "approved" and team["pic_id"] == row["pic_id"]:
                 status = "approved"  # an approved team stays approved while its PIC is the same
@@ -1631,6 +1666,10 @@ def register(app, connection, require_session, logbook=None):
             cid.executemany("INSERT INTO operation_drones(team_id,drone_id) VALUES (?,?)",
                             [(team_id, d) for d in team["drones"]])
             sync_slot(cid, slot["id"])
+            after = team_people(cid, team_id)
+            mail_added(cid, slot["id"], after - before)
+            mail_slot(cid, slot["id"], before - after, "Removed", f"{person_name(cid, g.user['id'])} took you out of"
+                      " the team for the outdoor flight at {where}.", skip=g.user["id"])
             if status == "pending" and row["status"] != "pending":
                 mail_waiting(cid, thing, slot, team_id, team["pic_id"])
         return jsonify(ok=True, status=status)
@@ -1644,26 +1683,20 @@ def register(app, connection, require_session, logbook=None):
             cid.execute("BEGIN IMMEDIATE")
             row = own_team(cid, team_id)
             slot = slot_row(cid, row["booking_id"])
+            team = team_people(cid, team_id)
             last = not cid.execute("SELECT 1 FROM operation_teams WHERE booking_id=? AND id!=? AND status!='rejected'",
                                    (slot["id"], team_id)).fetchone()
             if last:  # the slot goes: the mailbox cancels its booking
                 external_event(cid, slot["id"], "cancelled")
+            mail_slot(cid, slot["id"], team, "Removed", f"{person_name(cid, g.user['id'])} took your team out of the"
+                      " slot at {where}" + ("; the slot is cancelled." if last else "."), skip=g.user["id"], gone=last)
             cid.execute("DELETE FROM operation_teams WHERE id=?", (team_id,))
             kept = sync_slot(cid, slot["id"])
             if kept and not last and row["status"] == "approved":
                 external_event(cid, slot["id"], "left")
-            span = when(slot["starts_at"], slot["ends_at"])
-            for r in cid.execute("SELECT DISTINCT pic_id FROM operation_teams WHERE booking_id=? AND status!='rejected'",
-                                 (slot["id"],)).fetchall() if kept else ():
-                if r[0] != g.user["id"]:
-                    mail.notify(cid, r[0], "bookings", f"Left: {slot['place']}, {span}",
-                                f"{person_name(cid, row['pic_id'])}'s team left your slot at {slot['place']} for {span}.",
-                                f"/agenda?week={slot['starts_at'][:10]}")
-            if row["pic_id"] != g.user["id"]:  # removed by whoever added it, or an administrator: tell its PIC
-                mail.notify(cid, row["pic_id"], "bookings", f"Removed: {slot['place']}, {span}",
-                            f"{person_name(cid, g.user['id'])} took your team out of the slot at {slot['place']} for {span}"
-                            + ("; the slot is cancelled." if not kept else "."),
-                            f"/agenda?week={slot['starts_at'][:10]}")
+            if kept:
+                mail_slot(cid, slot["id"], slot_people(cid, slot["id"]), "Left",
+                          f"{person_name(cid, row['pic_id'])}'s team left your slot at {{where}}.", skip=g.user["id"])
         return jsonify(ok=True, slot_removed=not kept)
 
     @app.delete("/api/operations/<int:booking_id>")
@@ -1678,15 +1711,9 @@ def register(app, connection, require_session, logbook=None):
             slot = slot_row(cid, booking_id)
             if not slot_json(cid, slot, thing)["can_cancel"]:
                 raise BookingError("Only administrators, approvers or who planned every team can cancel this slot.", 403)
-            span = when(slot["starts_at"], slot["ends_at"])
-            pics = [r[0] for r in cid.execute("SELECT DISTINCT pic_id FROM operation_teams WHERE booking_id=?"
-                                              " AND status!='rejected'", (booking_id,))]
             external_event(cid, booking_id, "cancelled")
-            for pic in pics:
-                if pic != g.user["id"]:
-                    mail.notify(cid, pic, "bookings", f"Cancelled: {slot['place']}, {span}",
-                                f"{person_name(cid, g.user['id'])} cancelled the slot at {slot['place']} for {span}"
-                                " with all its teams.", f"/agenda?week={slot['starts_at'][:10]}")
+            mail_slot(cid, booking_id, slot_people(cid, booking_id), "Cancelled", f"{person_name(cid, g.user['id'])}"
+                      " cancelled the slot at {where} with all its teams.", skip=g.user["id"], gone=True)
             cid.execute("DELETE FROM operation_teams WHERE booking_id=?", (booking_id,))
             sync_slot(cid, booking_id)  # without teams: the slot goes
         return jsonify(ok=True)
@@ -1718,6 +1745,11 @@ def register(app, connection, require_session, logbook=None):
             if (start, end) != (slot["starts_at"], slot["ends_at"]) or changed:  # new blocks stay where they are
                 external_event(cid, booking_id, "moved", was=when(slot["starts_at"], slot["ends_at"]),
                                was_start=start if "supersaas_blocks" in body else slot["starts_at"])
+            if (start, end) != (slot["starts_at"], slot["ends_at"]):
+                mail_slot(cid, booking_id, slot_people(cid, booking_id), "New time",
+                          f"{person_name(cid, g.user['id'])} changed the time of the outdoor flight: now at {{where}}"
+                          f" (was {when(slot['starts_at'], slot['ends_at'])}).",
+                          skip=g.user["id"])
         return jsonify(ok=True)
 
     @app.post("/api/operations/teams/<int:team_id>/review")
@@ -1752,7 +1784,8 @@ def register(app, connection, require_session, logbook=None):
                     "SELECT 1 FROM operation_teams WHERE booking_id=? AND status!='rejected'", (slot["id"],)).fetchone():
                 external_event(cid, slot["id"], "cancelled")  # nobody flies: what was booked there is cancelled
             span = when(slot["starts_at"], slot["ends_at"])
-            for uid in {row["pic_id"], row["created_by"]} - {g.user["id"], None}:
+            crew = {c["id"] for c in crew_of(cid, team_id)}
+            for uid in {row["pic_id"], row["created_by"], *crew} - {g.user["id"], None}:
                 mail.notify(cid, uid, "booking_requests",
                             f"{'Approved' if action == 'approve' else 'Not approved'}: {slot['place']}, {span}",
                             f"{person_name(cid, g.user['id'])} "
@@ -1777,13 +1810,16 @@ def register(app, connection, require_session, logbook=None):
         with db.write_lock, cid:
             cid.execute("BEGIN IMMEDIATE")
             slot = slot_row(cid, booking_id)
-            if cid.execute("SELECT external FROM operation_slots WHERE booking_id=?", (booking_id,)).fetchone()[0] != "mail":
+            ext = cid.execute("SELECT external, external_ref FROM operation_slots WHERE booking_id=?", (booking_id,)).fetchone()
+            if ext["external"] != "mail":
                 raise BookingError("This slot was not requested by mail.", 409)
             cid.execute("UPDATE operation_slots SET external_ref=?, external_status=?, booked_by=?, booked_at=?"
                         " WHERE booking_id=?", (ref, "booked" if ref else "requested", g.user["id"] if ref else None,
                                                 utc_now() if ref else None, slot["id"]))
             log_booking(cid, slot["place_id"], booking_id, "booked" if ref else "requested", slot_text(slot),
                         ref or "", "Booking number entered" if ref else "Booking number removed")
+            if ref and ref != ext["external_ref"]:
+                mail_booked(cid, booking_id, ref)
         return jsonify(ok=True)
 
     @app.post("/api/operations/teams/<int:team_id>/flights")

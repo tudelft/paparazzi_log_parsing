@@ -350,6 +350,25 @@ class OperationsTests(AgendaAppTests):
         mails = self.con.execute("SELECT user_id, subject, body FROM mail_outbox WHERE subject LIKE 'Removed:%'").fetchall()
         self.assertEqual([(m[0], "Admin took your team out" in m[2], "the slot is cancelled" in m[2]) for m in mails], [(2, True, True)])
 
+    def test_pic_and_crew_get_slot_mails(self):
+        mail_env = patch.dict(os.environ, {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org"})
+        mail_env.start()
+        self.addCleanup(mail_env.stop)
+        self.con.execute("UPDATE users SET email=lower(username)||'@example.org'")
+        self.con.commit()
+        bid = self.plan(pic_id=2, crew=[5]).json["id"]  # the admin plans for Pilot with crew
+        self.assertEqual(self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T11:00", "end": f"{DAY}T15:00"}).status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/operations/{bid}").status_code, 200)
+        mails = self.con.execute("SELECT user_id, subject FROM mail_outbox WHERE kind='operations' ORDER BY user_id, id").fetchall()
+        self.assertEqual([(m[0], m[1].split(":")[0]) for m in mails],
+                         [(u, s) for u in (2, 5) for s in ("Added", "New time", "Cancelled")])  # not the admin who did it
+
+    def test_coming_up_only_mine_has_slots_where_you_fly(self):
+        self.plan(pic_id=2, crew=[5])  # the admin plans for Pilot with crew
+        for user in (2, 5):
+            self.sign_in(user)
+            self.assertEqual([b["mine"] for b in self.client.get("/api/home").json["bookings"]["upcoming"]], [True])
+
     def test_cancel_slot(self):
         self.sign_in(2)
         bid = self.plan().json["id"]
