@@ -327,9 +327,22 @@ fetch(`/api/detail/${KIND}/${ITEM_ID}`).then(async r => {
   D = await r.json();
   $('page').hidden = false;
   renderHead();
+  moduleCards();
   render();
   loadProfile();
 });
+// Modules add cards to a detail page (hook detail.cards(ctx) -> [{key, open(el, ctx)}], ctx = {kind, id, item}; e.g.
+// the github module's GitHub card on a project): each gets its own card after Details, filled by open() once
+function moduleCards() {
+  const ctx = {kind: KIND, id: ITEM_ID, item: D.item};
+  const cards = Modules.call('detail.cards', ctx).flat().filter(c => c && /^[a-z][a-z0-9_-]*$/.test(c.key));
+  for (const c of cards) {
+    const el = document.createElement('section');
+    el.className = 'card'; el.dataset.module = c.key;
+    $('timeCard').before(el);
+    try { c.open?.(el, ctx); } catch (e) { console.error('detail.cards', c.key, e); }
+  }
+}
 
 function shown() {
   return D.flights.filter(f => window.flightFilters.includes(f));
