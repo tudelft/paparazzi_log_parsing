@@ -382,8 +382,6 @@ CREATE TABLE IF NOT EXISTS user_profiles (
     end_date TEXT,                     -- expected end, YYYY-MM-DD; NULL with indefinite=1
     indefinite INTEGER NOT NULL DEFAULT 0 CHECK(indefinite IN (0,1)),
     number TEXT,                       -- student or employee number (person and admins only)
-    github TEXT,                       -- no longer used here: kept only so the github module can copy old names;
-                                       -- to be dropped in a later step once copied
     updated_at TEXT,                   -- when the person last saved it themselves
     to_confirm INTEGER NOT NULL DEFAULT 0 CHECK(to_confirm IN (0,1)),  -- filled in by an admin or import
     end_date_by_admin INTEGER NOT NULL DEFAULT 0 CHECK(end_date_by_admin IN (0,1))  -- end date set by an admin or
@@ -852,6 +850,23 @@ def connect(path):
     return con
 
 
+def drop_profile_github(con):
+    """The old GitHub name of profiles (user_profiles.github) moved to the github module, which copies the names into
+    github_links (its migration 2-profile-names). The column goes once nothing would be lost: no names in it, or every
+    name already copied. Otherwise it stays (e.g. the github module not run yet) and the next start tries again."""
+    names = con.execute("SELECT user_id FROM user_profiles WHERE TRIM(COALESCE(github, '')) != ''").fetchall()
+    if names:
+        if not con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='github_links'").fetchone():
+            return
+        if con.execute("SELECT 1 FROM user_profiles p WHERE TRIM(COALESCE(p.github, '')) != '' AND NOT EXISTS"
+                       " (SELECT 1 FROM github_links l WHERE l.user_id=p.user_id)").fetchone():
+            return
+    if sqlite3.sqlite_version_info >= (3, 35, 0):
+        con.execute("ALTER TABLE user_profiles DROP COLUMN github")
+    else:  # SQLite before 3.35 cannot drop a column: emptied instead
+        con.execute("UPDATE user_profiles SET github=NULL WHERE github IS NOT NULL")
+
+
 def user_by_name(con, name):
     """The id of the one active, non-external account whose display name or username is this name (ignoring case),
     else None (no account, or more than one)."""
@@ -1230,6 +1245,8 @@ def init(path):
     upcols = {r["name"] for r in con.execute("PRAGMA table_info(user_profiles)")}
     if upcols and "to_confirm" not in upcols:
         con.execute("ALTER TABLE user_profiles ADD COLUMN to_confirm INTEGER NOT NULL DEFAULT 0 CHECK(to_confirm IN (0,1))")
+    if "github" in upcols:
+        drop_profile_github(con)
     # flights put in a project by hand used to leave their log without one (only the uploader saw the log); now the
     # log follows (app.apply_flight_project); this fixes the logs from before that
     run_once(con, "log_project_from_flights", LOG_PROJECT_FROM_FLIGHTS)
