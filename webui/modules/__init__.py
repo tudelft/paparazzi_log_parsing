@@ -20,6 +20,7 @@ Web UI it uses, so the access checks stay in one place. Rules, an example and th
 """
 import importlib
 import importlib.util
+import logging
 import re
 import sys
 from pathlib import Path
@@ -168,15 +169,18 @@ class Core:
             raise ModuleError(f"module {self.name}: script pages are paths of this site, not {pages!r}")
         self._module.scripts.append(dict(src=f"/modules/{self.name}/{filename}", pages=list(pages)))
 
-    def nav(self, href, label, place="main", admin=False, after=None):
+    def nav(self, href, label, place="main", admin=False, after=None, visible=None):
         """A menu entry: a tab (main) or an entry under Directory ▾; admin=True shows it to administrators only;
-        after: the href of the tab it follows (default: the end). Hiding is not protection: the routes check access
-        themselves."""
+        visible(user, con) -> bool shows it only to the people it accepts (an error hides it); after: the href of the
+        tab it follows (default: the end). Hiding is not protection: the routes check access themselves."""
+        if visible is not None and not callable(visible):
+            raise ModuleError(f"module {self.name}: nav visible must be a function(user, con), not {visible!r}")
         if place not in PLACES:
             raise ModuleError(f"module {self.name}: nav place must be one of {PLACES}, not {place!r}")
         if not href.startswith("/") or href.startswith("//"):
             raise ModuleError(f"module {self.name}: nav href must be a path of this site, not {href!r}")
-        self._module.nav.append(dict(href=href, label=str(label), place=place, admin=bool(admin), after=after))
+        self._module.nav.append(dict(href=href, label=str(label), place=place, admin=bool(admin), after=after,
+                                     visible=visible))
 
     def migration(self, step, change):
         """A schema change, run once per database in the order added (recorded in module_migrations): SQL text
@@ -269,9 +273,12 @@ class Registry:
                 ran += 1
         return ran
 
-    def nav(self, is_admin):
+    def nav(self, is_admin, user=None, con=None):
+        """The menu entries for this person: admin entries for administrators only, and an entry with visible() only
+        when it accepts them (user, con)."""
         return [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
-                for m in self.modules for e in m.nav if is_admin or not e["admin"]]
+                for m in self.modules for e in m.nav
+                if (is_admin or not e["admin"]) and (e["visible"] is None or shown(m.name, e, user, con))]
 
     def scripts(self):
         """The page scripts of the modules, for theme.js: [{src, pages}]."""
@@ -296,6 +303,14 @@ class Registry:
     def collect(self, hook, *args):
         """The joined lists of a "list" hook."""
         return [item for _, fn in self.hooks.get(hook, ()) for item in (fn(*args) or ())]
+
+
+def shown(module, entry, user, con):
+    try:
+        return bool(entry["visible"](user, con))
+    except Exception:  # noqa: BLE001 - a failing check hides the entry instead of breaking every page
+        logging.getLogger(__name__).exception("module %s: nav visible() for %s failed", module, entry["href"])
+        return False
 
 
 def run_step(con, module, step, change):

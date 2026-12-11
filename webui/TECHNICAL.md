@@ -2569,9 +2569,11 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   tables (`users`, `projects`, `drones`, …) but never change them. Never edit a deployed step: add a new one.
   `core.logbook_unrelated(*tables)` names the module's tables the logbook never reads (writes to them keep the
   logbook cache; any other table empties it, which is only slower).
-- `core.nav(href, label, place="main"|"directory", admin=False, after=None)`: a menu tab after Safety (or after the
-  tab whose href is `after`), or an entry under Directory ▾ before Logs. `/api/me` returns the entries the user may
-  see as `module_nav`; `theme.js` keeps them like the other feature switches.
+- `core.nav(href, label, place="main"|"directory", admin=False, after=None, visible=None)`: a menu tab after Safety
+  (or after the tab whose href is `after`), or an entry under Directory ▾ before Logs. `admin=True` shows it to
+  administrators only; `visible(user, con)` shows it only to the people it returns true for (a module's own role; an
+  exception hides it). `/api/me` returns the entries the user may see as `module_nav`; `theme.js` keeps them like the
+  other feature switches.
 - `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
   `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `choice_tables`

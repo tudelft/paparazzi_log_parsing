@@ -1960,7 +1960,7 @@ def me():
                    **{"bookings": False, "operations": False, **MODULES.extend("me")},  # the agenda turns them on
                    documents=env_bool("DOCUMENTS"), safety=env_bool("SAFETY"),
                    can_upload=can_upload_any(conn()), person_profile=profiles.enabled(), email=mail.enabled(),
-                   module_nav=MODULES.nav(bool(g.user["is_admin"])))
+                   module_nav=MODULES.nav(bool(g.user["is_admin"]), g.user, conn()))
 
 
 @app.get("/api/people")

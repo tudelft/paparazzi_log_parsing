@@ -79,6 +79,21 @@ class RegistryTests(unittest.TestCase):
         with self.assertRaisesRegex(modules.ModuleError, "/example"):
             self.load(app)
 
+    def test_nav_visible_shows_an_entry_only_to_whom_it_accepts(self):
+        registry = modules.Registry()
+        module = modules.Module("roles", None)
+        core = modules.Core(registry, module, dict(conn=lambda: None, write_lock=None, now=lambda: "now"))
+        core.nav("/open", "Open")
+        core.nav("/mine", "Mine", visible=lambda user, con: user["id"] == 7)
+        core.nav("/broken", "Broken", visible=lambda user, con: 1 / 0)
+        registry.modules.append(module)
+        hrefs = lambda uid: [e["href"] for e in registry.nav(False, {"id": uid}, None)]
+        self.assertEqual(hrefs(7), ["/open", "/mine"])
+        with self.assertLogs("modules", "ERROR"):
+            self.assertEqual(hrefs(8), ["/open"])
+        with self.assertRaises(modules.ModuleError):
+            core.nav("/x", "X", visible=True)
+
     def test_missing_module_stops_the_start_and_is_reported(self):
         with self.assertRaisesRegex(modules.ModuleError, "cannot import"):
             self.load(Flask(__name__), "no_such_module")
