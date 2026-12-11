@@ -100,6 +100,17 @@ class ModuleScopeTests(ModuleTests):
         self.sign_in(2)
         self.assertEqual(self.client.get("/api/example/scoped").status_code, 403)
 
+    def test_scope_users_lists_active_holders(self):
+        self.grant(2)
+        self.grant(3)
+        self.con.execute("UPDATE users SET is_active=0 WHERE id=3")
+        self.con.commit()
+        module = next(m for m in self.ns["MODULES"].modules if m.name == "example_module")
+        core = modules.Core(self.ns["MODULES"], module, dict(conn=lambda: self.con, write_lock=None, now=lambda: "now"))
+        self.assertEqual([r["username"] for r in core.scope_users("example")], ["pic"])
+        with self.assertRaises(modules.ModuleError):
+            core.scope_users("nope")
+
     def test_view_as_and_api_keys_get_no_scope(self):
         self.grant(1)
         self.grant(2)

@@ -142,6 +142,15 @@ class Core:
         return self.conn().execute("SELECT 1 FROM module_scopes WHERE user_id=? AND scope=?",
                                    (user["id"], scope)).fetchone() is not None
 
+    def scope_users(self, scope):
+        """The active people who hold this admin scope (e.g. to mail every github admin): rows with id, username,
+        display_name, email. Read-only; a scope no module declares raises ModuleError."""
+        if scope not in self._registry.scopes:
+            raise ModuleError(f"module {self.name}: scope {scope!r} is not declared in any module's LOGDB_SCOPES")
+        return self.conn().execute(
+            "SELECT u.id, u.username, u.display_name, u.email FROM module_scopes s JOIN users u ON u.id=s.user_id"
+            " WHERE s.scope=? AND u.is_active=1 AND u.is_external=0 ORDER BY u.username", (scope,)).fetchall()
+
     def require_scope(self, scope):
         """Refuse (403) everyone without this admin scope, and API keys."""
         self.require_session()
