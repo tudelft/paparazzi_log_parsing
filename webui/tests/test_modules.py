@@ -100,6 +100,19 @@ class ModuleScopeTests(ModuleTests):
         self.sign_in(2)
         self.assertEqual(self.client.get("/api/example/scoped").status_code, 403)
 
+    def test_the_person_whose_role_changes_is_mailed(self):
+        mail_env = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org",
+                    "LOGDB_PUBLIC_URL": "https://logs.example.org"}
+        self.con.execute("UPDATE users SET email='pic@example.org' WHERE id=2")
+        self.con.commit()
+        with patch.dict(os.environ, mail_env):
+            self.grant(2)
+            self.grant(2)  # already there: no second mail
+            self.client.delete("/api/admin/module-scopes/2/example")
+        rows = self.con.execute("SELECT user_id, kind, subject FROM mail_outbox ORDER BY id").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [(2, "module_roles", "You are now example admin"),
+                                                    (2, "module_roles", "Your example admin role was removed")])
+
     def test_scope_users_lists_active_holders(self):
         self.grant(2)
         self.grant(3)

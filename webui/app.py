@@ -3595,6 +3595,10 @@ def admin_required():
 
 # --- Module admins: admin scopes of modules (LOGDB_SCOPES, modules/__init__.py) granted to people. Administrators grant
 # them; nobody has one by default (being an administrator gives none); refused while viewing as someone else.
+def scope_actor(user):
+    return user["display_name"] or user["username"]
+
+
 def module_scopes_required():
     session_required()
     admin_required()
@@ -3638,8 +3642,12 @@ def grant_module_scope():
                        (user_id,)).fetchone():
         return jsonify(error="choose a person"), 400
     with db.write_lock:
-        con.execute("INSERT OR IGNORE INTO module_scopes(user_id, scope, granted_at, granted_by) VALUES (?,?,?,?)",
-                    (user_id, scope, now(), g.user["id"]))
+        added = con.execute("INSERT OR IGNORE INTO module_scopes(user_id, scope, granted_at, granted_by)"
+                            " VALUES (?,?,?,?)", (user_id, scope, now(), g.user["id"])).rowcount
+        if added:  # the person whose access changes is told; the history stays on Module admins and in the log
+            mail.notify(con, user_id, "module_roles", f"You are now {scope} admin",
+                        f"{scope_actor(g.user)} gave you the {scope} admin role (module {MODULES.scopes[scope]}). It gives you "
+                        f"the admin parts of that module; ask an administrator if this is not right.")
         con.commit()
     app.logger.warning("module scope: admin %s (%s) granted %s to user %s", g.user["id"], g.user["username"], scope,
                        user_id)
@@ -3652,6 +3660,9 @@ def revoke_module_scope(user_id, scope):
     con = conn()
     with db.write_lock:
         gone = con.execute("DELETE FROM module_scopes WHERE user_id=? AND scope=?", (user_id, scope)).rowcount
+        if gone:
+            mail.notify(con, user_id, "module_roles", f"Your {scope} admin role was removed",
+                        f"{scope_actor(g.user)} removed your {scope} admin role (module {MODULES.scopes.get(scope, '-')}).")
         con.commit()
     if not gone:
         abort(404)
@@ -9503,6 +9514,12 @@ MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLI
                                   write_lock=db.write_lock, now=now, require_session=session_required,
                                   require_admin=admin_required, logbook_rows=lambda: logbook_rows(),
                                   logbook_unrelated=db.LOGBOOK_UNRELATED.update)
+if MODULES.scopes:  # Module admins: the person whose role changes is told (always, at once)
+    mail.add_kind("module_roles", ("Admin roles", "When an administrator gives you an admin role of a module (such "
+                                   "as servers) or removes it.", ("immediate",), "immediate", False),
+                  lambda user, con: con is not None and con.execute(
+                      "SELECT 1 FROM module_scopes WHERE user_id=?", (user["id"],)).fetchone() is not None,
+                  after="account")  # listed on My account for role holders; sent also when the last role goes
 
 
 if __name__ == "__main__" and len(sys.argv) > 1:
