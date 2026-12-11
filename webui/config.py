@@ -273,6 +273,24 @@ RETIRED = {"BOOKINGS": ("agenda", "LOGDB_BOOKINGS was replaced by the agenda mod
                                   "and remove LOGDB_BOOKINGS")}
 
 
+SECRET_WORDS = ("SECRET", "TOKEN", "PASSWORD", "KEY")  # module settings with these in their name are never printed
+
+
+def module_prefixes():
+    """LOGDB_<MODULE>_... prefixes of the loaded modules (LOGDB_MODULES): settings a module reads itself
+    (modules.Core.setting), e.g. LOGDB_GITHUB_APP_ID for the module github."""
+    import modules
+    return tuple(name.rsplit(".", 1)[-1].upper() + "_" for name in modules.configured(env("MODULES")))
+
+
+def module_setting(module, name):
+    """A module's own setting LOGDB_<MODULE>_<NAME> (environment first, then the config file); None when unset or
+    empty."""
+    key = f"{module.upper()}_{name.upper()}"
+    value = os.environ.get("LOGDB_" + key, FILE_VALUES.get(key))
+    return value.strip() if value and value.strip() else None
+
+
 def retired():
     """(errors, warnings) for retired settings still set: an error while the feature they turned on is not loaded
     the new way, else a warning to remove them."""
@@ -320,6 +338,16 @@ def check():
         if env_int(setting) <= 0:
             errors.append(f"LOGDB_{setting} must be positive")
     known = set(ALL) | CLIENT_ONLY | set(RETIRED)
+    prefixes = module_prefixes()
+    own = sorted({k for k in list(FILE_VALUES) + [e[6:] for e in os.environ if e.startswith("LOGDB_")]
+                  if k not in known and k.startswith(prefixes)})
+    if own:  # settings of the loaded modules: not checked here (the module does), secrets never printed
+        print("\nModule settings")
+        for key in own:
+            value = module_setting(key.split("_", 1)[0], key.split("_", 1)[1])
+            shown = "(hidden)" if value and any(w in key for w in SECRET_WORDS) else (value or "(not set)")
+            print(f"  LOGDB_{key:<18} {shown:<52} {source(key)}")
+    known |= set(own)
     old_errors, old_warnings = retired()
     errors.extend(old_errors)
     warnings.extend(old_warnings)

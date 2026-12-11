@@ -107,6 +107,15 @@ class Core:
         self.conn, self.write_lock, self.now = base["conn"], base["write_lock"], base["now"]
         self._base = base
 
+    def setting(self, name, default=None):
+        """The module's own setting LOGDB_<MODULE>_<NAME> (e.g. core.setting("APP_ID") in the module github reads
+        LOGDB_GITHUB_APP_ID), from the environment or the config file like every setting; `default` when unset.
+        `config.py check` accepts these names for the loaded modules and never prints values whose name has SECRET,
+        TOKEN, PASSWORD or KEY in it."""
+        import config
+        value = config.module_setting(self.name, name)
+        return default if value is None else value
+
     def logbook_rows(self):
         """The logbook entries the signed-in user may see (the logbook's read model: flights and paper records)."""
         return self._base["logbook_rows"]()

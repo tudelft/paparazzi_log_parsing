@@ -2563,6 +2563,11 @@ the start while that module is not loaded, so a server never loses a feature wit
 A module has a `register(core)` function and optionally `LOGDB_API = 1` (the version of `core` it was written for).
 `core` (`modules.Core`, `modules/__init__.py`) is the only part of the Web UI it uses:
 
+- `core.setting(name, default=None)`: the module's own setting `LOGDB_<MODULE>_<NAME>` (the module `github` reads
+  `LOGDB_GITHUB_APP_ID` with `core.setting("APP_ID")`), from the environment or the config file like every
+  setting. `config.py check` accepts these names for the modules in `LOGDB_MODULES` (any other unknown name stays
+  an error) and lists them under Module settings, never printing a value whose name has SECRET, TOKEN, PASSWORD
+  or KEY in it. Read settings through `core.setting`, not `os.environ`: the config file is not in the environment.
 - `core.blueprint(api_keys=False)`: a Flask blueprint for its pages and `/api/...` routes (endpoints
   `<module>.<function>`), registered after the built-in routes. Every route needs a signed-in user (as everywhere);
   `core.public(function)` exempts one that checks something else itself (the agenda's calendar feed, by secret
