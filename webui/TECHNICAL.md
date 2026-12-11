@@ -2547,7 +2547,8 @@ for example from a private repository, are folders listed in `LOGDB_MODULES_PATH
 repository: one folder each) or packages installed into the server's environment. A module that cannot be imported,
 needs another module API version or uses a path of the Web UI stops the start with the reason; `python3 app.py
 check-config` reports modules that cannot be found. A retired setting that a module replaced (`LOGDB_BOOKINGS`) stops
-the start while that module is not loaded, so a server never loses a feature without notice.
+the start while that module is not loaded, so a server never loses a feature without notice; `install.sh` turns
+`LOGDB_BOOKINGS=1` into `LOGDB_MODULES=agenda` itself.
 
 A module has a `register(core)` function and optionally `LOGDB_API = 1` (the version of `core` it was written for).
 `core` (`modules.Core`, `modules/__init__.py`) is the only part of the Web UI it uses:

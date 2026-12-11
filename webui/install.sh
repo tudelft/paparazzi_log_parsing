@@ -351,6 +351,20 @@ if [ ! -f "$WEB_DATA/logs.db" ] && [ -n "$RESTORE_DIR" ]; then
     fi
 fi
 
+# Retired LOGDB_BOOKINGS: on becomes the agenda module in LOGDB_MODULES; the old line is commented out either way
+BOOKINGS=$(get_setting BOOKINGS)
+if [ -n "$BOOKINGS" ]; then
+    MODULES=$(get_setting MODULES)
+    case "${BOOKINGS,,}" in
+        1|true|yes|on)
+            if [[ ",${MODULES// /}," != *,agenda,* ]]; then
+                set_setting MODULES "${MODULES:+$MODULES,}agenda"
+                echo "LOGDB_BOOKINGS=$BOOKINGS is now LOGDB_MODULES=$(get_setting MODULES)"
+            fi ;;
+    esac
+    sed -i 's/^LOGDB_BOOKINGS=/#LOGDB_BOOKINGS=/' "$ENV_FILE"
+fi
+
 say "Checking the settings"
 app_cmd check-config || die "fix the settings in $ENV_FILE and run this script again"
 
