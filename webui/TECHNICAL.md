@@ -2182,6 +2182,10 @@ rejected item in the person's qualifications and in the audit entry, and mailed 
 (**Qualification reviews**, on by default) when email is set up. The filter (`kind=training|qualification|booking|extension`), search
 (`q=`) and open row (`open=`) are in the URL; the Trainings badge links to `kind=training`. Keys while a row has focus:
 ↑/↓ move, Space selects, Enter opens, A approves, R rejects.
+Modules add waiting items with the `approval_queue` hook ([Modules](#modules)), read from
+`GET /api/admin/module-pending` (admins; ids `-(3e9 + hash of kind and key)`, a filter and tag per kind). An item
+decided outside the web UI (no `can_approve`) shows read-only: no checkbox, Approve or Reject, its `hint` after the
+details, and **Open** to its `href`. These kinds have no Decided history.
 **Waiting | Decided** switches to the history (`view=decided`): `GET /api/admin/approval-history` (`approval_history.py`;
 admins, browser session) with `kind` (`training`, `qualification`, `booking`, `extension`, `operation`), `q` (person, what, reason,
 decider, number, description, note), `period` (`90d`, the default; `year`; `all`) and `page` (50 per page), newest decision first,
@@ -2610,7 +2614,12 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   cards: key, the card it follows, off by default, its Only mine options), `place` and
   `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
   and category), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
-  `approval_history` (People, approval queue). The base gives defaults for what its pages read, so they work
+  `approval_history` (People, approval queue: decided items) and `approval_queue` (`(con, user)`: waiting items this
+  administrator may see, e.g. only for holders of a scope; dicts with `key` (unique in the module), `kind` (lower-case
+  letters, its filter `kind=`), `label` (its tag), `plural` (its filter, default label + s), `person`, `user_id`
+  (optional), `what`, `detail`, `submitted_at`, `href` (a page of this site where the item is handled) and either
+  `can_approve` with `review` (POST URL taking `{action: approve|reject, reason}`) or `hint` (how it is decided
+  instead, e.g. a command); `qualifications.module_queue_item` drops items that do not fit). The base gives defaults for what its pages read, so they work
   without the module.
 - `core.script(file, pages)`: a script of its `static/` folder that base pages load (through `/theme.js`, before
   their own code) when their path is one of `pages` or below one. It adds to the page with
