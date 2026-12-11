@@ -44,7 +44,7 @@ class SamlAttributeTests(unittest.TestCase):
                          "mail": ["pilot@example.test"]}
                 auth = SimpleNamespace(get_attributes=lambda: attrs, get_nameid=lambda: "stable-subject")
                 self.assertEqual(saml.identity_from_auth(auth), {
-                    "subject": "stable-subject", "username": "examplepilot",
+                    "subject": "stable-subject", "username": "examplepilot", "netid": "examplepilot",
                     "display_name": "Example Pilot", "email": "pilot@example.test",
                     "attributes": {"NameID": ["stable-subject"], **attrs}})
 
@@ -461,6 +461,38 @@ class UsernameTests(AppTests):
         with self.app.test_request_context():  # found by the NetID from now on, even with another address
             user, _ = self.ns["login_saml_identity"](dict(subject="pilotnetid", email="new@example.test"))
         self.assertEqual((user["id"], user["email"]), (2, "new@example.test"))
+
+    def test_sso_sign_in_takes_the_netid_as_username(self):
+        self.con.execute("UPDATE users SET email='pilot@example.test' WHERE id=2")
+        self.con.execute("UPDATE users SET email='viewer@example.test' WHERE id=3")
+        self.con.commit()
+
+        def sign_in(email, netid, subject=None):
+            with self.app.test_request_context():
+                user, error = self.ns["login_saml_identity"](
+                    dict(subject=subject or netid, email=email, username=netid, netid=netid))
+            self.assertIsNone(error)
+            return user
+
+        # a local account matched by email takes the NetID, and keeps it at the next sign-in
+        self.assertEqual(sign_in("pilot@example.test", "pnetid")["username"], "pnetid")
+        self.assertEqual(sign_in("other@example.test", "pnetid")["username"], "pnetid")
+        # another account (any case) already has the NetID as username: nothing is renamed
+        self.con.execute("UPDATE users SET username='UpLoader' WHERE id=5")
+        self.con.commit()
+        self.assertEqual(sign_in("viewer@example.test", "uploader")["username"], "viewer")
+        # a working local password signs in by username: the account keeps its name until the password has ended
+        self.con.execute("UPDATE users SET subject=NULL, password_hash='hash' WHERE id=3")
+        self.con.commit()
+        self.assertEqual(sign_in("viewer@example.test", "vnetid")["username"], "viewer")
+        self.con.execute("UPDATE users SET subject=NULL, password_until='2000-01-01' WHERE id=3")
+        self.con.commit()
+        self.assertEqual(sign_in("viewer@example.test", "vnetid")["username"], "vnetid")
+        # a new account is named after the NetID too; without a NetID nothing changes
+        self.assertEqual(sign_in("new@example.test", "newnetid")["username"], "newnetid")
+        with self.app.test_request_context():
+            user, _ = self.ns["login_saml_identity"](dict(subject="pnetid", email="pilot@example.test"))
+        self.assertEqual(user["username"], "pnetid")
 
     def test_sso_rename_preserves_subject(self):
         self.con.execute("UPDATE users SET provider='saml',subject='test-subject' WHERE id=2")
