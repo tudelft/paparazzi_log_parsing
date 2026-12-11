@@ -1134,6 +1134,11 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     const nameButton = actions.querySelector('#userMenuBtn');
     if (who) { who.style.cssText = ''; who.onclick = null; nameButton.append(who); }
     nameButton.append(' ▾');
+    // A page that does not set its #who (e.g. a module's page) still shows the name: filled from /api/me
+    const name = who || nameButton.insertBefore(document.createElement('span'), nameButton.firstChild);
+    if (!name.textContent.trim()) fetch('/api/me').then(r => r.ok ? r.json() : null).then(d => {
+      if (d && d.user && !name.textContent.trim()) name.textContent = (d.user.display_name || d.user.username) + (d.user.is_admin ? ' (admin)' : '');
+    }).catch(() => {});
     right.replaceChildren(actions);
     const panel = document.createElement('div');
     panel.id = 'userMenu';
