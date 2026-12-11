@@ -1748,7 +1748,9 @@ right after it is placed, to wire the section's buttons. `ctx` is `{user_id, own
 person's user id, `own: true` (the form only ever shows the person's own profile), the profile as
 `GET /api/profile` returns it (`null` before the first save) and whether it is complete and confirmed. The section
 sits inside the form, so its buttons need `type="button"`, and it saves through its own routes: the profile's Save
-sends only the base fields. A module loads its script there with `core.script(file, pages=["/profile"])`.
+sends only the base fields. A module loads its script there with `core.script(file, pages=["/profile"])`. While the
+profile is incomplete every other page redirects to `/profile`; a module page that is a step of the form (such as
+the github module's "Sign in with GitHub" and its return) is exempted with `core.profile_step(function)`.
 
 Who sees a profile: the person, admins, and the person's supervisors (without the number); nobody else.
 Where it shows:
@@ -2564,7 +2566,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
 - `core.blueprint(api_keys=False)`: a Flask blueprint for its pages and `/api/...` routes (endpoints
   `<module>.<function>`), registered after the built-in routes. Every route needs a signed-in user (as everywhere);
   `core.public(function)` exempts one that checks something else itself (the agenda's calendar feed, by secret
-  token). API keys are refused unless `api_keys=True`; then the [key scopes](#api-key-scopes) apply (`read` for GET,
+  token), and `core.profile_step(function)` one that must work while the person's profile is still incomplete
+  ([Person profiles](#person-profiles)). API keys are refused unless `api_keys=True`; then the [key scopes](#api-key-scopes) apply (`read` for GET,
   every change refused to a scoped key). Files in the package's `static/` folder are served at `/modules/<name>/`;
   `core.page(file)` serves one of them as a page. Pages use `/theme.css` and `/theme.js` like the built-in pages and
   follow the [UI rule](#ui-rule).

@@ -1317,6 +1317,7 @@ def require_login():
                 return jsonify(error="Not possible while viewing as another user: stop viewing as them first."), 403
             return None  # no profile prompt: that is the person's own step
     if (request.method == "GET" and not request.path.startswith("/api/") and request.path != "/profile"
+            and request.endpoint not in MODULES.profile_steps  # a module's step of the profile (Core.profile_step)
             and "." not in request.path.rsplit("/", 1)[-1] and profiles.needs_profile(conn(), user)):
         # pages wait for a complete profile; the API (and scripts) keep working. (The welcome message is a card on
         # the Home page, never a redirect.)

@@ -188,6 +188,12 @@ class Core:
         token in its path): the name of its view function."""
         self._module.public.add(f"{self.name}.{endpoint}")
 
+    def profile_step(self, endpoint):
+        """A page route of the module that is part of filling in the profile (e.g. the sign-in of a section of My
+        profile, page hook profile.sections): reachable while the person's profile is still incomplete, when every
+        other page waits for it. The name of its view function."""
+        self._registry.profile_steps.add(f"{self.name}.{endpoint}")
+
     def script(self, filename, pages):
         """A script of the module's static/ folder that base pages load before their own code (theme.js), on the pages
         whose path is one of `pages` or starts with one of them and "/" (e.g. ["/home", "/flight"]). It adds to a page
@@ -256,6 +262,7 @@ class Module:
 class Registry:
     def __init__(self):
         self.modules, self.hooks, self.scopes = [], {}, {}
+        self.profile_steps = set()  # endpoints reachable while a profile is incomplete (Core.profile_step)
 
     def loaded(self, name):
         return any(m.name == name for m in self.modules)

@@ -38,6 +38,11 @@ def register(core):
         core.require_scope("example")
         return jsonify(ok=True)
 
+    @bp.get("/example/step")
+    def step():  # part of filling in the profile (Core.profile_step)
+        return core.page("example.html")
+    core.profile_step("step")
+
     @bp.get("/api/example/admin")
     def admin_only():
         core.require_admin()
