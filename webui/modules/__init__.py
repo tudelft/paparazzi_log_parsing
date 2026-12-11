@@ -127,10 +127,10 @@ class Core:
     def require_admin(self):
         self._base["require_admin"]()
 
-    # --- admin scopes: LOGDB_SCOPES of a module, granted per person by an administrator (Module admins); nobody has one
+    # --- admin roles (scopes): LOGDB_SCOPES of a module, granted per person by an administrator (People); nobody has one
     #     by default, administrators included
     def has_scope(self, scope, user=None):
-        """True when the person (default: who is asking) was granted this admin scope. Never while an administrator
+        """True when the person (default: who is asking) was granted this admin role (People, Edit account). Never while an administrator
         views the site as someone else, and never through an API key. Being an administrator gives no scope."""
         if scope not in self._registry.scopes:
             raise ModuleError(f"module {self.name}: scope {scope!r} is not declared in any module's LOGDB_SCOPES")
@@ -317,13 +317,10 @@ class Registry:
 
     def nav(self, is_admin, user=None, con=None):
         """The menu entries for this person: admin entries for administrators only, and an entry with visible() only
-        when it accepts them (user, con). Administrators also get Module admins when a module has admin scopes."""
-        entries = [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
+        when it accepts them (user, con)."""
+        return [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
                    for m in self.modules for e in m.nav
-                   if (is_admin or not e["admin"]) and (e["visible"] is None or shown(m.name, e, user, con))]
-        if is_admin and self.scopes:
-            entries.append(dict(href="/admin/module-scopes", label="Module admins", place="directory"))
-        return entries
+                if (is_admin or not e["admin"]) and (e["visible"] is None or shown(m.name, e, user, con))]
 
     def scripts(self):
         """The page scripts of the modules, for theme.js: [{src, pages}]."""

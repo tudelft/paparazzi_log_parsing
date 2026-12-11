@@ -1567,7 +1567,7 @@ def logout():
 # Credentials stay out of reach: changing the password, managing API keys and approving script sign-ins are refused.
 VIEW_AS_BLOCKED = {"change_password", "create_key", "narrow_key", "revoke_all_keys", "delete_key", "cli_login_decide",
                    "dismiss_home_message",  # dismissing a Home message is the person's own step
-                   "module_scopes_page", "module_scopes_list", "grant_module_scope", "revoke_module_scope"}
+                   "module_scopes_list", "grant_module_scope", "revoke_module_scope"}
 
 
 def view_as_target(con, admin, uid):
@@ -3593,8 +3593,8 @@ def admin_required():
         abort(403)
 
 
-# --- Module admins: admin scopes of modules (LOGDB_SCOPES, modules/__init__.py) granted to people. Administrators grant
-# them; nobody has one by default (being an administrator gives none); refused while viewing as someone else.
+# --- Admin roles of modules (LOGDB_SCOPES, modules/__init__.py), granted per person by an administrator in People (Edit
+# account); nobody has one by default (being an administrator gives none); refused while viewing as someone else.
 def scope_actor(user):
     return user["display_name"] or user["username"]
 
@@ -3604,12 +3604,6 @@ def module_scopes_required():
     admin_required()
     if not MODULES.scopes:
         abort(404)
-
-
-@app.get("/admin/module-scopes")
-def module_scopes_page():
-    module_scopes_required()
-    return send_from_directory(PAGES_DIR, "module_scopes.html")
 
 
 @app.get("/api/admin/module-scopes")
@@ -6129,6 +6123,10 @@ def admin_people():
     con = conn()
     with_logs = people_with_logs(con)
     users = []
+    roles = {}  # module admin roles (LOGDB_SCOPES) per person, edited in Edit account
+    for r in con.execute("SELECT user_id, scope FROM module_scopes ORDER BY scope"):
+        if r["scope"] in MODULES.scopes:
+            roles.setdefault(r["user_id"], []).append(r["scope"])
     for u in con.execute("SELECT * FROM users ORDER BY username"):
         prov = u["provider"] or "local"
         users.append(dict(
@@ -6138,6 +6136,7 @@ def admin_people():
             is_active=bool(u["is_active"]), last_login=u["last_login"],
             provider=prov, pending=prov == "log", has_logs=u["id"] in with_logs,
             default_project_id=u["default_project_id"], operator_id=u["operator_id"],
+            module_roles=roles.get(u["id"], []),
             aliases=[r["alias"] for r in con.execute(
                 "SELECT alias FROM user_aliases WHERE user_id=? ORDER BY alias", (u["id"],))],
             qualifications=qualifications.qualifications_payload(con, g.user, u["id"])))
@@ -6151,7 +6150,8 @@ def admin_people():
                 e["count"] += 1
     projects = [dict(id=p["id"], name=p["name"]) for p in con.execute("SELECT id, name FROM projects ORDER BY name")]
     return jsonify(users=users, unlinked=sorted(unlinked.values(), key=lambda e: -e["count"]),
-                   projects=projects, operators=operators.catalog(con))
+                   projects=projects, operators=operators.catalog(con),
+                   module_roles=[dict(scope=k, module=v) for k, v in sorted(MODULES.scopes.items())])
 
 
 def notify_new_admin(con, user_id, actor):
