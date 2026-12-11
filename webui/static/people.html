@@ -481,8 +481,8 @@
   <dialog class="entry-dialog" id="profileImportDialog" aria-labelledby="profileImportTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
     <div class="dialog-header"><h2 id="profileImportTitle">Import profiles</h2>
       <button type="button" onclick="$('profileImportDialog').close()" aria-label="Close import">Close</button></div>
-    <p class="mute">A CSV with the columns <span class="mono">username, role, department, supervisors, end_date, number,
-      github</span> (only <span class="mono">username</span> is required; it may also be an email). Only empty fields are
+    <p class="mute">A CSV with the columns <span class="mono">username, role, department, supervisors, end_date,
+      number</span> (only <span class="mono">username</span> is required; it may also be an email). Only empty fields are
       filled in: what people already entered stays. Supervisors are separated by semicolons (<span class="mono">;</span>). A name or
       username of someone who can supervise links to them, others become external supervisors. <span class="mono">end_date</span>
       is <span class="mono">YYYY-MM-DD</span> or <span class="mono">indefinite</span>. Fields may stay empty. Everyone whose
@@ -594,7 +594,6 @@ const PEOPLE_COLUMNS = [
   {key: 'sup', label: 'Supervisors', panel: true, profile: true, w: 16},
   {key: 'end', label: 'Expected end', panel: true, profile: true, w: 18},
   {key: 'number', label: 'Number', panel: true, profile: true, admin: true, w: 10, title: 'Student / employee number'},
-  {key: 'github', label: 'GitHub', panel: true, profile: true, w: 10},
   {key: 'confirmed', label: 'Confirmed', panel: true, profile: true, w: 10, title: 'When the person last confirmed the profile'},
   {key: 'account', label: 'Sign-in', on: true, panel: true, admin: true, w: 13},
   {key: 'login', label: 'Last sign-in', on: true, panel: true, admin: true, w: 11, title: 'When the person last signed in (password or TU Delft)'}];
@@ -758,7 +757,7 @@ function render() {
   $('showExternalLabel').hidden = !people.users.some(u => u.is_external);
   paintPageTabs(open);
   $('peopleHint').textContent = admin
-    ? 'Click a row to open the person beside the list: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (supervisors, expected end, number, GitHub, last confirmed); the profile filters also show unused profiles. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
+    ? 'Click a row to open the person beside the list: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (supervisors, expected end, number, last confirmed); the profile filters also show unused profiles. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
     : showsRoles() ? 'Flights, hours and last flight are as PIC within the shared flight filters. You see the profiles of the people you supervise (Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). Click a person for their pilot page.'
     : 'Flights, hours and last flight are as PIC within the shared flight filters. Click a person for their pilot page.';
   if (admin) {
@@ -966,7 +965,7 @@ function profileValue(key, u) {
   const p = profileOf(u)?.profile;
   if (!p) return '';
   return {role: p.role, dept: p.department, sup: supervisorText(p), end: p.indefinite ? '9999' : p.end_date, number: p.number,
-    github: p.github, confirmed: p.updated_at}[key] || '';
+    confirmed: p.updated_at}[key] || '';
 }
 function renderDirectory() {
   const admin = !!me?.is_admin, cols = drawnColumns(), totals = picTotals();
@@ -1032,7 +1031,6 @@ function renderDirectory() {
       return td(c, (p.indefinite ? 'Indefinite' : esc(p.end_date || '')) + chip
         + (p.to_confirm ? ' <span class="chip pending" title="Filled in by an administrator or an import; the person checks it at the next sign-in">to confirm</span>' : ''));
     }
-    if (c.key === 'github') return td(c, p.github ? `<a href="https://github.com/${encodeURIComponent(p.github)}" target="_blank" rel="noopener">${esc(p.github)}</a>` : '');
     if (c.key === 'confirmed') return td(c, `<span class="mute">${esc((p.updated_at || '').slice(0, 10))}</span>`);
     const v = profileValue(c.key, u);
     return td(c, esc(v), v);
@@ -1627,7 +1625,6 @@ function profileDetailsHTML(d) {
     ${editRow('pfSupInput', 'Supervisors', sups)}
     ${editRow('pfEnd', 'Expected end', p ? (p.indefinite ? 'Indefinite' : esc(p.end_date || '') + (ended ? ' <span class="mute">(passed)</span>' : '')) : '')}
     ${editRow('pfNumber', 'Student / employee no.', esc(p?.number || ''))}
-    ${editRow('pfGithub', 'GitHub', p?.github ? `<a href="https://github.com/${encodeURIComponent(p.github)}" target="_blank" rel="noopener">${esc(p.github)}</a>` : '')}
     ${plainRow('Last confirmed', `<span class="mute">${esc((p?.updated_at || '').slice(0, 10)) || '—'}</span>`)}
     </div>`;
 }
@@ -1996,7 +1993,7 @@ function openProfileImport() {
 }
 function profileTemplate() {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['username,role,department,supervisors,end_date,number,github\n'], {type: 'text/csv'}));
+  a.href = URL.createObjectURL(new Blob(['username,role,department,supervisors,end_date,number\n'], {type: 'text/csv'}));
   a.download = 'profiles-template.csv';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -2026,11 +2023,11 @@ async function previewProfileImport(apply = false) {
 // Download profiles (CSV): the people in the table now (search and filters), with their profile fields.
 function downloadProfiles() {
   const admin = !!me.is_admin;
-  const head = ['Name', 'Username', 'Role', 'Department', 'Department group', 'Supervisors', 'Expected end', ...(admin ? ['Number'] : []), 'GitHub', 'Projects', 'Status', 'Last confirmed'];
+  const head = ['Name', 'Username', 'Role', 'Department', 'Department group', 'Supervisors', 'Expected end', ...(admin ? ['Number'] : []), 'Projects', 'Status', 'Last confirmed'];
   const csv = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
   const lines = lastDirectoryRows.map(profileOf).filter(Boolean).map(x => { const p = x.profile || {};
     return [x.name, x.username, p.role, p.department, p.department_group, supervisorText(p), p.indefinite ? 'Indefinite' : p.end_date,
-      ...(admin ? [p.number] : []), p.github, x.projects.map(pr => pr.name).join('; '), profileStatus(x), (p.updated_at || '').slice(0, 10)].map(csv).join(','); });
+      ...(admin ? [p.number] : []), x.projects.map(pr => pr.name).join('; '), profileStatus(x), (p.updated_at || '').slice(0, 10)].map(csv).join(','); });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([[head.join(','), ...lines].join('\n') + '\n'], {type: 'text/csv'}));
   a.download = `profiles-${today()}.csv`;
@@ -2094,7 +2091,6 @@ function profileFormHTML(d) {
     <label class="field">Expected end<input type="date" id="pfEnd" value="${esc(p.end_date || '')}"${p.indefinite ? ' disabled' : ''}></label>
     <label class="field">&nbsp;<span><input type="checkbox" id="pfIndef"${p.indefinite ? ' checked' : ''} onchange="$('pfEnd').disabled=this.checked"> Indefinite</span></label>
     <label class="field">Student / employee no.<input id="pfNumber" maxlength="40" autocomplete="off" value="${esc(p.number || '')}"></label>
-    <label class="field">GitHub (optional)<input id="pfGithub" maxlength="39" autocomplete="off" value="${esc(p.github || '')}"></label>
     <div class="field wide">Supervisors <span id="pfSups"></span>
       <span class="panel-row" style="margin:4px 0 0"><input id="pfSupInput" list="pfSupList" maxlength="120" placeholder="Type a name and pick it from the list"
         onchange="addProfileSup()" onkeydown="if(event.key==='Enter'){event.preventDefault();addProfileSup()}">
@@ -2123,7 +2119,7 @@ function profileBody() {
   const dept = $('pfDept').value;
   return {role_id: +$('pfRole').value || null, department_id: dept && dept !== 'other' ? +dept : null,
     department_text: dept === 'other' ? $('pfDeptText').value : null, indefinite: $('pfIndef').checked,
-    end_date: $('pfIndef').checked ? null : $('pfEnd').value, number: $('pfNumber').value, github: $('pfGithub').value,
+    end_date: $('pfIndef').checked ? null : $('pfEnd').value, number: $('pfNumber').value,
     supervisors: profileEdit.sups.map(s => s.id ? {id: s.id} : {name: s.name})};
 }
 async function savePersonProfile() {

@@ -298,7 +298,6 @@ async function loadProfile() {
     + (d.profile ? kv('Department', esc(p.department) + (p.department_group ? ` <span class="m">(${esc(p.department_group)})</span>` : ''))
       + kv('Expected end', p.indefinite ? 'Indefinite' : `${esc(p.end_date)} <span class="m">(${until(p.end_date)})</span>`)
       + ('number' in p ? kv('Number', `${esc(p.number)} <span class="m">(${d.self ? 'you' : esc(name)} and admins only)</span>`) : '')
-      + kv('GitHub', p.github ? `<a href="https://github.com/${encodeURIComponent(p.github)}" target="_blank" rel="noopener">${esc(p.github)}</a>` : '')
       : kv('Profile', '<span class="m">not filled in yet</span>'))
     + kv('Projects', (d.projects || []).map(x => `<a href="/projects/${x.id}">${esc(x.name)}</a>`).join(', '))
     + kv('Supervises', current.slice(0, MAX_STUDENTS).map(studentRow).join('<br>')

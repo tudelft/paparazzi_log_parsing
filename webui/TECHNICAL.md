@@ -1365,7 +1365,7 @@ same for everyone: Name (a link to the pilot page), Flights, Hours and Last flig
 since profiles were turned on, external crew and imported people) adds columns for viewers who see profiles (admins:
 everyone; a supervisor: the people they supervise, from `GET /api/profiles`, also those who share no project with
 them): Role and Department by default, and under Columns Supervisors, Expected end (with incomplete / ending soon /
-ended / to confirm), Number (admins), GitHub and Confirmed. One **Filters** pop-up next to Columns (its button shows
+ended / to confirm), Number (admins) and Confirmed. One **Filters** pop-up next to Columns (its button shows
 how many are active) holds Role, Department and profile status (Incomplete, Ending soon: within 3 months, Ended) for
 viewers who see profiles, for admins Sign-in (Administrators, TU Delft SSO, Local password, Never signed in, Account
 disabled; `access`) and Qualification (a current approved qualification of that type), Show external
@@ -1728,7 +1728,9 @@ flow, so change both together.
 
 Off unless `LOGDB_PERSON_PROFILE=1` (`profiles.py`). A profile holds role, department or section (from the list,
 or typed), supervisors (people whose role can supervise, or an external name), expected end date or Indefinite,
-student/employee number and an optional GitHub username. Each role limits the end date: `max_years` (the date is at
+student/employee number. (A GitHub account is no longer part of the profile: the private `github` module adds it
+as its own section of the profile form. The column `user_profiles.github` stays, unused, only so that module can copy
+the names entered before; it is dropped in a later step.) Each role limits the end date: `max_years` (the date is at
 most that many years ahead; empty: no limit) and `allow_indefinite` (may tick Indefinite). The default roles start
 with Bachelor Student 1, Master Student 2 and PhD Student 5 years, and only Staff and Extern may be indefinite; a
 database made before these settings gets the same values once for those role names. The profile form caps the date and
@@ -1738,9 +1740,15 @@ the person is not asked to correct it and may save the rest of the form while it
 changes the date, the limits hold again. The import preview flags such dates (*Outside the role's limits*). While role, department,
 end date or number is missing, a required supervisor is missing, the end date has passed or is outside its role's
 limits (unless an admin set it), every page a signed-in browser opens redirects to
-`/profile?next=…`. The API and API keys keep working, so uploads and scripts are never blocked. The GitHub name is
-only checked to exist (`GET /api/profile/github`, GitHub's public users API, cached an hour; `FIRMWARE_GITHUB_TOKEN`
-is used when set).
+`/profile?next=…`. The API and API keys keep working, so uploads and scripts are never blocked.
+
+Modules add sections to the profile form (`/profile`, below the profile fields, above Save) with two page hooks:
+`profile.sections(ctx)` returns HTML (strings are joined into the section area), and `profile.open(ctx)` is called
+right after it is placed, to wire the section's buttons. `ctx` is `{user_id, own, profile, complete}`: the signed-in
+person's user id, `own: true` (the form only ever shows the person's own profile), the profile as
+`GET /api/profile` returns it (`null` before the first save) and whether it is complete and confirmed. The section
+sits inside the form, so its buttons need `type="button"`, and it saves through its own routes: the profile's Save
+sends only the base fields. A module loads its script there with `core.script(file, pages=["/profile"])`.
 
 Who sees a profile: the person, admins, and the person's supervisors (without the number); nobody else.
 Where it shows:
@@ -1759,8 +1767,8 @@ site-specific: admins add departments there or **Import CSV** (`name,group` per 
 entry empties that field in the profiles that used it, so those people are asked again.
 
 **Manage ▾ → Import profiles (CSV)…** on People (admins, `POST /api/admin/profiles/import` with `csv` and `apply`) reads
-`username, role, department, supervisors, end_date, number, github` (only `username` is required; it may be an
-email). It fills in only empty fields, so what people entered stays, and rows may leave fields empty. Roles and
+`username, role, department, supervisors, end_date, number` (only `username` is required; it may be an
+email). An older file's `github` column is accepted but ignored. It fills in only empty fields, so what people entered stays, and rows may leave fields empty. Roles and
 listed departments match by name; other departments are stored as typed. Supervisors (`;`-separated) link to someone
 who can supervise by name or username, otherwise they are external. `end_date` is `YYYY-MM-DD` or `indefinite`.
 A preview lists per row what would be filled in and what stays empty; nothing is written while any row has an
@@ -2602,7 +2610,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   hook is logged and skipped). The page hooks are named `<page>.<what>` and described where the page calls them:
   `home.attention`, `home.cards`, `home.today`; `stats.tabs`, `stats.activity`, `stats.waiting`, `stats.background`,
   `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.details`,
-  `.panel`, `.area`; `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`.
+  `.panel`, `.area`; `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
+  `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles)).
 
 `webui/tests/fixtures/modules/example_module` is a small working module (page, routes, table, menu entries) and the
 starting point for a new one; `tests/test_modules.py` shows how to test one. A module outside this repository keeps

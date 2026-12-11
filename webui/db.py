@@ -382,7 +382,8 @@ CREATE TABLE IF NOT EXISTS user_profiles (
     end_date TEXT,                     -- expected end, YYYY-MM-DD; NULL with indefinite=1
     indefinite INTEGER NOT NULL DEFAULT 0 CHECK(indefinite IN (0,1)),
     number TEXT,                       -- student or employee number (person and admins only)
-    github TEXT,
+    github TEXT,                       -- no longer used here: kept only so the github module can copy old names;
+                                       -- to be dropped in a later step once copied
     updated_at TEXT,                   -- when the person last saved it themselves
     to_confirm INTEGER NOT NULL DEFAULT 0 CHECK(to_confirm IN (0,1)),  -- filled in by an admin or import
     end_date_by_admin INTEGER NOT NULL DEFAULT 0 CHECK(end_date_by_admin IN (0,1))  -- end date set by an admin or

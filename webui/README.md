@@ -251,8 +251,8 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   The original CSV is attached to all imported records: anyone who can read one can download the
   whole CSV, including rows from other projects. Failed imports retain no attachment.
 - **People** is a table (name, role, department, flights, hours and last flight as PIC; current licences, sign-in
-  and last sign-in for admins; Columns adds supervisors, expected end, number,
-  GitHub and last confirmed; **Filters** for role, department, profile status and (admins) qualification, external
+  and last sign-in for admins; Columns adds supervisors, expected end, number
+  and last confirmed; **Filters** for role, department, profile status and (admins) qualification, external
   people and people without flights; Manage ▾ → Download profiles (CSV); pagination like Aircraft). A row opens the pilot page; for admins it opens the person beside the
   list with the tabs Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the
   tab: **Edit account**, **Edit profile** or **Edit aliases** (chips: ✕ removes, Add adds); a click on a value opens it there; ⋯ has password, **Move TU Delft sign-in…** (a TU
