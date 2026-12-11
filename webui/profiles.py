@@ -1,4 +1,4 @@
-"""Person profiles: role, department, supervisors, expected end date, student/employee number and GitHub name.
+"""Person profiles: role, department, supervisors, expected end date, student/employee number.
 
 Off unless LOGDB_PERSON_PROFILE=1. When on, everyone who signs in in the browser fills in their profile before
 using the site, and again once the expected end date has passed (API keys are never stopped). The person and
@@ -9,25 +9,18 @@ the department list starts empty (site-specific: admins add or import it), and p
 import csv
 import datetime
 import io
-import json
 import re
-import threading
-import time
-import urllib.error
-import urllib.request
 
 from flask import abort, g, jsonify, request, send_from_directory
 
-from config import env, env_bool
+from config import env_bool
 
 ROLES = (  # name, can supervise, needs a supervisor, end date at most this many years ahead, may be indefinite
     ("Bachelor Student", 0, 1, 1, 0), ("Master Student", 0, 1, 2, 0), ("PhD Student", 1, 1, 5, 0),
     ("PostDoc", 1, 0, None, 0), ("Teaching Assistant", 0, 1, None, 0), ("Staff", 1, 0, None, 1),
     ("Extern", 0, 0, None, 1))
 MAX_YEARS = 50
-GITHUB_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$")
 DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
-_github_cache, _github_lock = {}, threading.Lock()
 
 
 class ProfileError(ValueError):
@@ -149,7 +142,7 @@ def profile(con, user_id, with_number=True):
     out = dict(role_id=row["role_id"], role=row["role"], department_id=row["department_id"],
                department=row["department"] or row["department_text"], department_group=row["department_group"],
                department_text=row["department_text"], end_date=row["end_date"], indefinite=bool(row["indefinite"]),
-               github=row["github"], updated_at=row["updated_at"], to_confirm=bool(row["to_confirm"]),
+               updated_at=row["updated_at"], to_confirm=bool(row["to_confirm"]),
                end_date_by_admin=bool(row["end_date_by_admin"]),
                supervisors=sups)
     if with_number:
@@ -223,31 +216,6 @@ def needs_profile(con, user):
     return bool(row and row["to_confirm"])  # filled in by an admin or an import: the person checks it once
 
 
-def github_status(name):
-    """'found', 'missing' or 'unknown' (GitHub not reachable), from GitHub's public users API, cached an hour."""
-    key = name.lower()
-    with _github_lock:
-        hit = _github_cache.get(key)
-        if hit and time.time() - hit[1] < 3600:
-            return hit[0]
-    req = urllib.request.Request(f"https://api.github.com/users/{name}",
-                                 headers={"Accept": "application/vnd.github+json", "User-Agent": "flight-logbook"})
-    token = env("FIRMWARE_GITHUB_TOKEN")
-    if token:
-        req.add_header("Authorization", f"Bearer {token}")
-    try:
-        with urllib.request.urlopen(req, timeout=5) as r:
-            status = "found" if json.load(r).get("login") else "missing"
-    except urllib.error.HTTPError as exc:
-        status = "missing" if exc.code == 404 else "unknown"
-    except (OSError, ValueError):
-        status = "unknown"
-    if status != "unknown":
-        with _github_lock:
-            _github_cache[key] = (status, time.time())
-    return status
-
-
 def _text(body, key, limit):
     value = body.get(key)
     if value is None:
@@ -292,9 +260,6 @@ def save(con, user_id, body, stamp, by_admin=False):
     number = _text(body, "number", 40)
     if not number and not by_admin:
         raise ProfileError("Give your student or employee number.")
-    github = _text(body, "github", 39)
-    if github and not GITHUB_NAME.match(github):
-        raise ProfileError("That is not a valid GitHub username.")
     sups = body.get("supervisors") or []
     if not isinstance(sups, list) or len(sups) > 10:
         raise ProfileError("supervisors must be a list (at most 10).")
@@ -330,13 +295,13 @@ def save(con, user_id, body, stamp, by_admin=False):
         set_by_admin = 0
     con.execute(
         "INSERT INTO user_profiles (user_id, role_id, department_id, department_text, end_date, indefinite, number,"
-        " github, updated_at, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id)"
+        " updated_at, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id)"
         " DO UPDATE SET role_id=excluded.role_id, department_id=excluded.department_id,"
         " department_text=excluded.department_text, end_date=excluded.end_date, indefinite=excluded.indefinite,"
-        " number=excluded.number, github=excluded.github, end_date_by_admin=excluded.end_date_by_admin,"
+        " number=excluded.number, end_date_by_admin=excluded.end_date_by_admin,"
         + (" to_confirm=to_confirm" if by_admin else " updated_at=excluded.updated_at, to_confirm=0"),
         # an admin's change keeps "last confirmed" and, for a new profile, asks the person to check it
-        (user_id, role_id, department_id, department_text, end_date, int(indefinite), number, github,
+        (user_id, role_id, department_id, department_text, end_date, int(indefinite), number,
          None if by_admin else stamp, int(by_admin), set_by_admin))
     con.execute("DELETE FROM user_supervisors WHERE user_id=?", (user_id,))
     con.executemany("INSERT INTO user_supervisors (user_id, supervisor_id, external_name) VALUES (?,?,?)",
@@ -391,7 +356,8 @@ def save_options(con, body):
         con.execute(f"DELETE FROM {table} WHERE id NOT IN ({','.join('?' * len(keep))})", keep)
 
 
-IMPORT_COLUMNS = ("username", "role", "department", "supervisors", "end_date", "number", "github")
+IMPORT_COLUMNS = ("username", "role", "department", "supervisors", "end_date", "number")
+IGNORED_COLUMNS = ("github",)  # older files still have it; accepted, but ignored (the github module keeps that name)
 
 
 def import_profiles(con, text, apply=False):
@@ -407,7 +373,7 @@ def import_profiles(con, text, apply=False):
     headers = {(h or "").strip().lower(): h for h in reader.fieldnames or []}
     if "username" not in headers:
         raise ProfileError("The CSV needs a username column (" + ", ".join(IMPORT_COLUMNS) + ").")
-    unknown = sorted(set(headers) - set(IMPORT_COLUMNS))
+    unknown = sorted(set(headers) - set(IMPORT_COLUMNS) - set(IGNORED_COLUMNS))
     if unknown:
         raise ProfileError("Unknown columns: " + ", ".join(unknown) + ".")
     roles = {r["name"].casefold(): r["id"] for r in con.execute("SELECT id, name FROM profile_roles")}
@@ -439,7 +405,7 @@ def import_profiles(con, text, apply=False):
         out["name"], out["user_id"] = user["name"], user["id"]
         old = con.execute("SELECT * FROM user_profiles WHERE user_id=?", (user["id"],)).fetchone()
         new = dict(old) if old else {"role_id": None, "department_id": None, "department_text": None, "end_date": None,
-                                      "indefinite": 0, "number": None, "github": None, "end_date_by_admin": 0}
+                                      "indefinite": 0, "number": None, "end_date_by_admin": 0}
         try:
             if cell.get("role") and not new["role_id"]:
                 if cell["role"].casefold() not in roles:
@@ -467,11 +433,6 @@ def import_profiles(con, text, apply=False):
             if cell.get("number") and not (new["number"] or "").strip():
                 new["number"] = cell["number"][:40]
                 out["changes"].append("number")
-            if cell.get("github") and not new["github"]:
-                if not GITHUB_NAME.match(cell["github"]):
-                    raise ProfileError(f"'{cell['github']}' is not a valid GitHub username")
-                new["github"] = cell["github"]
-                out["changes"].append("GitHub")
             sups = []
             has_sups = con.execute("SELECT 1 FROM user_supervisors WHERE user_id=?", (user["id"],)).fetchone()
             if cell.get("supervisors") and not has_sups:
@@ -504,13 +465,13 @@ def import_profiles(con, text, apply=False):
             n = r["new"]
             con.execute(
                 "INSERT INTO user_profiles (user_id, role_id, department_id, department_text, end_date, indefinite,"
-                " number, github, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,?,1,?) ON CONFLICT(user_id)"
+                " number, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,1,?) ON CONFLICT(user_id)"
                 " DO UPDATE SET role_id=excluded.role_id, department_id=excluded.department_id,"
                 " department_text=excluded.department_text, end_date=excluded.end_date, indefinite=excluded.indefinite,"
-                " number=excluded.number, github=excluded.github, to_confirm=1,"
+                " number=excluded.number, to_confirm=1,"
                 " end_date_by_admin=excluded.end_date_by_admin",
                 (r["user_id"], n["role_id"], n["department_id"], n["department_text"], n["end_date"], n["indefinite"],
-                 n["number"], n["github"], n["end_date_by_admin"]))
+                 n["number"], n["end_date_by_admin"]))
             con.executemany("INSERT INTO user_supervisors (user_id, supervisor_id, external_name) VALUES (?,?,?)",
                             [(r["user_id"], sid, name) for sid, name in r["sups"]])
     for r in rows:
@@ -558,8 +519,8 @@ def register(app, connection, require_session, now, pages_dir):
     def own_profile():
         signed_in()
         c = con()
-        return jsonify(profile=profile(c, g.user["id"]), missing=missing(c, g.user["id"]), options=options(c),
-                       students=students(c, g.user["id"]), today=today())
+        return jsonify(user_id=g.user["id"], profile=profile(c, g.user["id"]), missing=missing(c, g.user["id"]),
+                       options=options(c), students=students(c, g.user["id"]), today=today())
 
     @app.put("/api/profile")
     def save_own_profile():
@@ -568,14 +529,6 @@ def register(app, connection, require_session, now, pages_dir):
         save(c, g.user["id"], request.get_json(silent=True), now())
         c.commit()
         return jsonify(profile=profile(c, g.user["id"]), missing=missing(c, g.user["id"]))
-
-    @app.get("/api/profile/github")
-    def check_github():
-        signed_in()
-        name = (request.args.get("name") or "").strip()
-        if not GITHUB_NAME.match(name):
-            return jsonify(status="invalid")
-        return jsonify(status=github_status(name))
 
     def students(c, user_id):
         return students_of(c, user_id)

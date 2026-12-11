@@ -22,7 +22,7 @@ class ProfileTests(AppTests):
 
     def form(self, **changes):
         return {"role_id": self.role["Staff"], "department_id": self.dept, "end_date": None, "indefinite": True,
-                "number": "123", "github": "", "supervisors": [], **changes}
+                "number": "123", "supervisors": [], **changes}
 
     def save(self, uid, **changes):
         self.sign_in(uid)
@@ -49,7 +49,6 @@ class ProfileTests(AppTests):
         self.assertIn("supervisor", self.save(2, role_id=self.role["PhD Student"]).json["error"])
         self.assertIn("end date", self.save(2, indefinite=False, end_date="2000-01-01").json["error"])
         self.assertIn("number", self.save(2, number=" ").json["error"])
-        self.assertIn("GitHub", self.save(2, github="-bad-").json["error"])
         self.assertIn("department", self.save(2, department_id=None).json["error"])
         self.assertEqual(self.save(2, department_id=None, department_text="Elsewhere").status_code, 200)
         # only people whose role can supervise are offered (and accepted) as supervisors
@@ -164,12 +163,27 @@ class ProfileTests(AppTests):
             "SELECT name, max_years, allow_indefinite FROM profile_roles ORDER BY id")],
             [("master student", 2, 0), ("Staff", 9, 1), ("Visitor", None, 1)])
 
-    def test_github_check(self):
+    def test_saving_keeps_the_old_github_column(self):
+        # user_profiles.github is no longer the profile's: kept only for the github module to copy, never cleared
+        self.assertEqual(self.save(2).status_code, 200)
+        self.con.execute("UPDATE user_profiles SET github='octocat' WHERE user_id=2")
+        self.con.commit()
+        saved = self.save(2, number="456", github="")
+        self.assertEqual(saved.status_code, 200, saved.json)
+        self.assertNotIn("github", saved.json["profile"])
+        self.assertEqual(self.con.execute("SELECT github FROM user_profiles WHERE user_id=2").fetchone()[0], "octocat")
+        self.sign_in(1)
+        self.assertEqual(self.client.put("/api/users/2/profile", json=self.form(github="-bad-")).status_code, 200)
+        self.assertEqual(self.con.execute("SELECT github FROM user_profiles WHERE user_id=2").fetchone()[0], "octocat")
+        self.assertEqual(self.client.get("/api/profile/github?name=octocat").status_code, 404)
+
+    def test_profile_page_offers_module_sections(self):
         self.sign_in(2)
-        self.assertEqual(self.client.get("/api/profile/github?name=-x").json["status"], "invalid")
-        with patch.object(self.profiles, "github_status", return_value="found") as check:
-            self.assertEqual(self.client.get("/api/profile/github?name=octocat").json["status"], "found")
-        check.assert_called_once_with("octocat")
+        page = self.client.get("/profile").get_data(as_text=True)
+        self.assertIn("Modules.html('profile.sections', ctx)", page)
+        self.assertIn("Modules.call('profile.open', ctx)", page)
+        self.assertNotIn('id="github"', page)
+        self.assertEqual(self.client.get("/api/profile").json["user_id"], 2)
 
     def test_migration_seeds_the_lists_once(self):
         db = self.ns["db"]
@@ -221,7 +235,6 @@ class ProfileTests(AppTests):
         saved = self.client.put("/api/users/3/profile", json=body)
         self.assertEqual(saved.status_code, 200, saved.json)
         self.assertEqual((saved.json["profile"]["number"], saved.json["missing"]), ("777", []))
-        self.assertEqual(self.client.put("/api/users/3/profile", json={**body, "github": "-bad-"}).status_code, 400)
         # an admin fills in only what they know; the person is asked for the rest
         partial = self.client.put("/api/users/4/profile", json={"department_text": "Elsewhere", "supervisors": []})
         self.assertEqual(partial.status_code, 200, partial.json)
@@ -235,14 +248,14 @@ class ProfileTests(AppTests):
         self.sign_in(1)
         csv_text = ("username,role,department,supervisors,end_date,number,github\n"
                     f"viewer,Master Student,Other lab,uploader;Dr. Partner,{self.soon},555,\n"
-                    "uploader,PhD Student,,,,999,octocat\n"
+                    "uploader,PhD Student,,,,999,octocat\n"  # github: an old column, accepted and ignored
                     "outsider,,,,,,\n")
         preview = self.client.post("/api/admin/profiles/import", json={"csv": csv_text}).json
         self.assertEqual(preview["errors"], 0)
         rows = {r["username"]: r for r in preview["rows"]}
         self.assertEqual((rows["viewer"]["status"], rows["viewer"]["changes"]),
                          ("new", ["role", "department", "end date", "number", "supervisors"]))
-        self.assertEqual((rows["uploader"]["status"], rows["uploader"]["changes"]), ("update", ["GitHub"]))  # role and number kept
+        self.assertEqual((rows["uploader"]["status"], rows["uploader"]["changes"]), ("unchanged", []))  # role and number kept
         self.assertEqual(rows["outsider"]["status"], "unchanged")
         self.assertIsNone(self.con.execute("SELECT 1 FROM user_profiles WHERE user_id=3").fetchone())  # preview only
         applied = self.client.post("/api/admin/profiles/import", json={"csv": csv_text, "apply": True}).json
@@ -252,7 +265,8 @@ class ProfileTests(AppTests):
                          ("Master Student", "Other lab", "555", True))
         self.assertEqual([s["name"] for s in viewer["supervisors"]], ["Uploader", "Dr. Partner"])
         uploader = self.profiles.profile(self.con, 5)
-        self.assertEqual((uploader["role"], uploader["number"], uploader["github"]), ("Staff", "123", "octocat"))
+        self.assertEqual((uploader["role"], uploader["number"]), ("Staff", "123"))
+        self.assertIsNone(self.con.execute("SELECT github FROM user_profiles WHERE user_id=5").fetchone()[0])
         # complete but imported: the person still checks it at the next sign-in, and saving it confirms
         self.sign_in(3)
         self.assertEqual(self.client.get("/logbook").status_code, 302)

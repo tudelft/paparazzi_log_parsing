@@ -1430,7 +1430,6 @@ window.profileHTML = function (p) {
     ['Expected end', p.indefinite ? 'Indefinite' : esc(p.end_date) + (ended ? ' <span class="mute">(passed)</span>' : '')],
   ];
   if ('number' in p) rows.push(['Student / employee no.', esc(p.number)]);
-  rows.push(['GitHub', p.github ? `<a href="https://github.com/${encodeURIComponent(p.github)}" target="_blank" rel="noopener">${esc(p.github)}</a>` : '<span class="mute">none</span>']);
   rows.push(['Last confirmed', `<span class="mute">${esc((p.updated_at || '').slice(0, 10))}</span>`]);
   return rows.map(([k, v]) => `<span class="mute">${k}</span><span>${v}</span>`).join('');
 };

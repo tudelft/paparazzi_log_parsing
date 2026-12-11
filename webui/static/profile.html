@@ -27,8 +27,6 @@
   .chip { display:inline-flex; gap:6px; align-items:center; border:1px solid var(--line); border-radius:12px; padding:1px 4px 1px 10px; margin:4px 4px 0 0; font-size:13px; color:var(--txt); max-width:100%; }
   .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chip button { background:none; color:var(--mute); padding:0 6px; font-size:14px; line-height:1; }
-  .gh { flex:0 0 auto; font-size:12px; }
-  .gh.found { color:var(--ok); } .gh.missing { color:var(--err); }
   .buttons { display:flex; justify-content:flex-end; align-items:center; gap:12px; margin-top:18px; }
   #err { color:var(--err); margin-top:12px; }
   #err:empty { display:none; }
@@ -56,8 +54,7 @@
   <label class="f">Expected end date <span id="endLimit"></span><span class="row"><input type="date" id="end">
     <label id="indefiniteBox"><input type="checkbox" id="indefinite"> Indefinite</label></span></label>
   <label class="f">Student / employee number<input id="number" maxlength="40" autocomplete="off"></label>
-  <label class="f">GitHub username <span>(optional)</span><span class="row"><input id="github" maxlength="39" autocomplete="off">
-    <span class="gh" id="ghStatus"></span></span></label>
+  <div id="moduleSections"></div>  <!-- modules' sections (page hook profile.sections), below the profile fields -->
   <div id="err"></div>
   <div class="buttons"><a href="/account?tab=profile" id="cancel" hidden>Cancel</a><button type="submit" id="save">Save and continue</button></div>
 </form>
@@ -117,20 +114,6 @@ $('role').onchange = syncRole;
 $('dept').onchange = syncDept;
 $('indefinite').onchange = syncEnd;
 
-let ghTimer = 0;
-$('github').addEventListener('input', () => {
-  clearTimeout(ghTimer);
-  const name = $('github').value.trim(), st = $('ghStatus');
-  st.className = 'gh'; st.textContent = '';
-  if (!name) return;
-  ghTimer = setTimeout(async () => {
-    const d = await api('/api/profile/github?name=' + encodeURIComponent(name)).catch(() => ({status: 'unknown'}));
-    if ($('github').value.trim() !== name) return;
-    st.className = 'gh ' + d.status;
-    st.textContent = {found: '✓ found', missing: '✗ not on GitHub', invalid: '✗ not a valid name', unknown: 'not checked'}[d.status] || '';
-  }, 400);
-});
-
 $('f').onsubmit = async e => {
   e.preventDefault();
   $('err').textContent = '';
@@ -142,7 +125,6 @@ $('f').onsubmit = async e => {
     indefinite: $('indefinite').checked,
     end_date: $('indefinite').checked ? null : $('end').value,
     number: $('number').value,
-    github: $('github').value,
     supervisors: sups.map(s => s.id ? {id: s.id} : {name: s.name}),
   };
   $('save').disabled = true;
@@ -194,9 +176,13 @@ function safeNext() {
   $('end').value = p.end_date || '';
   $('end').min = new Date().toISOString().slice(0, 10);
   $('number').value = p.number || '';
-  $('github').value = p.github || '';
   sups = (p.supervisors || []).map(s => ({id: s.id, name: s.name}));
   renderSups(); syncRole(); syncDept(); syncEnd();
+  // Modules add their own sections below the profile fields (e.g. the github module's account link): profile.sections
+  // returns HTML, then profile.open lets the module wire its buttons (type="button": they sit inside this form).
+  const ctx = {user_id: d.user_id, own: true, profile: d.profile, complete: !!complete};
+  $('moduleSections').innerHTML = Modules.html('profile.sections', ctx);
+  Modules.call('profile.open', ctx);
 })();
 </script>
 </body>

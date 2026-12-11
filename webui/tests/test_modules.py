@@ -66,6 +66,12 @@ class ModuleTests(AppTests):
         self.assertEqual(self.client.get("/api/me", headers=key).status_code, 200)
         self.assertEqual(self.client.get("/api/example/notes", headers=key).status_code, 403)
 
+    def test_profile_step_is_reachable_while_the_profile_is_incomplete(self):
+        self.sign_in(2)
+        with patch.dict(os.environ, LOGDB_PERSON_PROFILE="1"):
+            self.assertEqual(self.client.get("/example").status_code, 302)  # every other page waits for the profile
+            self.assertEqual(self.client.get("/example/step").status_code, 200)
+
 
 class ModuleScopeTests(ModuleTests):
     """Admin scopes of modules (LOGDB_SCOPES): granted per person by an administrator, never by default."""
