@@ -1683,7 +1683,7 @@ function renderPersonPanel() {
       ${editRow('default_project', 'Default project', esc(project?.name || 'No default'))}
       ${editRow('operator', 'Flies for', esc(operatorLabelById(user.operator_id)))}
       ${editRow('is_admin', 'Access', user.is_admin ? 'Administrator' : user.is_external ? 'External crew' : 'Standard account')}
-      ${people.module_roles?.length && !user.is_external ? editRow('module_roles', 'Admin roles', esc((user.module_roles || []).map(s => `${s} admin`).join(', '))) : ''}
+      ${people.module_roles?.length && !user.is_external ? editRow('module_roles', 'Admin roles', esc((user.module_roles || []).join(', '))) : ''}
       ${plainRow('Sign-in', esc(signIn))}
       ${plainRow('Last sign-in', user.last_login ? esc(user.last_login.replace('T', ' ').replace('Z', ' UTC')) : 'Never')}
       ${user.is_external ? '' : plainRow('Password', user.provider === 'saml' ? 'Managed by identity provider'
@@ -1798,7 +1798,7 @@ async function openEditPerson(focus) {
       ${self || user.is_admin ? '' : `<label><input type="checkbox" name="is_external"${user.is_external ? ' checked' : ''}> External <span class="mute">(crew of another operator: cannot sign in, loses project access; flights stay linked)</span></label>`}
       <span class="field-error" data-error="access"></span></div>
     ${people.module_roles?.length && !user.is_external ? `<div class="field" data-field="module_roles">Admin roles
-      ${people.module_roles.map((r, i) => `<label><input type="checkbox" name="role_${esc(r.scope)}"${i ? '' : ' id="module_roles"'}${(user.module_roles || []).includes(r.scope) ? ' checked' : ''}> ${esc(r.scope)} admin <span class="mute">(admin parts of the ${esc(r.module)} module; being Administrator gives no role)</span></label>`).join('')}
+      ${people.module_roles.map((r, i) => `<label><input type="checkbox" name="role_${esc(r.scope)}"${i ? '' : ' id="module_roles"'}${(user.module_roles || []).includes(r.scope) ? ' checked' : ''}> ${esc(r.scope)} <span class="mute">(manages the admin parts of the ${esc(r.module)} module; being Administrator gives no role)</span></label>`).join('')}
       <span class="field-error" data-error="module_roles"></span></div>` : ''}
   </div>`, async out => {
     let failed = 0;

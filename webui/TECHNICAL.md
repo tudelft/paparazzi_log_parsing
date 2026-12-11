@@ -2619,7 +2619,9 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `home.attention`, `home.cards`, `home.today`; `stats.tabs`, `stats.activity`, `stats.waiting`, `stats.background`,
   `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.details`,
   `.panel`, `.area`; `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
-  `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles)).
+  `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
+  `account.tabs(me)` (tabs of My account: `[{key, label, open(el, me)}]`, each tab gets its own card `el`, filled by
+  `open` once, placed before API keys; `me` is `/api/me`).
 
 `webui/tests/fixtures/modules/example_module` is a small working module (page, routes, table, menu entries) and the
 starting point for a new one; `tests/test_modules.py` shows how to test one. A module outside this repository keeps

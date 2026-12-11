@@ -239,8 +239,18 @@ api('/api/me').then(d => {
   $('scopeChoice').innerHTML = scopeBoxes(['read']);
   $('info').innerHTML = `<span class="mute">Name</span><span>${esc(d.user.display_name)}</span><span class="mute">Username</span><span>${esc(d.user.username)}</span><span class="mute">Role</span><span>${d.user.is_admin ? 'Administrator' : 'User'}</span>`;
   $('passwordCard').dataset.only = d.user.provider === 'local' && d.user.has_password ? '' : 'never';
+  // Modules add tabs (hook account.tabs(me) -> [{key, label, open(el, me)}], e.g. the github module's GitHub tab):
+  // each gets its own card, filled by open() once, before API keys
+  const own = Modules.call('account.tabs', d).flat().filter(t => t && /^[a-z][a-z0-9_-]*$/.test(t.key) && t.label
+    && !['account', 'profile', 'qualifications', 'email', 'keys'].includes(t.key));
+  for (const t of own) {
+    const el = document.createElement('section');
+    el.className = 'card'; el.dataset.pane = t.key; el.hidden = true;
+    $('newKey').before(el);
+    try { t.open?.(el, d); } catch (e) { console.error('account.tabs', t.key, e); }
+  }
   tabs = [['account', 'Account'], ...(d.person_profile ? [['profile', 'Profile']] : []), ['qualifications', 'Qualifications'],
-    ...(d.email ? [['email', 'Email']] : []), ['keys', 'API keys and upload']];
+    ...(d.email ? [['email', 'Email']] : []), ...own.map(t => [t.key, t.label]), ['keys', 'API keys and upload']];
   showTab();
   $('emailTestRow').hidden = !d.user.is_admin;
   if (d.email) loadEmail().catch(e => { $('err').textContent = e.message; });
