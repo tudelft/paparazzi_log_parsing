@@ -5,21 +5,20 @@ import os
 import unittest
 from unittest.mock import patch
 
-import db
-import operations
 import uas_zones
 import weather
-from .test_historical import AppTests
+from modules.agenda import operations, schema
+from .test_historical import AgendaAppTests
 
 DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 FORECAST = {"timezone": "Europe/Amsterdam", "fetched_at": "now", "note": None,
             "hours": [{"time": f"{DAY}T10:00", "wind_speed_ms": 5.0, "wind_gusts_ms": 8.0}]}
 
 
-class OperationsTests(AppTests):
+class OperationsTests(AgendaAppTests):
     def setUp(self):
         super().setUp()
-        env = patch.dict(os.environ, LOGDB_BOOKINGS="1", LOGDB_OPERATIONS="1", LOGDB_NOTAM_URL="https://notam.example.org")
+        env = patch.dict(os.environ, LOGDB_OPERATIONS="1", LOGDB_NOTAM_URL="https://notam.example.org")
         env.start()
         self.addCleanup(env.stop)
         forecast = patch.object(operations.weather, "forecast_window", return_value=FORECAST)
@@ -311,7 +310,7 @@ class OperationsTests(AppTests):
         self.assertEqual([r[0] for r in self.con.execute("SELECT drone_id FROM operation_drones")], [2])
         # a team's one aircraft from before moves to operation_drones
         self.con.execute("UPDATE operation_teams SET drone_id=1")
-        self.con.execute(db.OPERATION_DRONES_FROM_TEAMS)
+        self.con.execute(schema.OPERATION_DRONES_FROM_TEAMS)
         self.assertEqual(sorted(r[0] for r in self.con.execute("SELECT drone_id FROM operation_drones")), [1, 2])
 
     def test_several_projects_and_teams_of_one_pic(self):
@@ -335,7 +334,7 @@ class OperationsTests(AppTests):
         # a team's one project from before moves to operation_projects
         self.con.execute("DELETE FROM operation_projects")
         self.con.execute("UPDATE operation_teams SET project_id=1")
-        self.con.execute(db.OPERATION_PROJECTS_FROM_TEAMS)
+        self.con.execute(schema.OPERATION_PROJECTS_FROM_TEAMS)
         self.assertEqual([r[0] for r in self.con.execute("SELECT project_id FROM operation_projects")], [1, 1])
 
     def test_removing_someone_elses_team_mails_its_pic(self):

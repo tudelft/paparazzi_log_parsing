@@ -3,9 +3,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-import operations
-import supersaas
-from .test_historical import AppTests
+from modules.agenda import operations, schema, supersaas
+from .test_historical import AgendaAppTests
 from .test_operations import FORECAST
 
 DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
@@ -54,10 +53,10 @@ class FakeSuperSaas:
         return Session
 
 
-class SuperSaasTests(AppTests):
+class SuperSaasTests(AgendaAppTests):
     def setUp(self):
         super().setUp()
-        for p in (patch.dict(os.environ, LOGDB_BOOKINGS="1", LOGDB_OPERATIONS="1", LOGDB_SMTP_HOST="smtp.example.org"),
+        for p in (patch.dict(os.environ, LOGDB_OPERATIONS="1", LOGDB_SMTP_HOST="smtp.example.org"),
                   patch.object(operations.weather, "forecast_window", return_value=FORECAST)):
             p.start()
             self.addCleanup(p.stop)
@@ -267,6 +266,7 @@ class WidenCheckTests(unittest.TestCase):
         path = os.path.join(tempfile.mkdtemp(), "old.db")
         con = sqlite3.connect(path)
         con.executescript(db.SCHEMA)  # as a database from before SuperSaaS: the old checks
+        con.executescript(schema.TABLES)
         db.widen_check(con, "places", "'none','mail','supersaas'", "'none','mail'")
         db.widen_check(con, "operation_slots", "IN ('mail','supersaas')", "IN ('mail')")
         con.execute("INSERT INTO places(id, name, shape) VALUES (1, 'P', '{}')")
@@ -277,6 +277,9 @@ class WidenCheckTests(unittest.TestCase):
         for _ in range(2):  # and again: nothing left to do
             db.init(path)
             con = db.connect(path)
+            schema.upgrade(con)
+            self.assertNotIn("IN ('mail'))", con.execute(
+                "SELECT sql FROM sqlite_master WHERE name='operation_slots'").fetchone()[0])
             con.execute("UPDATE places SET booking_mode='supersaas'")
             with self.assertRaises(sqlite3.IntegrityError):
                 con.execute("UPDATE places SET booking_mode='other'")

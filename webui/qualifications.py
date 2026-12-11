@@ -25,6 +25,17 @@ import mail
 import qualification_import
 import storage
 
+
+def has_qualification(con, user_id, type_id):
+    """True when the person holds a current approved qualification of this type."""
+    today = datetime.date.today().isoformat()
+    row = con.execute(
+        "SELECT 1 FROM qualification_submissions WHERE user_id=? AND type_id=? AND status='approved'"
+        " AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)",
+        (user_id, type_id, today, today)).fetchone()
+    return row is not None
+
+
 MAX_EVIDENCE_BYTES = 20 * 1024 * 1024
 # EASA remote pilot certificate (NLD-RP-0123456789ab) or EASA licence (NL.66.12345, BE.FCL.123456.A)
 CERTIFICATE_NUMBER = re.compile(
@@ -785,7 +796,8 @@ def place_in_group(con, type_id, grp):
     con.executemany("UPDATE qualification_types SET sort_order=? WHERE id=?", [(n, i) for n, i in enumerate(ids, 1)])
 
 
-def register(app, connection, root, require_session):
+def register(app, connection, root, require_session, history_items=None):
+    """history_items(con, start): approval history items of modules (modules.HOOKS "approval_history")."""
     reading, reading_lock = set(), threading.Lock()  # people whose chosen file is being read (one process, threads)
     app.config["QUALIFICATION_EVIDENCE_DIR"] = Path(root) / "qualification-evidence"
     app.config.setdefault("QUALIFICATION_IMPORT_DIR", Path(root).parent / "tmp" / "qual-import")
@@ -942,11 +954,11 @@ def register(app, connection, root, require_session):
 
     @app.get("/api/admin/approval-history")
     def approval_history_list():
-        """Decided approvals for the queue's Decided view: qualifications, training passes and bookings of agendas
-        that need approval, newest decision first, a page at a time (approval_history.py)."""
+        """Decided approvals for the queue's Decided view: qualifications, training passes, access extensions and
+        what modules add (the agenda: bookings and flight plans), newest decision first, a page at a time
+        (approval_history.py)."""
         admin()
         import approval_history
-        from config import env_bool
         kind, period = request.args.get("kind", ""), request.args.get("period", "90d")
         if kind and kind not in approval_history.KINDS:
             raise QualificationError("kind must be training, qualification, booking, extension or operation.")
@@ -959,7 +971,7 @@ def register(app, connection, root, require_session):
         if page < 1:
             raise QualificationError("page must be a positive number.")
         items, total = approval_history.history(connection(), kind, request.args.get("q", ""), period, page,
-                                                bookings=env_bool("BOOKINGS"))
+                                                extra=history_items)
         return jsonify(items=items, total=total, page=page, page_size=approval_history.PAGE_SIZE)
 
     @app.get("/api/admin/qualifications/import/template")

@@ -1,4 +1,4 @@
-"""Outdoor operations: plan and book outdoor flights in the Agenda. Off unless LOGDB_OPERATIONS=1 (with LOGDB_BOOKINGS).
+"""Outdoor operations: plan and book outdoor flights in the Agenda. Off unless LOGDB_OPERATIONS=1 (agenda module).
 
 The fixed agenda item Outdoor operations (booking_things.kind='operations') is created when the switch is on and
 cannot be deleted. A booking of it is a *slot* at a bookable location (places.bookable); several teams share one slot
@@ -27,7 +27,6 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import abort, g, has_request_context, jsonify, redirect, request
 
-import bookings
 import categories
 import choices
 import daylight
@@ -37,11 +36,13 @@ import home
 import links
 import mail
 import operators
-import supersaas
 import uas_zones
 import weather
-from bookings import BookingError, person_name, utc_now, when
 from config import env, env_bool
+from qualifications import has_qualification
+
+from . import bookings, schema, supersaas
+from .bookings import BookingError, person_name, utc_now, when
 
 ITEM_NAME = "Outdoor operations"
 MAX_GOAL = 500
@@ -80,7 +81,7 @@ def _create_item(con):
         return named["id"]
     order = con.execute("SELECT COALESCE(MIN(sort_order), 0) - 1 FROM booking_things").fetchone()[0]
     return con.execute("INSERT INTO booking_things(name, description, colour, sort_order, kind) VALUES (?,?,?,?,?)",
-                       (ITEM_NAME, "Plan and book outdoor flights", db.item_colour(con), order, "operations")).lastrowid
+                       (ITEM_NAME, "Plan and book outdoor flights", schema.item_colour(con), order, "operations")).lastrowid
 
 
 def item(con):
@@ -103,7 +104,7 @@ def rule_for(con, thing_id, user_id):
     listed = rules(con, thing_id)
     if not listed:
         return "direct"
-    held = [r for r in listed if bookings.has_qualification(con, user_id, r["type_id"])]
+    held = [r for r in listed if has_qualification(con, user_id, r["type_id"])]
     if not held:
         return None
     return "direct" if any(not r["needs_approval"] for r in held) else "approval"
@@ -1840,3 +1841,100 @@ def register(app, connection, require_session, logbook=None):
                             area={k: (prep.get("area") or {}).get(k) for k in ("height_m", "buffer_m", "method", "inside", "own_area")},
                             submitted_at=r["created_at"]))
         return jsonify(teams=out)
+
+
+# ---- the agenda's parts of the base pages (hooks, modules.HOOKS) and its administration routes outside the agenda
+
+def place_fields(con, row, admin):
+    """A location's booking settings for Locations (the "place" hook); the mailbox, mail and SuperSaaS settings for
+    administrators only."""
+    out = dict(booking_mode=row["booking_mode"], booking_provider=row["booking_provider"],
+               booking_lead_hours=row["booking_lead_hours"])
+    if admin:
+        out.update(booking_mail_to=row["booking_mail_to"], booking_mail_text=row["booking_mail_text"],
+                   supersaas=supersaas_settings(con, row))
+    return out
+
+
+def place_save(con, body, place_id, row):
+    """The booking settings of an edited location (the "place_save" hook): the places columns to save; the SuperSaaS
+    settings and bookers are written here, in the caller's transaction. ValueError when invalid."""
+    mode, provider, lead, to, text = parse_booking_settings(body, row)
+    cfg = supersaas_from_body(con, body, place_id) if body.get("booking_mode") == "supersaas" else None
+    parse_supersaas_settings(con, body, place_id, cfg)
+    return dict(booking_mode=mode, booking_provider=provider, booking_lead_hours=lead, booking_mail_to=to,
+                booking_mail_text=text)
+
+
+def is_booker(user, con=None):
+    """Who may choose the Location bookings mails: administrators and the bookers of a location."""
+    return bool(user["is_admin"]) or bool(con and con.execute(
+        "SELECT 1 FROM place_bookers WHERE user_id=?", (user["id"],)).fetchone())
+
+
+def server_status(con):
+    """The SuperSaaS worker for the Server tab of Statistics (the "server" hook); None when no location uses it."""
+    one = lambda sql, *args: con.execute(sql, args).fetchone()[0]  # noqa: E731
+    if not one("SELECT COUNT(*) FROM places WHERE booking_mode='supersaas'"):
+        return dict(supersaas=None)
+    return dict(supersaas=dict(
+        enabled=True, last_round=LAST_ROUND["at"], error=LAST_ROUND["error"],
+        requested=one("SELECT COUNT(*) FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
+                      " WHERE s.external='supersaas' AND s.external_status='requested' AND b.ends_at>?",
+                      datetime.datetime.now().strftime("%Y-%m-%dT%H:%M")),
+        cancels=one("SELECT COUNT(*) FROM supersaas_cancels WHERE tries<3")))
+
+
+def activity(con, since):
+    """Agenda bookings and planned flights made since `since` (UTC), and what waits for approval now (the "activity"
+    hook of the Server tab)."""
+    one = lambda sql, *args: con.execute(sql, args).fetchone()[0]  # noqa: E731
+    return dict(
+        bookings=one("SELECT COUNT(*) FROM bookings b WHERE created_at>=? AND NOT EXISTS"
+                     " (SELECT 1 FROM operation_slots s WHERE s.booking_id=b.id)", since),
+        planned=one("SELECT COUNT(*) FROM operation_teams WHERE created_at>=?", since),
+        waiting=dict(bookings=one("SELECT COUNT(*) FROM bookings WHERE status='pending'"),
+                     plans=one("SELECT COUNT(*) FROM operation_teams WHERE status='pending'")))
+
+
+LOCATION_LOG_ACTIONS = {"booked": ("booked",), "cancelled": ("cancelled",), "failed": ("not_booked", "cancel_failed"),
+                        "requested": ("requested",)}
+
+
+def register_admin(app, connection, require_admin):
+    """Administration routes of the agenda used by base pages: testing a location's SuperSaaS settings (Locations)
+    and the log of what the logbook did at locations booked elsewhere (Statistics)."""
+
+    @app.post("/api/admin/places/<int:place_id>/supersaas/test")
+    def admin_test_supersaas(place_id):
+        """Test a location's SuperSaaS settings as sent (not saved): what they reach, or why not."""
+        require_admin()
+        con = connection()
+        if not con.execute("SELECT 1 FROM places WHERE id=?", (place_id,)).fetchone():
+            abort(404)
+        try:
+            cfg = supersaas_from_body(con, request.get_json(silent=True) or {}, place_id)
+        except ValueError as exc:
+            return jsonify(error=str(exc))
+        return jsonify(test_supersaas(cfg))
+
+    @app.get("/api/admin/location-bookings")
+    def admin_location_bookings():
+        """What the logbook did at locations booked elsewhere (SuperSaaS and mail) for the Statistics page (admins),
+        newest first; ?action=booked|cancelled|failed|requested."""
+        require_admin()
+        con = connection()
+        actions = LOCATION_LOG_ACTIONS.get(request.args.get("action", ""))
+        where, args = ("l.action IN (%s)" % ",".join("?" * len(actions)), list(actions)) if actions else ("1", [])
+        offset = max(0, request.args.get("offset", 0, type=int))
+        limit = min(100, max(1, request.args.get("limit", 25, type=int)))
+        total = con.execute(f"SELECT COUNT(*) FROM location_booking_log l WHERE {where}", args).fetchone()[0]
+        rows = con.execute(
+            "SELECT l.*, p.name AS place, COALESCE(u.display_name, u.username) AS actor,"
+            " EXISTS(SELECT 1 FROM bookings b WHERE b.id=l.booking_id) AS slot_exists FROM location_booking_log l"
+            " LEFT JOIN places p ON p.id=l.place_id LEFT JOIN users u ON u.id=l.actor_id"
+            f" WHERE {where} ORDER BY l.id DESC LIMIT ? OFFSET ?", args + [limit, offset]).fetchall()
+        return jsonify(total=total, offset=offset, limit=limit, entries=[
+            {"id": r["id"], "created_at": r["created_at"], "place": r["place"] or "", "slot": r["booking_id"],
+             "slot_exists": bool(r["slot_exists"]), "action": r["action"], "blocks": r["blocks"], "refs": r["refs"],
+             "reason": r["reason"], "actor": r["actor"] or ""} for r in rows])

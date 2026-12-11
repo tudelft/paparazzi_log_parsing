@@ -11,7 +11,7 @@ from urllib.parse import quote
 
 import attachments
 import weather
-from .test_historical import AppTests
+from .test_historical import AgendaAppTests, AppTests
 
 
 def days_ago(n):
@@ -88,12 +88,14 @@ class HomeTests(AppTests):
         cards = self.client.get("/api/home").json["cards"]
         self.assertEqual((cards["order"][0], cards["saved"]), ("flying", False))
         self.assertEqual(set(cards["off"]), {"qualifications", "training", "aircraft", "documents"})
-        self.assertEqual((cards["flying_mine"], cards["coming_mine"]), (True, False))
+        self.assertEqual(cards["flying_mine"], True)
+        self.assertNotIn("coming", cards["order"])  # the agenda's card (AgendaHomeTests)
+        self.assertNotIn("coming_mine", cards)
         order = ["training"] + [c for c in cards["order"] if c != "training"]
-        r = self.client.put("/api/home/cards", json={"order": order, "off": ["coming"]})
+        r = self.client.put("/api/home/cards", json={"order": order, "off": ["weather"]})
         self.assertEqual(r.status_code, 200, r.json)
         cards = self.client.get("/api/home").json["cards"]
-        self.assertEqual((cards["order"][0], cards["off"], cards["saved"]), ("training", ["coming"], True))
+        self.assertEqual((cards["order"][0], cards["off"], cards["saved"]), ("training", ["weather"], True))
         self.assertEqual(self.client.put("/api/home/cards", json={"order": ["nonsense"], "off": []}).status_code, 400)
         self.assertEqual(self.client.put("/api/home/cards", json={"order": ["flying", "flying"], "off": []}).status_code, 400)
         self.sign_in(3)  # another user still has the default
@@ -111,12 +113,13 @@ class HomeTests(AppTests):
         self.assertNotIn("flying", cards["off"])
         # the Only mine choices are kept with the cards, and a card order keeps them
         self.assertEqual(self.client.put("/api/home/cards", json={"flying_mine": False}).status_code, 200)
-        self.assertEqual(self.client.put("/api/home/cards", json={"coming_mine": True}).status_code, 200)
         self.assertEqual(self.client.put("/api/home/cards", json={"order": ["flying"], "off": []}).status_code, 200)
         cards = self.client.get("/api/home").json["cards"]
-        self.assertEqual((cards["flying_mine"], cards["coming_mine"], cards["order"][0]), (False, True, "flying"))
+        self.assertEqual((cards["flying_mine"], cards["order"][0]), (False, "flying"))
         self.assertEqual(self.client.put("/api/home/cards", json={"default": True}).json["cards"]["flying_mine"], False)
-        self.assertEqual(self.client.put("/api/home/cards", json={"coming_mine": "yes"}).status_code, 400)
+        self.assertEqual(self.client.put("/api/home/cards", json={"flying_mine": "yes"}).status_code, 400)
+        self.assertEqual(self.client.put("/api/home/cards", json={"order": ["coming"], "off": []}).status_code, 400)
+        self.assertNotIn("bookings", self.client.get("/api/home").json)
 
     def test_signed_out_logbook_link_returns_to_the_logbook(self):
         anonymous = self.app.test_client()
@@ -232,3 +235,18 @@ class HomeTests(AppTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class AgendaHomeTests(AgendaAppTests):
+    def test_the_agenda_adds_coming_up_after_flying(self):
+        self.sign_in(2)
+        d = self.client.get("/api/home").json
+        cards = d["cards"]
+        self.assertEqual(cards["order"][:2], ["flying", "coming"])
+        self.assertEqual((cards["coming_mine"], "coming" in cards["off"]), (False, False))
+        self.assertTrue(d["bookings"]["enabled"])
+        self.assertEqual(self.client.put("/api/home/cards", json={"coming_mine": True}).status_code, 200)
+        self.assertEqual(self.client.put("/api/home/cards", json={"order": ["coming"], "off": ["coming"]}).status_code, 200)
+        cards = self.client.get("/api/home").json["cards"]
+        self.assertEqual((cards["coming_mine"], cards["order"][0], cards["off"][0]), (True, "coming", "coming"))
+        self.assertEqual(self.client.put("/api/home/cards", json={"coming_mine": "yes"}).status_code, 400)

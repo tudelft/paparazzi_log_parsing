@@ -1,14 +1,14 @@
 import datetime
 
 from . import test_bookings
-from .test_historical import AppTests
+from .test_historical import AgendaAppTests
 
 
 def ago(days):
     return (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-class ApprovalHistoryTests(AppTests):
+class ApprovalHistoryTests(AgendaAppTests):
     """The Decided view of the approval queue. Users (BookingApprovalTests): 1 Admin, 2 Pilot (books),
     3 Viewer (approver of the meeting room), 4 Outsider."""
     # BookingApprovalTests' fixtures (not bound at module level, so its tests do not run here again)

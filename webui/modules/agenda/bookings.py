@@ -1,4 +1,4 @@
-"""Booking agenda: a week agenda of bookable items. Off unless LOGDB_BOOKINGS=1.
+"""Booking agenda: a week agenda of bookable items (the agenda module, LOGDB_MODULES=agenda).
 
 Administrators set up the bookable items in Edit mode on the agenda page: a name and description, an optional
 place from Locations, an optional colour, active/inactive and a sort order. An item may require a qualification
@@ -21,11 +21,13 @@ import re
 import secrets
 import sqlite3
 
-from flask import Response, abort, g, jsonify, request, send_from_directory
+from flask import Response, abort, g, jsonify, request
 
 import db
 import mail
-from config import env_bool
+from qualifications import has_qualification
+
+from . import schema
 
 MAX_DESCRIPTION = 500
 MAX_DAYS = 7
@@ -43,21 +45,12 @@ class BookingError(ValueError):
 
 
 def enabled():
-    return env_bool("BOOKINGS")
+    """The agenda is on while its module is loaded (this code only runs then)."""
+    return True
 
 
 def utc_now():
     return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def has_qualification(con, user_id, type_id):
-    """True when the person holds a current approved qualification of this type."""
-    today = datetime.date.today().isoformat()
-    row = con.execute(
-        "SELECT 1 FROM qualification_submissions WHERE user_id=? AND type_id=? AND status='approved'"
-        " AND (valid_from IS NULL OR valid_from<=?) AND (valid_until IS NULL OR valid_until>=?)",
-        (user_id, type_id, today, today)).fetchone()
-    return row is not None
 
 
 def granting_training(con, type_id):
@@ -76,7 +69,7 @@ def access(con, item, user):
     its qualification rules decide who plans; it is seen by everyone, or with qualification_for "viewing" only by who
     may plan (and administrators and its approvers)."""
     if is_operations(item):
-        import operations
+        from . import operations
         if not operations.enabled():
             return False, False
         may_plan = can_approve(con, item, user) or operations.rule_for(con, item["id"], user["id"]) is not None
@@ -234,7 +227,7 @@ def item_json(con, item, user):
     if user["is_admin"]:
         out["approver_ids"] = sorted(approver_ids(con, item["id"]))
         if out["kind"] == "operations":
-            import operations
+            from . import operations
             out["rules"] = [{"type_id": r["type_id"], "needs_approval": bool(r["needs_approval"])}
                             for r in operations.rules(con, item["id"])]
     if item["type_id"] and not has_qualification(con, user["id"], item["type_id"]):
@@ -307,7 +300,8 @@ ITEM_SQL = ("SELECT t.*, p.name AS place_name, q.name AS type_name FROM booking_
             " LEFT JOIN places p ON p.id=t.place_id LEFT JOIN qualification_types q ON q.id=t.type_id")
 
 
-def register(app, connection, require_session, pages_dir):
+def register(app, connection, require_session, page):
+    """app: the module's blueprint; page(name): a page of the module's static folder."""
     def signed_in():
         require_session()
         if not enabled():
@@ -370,13 +364,13 @@ def register(app, connection, require_session, pages_dir):
     def agenda_page():
         if not enabled():
             abort(404)
-        return send_from_directory(pages_dir, "agenda.html")
+        return page("agenda.html")
 
     @app.get("/api/bookings")
     def list_bookings():
         signed_in()
         cid = connection()
-        import operations
+        from . import operations
         if operations.enabled():
             operations.ensure_item(cid)
         try:
@@ -565,7 +559,7 @@ def register(app, connection, require_session, pages_dir):
                 raise BookingError("Leave an outdoor operation from its slot.", 409)
             require(cid, item)
             if is_operations(item):  # an administrator removes a slot: its external booking is cancelled
-                import operations
+                from . import operations
                 operations.external_event(cid, booking_id, "cancelled")
             cid.execute("DELETE FROM bookings WHERE id=?", (booking_id,))
             if row["user_id"] != g.user["id"]:
@@ -610,7 +604,7 @@ def register(app, connection, require_session, pages_dir):
                 f"SELECT COUNT(*) FROM users WHERE is_active=1 AND is_external=0 AND id IN ({','.join('?' * len(ids))})",
                 ids).fetchone()[0]:
             raise BookingError("Approvers must be active accounts.")
-        colour = parse_colour(body.get("colour")) or db.item_colour(cid)  # every item has a colour
+        colour = parse_colour(body.get("colour")) or schema.item_colour(cid)  # every item has a colour
         return ((name, description, place_id, type_id, mode, colour, int(active), order,
                  int(needs)), parsed, ids)
 
@@ -671,7 +665,7 @@ def register(app, connection, require_session, pages_dir):
                 cid.execute("BEGIN IMMEDIATE")
                 if is_operations(item_row(cid, thing_id)):
                     # Outdoor operations: no place or single qualification; its rules say who books and who waits
-                    import operations
+                    from . import operations
                     fields = (*fields[:2], None, None, fields[4], *fields[5:8], 0)  # fields[4]: who sees it
                     operations.save_rules(cid, thing_id, (request.get_json(silent=True) or {}).get("rules", []))
                 cid.execute("UPDATE booking_things SET name=?, description=?, place_id=?, type_id=?,"

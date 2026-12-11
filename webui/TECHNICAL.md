@@ -14,6 +14,7 @@ For everyday use, start with the [user guide](README.md). Coding assistants shou
 - [Training questionnaires](#training-questionnaires)
 - [Person profiles](#person-profiles)
 - [Private licences and qualifications](#private-licences-and-qualifications)
+- [Modules](#modules)
 - [Uploading with a script](#uploading-with-a-script)
 - [How it works](#how-it-works)
 
@@ -670,7 +671,7 @@ Manager on that target (`can_edit`); it does not affect other links; the stored 
 is removed. Deleting a flight's parent log or a paper record removes the corresponding links.
 Re-parsing retains links to flights with the same aircraft ID, flight index and takeoff time; if that
 flight no longer exists, its file links move to the parent log instead of losing the file.
-**API key scopes** (`scopes.py`, issue 235). A key has scopes (`api_keys.scopes`, space-separated) that narrow what
+<a id="api-key-scopes"></a>**API key scopes** (`scopes.py`, issue 235). A key has scopes (`api_keys.scopes`, space-separated) that narrow what
 it may do on top of its user's rights: `read` (every GET and HEAD, plus the MATLAB export requests
 `POST /api/logs/<id>/matlab` and `POST /api/flights/<id>/matlab`, which only read), `logs:upload` (log upload and
 reservations, `logs/check`, attachments: upload and share, paper records: single and CSV), `logs:edit` (project, date,
@@ -1310,7 +1311,7 @@ stretches each row to the full width, so a card without content leaves no gap; o
 - **Documents**: the 5 newest documents the user may see.
 - **Coming up:** everyone's bookings in the next 14 days on the items the user can view, as the agenda shows them (at
   most 10, `bookings.upcoming_all`, with who booked), or with **Only mine** only the user's own (at most 5,
-  `bookings.upcoming`), when `LOGDB_BOOKINGS` is on; the list scrolls inside the card, which is no taller than
+  `bookings.upcoming`), when the agenda module is loaded; the list scrolls inside the card, which is no taller than
   the cards beside it; **Booked today**
   lists today's bookings on things the user may view.
 - **Today:** an Open-Meteo forecast (`GET /api/home/weather?place=<id>`, browser session only) for the next 8 hours at
@@ -1400,7 +1401,7 @@ qualification, stay hidden until **Show aircraft without logs** / **Show people 
 is ticked. A person counts as having logs as uploader or as linked PIC/PAC/GCS; the open aircraft or person
 stays listed. Non-admins only count qualifications they may see.
 Logbook has no top-level project filter and no longer applies a previously saved project filter.
-The menu (`theme.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, when `LOGDB_BOOKINGS=1`), Training (`/training`, when
+The menu (`theme.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, with `LOGDB_MODULES=agenda`), Training (`/training`, when
 `LOGDB_TRAINING=1`), Safety (`/safety`, when `LOGDB_SAFETY=1`) and **Directory ▾** (People, Aircraft, Projects, Locations,
 Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Sign out). Menus close on a click elsewhere or Escape.
 The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the name
@@ -1812,7 +1813,8 @@ An account merge keeps the newest version either account saw.
 
 ### Booking agenda
 
-Off unless `LOGDB_BOOKINGS=1`; session-only (`bookings.py`, `static/agenda.html`). Administrators set up the
+The agenda [module](#modules) (`LOGDB_MODULES=agenda`, which replaced `LOGDB_BOOKINGS=1`); session-only
+(`modules/agenda/bookings.py`, `modules/agenda/static/agenda.html`). Administrators set up the
 bookable items ([UI rule](#ui-rule): **⋯** → *Add bookable item…*, **Edit item** for the
 open tab with **⋯** → *Delete item…*; they always see closed items and the tabs, also with a single item;
 `/api/admin/booking-things`, table `booking_things`): name, description, a colour (required: its bookings and
@@ -1883,7 +1885,7 @@ show the local time next to them (`time_zone` in `/api/flights/<id>/detail`). Th
 
 #### Outdoor operations
 
-Off unless `LOGDB_OPERATIONS=1` with `LOGDB_BOOKINGS=1` (`operations.py`; plan in issue 134). The fixed agenda item
+Off unless `LOGDB_OPERATIONS=1` with `LOGDB_MODULES=agenda` (`modules/agenda/operations.py`; plan in issue 134). The fixed agenda item
 **Outdoor operations** (`booking_things.kind='operations'`) is created the first time the agenda is opened with the
 switch on (an existing item with that name becomes it); it cannot be deleted while the switch is on, and with the
 switch off it is hidden everywhere (agenda, Home, calendar feeds). Its **Edit item** has no single qualification,
@@ -1959,7 +1961,7 @@ number in the slot (`POST /api/operations/<id>/external` with `ref`; empty: requ
 administrators (`admin` notices) once when a slot is still *Requested* 12 h before its deadline (before its start without
 one).
 
-**SuperSaaS** (`supersaas.py`). *Booked*: SuperSaaS (`places.booking_mode` `supersaas`) keeps in the `places.supersaas_*`
+**SuperSaaS** (`modules/agenda/supersaas.py`). *Booked*: SuperSaaS (`places.booking_mode` `supersaas`) keeps in the `places.supersaas_*`
 columns (kept when another mode is chosen; on older databases `db.widen_check` lets the `booking_mode` and
 `operation_slots.external` checks allow `supersaas` in place, at start): the schedule page (account and schedule; its number `schedule_id` is read from
 the page as the shared login, `rp_id`, which the page shows only when logged in; when that fails, Edit location shows
@@ -2536,6 +2538,67 @@ page scrolls as one instead of a scroll area inside it), and receives
 `{type: 'logbook-night', night}` when the logbook's Night button is used. Only messages from that frame are read and
 only the height is used. A page can tell it is inside the logbook from `window.top !== window.self` (for example to
 leave out its own header).
+
+### Modules
+
+A module is a feature kept apart from the base Web UI, loaded by name with `LOGDB_MODULES` (comma-separated). Modules
+that ship with the Web UI are folders in `webui/modules/` (`agenda`: the [booking agenda](#booking-agenda)); others,
+for example from a private repository, are folders listed in `LOGDB_MODULES_PATH` (several modules may share one
+repository: one folder each) or packages installed into the server's environment. A module that cannot be imported,
+needs another module API version or uses a path of the Web UI stops the start with the reason; `python3 app.py
+check-config` reports modules that cannot be found. A retired setting that a module replaced (`LOGDB_BOOKINGS`) stops
+the start while that module is not loaded, so a server never loses a feature without notice; `install.sh` turns
+`LOGDB_BOOKINGS=1` into `LOGDB_MODULES=agenda` itself.
+
+A module has a `register(core)` function and optionally `LOGDB_API = 1` (the version of `core` it was written for).
+`core` (`modules.Core`, `modules/__init__.py`) is the only part of the Web UI it uses:
+
+- `core.blueprint(api_keys=False)`: a Flask blueprint for its pages and `/api/...` routes (endpoints
+  `<module>.<function>`), registered after the built-in routes. Every route needs a signed-in user (as everywhere);
+  `core.public(function)` exempts one that checks something else itself (the agenda's calendar feed, by secret
+  token). API keys are refused unless `api_keys=True`; then the [key scopes](#api-key-scopes) apply (`read` for GET,
+  every change refused to a scoped key). Files in the package's `static/` folder are served at `/modules/<name>/`;
+  `core.page(file)` serves one of them as a page. Pages use `/theme.css` and `/theme.js` like the built-in pages and
+  follow the [UI rule](#ui-rule).
+- `core.require_session()`, `core.require_admin()`, `core.user()`, `core.is_admin()`: the access checks. Each route
+  checks access itself; a menu entry hidden from someone is not protection.
+- `core.conn()`, `core.write_lock`, `core.now()`: the database connection of the request, the lock every write takes
+  and the timestamp format; `core.logbook_rows()`: the logbook entries the user may see.
+- `core.migration(step, sql_or_function)`: schema steps, run once per database in the order added, at every start
+  (recorded in `module_migrations`). Use tables of your own, named after the module, with `IF NOT EXISTS`; read core
+  tables (`users`, `projects`, `drones`, …) but never change them. Never edit a deployed step: add a new one.
+  `core.logbook_unrelated(*tables)` names the module's tables the logbook never reads (writes to them keep the
+  logbook cache; any other table empties it, which is only slower).
+- `core.nav(href, label, place="main"|"directory", admin=False, after=None)`: a menu tab after Safety (or after the
+  tab whose href is `after`), or an entry under Directory ▾ before Logs. `/api/me` returns the entries the user may
+  see as `module_nav`; `theme.js` keeps them like the other feature switches.
+- `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account.
+- `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
+  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `choice_tables`
+  (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home
+  cards: key, the card it follows, off by default, its Only mine options), `place` and
+  `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
+  and category), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
+  `approval_history` (People, approval queue). The base gives defaults for what its pages read, so they work
+  without the module.
+- `core.script(file, pages)`: a script of its `static/` folder that base pages load (through `/theme.js`, before
+  their own code) when their path is one of `pages` or below one. It adds to the page with
+  `Modules.on(hook, fn)`; the page calls its hooks where it offers them (`Modules.call`, `.html`, `.first`; a failing
+  hook is logged and skipped). The page hooks are named `<page>.<what>` and described where the page calls them:
+  `home.attention`, `home.cards`, `home.today`; `stats.tabs`, `stats.activity`, `stats.waiting`, `stats.background`,
+  `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.details`,
+  `.panel`, `.area`; `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`.
+
+`webui/tests/fixtures/modules/example_module` is a small working module (page, routes, table, menu entries) and the
+starting point for a new one; `tests/test_modules.py` shows how to test one. A module outside this repository keeps
+its own tests and documentation there.
+
+**The agenda as a module.** `modules/agenda` uses only `core` and its hooks; its parts of the base pages (Home,
+People, Locations, Statistics, the flight page) are its page scripts in `modules/agenda/static/`, and its tables are its
+own steps (`modules/agenda/schema.py`). Until it was a module `db.py` created them, so in such a database the steps
+create nothing and its once-only data fixes keep their names in `data_migrations`; a server without the agenda creates
+none of them. Only its columns of `places` (bookable, height, flight area, external booking, SuperSaaS) stay in
+`db.py`.
 
 ## Uploading with a script
 

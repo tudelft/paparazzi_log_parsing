@@ -840,7 +840,7 @@ function renderSummary() {
         ${ekv('tags', 'Tags', tagChips(e.tags, e.tags_hidden))}
         ${ekv('preflight', 'Pre-flight', preflightHTML(e))}
         ${lmraRow(e)}
-        ${operationRow(D.operation)}
+        ${Modules.html('flight.operation', D, kv)}
       </div></div>
     </div>
     <div class="comment-block"><h3>Comment</h3>${editVal('comment', e.comment ? `<span class="note">${esc(e.comment)}</span>` : '<span class="mute">No comment</span>')}</div></div>
@@ -864,8 +864,6 @@ function renderSummary() {
   drawOverviewMap();
 }
 
-// Outdoor operations: the slot and team this flight belongs to, with its planned height and 1:1 buffer, or that a
-// flight at a bookable location was not planned.
 // The local time (the agenda's time zone, LOGDB_TIME_ZONE) of a logged UTC time, after the UTC one.
 function localTime(t) {
   if (!t || !D.time_zone) return '';
@@ -901,15 +899,6 @@ function confirmPreflight() {
     $('actDialog').close();
     await reloadEntry();
   });
-}
-function operationRow(o) {
-  if (!o) return '';
-  if (o.missing) return kv('Flight plan', `<span style="color:var(--warn);font-weight:600">Not planned</span> <span class="mute">no outdoor operation booked at ${esc(o.missing)} for this time</span>`)
-    + (o.supersaas ? kv('Booked', `<span title="Booking${o.supersaas.ids.length > 1 ? 's' : ''} ${esc(o.supersaas.ids.join(', '))} of the lab's SuperSaaS login">${esc(o.supersaas.provider || 'SuperSaaS')}: ${esc(o.supersaas.field)}, ${esc(o.supersaas.start.slice(11))}–${esc(o.supersaas.end.slice(11))}</span>`) : '');
-  const when = `${o.start.slice(0, 10)} ${o.start.slice(11)}–${o.end.slice(0, 10) === o.start.slice(0, 10) ? o.end.slice(11) : o.end.replace('T', ' ')}`;
-  const buffer = o.buffer_m ? ` · height ${o.height_m} m, buffer ${Math.round(o.buffer_m)} m (1:1) ${o.buffer_inside ? '<span style="color:var(--ok)">✓ inside</span>' : o.buffer_inside === false ? '<span style="color:var(--err);font-weight:600">! crossed the boundary</span>' : ''}` : '';
-  return kv('Flight plan', `<a href="/agenda?item=${o.thing_id}&amp;week=${esc(o.start.slice(0, 10))}&amp;slot=${o.booking_id}">${esc(o.place)}, ${esc(when)} local</a> · team ${esc(o.pic)}${buffer}`
-    + ` <span class="mute">${o.automatic ? '(matched)' : '(linked by hand)'}</span>`);
 }
 const pt = i => D.path[i];
 const alt = p => p.ins?.position_ned_m ? -p.ins.position_ned_m.down
@@ -1115,35 +1104,6 @@ function fmtAxis(v) {
 function geographicPosition(p) {
   return p && Number.isFinite(p.lat) && Number.isFinite(p.lon)
     && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && (p.lat !== 0 || p.lon !== 0);
-}
-
-// The location boundary, flight area and ground risk buffer of the flight's outdoor operation (the booked team's, else
-// the location's default), under the path in their own pane; the buffer needs turf, loaded on first use. Returns the
-// boundary's bounds (to zoom to when there is no path), or null.
-let turfLoad = null;
-function drawOperationArea(m) {
-  const o = D.operation && D.operation.map;
-  if (!o || !o.boundary) return null;
-  m.createPane('operationArea').style.zIndex = 350;  // below the path (overlay pane, 400)
-  const pane = 'operationArea', b = o.boundary;
-  const boundary = b.type === 'circle' ? L.circle(b.center, {radius: b.radius_m, pane}) : L.polygon(b.points, {pane});
-  boundary.setStyle({color: '#57606a', weight: 2, fill: false, dashArray: '2 4', interactive: false}).addTo(m);
-  const bounds = boundary.getBounds();
-  if (!o.area) return bounds;
-  L.polygon(o.area, {pane, color: '#1a7f37', weight: 2, fillOpacity: .2, interactive: false})
-    .bindTooltip('Flight area').addTo(m);
-  if (!o.buffer_m) return bounds;
-  turfLoad = turfLoad || new Promise((ok, fail) => { const s = document.createElement('script');
-    s.src = 'https://unpkg.com/@turf/turf@6.5.0/turf.min.js'; s.onload = ok; s.onerror = fail; document.head.append(s); });
-  turfLoad.then(() => {
-    if (m !== map) return;  // the map was redrawn meanwhile
-    const ring = [...o.area.map(([lat, lon]) => [lon, lat]), [o.area[0][1], o.area[0][0]]];
-    const buffer = turf.buffer(turf.polygon([ring]), o.buffer_m, {units: 'meters', steps: 16});
-    L.polygon(buffer.geometry.coordinates[0].map(([lon, lat]) => [lat, lon]), {pane, color: '#cf222e',
-      weight: o.inside === false ? 4 : 2, fillOpacity: o.inside === false ? .18 : .06, dashArray: '6 4', interactive: false})
-      .addTo(m);
-  }).catch(() => {});
-  return bounds;
 }
 
 // Other flights in the air at the same time (D.overlapping_flights), drawn on the map in their own colour; the ones
@@ -1739,7 +1699,7 @@ function initMap() {
         .bindTooltip(label).addTo(group);
     }
   }
-  const areaBounds = drawOperationArea(map);
+  const areaBounds = Modules.first('flight.map', map, D, () => map);  // e.g. the agenda's planned flight area
   group.addTo(map);
   const fp = D.flight_plan;
   planLayer = L.layerGroup();

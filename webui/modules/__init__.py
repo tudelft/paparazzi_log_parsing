@@ -1,0 +1,308 @@
+"""Modules (LOGDB_MODULES): features kept apart from the base Web UI, loaded by name.
+
+A module is a package with a register(core) function. Modules that ship with the Web UI are folders in this one
+(webui/modules/<name>, such as agenda); other modules, for example from a private repository, are found in the
+folders of LOGDB_MODULES_PATH or installed into the Python environment. A module gets a Core: the only part of the
+Web UI it uses, so the access checks stay in one place. Rules, an example and the hooks are in TECHNICAL.md (Modules).
+
+    LOGDB_API = 1                    # optional: the Core version the module was written for
+
+    def register(core):
+        bp = core.blueprint()        # routes of the module; its static/ folder is served at /modules/<name>/
+        core.migration("1-budgets", "CREATE TABLE IF NOT EXISTS finance_budgets (id INTEGER PRIMARY KEY, ...)")
+        core.nav("/finance", "Finance", admin=True)
+        core.on("home", lambda con, user: {"finance": ...})   # a hook: add to a built-in page's data
+
+        @bp.get("/finance")
+        def finance_page():
+            core.require_admin()
+            return core.page("finance.html")
+"""
+import importlib
+import importlib.util
+import re
+import sys
+from pathlib import Path
+
+from flask import Blueprint, abort, g, jsonify
+
+API_VERSION = 1
+HERE = Path(__file__).resolve().parent
+NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+PLACES = ("main", "directory")  # a tab in the menu, or an entry in Directory ▾
+
+# Hooks: where a module adds to the base Web UI (Core.on). Each is called with the arguments shown; "dict" hooks
+# return a dict that is merged into the base's answer (nested dicts one level deep), "list" hooks a list that is
+# added to it, "call" hooks return nothing.
+HOOKS = {
+    "start": "call",          # (connect): at the start of the server, after the database is ready (background work)
+    "mail_round": "call",     # (con): every round of the mail thread (about a minute), e.g. reminders to queue
+    "me": "dict",             # (): switches for the pages, added to /api/me (and read by the base, e.g. Locations)
+    "home": "dict",           # (con, user): added to /api/home
+    "choice_tables": "list",  # (): (label, table) of tables that name an operator, category or authorisation (they
+                              # count where one is used, and follow an authorisation's category)
+    "home_cards": "list",     # (): Home cards, dict(key, after=card, off=off by default, options={Only mine: default})
+    "place": "dict",          # (con, row, admin): added to each location in /api/places (row: the places row)
+    "place_save": "dict",     # (con, body, place_id, row): columns of places to save with an edited location;
+                              #   ValueError refuses the change (400) and undoes what the hook wrote
+    "logbook": "dict",        # (con, rows): flight id of an entry -> (operator id, category, authorisation id) its
+                              #   planned slot chose (operators.apply, categories.apply)
+    "flight": "dict",         # (con, entry): added to a flight's page data (/api/flights/<id>)
+    "server": "dict",         # (con): added to the Server tab of Statistics (/api/admin/server)
+    "activity": "dict",       # (con, since): added to the Server tab's activity counts (its "waiting" dict merges)
+    "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
+}
+
+
+class ModuleError(Exception):
+    pass
+
+
+def configured(value):
+    return [name.strip() for name in (value or "").split(",") if name.strip()]
+
+
+def built_in(name):
+    """True for a module that ships with the Web UI (a folder in webui/modules)."""
+    return bool(NAME.match(name)) and (HERE / name / "__init__.py").is_file()
+
+
+def import_name(name):
+    return f"{__name__}.{name}" if built_in(name) else name
+
+
+def add_path(path):
+    """LOGDB_MODULES_PATH: folders with module packages that are not installed (a checkout of a private repository)."""
+    for folder in reversed(configured(path)):
+        folder = str(Path(folder).expanduser().resolve())
+        if folder not in sys.path:
+            sys.path.insert(0, folder)
+
+
+def problems(value, path):
+    """Configuration errors for `config.py check`, without importing (running) the modules."""
+    add_path(path)
+    out = []
+    for name in configured(value):
+        if built_in(name):
+            continue
+        try:
+            found = importlib.util.find_spec(name) is not None
+        except (ImportError, ValueError):
+            found = False
+        if not found:
+            out.append(f"LOGDB_MODULES: module {name!r} not found (install it, or set LOGDB_MODULES_PATH)")
+    return out
+
+
+class Core:
+    """What a module may use. Added to only in a backward-compatible way; a breaking change raises API_VERSION."""
+    api_version = API_VERSION
+
+    def __init__(self, registry, module, base):
+        self._registry, self._module = registry, module
+        self.name = module.name
+        self.conn, self.write_lock, self.now = base["conn"], base["write_lock"], base["now"]
+        self._base = base
+
+    def logbook_rows(self):
+        """The logbook entries the signed-in user may see (the logbook's read model: flights and paper records)."""
+        return self._base["logbook_rows"]()
+
+    # --- who is asking (the person, also while an administrator views as them)
+    @staticmethod
+    def user():
+        return g.user
+
+    @staticmethod
+    def is_admin():
+        return bool(g.user["is_admin"])
+
+    def require_session(self):
+        """Refuse API keys (scripts): a signed-in browser only."""
+        self._base["require_session"]()
+
+    def require_admin(self):
+        self._base["require_admin"]()
+
+    # --- routes, pages, menu and tables
+    def blueprint(self, api_keys=False):
+        """The module's routes. API keys are refused on every route unless api_keys=True (then the key scopes apply:
+        `read` for GET; a scoped key is refused every change, as for any route not listed in scopes.py)."""
+        module = self._module
+        if module.blueprint is not None:
+            return module.blueprint
+        static = Path(module.package.__file__).resolve().parent / "static"
+        bp = Blueprint(module.name, module.package.__name__, static_folder=str(static) if static.is_dir() else None,
+                       static_url_path=f"/modules/{module.name}")
+        if not api_keys:
+            @bp.before_request
+            def browser_only():
+                if g.get("via_key"):
+                    return jsonify(error="API keys cannot use this; use a signed-in browser"), 403
+                return None
+        module.blueprint = bp
+        return bp
+
+    def page(self, filename):
+        """An HTML page from the module's static/ folder."""
+        bp = self._module.blueprint
+        if bp is None or not bp.has_static_folder:
+            abort(404)
+        return bp.send_static_file(filename)
+
+    def public(self, endpoint):
+        """A route of the module reachable without signing in (it checks something else itself, such as a secret
+        token in its path): the name of its view function."""
+        self._module.public.add(f"{self.name}.{endpoint}")
+
+    def script(self, filename, pages):
+        """A script of the module's static/ folder that base pages load before their own code (theme.js), on the pages
+        whose path is one of `pages` or starts with one of them and "/" (e.g. ["/home", "/flight"]). It adds to a page
+        through the page hooks of window.Modules (TECHNICAL.md, Modules)."""
+        if self._module.blueprint is None or not self._module.blueprint.has_static_folder:
+            raise ModuleError(f"module {self.name}: a script needs core.blueprint() and a static/ folder first")
+        if not re.fullmatch(r"[\w.-]+\.js", filename):
+            raise ModuleError(f"module {self.name}: a script is a .js file directly in static/, not {filename!r}")
+        if not pages or any(not p.startswith("/") or p.startswith("//") for p in pages):
+            raise ModuleError(f"module {self.name}: script pages are paths of this site, not {pages!r}")
+        self._module.scripts.append(dict(src=f"/modules/{self.name}/{filename}", pages=list(pages)))
+
+    def nav(self, href, label, place="main", admin=False, after=None):
+        """A menu entry: a tab (main) or an entry under Directory ▾; admin=True shows it to administrators only;
+        after: the href of the tab it follows (default: the end). Hiding is not protection: the routes check access
+        themselves."""
+        if place not in PLACES:
+            raise ModuleError(f"module {self.name}: nav place must be one of {PLACES}, not {place!r}")
+        if not href.startswith("/") or href.startswith("//"):
+            raise ModuleError(f"module {self.name}: nav href must be a path of this site, not {href!r}")
+        self._module.nav.append(dict(href=href, label=str(label), place=place, admin=bool(admin), after=after))
+
+    def migration(self, step, change):
+        """A schema change, run once per database in the order added (recorded in module_migrations): SQL text
+        (one or more statements) or a function(con). Use tables of your own, named after the module; read the core
+        tables, never change them. Never edit or remove a step that has been deployed: add a new one."""
+        if any(step == done for done, _ in self._module.migrations):
+            raise ModuleError(f"module {self.name}: migration {step!r} added twice")
+        self._module.migrations.append((str(step), change))
+
+    def logbook_unrelated(self, *tables):
+        """Tables of the module the logbook never reads: writes to them leave the logbook cache alone (any other table
+        empties it, which is only slower)."""
+        self._base["logbook_unrelated"](tables)
+
+    def on(self, hook, fn):
+        """Add to the base Web UI at one of the HOOKS (see there for the arguments and what to return)."""
+        if hook not in HOOKS:
+            raise ModuleError(f"module {self.name}: unknown hook {hook!r} (one of: {', '.join(HOOKS)})")
+        self._registry.hooks.setdefault(hook, []).append((self.name, fn))
+
+    def mail_kind(self, kind, label, help_text, modes=("immediate", "daily", "off"), default="immediate",
+                  admin=False, visible=None, after=None):
+        """A kind of notification mail people choose how to receive (My account), listed after the kind `after`;
+        visible(user, con) may hide it from someone. Mails of it are sent while the module is loaded."""
+        import mail
+        mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after)
+
+
+class Module:
+    def __init__(self, name, package):
+        self.name, self.package = name, package
+        self.blueprint, self.nav, self.migrations, self.public, self.scripts = None, [], [], set(), []
+
+
+class Registry:
+    def __init__(self):
+        self.modules, self.hooks = [], {}
+
+    def loaded(self, name):
+        return any(m.name == name for m in self.modules)
+
+    def load(self, app, names, public_endpoints=None, **base):
+        """Import and register each module. A module that cannot load stops the start, with the reason: a missing
+        feature should not go unnoticed. base: what Core offers (conn, write_lock, now, require_session,
+        require_admin, logbook_rows)."""
+        for name in names:
+            short = name.rsplit(".", 1)[-1]
+            if not NAME.match(short) or self.loaded(short):
+                raise ModuleError(f"LOGDB_MODULES: invalid or repeated module name {name!r}")
+            try:
+                package = importlib.import_module(import_name(name))
+            except Exception as exc:
+                raise ModuleError(f"LOGDB_MODULES: cannot import {name!r}: {exc}") from exc
+            wanted = getattr(package, "LOGDB_API", API_VERSION)
+            if wanted != API_VERSION:
+                raise ModuleError(f"module {name!r} was written for module API {wanted}; this Web UI has {API_VERSION}")
+            register = getattr(package, "register", None)
+            if not callable(register):
+                raise ModuleError(f"module {name!r} has no register(core) function")
+            module = Module(short, package)
+            register(Core(self, module, base))
+            if module.blueprint is not None:
+                taken = {rule.rule for rule in app.url_map.iter_rules()}
+                app.register_blueprint(module.blueprint)
+                clash = sorted({rule.rule for rule in app.url_map.iter_rules()
+                                if rule.endpoint.startswith(short + ".") and rule.rule in taken})
+                if clash:
+                    raise ModuleError(f"module {name!r} uses paths of the Web UI: {', '.join(clash)}")
+            if module.public:
+                if public_endpoints is None:
+                    raise ModuleError(f"module {name!r}: public routes are not possible here")
+                public_endpoints.update(module.public)
+            self.modules.append(module)
+            app.logger.info("module %s loaded", name)
+        return self
+
+    def migrate(self, con, write_lock=None):
+        """Run the steps not done yet in this database (also at every start: done steps are skipped); the number run."""
+        ran = 0
+        for module in self.modules:
+            for step, change in module.migrations:
+                if con.execute("SELECT 1 FROM module_migrations WHERE module=? AND step=?",
+                               (module.name, step)).fetchone():
+                    continue
+                if write_lock is not None:
+                    with write_lock:
+                        run_step(con, module.name, step, change)
+                else:
+                    run_step(con, module.name, step, change)
+                ran += 1
+        return ran
+
+    def nav(self, is_admin):
+        return [dict(href=e["href"], label=e["label"], place=e["place"], **({"after": e["after"]} if e["after"] else {}))
+                for m in self.modules for e in m.nav if is_admin or not e["admin"]]
+
+    def scripts(self):
+        """The page scripts of the modules, for theme.js: [{src, pages}]."""
+        return [s for m in self.modules for s in m.scripts]
+
+    # --- calling the hooks
+    def call(self, hook, *args):
+        for _, fn in self.hooks.get(hook, ()):
+            fn(*args)
+
+    def extend(self, hook, *args):
+        """The merged dicts of a "dict" hook."""
+        out = {}
+        for _, fn in self.hooks.get(hook, ()):
+            for key, value in (fn(*args) or {}).items():
+                if isinstance(value, dict) and isinstance(out.get(key), dict):
+                    out[key] = {**out[key], **value}
+                else:
+                    out[key] = value
+        return out
+
+    def collect(self, hook, *args):
+        """The joined lists of a "list" hook."""
+        return [item for _, fn in self.hooks.get(hook, ()) for item in (fn(*args) or ())]
+
+
+def run_step(con, module, step, change):
+    if callable(change):
+        change(con)
+    else:
+        con.executescript(change)
+    con.execute("INSERT INTO module_migrations(module, step, done_at) VALUES (?,?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+                (module, step))
+    con.commit()
