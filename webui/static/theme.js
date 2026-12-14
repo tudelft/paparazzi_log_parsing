@@ -953,23 +953,10 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   else mount();
 })();
 
-// "Edit <item>" on a detail page (/people/<id>, ...) opens the list page with the item and ?edit=1: once its Edit
-// button shows (data loaded, panel open), it is clicked once. The parameter is removed so Back does not repeat it.
-// (People and Projects have no panel: /people?edit_person=<id> and /projects?edit_project=<id> open their dialog
-// themselves and return to the item page.)
-(function () {
-  const url = new URL(location.href);
-  if (url.searchParams.get('edit') !== '1') return;
-  url.searchParams.delete('edit');
-  history.replaceState(history.state, '', url);
-  const id = {'/aircraft': 'editAircraft', '/locations': 'editPlace'}[location.pathname];
-  let tries = 0;
-  const timer = id && setInterval(() => {
-    const button = document.getElementById(id);
-    if (button && !button.hidden && button.offsetParent) { clearInterval(timer); button.click(); }
-    else if (++tries > 100) clearInterval(timer);
-  }, 100);
-})();
+// "Edit <item>" on an item page (/projects/<id>, /aircraft/<id>, /locations/<id>) opens its Edit dialog right there
+// (edit-dialogs.js), as the Edit button of a list row does over the list (/people/<id>: admin tabs with their own Edit
+// buttons, person-dialog.js); old links to the list with ?open=,
+// ?place=, ?edit_project=, ?edit_person= or ?edit=1 open the item page (the list pages redirect them).
 
 (function () {
   const filters = window.flightFilters;

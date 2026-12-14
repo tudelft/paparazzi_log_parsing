@@ -190,6 +190,12 @@ class OperationsTests(AgendaAppTests):
         self.assertEqual(self.client.put("/api/admin/places/1", json={"max_height_m": 80, "flight_area": square}).status_code, 200)
         place, = self.client.get("/api/places").json["places"]
         self.assertEqual((place["max_height_m"], len(place["flight_area"])), (80, 4))
+        # the location page shows what the Locations list shows of it (its details and the area on its map)
+        item = self.client.get("/api/detail/locations/1").json["item"]
+        for key in ("country", "operator_id", "category", "authorisation_id", "bookable", "max_height_m", "flight_area",
+                    "flight_area_inside", "booking_mode"):
+            self.assertEqual(item[key], place[key], key)
+        self.assertTrue(item["operations"])
         self.sign_in(2)
         prepare = lambda **b: self.client.post("/api/operations/prepare", json={  # noqa: E731
             "place_id": 1, "start": f"{DAY}T10:00", "end": f"{DAY}T11:00", **b})

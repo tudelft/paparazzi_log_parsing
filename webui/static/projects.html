@@ -5,6 +5,7 @@
 <title>Projects</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="/theme.js"></script>
+<script src="/edit-dialogs.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --err:#cf222e; }
@@ -159,7 +160,6 @@ window.fetch = async (...args) => {
   if (r.status === 401) location.href = '/login';
   return r;
 };
-let places = [];  // admins: the locations a project's tracks without GPS can start from
 let projects = [], users = [], me = null, operators = [], authorisations = [], countries = [], qualificationTypes = [], categoryRules = {};
 const isAdmin = () => !!me?.is_admin;
 // Project access, each level including the ones before it (role names as stored).
@@ -179,11 +179,10 @@ async function load() {
     if (isAdmin()) {
       const [p, people] = await Promise.all([read('/api/admin/projects'), read('/api/admin/people')]);
       projects = p.projects;
-      places = p.places || [];
       users = people.users;
     } else {
       projects = await read('/api/projects');
-      users = projects.some(p => p.can_manage) ? (await read('/api/people')).map(u => ({...u, is_active: true})) : [];
+      users = [];  // External crew is for administrators
     }
     ({operators, countries = [], qualification_types: qualificationTypes = []} = await read('/api/operators'));
     ({authorisations, category_rules: categoryRules = {}} = await read('/api/authorisations'));
@@ -223,10 +222,11 @@ const COLUMNS = [
   {key: 'managers', label: 'Managers', sort: true, w: 18, admin: true},
   {key: 'role', label: 'Your role', sort: true, w: 14, mine: true},
   {key: 'logs', label: 'Logs', sort: true, num: true, w: 8},
-  {key: 'last', label: 'Last log', sort: true, w: 12}];
+  {key: 'last', label: 'Last log', sort: true, w: 12},
+  {key: 'edit', label: '', w: 7}];  // the Edit button on projects this user may edit
 let sortKey = 'name', sortDesc = false, page = 0, pageSize = 20;
-let editing = null;  // the project whose Edit project dialog is open (from its page, ?edit_project=<id>): closed, back to that page
-const canOpen = p => isAdmin() || p.can_manage;
+const canEdit = p => isAdmin() || !!p.can_manage;
+const editProject = (id, focus) => EditDialogs.open('project', id, {focus, saved: load, deleted: load});
 const memberNames = p => (p.members || []).map(m => m.display_name || m.username);
 const managerNames = p => (p.members || []).filter(m => m.role === 'manager').map(m => m.display_name || m.username);
 const operatorText = p => { const o = operators.find(x => x.id === p.operator_id); return o ? operatorLabel(o) : ''; };
@@ -248,9 +248,9 @@ function render() {
   const admin = isAdmin(), q = $('projectSearch').value.trim().toLocaleLowerCase();
   $('addProjectButton').hidden = $('manageWrap').hidden = !admin;
   $('hint').textContent = admin
-    ? 'A project is a separate set of flight logs. Click a row to open the project page. There, Edit project changes its name, operator, category, track origin and members in one dialog, and Delete… in that dialog deletes it (its logs stay). Manage ▾ → Import CSV sets the members of many projects at once. Categories and Operators are only shown to administrators.'
+    ? 'A project is a separate set of flight logs. Click a row to open the project page. Edit (in the row, or on the project page) changes its name, operator, category, track origin and members in one dialog, and Delete… in that dialog deletes it (its logs stay). Manage ▾ → Import CSV sets the members of many projects at once. Categories and Operators are only shown to administrators.'
     : projects.some(p => p.can_manage)
-      ? 'Projects you belong to, with your role. Click a row to open the project page; on a project you manage, Edit project there changes its members and track origin (only administrators appoint managers).'
+      ? 'Projects you belong to, with your role. Click a row to open the project page; on a project you manage, Edit (in the row, or on the project page) changes its members and track origin (only administrators appoint managers).'
       : 'Projects you belong to, with your role. Click a row to open the project page with its flights.';
   const shown = projects.filter(p => !q || [p.name, ...memberNames(p)].some(v => v && v.toLocaleLowerCase().includes(q)));
   $('projectCount').textContent = shown.length === projects.length ? String(projects.length) : `${shown.length} of ${projects.length}`;
@@ -260,6 +260,7 @@ function render() {
   $('projectCols').innerHTML = cols.map(c => `<col style="width:${(100 * c.w / sum).toFixed(1)}%">`).join('');
   $('projectHead').innerHTML = '<tr>' + cols.map(c => {
     const on = sortKey === c.key;
+    if (c.key === 'edit') return '<th><span class="sr-only">Edit</span></th>';
     if (!c.sort) return `<th>${esc(c.label)}</th>`;
     return `<th class="${c.num ? 'num' : ''}"${on ? ` aria-sort="${sortDesc ? 'descending' : 'ascending'}"` : ''}><span data-sort="${c.key}">${esc(c.label)}${on ? (sortDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
   }).join('') + '</tr>';
@@ -285,6 +286,7 @@ function render() {
     if (c.key === 'role') return `<td><span class="role" title="${esc(ACCESS_HELP)}">${esc(accessLabel(p.role))}</span></td>`;
     if (c.key === 'members') { const names = memberNames(p);
       return `<td title="${esc(names.join(', '))}">${names.length ? esc(names.slice(0, 3).join(', ')) + (names.length > 3 ? ` <span class="mute">+${names.length - 3}</span>` : '') : '<span class="mute">Nobody yet</span>'}</td>`; }
+    if (c.key === 'edit') return EditDialogs.rowButton(canEdit(p), `Edit project ${p.name}`);
     return `<td class="num">${p.log_count || '<span class="mute">0</span>'}</td>`;
   };
   $('projectRows').innerHTML = sorted.slice(page * pageSize, (page + 1) * pageSize).map(p =>
@@ -300,15 +302,15 @@ $('projectHead').onclick = e => {
 };
 $('projectRows').onclick = e => {
   const tr = e.target.closest('tr[data-id]');
+  if (tr && e.target.closest('[data-row-edit]')) { editProject(+tr.dataset.id); return; }
   if (!tr || e.target.closest('a, button, input')) return;
   const url = `/projects/${tr.dataset.id}`;
   if (e.metaKey || e.ctrlKey || e.button === 1) open(url, '_blank'); else location.href = url;
 };
 $('projectSearch').oninput = () => { page = 0; window.viewState.save(); render(); };
 $('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
-const ORIGIN_HELP = 'Logs without GPS but with a local position (motion capture, simulation) are drawn on the map from the centre of this location, without rotation. A flight can choose another one (Edit flight).';
 
-// ---- Edit project: one dialog; admins: name, operator, category and members; managers: the members ----
+// ---- the edit dialog of categories, authorisations and operators (Edit project: edit-dialogs.js) ----
 // remove: an optional rare action of the item (Delete…), at the end of the buttons, with its own confirmation
 function editDialog(title, what, fields, save, focus, remove) {
   $('editDelete').hidden = !remove;
@@ -334,92 +336,6 @@ function editDialog(title, what, fields, save, focus, remove) {
 }
 const field = (key, label, control, wide) => `<label class="field${wide ? ' wide' : ''}">${label}${control}<span class="field-error" data-error="${key}"></span></label>`;
 const val = name => $('editFields').querySelector(`[name=${name}]`);
-let memberEdit = null;  // {project, rows: [{user_id, name, role, was}]}
-async function openEditProject(id, focus) {
-  const p = projects.find(x => x.id === id && canOpen(x));
-  if (!p) { if (editing) location.replace(`/projects/${editing}`); return; }
-  editing = p.id;
-  const admin = isAdmin();
-  // a manager sets the project's track origin from the locations they may see (admins: every location, loaded above)
-  let origin = null;
-  if (!admin) try { origin = await read(`/api/projects/${p.id}/track-origin`); } catch (e) { $('err').textContent = e.message; return; }
-  const originField = (choices, value) => field('origin', 'Track origin (no GPS)', `<select name="origin" title="${esc(ORIGIN_HELP)}"><option value="">None</option>${choices.map(l =>
-    `<option value="${l.id}"${l.id === value ? ' selected' : ''}>${esc(l.name)}${l.indoor ? ' (indoor)' : ''}</option>`).join('')}</select>`);
-  memberEdit = {project: p, rows: (p.members || []).map(m => ({user_id: m.user_id, name: m.display_name || m.username, role: m.role, was: m.role}))};
-  const operatorOptions = () => `<option value="">No preference: the location's, else our own</option>${operators.map(o =>
-    `<option value="${o.id}"${o.id === p.operator_id ? ' selected' : ''}>${esc(operatorLabel(o))}</option>`).join('')}${NEW_OPERATOR_OPTION}`;
-  const operatorSelect = `<select name="operator">${operatorOptions()}</select>`;
-  editDialog(`Edit project ${p.name}`, admin ? '' : 'You manage this project: you change its track origin and members (only administrators appoint managers).', `
-    ${admin ? `<div class="edit-grid two">
-      ${field('name', 'Name', `<input name="name" required maxlength="80" value="${esc(p.name)}">`, true)}
-      ${field('operator', 'Operator of its flights', operatorSelect)}
-      ${field('category', 'Category of its flights', `<select name="category"><option value="">No preference: the location's, else OPEN</option>${categoryOptions(authorisations, categoryValue(p))}</select>`)}
-      ${originField(places, p.track_origin_place_id)}
-    </div>` : `<div class="edit-grid two">${originField(origin.places, origin.place_id)}</div>`}
-    <h4>Members</h4>
-    <div class="member-rows" id="memberRows"></div>
-    <div class="member-add"><input type="search" id="memberSearch" placeholder="Add a member: search name, username or alias" autocomplete="off"></div>
-    <div class="member-matches" id="memberMatches"></div>
-    <p class="mute" style="font-size:12px;margin:4px 0 0">${esc(ACCESS_HELP)}</p>
-    <span class="field-error" data-error="members"></span>`, async out => {
-    let failed = 0;
-    if (admin) {
-      const body = {};
-      if (val('name').value.trim() !== p.name) body.name = val('name').value.trim();
-      if (String(p.operator_id ?? '') !== val('operator').value) body.operator_id = val('operator').value ? +val('operator').value : null;
-      if (categoryValue(p) !== val('category').value) Object.assign(body, categoryChoice(val('category').value));
-      if (String(p.track_origin_place_id ?? '') !== val('origin').value) body.track_origin_place_id = val('origin').value ? +val('origin').value : null;
-      if (Object.keys(body).length && !await call('PUT', `/api/admin/projects/${p.id}`, body, out('name'))) failed++;
-    } else if (String(origin.place_id ?? '') !== val('origin').value
-               && !await call('PUT', `/api/projects/${p.id}/track-origin`, {place_id: val('origin').value ? +val('origin').value : null}, out('origin'))) failed++;
-    for (const r of memberEdit.rows.filter(r => r.role !== r.was))
-      if (!await call('PUT', `/api/projects/${p.id}/members`, {user_id: r.user_id, role: r.role || ''}, out('members'))) failed++;
-    return failed;
-  }, focus === 'members' ? 'memberSearch' : focus, admin && (() => removeProject(p)));
-  paintMemberRows();
-  $('memberSearch').oninput = paintMemberMatches;
-  if (admin) {
-    const operator = val('operator');
-    operator.onchange = () => pickNewOperator(operator, operators, () => { operator.innerHTML = operatorOptions(); }, String(p.operator_id ?? ''));
-  }
-}
-function paintMemberRows() {
-  const admin = isAdmin();
-  $('memberRows').innerHTML = memberEdit.rows.map((r, i) => {
-    const locked = !admin && (r.was === 'manager');  // only admins change a manager
-    const options = ACCESS.filter(([k]) => admin || k !== 'manager' || r.was === 'manager')
-      .map(([k, label]) => `<option value="${k}"${k === r.role ? ' selected' : ''}>${label}</option>`).join('');
-    return `<div class="member-row${r.role ? '' : ' removed'}"><span title="${esc(r.name)}">${esc(r.name)}${r.was ? '' : ' <span class="mute">(new)</span>'}</span>
-      ${r.role ? `<select data-i="${i}" aria-label="Access of ${esc(r.name)}"${locked ? ' disabled title="Only administrators change a manager"' : ''}>${options}</select>` : '<span class="mute">removed</span>'}
-      ${locked ? '<span></span>' : `<button type="button" class="sec" data-x="${i}" aria-label="${r.role ? 'Remove' : 'Keep'} ${esc(r.name)}" title="${r.role ? 'Remove from the project' : 'Undo'}">${r.role ? '×' : '↺'}</button>`}</div>`;
-  }).join('') || '<p class="mute" style="margin:6px 8px">No members yet.</p>';
-  $('memberRows').onchange = e => { const s = e.target.closest('[data-i]'); if (s) memberEdit.rows[+s.dataset.i].role = s.value; };
-  $('memberRows').onclick = e => {
-    const b = e.target.closest('[data-x]');
-    if (!b) return;
-    const r = memberEdit.rows[+b.dataset.x];
-    if (!r.was) memberEdit.rows.splice(+b.dataset.x, 1); else r.role = r.role ? '' : r.was;
-    paintMemberRows();
-  };
-}
-function paintMemberMatches() {
-  const q = $('memberSearch').value.trim().toLocaleLowerCase();
-  const have = new Set(memberEdit.rows.map(r => r.user_id));
-  const matches = q ? users.filter(u => !u.is_external && u.is_active && !have.has(u.id)
-    && [u.display_name, u.username, ...(u.aliases || [])].filter(Boolean).some(v => v.toLocaleLowerCase().includes(q))).slice(0, 12) : [];
-  $('memberMatches').innerHTML = matches.map(u => `<button type="button" class="sec" data-add="${u.id}">+ ${esc(u.display_name || u.username)}</button>`).join('')
-    || (q ? '<span class="mute">No eligible people match.</span>' : '');
-  $('memberMatches').onclick = e => {
-    const b = e.target.closest('[data-add]');
-    if (!b) return;
-    const u = users.find(x => x.id === +b.dataset.add);
-    memberEdit.rows.push({user_id: u.id, name: u.display_name || u.username, role: 'view', was: ''});
-    $('memberSearch').value = '';
-    paintMemberRows(); paintMemberMatches();
-    $('memberSearch').focus();
-  };
-}
-
 // ---- small dialogs: add, import, delete ----
 function actDialog(title, body, okLabel, run, danger) {
   $('actTitle').textContent = title;
@@ -442,7 +358,7 @@ function openAddProject() {
     if (!await call('POST', '/api/admin/projects', {name}, out)) return false;
     await load();
     const created = projects.find(p => !before.has(p.id));
-    if (created) setTimeout(() => openEditProject(created.id, 'members'));  // then its page
+    if (created) setTimeout(() => editProject(created.id, 'members'));
     return true;
   });
 }
@@ -462,19 +378,6 @@ function openImport() {
     } catch (error) { out.textContent = error.message; return false; }
   }, true);
 }
-function removeProject(p) {
-  actDialog('Delete project', `<p style="margin:0">Delete <b>${esc(p.name)}</b>? Its logs stay, but they no longer belong to a project. Its members lose this access.</p>`, 'Delete project', async out => {
-    if (!await call('DELETE', `/api/admin/projects/${p.id}`, null, out)) return false;
-    editing = null; await load();
-    return true;
-  }, true);
-}
-
-// Edit project (and its Delete…) closed without deleting: back to the project page it came from.
-for (const d of ['editDialog', 'actDialog']) $(d).addEventListener('close', () => {
-  if (editing && !$('editDialog').open && !$('actDialog').open) location.replace(`/projects/${editing}`);
-});
-
 // ---- Manage ▾ ----
 function closeMenus() {
   for (const [b, p] of [['manageBtn', 'manageMenu']]) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
@@ -640,13 +543,12 @@ function deleteItem(kind, x, url) {
 }
 $('showExpired').onchange = () => { window.viewState.save(true); renderAuthorisations(); };
 
-// Edit project on a project page comes here with ?edit_project=<id>: its dialog over the list, then back to that page.
-// ?open=<id> (the project once opened beside the list) is that project's page now.
+// Old links: ?open=<id> (the project once opened beside the list) and ?edit_project=<id> (its Edit dialog over the
+// list) open that project's page, where Edit project is.
 {
-  const url = new URL(location.href), opened = window.viewState.integer(url.searchParams.get('open'), null);
+  const params = new URLSearchParams(location.search);
+  const opened = window.viewState.integer(params.get('open') || params.get('edit_project'), null);
   if (opened) location.replace(`/projects/${opened}`);
-  editing = window.viewState.integer(url.searchParams.get('edit_project'), null);
-  if (editing) { url.searchParams.delete('edit_project'); history.replaceState(history.state, '', url); }
 }
 // Tab, search, sort, page and rows per page are in the URL.
 window.viewState.setup(p => {
@@ -669,7 +571,7 @@ window.viewState.setup(p => {
 fetch('/api/me').then(r => r.json()).then(d => {
   me = d.user;
   $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
-  load().then(() => { if (editing) openEditProject(editing); });
+  load();
 });
 </script>
 </body>

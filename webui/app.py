@@ -1122,7 +1122,8 @@ def no_cache_pages(resp):
     if resp.mimetype == "text/html":
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
-                          "/indiflight.js", "/upload.js", "/preflight.js", "/download.js", "/area_editor.js", "/uas_zones.js"):
+                          "/indiflight.js", "/upload.js", "/preflight.js", "/download.js", "/area_editor.js", "/uas_zones.js",
+                          "/edit-dialogs.js", "/person-dialog.js"):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -1189,6 +1190,18 @@ def area_editor_js():
 @app.get("/uas_zones.js")
 def uas_zones_js():
     return send_from_directory(PAGES_DIR, "uas_zones.js")
+
+
+@app.get("/edit-dialogs.js")
+def edit_dialogs_js():
+    """The Edit <item> dialogs of the list pages and the item pages."""
+    return send_from_directory(PAGES_DIR, "edit-dialogs.js")
+
+
+@app.get("/person-dialog.js")
+def person_dialog_js():
+    """The Edit person dialog of People and the person page (administrators)."""
+    return send_from_directory(PAGES_DIR, "person-dialog.js")
 
 
 @app.get("/upload.js")
@@ -8481,11 +8494,19 @@ def detail_project(con, pid):
                 role=role_on(con, pid))
 
 
-def detail_location(con, place_id):
+def detail_location(con, place_id, admin):
+    """The location with what the Locations list shows of it (as /api/places), for its page's details and map."""
     r = con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone()
     if r is None:
         return None
-    return dict(id=place_id, name=r["name"], indoor=bool(r["indoor"]), shape=json.loads(r["shape"]))
+    area = json.loads(r["flight_area"]) if r["flight_area"] else None
+    return dict(id=place_id, name=r["name"], indoor=bool(r["indoor"]), shape=json.loads(r["shape"]),
+                country=r["country"], country_name=countries.COUNTRIES.get(r["country"]),
+                operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
+                bookable=bool(r["bookable"]), max_height_m=r["max_height_m"], flight_area=area,
+                flight_area_inside=ground_risk.assess(area, r["max_height_m"], json.loads(r["shape"]))["inside"],
+                operations=bool(MODULES.extend("me").get("operations")),
+                **MODULES.extend("place", con, r, admin))  # e.g. the agenda's booking settings
 
 
 def detail_logs(con, kind, item_id, log_ids):
@@ -8537,7 +8558,7 @@ def detail(kind, item_id):
     item = {"people": lambda: detail_person(con, item_id, admin, mine),
             "aircraft": lambda: detail_aircraft(con, item_id, admin, mine),
             "projects": lambda: detail_project(con, item_id),
-            "locations": lambda: detail_location(con, item_id)}[kind]()
+            "locations": lambda: detail_location(con, item_id, admin)}[kind]()
     if item is None:
         abort(404)
     flights = [f for f in logbook_rows(hide_unlinked=kind in ("people", "locations") and env_bool("HIDE_UNLINKED_AIRCRAFT"))

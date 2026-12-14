@@ -1,12 +1,12 @@
-// The agenda on the Locations page (modules/agenda, page hooks of locations.html), with Outdoor operations
-// (LOGDB_OPERATIONS): in Edit location Bookable for outdoor operations, the maximum height and External booking (by mail
-// or SuperSaaS); their rows in the details; the default flight area with its 1:1 ground risk buffer on the map, drawn
-// with ⋯ → Edit boundary and flight area and removed with ⋯ → Remove flight area. Uses the page's map, placeData,
-// selectedPlace, showAll() and loadPlaces().
+// The agenda at locations (modules/agenda, page hooks of the Edit location dialog in edit-dialogs.js and of the location
+// page, detail.html), with Outdoor operations (LOGDB_OPERATIONS): in Edit location Bookable for outdoor operations, the
+// maximum height and External booking (by mail or SuperSaaS); their rows in the location page's details; the default
+// flight area with its 1:1 ground risk buffer on its map, drawn with Edit location → ⋯ → Edit boundary and flight
+// area and removed with ⋯ → Remove flight area.
 (function () {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const $ = id => document.getElementById(id);
-  const operations = () => !!placeData.operations;  // the page's (top-level let: shared by name, not on window)
+  const operations = () => !!window.EditDialogs?.place.operations;  // in the Edit location dialog
   let placeId = null;  // the location in Edit location (none while adding one)
   document.head.insertAdjacentHTML('beforeend', `<style>
   .ss .ss2 { display:grid; grid-template-columns:1fr 1fr; gap:6px; }
@@ -135,7 +135,7 @@
   function pickSSMap(input) {
     const file = input.files[0];
     if (!file) return;
-    if (file.size > 2e6) { $('nameError').textContent = 'The map is at most 2 MB.'; input.value = ''; return; }
+    if (file.size > 2e6) { $('edError').textContent = 'The map is at most 2 MB.'; input.value = ''; return; }
     const reader = new FileReader();
     reader.onload = () => { ssMap = reader.result; $('ssMapBrief').textContent = '· ' + file.name; };
     reader.readAsDataURL(file);
@@ -158,75 +158,54 @@
     $('placeSS').hidden = $('placeBookingMode').value !== 'supersaas';
     $('placeBookingProviderField').hidden = $('placeBookingMode').value === 'supersaas';
     $('placeBookingCommon').hidden = $('placeBookingMode').value === 'none';
-    $('nameForm').style.width = $('placeBookingField').hidden ? 'min(420px,calc(100% - 32px))' : 'min(600px,calc(100% - 32px))';
+    $('edDialog').style.width = $('placeBookingField').hidden ? 'min(420px,calc(100% - 32px))' : 'min(600px,calc(100% - 32px))';
     const ssOn = $('placeBookingMode').value === 'supersaas';  // the schedule page takes the place of Booked at
     if (ssOn !== ($('ssPageField').parentElement.id === 'placeBookingCommon'))
       ssOn ? $('placeBookingCommon').prepend($('ssPageField')) : $('placeSS').prepend($('ssPageField'));
     if (!$('placeSS').hidden) { ssBriefs(); paintBookers(); }
   }
 
-  // Outdoor operations: the selected location's default flight area with its 1:1 ground risk buffer (Turf draws the
-  // buffer outline; the server says whether it stays inside). Admins draw it with ⋯ → Edit boundary and flight area.
-  let areaLayers = null, turfLoad = null;
-  function paintFlightArea(p) {
-    if (!map) return;
-    if (!areaLayers) areaLayers = L.layerGroup().addTo(map);
-    areaLayers.clearLayers();
-    if (!p || !p.flight_area || !operations() || showAll()) return;
-    L.polygon(p.flight_area, {color: '#1a7f37', weight: 2, fillOpacity: .25, interactive: false}).addTo(areaLayers);
+  // Outdoor operations: the location page's map shows its default flight area with its 1:1 ground risk buffer (Turf
+  // draws the buffer outline; the server says whether it stays inside). Admins draw it in Edit location (⋯).
+  let turfLoad = null;
+  Modules.on('locations.map', (p, layer) => {
+    if (!p || !p.flight_area || !p.operations) return;
+    L.polygon(p.flight_area, {color: '#1a7f37', weight: 2, fillOpacity: .25, interactive: false}).addTo(layer);
     if (!p.max_height_m) return;
     turfLoad = turfLoad || new Promise((ok, fail) => { const s = document.createElement('script');
       s.src = 'https://unpkg.com/@turf/turf@6.5.0/turf.min.js'; s.onload = ok; s.onerror = fail; document.head.append(s); });
     turfLoad.then(() => {
-      if (selectedPlace !== p.id) return;
       const ring = [...p.flight_area.map(([lat, lon]) => [lon, lat]), [p.flight_area[0][1], p.flight_area[0][0]]];
       const b = turf.buffer(turf.polygon([ring]), p.max_height_m, {units: 'meters', steps: 16});
       L.polygon(b.geometry.coordinates[0].map(([lon, lat]) => [lat, lon]), {color: '#cf222e',
         weight: p.flight_area_inside ? 2 : 4, fillOpacity: p.flight_area_inside ? .06 : .18, dashArray: '6 4', interactive: false})  // bolder: crosses the boundary
-        .addTo(areaLayers);
+        .addTo(layer);
     }).catch(() => {});
-  }
-
-  async function saveFlightArea(id, area) {
-    try {
-      const r = await fetch('/api/admin/places/' + id, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({flight_area: area})});
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not save the flight area.');
-      $('mapMsg').textContent = '';
-      await loadPlaces();
-    } catch (e) { $('err').textContent = e.message; }
-  }
-  function removeFlightArea(id) {
-    const p = placeData.places.find(x => x.id === id);
-    $('actTitle').textContent = 'Remove flight area';
-    $('actBody').innerHTML = `<p style="margin:0">Remove the default flight area of <b>${esc(p.name)}</b>? Plans keep the area they were made with.</p>`;
-    $('actError').textContent = '';
-    $('actOk').textContent = 'Remove';
-    $('actOk').onclick = async () => { $('actDialog').close(); await saveFlightArea(id, null); };
-    $('actDialog').showModal();
-  }
+  });
 
   Modules.on('locations.area', p => operations() && p.bookable);
-  Modules.on('locations.panel', p => {
-    paintFlightArea(p);
-    if (!p) return;
-    if (!$('areaRemoveItem')) $('areaDrawItem').insertAdjacentHTML('afterend',
-      '<button type="button" class="ext-item danger-item" role="menuitem" id="areaRemoveItem" onclick="AgendaPlaces.removeFlightArea(selectedPlace)">Remove flight area…</button>');
-    $('areaDrawItem').textContent = operations() && p.bookable ? 'Edit boundary and flight area…' : 'Edit boundary…';
-    $('areaRemoveItem').hidden = !(operations() && p.flight_area);
-  });
-  Modules.on('locations.details', (p, row, plainRow, admin) => !operations() ? '' : `
-    ${!p.indoor ? row('placeBookable', 'Outdoor operations', p.bookable ? 'Bookable' : 'Not bookable') : ''}
-    ${p.bookable ? row('placeMaxHeight', 'Maximum height', p.max_height_m ? p.max_height_m + ' m' : '') : ''}
-    ${p.bookable ? row('placeBookingMode', 'External booking', p.booking_mode === 'supersaas'
+  // Edit location → ⋯: Remove flight area (ctx: confirm(title, body, ok, run, danger), reload())
+  Modules.on('locations.more', (p, ctx) => operations() && p.flight_area ? [['Remove flight area…', () => ctx.confirm('Remove flight area',
+    `<p style="margin:0">Remove the default flight area of <b>${esc(p.name)}</b>? Plans keep the area they were made with.</p>`, 'Remove', async out => {
+      const r = await fetch('/api/admin/places/' + p.id, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({flight_area: null})});
+      if (!r.ok) { out.textContent = (await r.json().catch(() => ({}))).error || 'Could not remove the flight area.'; return false; }
+      ctx.reload();
+      return true;
+    }, true), true]] : []);
+  // The location page's details (row(label, value): one row, left out when empty)
+  Modules.on('locations.details', (p, row, admin) => !p.operations ? '' : `
+    ${!p.indoor ? row('Outdoor operations', p.bookable ? 'Bookable' : 'Not bookable') : ''}
+    ${p.bookable ? row('Maximum height', p.max_height_m ? p.max_height_m + ' m' : '') : ''}
+    ${p.bookable ? row('External booking', p.booking_mode === 'supersaas'
       ? esc(`SuperSaaS, books automatically${p.booking_provider ? ' · at ' + p.booking_provider : ''}${p.booking_lead_hours != null ? ` · ${p.booking_lead_hours} h ahead` : ''}`)
       : p.booking_mode === 'mail'
       ? esc(`By mail${p.booking_provider ? ' · at ' + p.booking_provider : ''}${p.booking_lead_hours != null ? ` · ${p.booking_lead_hours} h ahead` : ''}${p.booking_mail_to ? ' · to ' + p.booking_mail_to : ''}`)
       : 'Only in our agenda') : ''}
-    ${p.bookable ? plainRow('Flight area', !p.flight_area ? (admin ? '<span class="mute">None: ⋯ → Edit boundary and flight area</span>' : '')
+    ${p.bookable ? row('Flight area', !p.flight_area ? (admin ? '<span class="mute">None: Edit location → ⋯ → Edit boundary and flight area</span>' : '')
       : 'Drawn' + (p.max_height_m ? ` · ground risk buffer 1:1: ${p.max_height_m} m ${p.flight_area_inside ? '<span style="color:var(--ok);font-weight:600">✓ inside the location</span>' : '<span style="color:var(--err);font-weight:600">! crosses the boundary</span>'}` : ' · set the maximum height for the buffer')) : ''}
 `);
 
-  window.AgendaPlaces = {testSS, briefs: ssBriefs, pickMap: pickSSMap, addBooker, removeFlightArea,
+  window.AgendaPlaces = {testSS, briefs: ssBriefs, pickMap: pickSSMap, addBooker,
     removeMap() { ssMap = null; $('ssMapBrief').textContent = '· removed when saved'; },
     removeBooker(id) { ssBookers = ssBookers.filter(x => x !== id); paintBookers(); }};
 })();
