@@ -1524,7 +1524,7 @@ window.profileHTML = function (p) {
   const rows = [
     ['Role', esc(p.role) || '<span class="mute">none</span>'],
     ['Department', esc(p.department) + (p.department_group ? ` <span class="mute">(${esc(p.department_group)})</span>` : '')],
-    ['Work', p.work ? `<span style="white-space:pre-line">${esc(p.work)}</span>` : '<span class="mute">none</span>'],
+    ['Research / work', p.work ? `<span style="white-space:pre-line">${esc(p.work)}</span>` : '<span class="mute">none</span>'],
     ['Supervisors', sups],
     ['Expected end', p.indefinite ? 'Indefinite' : esc(p.end_date) + (ended ? ' <span class="mute">(passed)</span>' : '')],
   ];

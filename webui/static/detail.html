@@ -287,7 +287,7 @@ async function loadProfile() {
     const months = Math.round((new Date(end) - new Date(today)) / 2629800000);
     return end < today ? 'passed' : months < 1 ? 'this month' : months < 24 ? `in ${months} months` : `in ${Math.floor(months / 12)} years`;
   };
-  const todo = (d.missing || []).filter(m => m !== 'profile').map(m => m.replace('_', ' '));
+  const todo = (d.missing || []).filter(m => m !== 'profile').map(m => m === 'work' ? 'research / work' : m.replace('_', ' '));
   const parts = !d.profile ? ['<span class="m">Profile not filled in yet</span>'] : [
     `<b>${esc(p.role || 'No role')}</b>`, esc(p.department || ''),
     sups ? `<span><span class="m">supervised by</span> ${sups}</span>` : '',
@@ -301,7 +301,7 @@ async function loadProfile() {
     ...(s.projects || []).map(x => x.name)].filter(Boolean).map(v => `<span class="nw">${esc(v)}</span>`).join(' · ')}</span>`;
   const kv = (k, v) => v ? `<span class="m">${k}</span><span>${v}</span>` : '';
   $('profilePop').innerHTML = `<h3>Profile <span class="m" title="${esc(who)}">🔒</span>${d.self ? '<a href="/profile">Edit</a>' : ''}</h3><div class="kv">`
-    + (d.profile ? kv('Work', p.work ? `<span style="white-space:pre-line">${esc(p.work)}</span>` : '')
+    + (d.profile ? kv('Research / work', p.work ? `<span style="white-space:pre-line">${esc(p.work)}</span>` : '')
       + kv('Department', esc(p.department) + (p.department_group ? ` <span class="m">(${esc(p.department_group)})</span>` : ''))
       + kv('Expected end', p.indefinite ? 'Indefinite' : `${esc(p.end_date)} <span class="m">(${until(p.end_date)})</span>`)
       + ('number' in p ? kv('Number', `${esc(p.number)} <span class="m">(${d.self ? 'you' : esc(name)} and admins only)</span>`) : '')

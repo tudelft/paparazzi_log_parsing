@@ -1,4 +1,4 @@
-"""Person profiles: role, department, supervisors, expected end date, student/employee number.
+"""Person profiles: role, department, research / work, supervisors, expected end date, student/employee number.
 
 Off unless LOGDB_PERSON_PROFILE=1. When on, everyone who signs in in the browser fills in their profile before
 using the site, and again once the expected end date has passed (API keys are never stopped). The person and
@@ -141,7 +141,7 @@ def profile(con, user_id, with_number=True):
                 (user_id,))]
     out = dict(role_id=row["role_id"], role=row["role"], department_id=row["department_id"],
                department=row["department"] or row["department_text"], department_group=row["department_group"],
-               department_text=row["department_text"], end_date=row["end_date"], indefinite=bool(row["indefinite"]),
+               department_text=row["department_text"], work=row["work"], end_date=row["end_date"], indefinite=bool(row["indefinite"]),
                updated_at=row["updated_at"], to_confirm=bool(row["to_confirm"]),
                end_date_by_admin=bool(row["end_date_by_admin"]),
                supervisors=sups)
@@ -195,6 +195,8 @@ def missing(con, user_id):
         out.append("role")
     if not p["department"]:
         out.append("department")
+    if not (p["work"] or "").strip():
+        out.append("work")
     if (not p["indefinite"] and not (p["end_date"] and p["end_date"] >= today())) or (
             not p["end_date_by_admin"] and end_date_problem(con, p["role_id"], p["end_date"], p["indefinite"])):
         out.append("end_date")  # missing, passed, or outside the limits of the role (unless an admin set it)
@@ -244,6 +246,9 @@ def save(con, user_id, body, stamp, by_admin=False):
         department_text = None
     elif not department_text and not by_admin:
         raise ProfileError("Choose a department or type it.")
+    work = _text(body, "work", WORK_MAX)
+    if not work and not by_admin:
+        raise ProfileError("Describe your research / work: what you work on.")
     indefinite = body.get("indefinite", False)
     if type(indefinite) is not bool:
         raise ProfileError("indefinite must be true or false.")
@@ -295,13 +300,13 @@ def save(con, user_id, body, stamp, by_admin=False):
         set_by_admin = 0
     con.execute(
         "INSERT INTO user_profiles (user_id, role_id, department_id, department_text, end_date, indefinite, number,"
-        " updated_at, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id)"
+        " work, updated_at, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(user_id)"
         " DO UPDATE SET role_id=excluded.role_id, department_id=excluded.department_id,"
         " department_text=excluded.department_text, end_date=excluded.end_date, indefinite=excluded.indefinite,"
-        " number=excluded.number, end_date_by_admin=excluded.end_date_by_admin,"
+        " number=excluded.number, work=excluded.work, end_date_by_admin=excluded.end_date_by_admin,"
         + (" to_confirm=to_confirm" if by_admin else " updated_at=excluded.updated_at, to_confirm=0"),
         # an admin's change keeps "last confirmed" and, for a new profile, asks the person to check it
-        (user_id, role_id, department_id, department_text, end_date, int(indefinite), number,
+        (user_id, role_id, department_id, department_text, end_date, int(indefinite), number, work,
          None if by_admin else stamp, int(by_admin), set_by_admin))
     con.execute("DELETE FROM user_supervisors WHERE user_id=?", (user_id,))
     con.executemany("INSERT INTO user_supervisors (user_id, supervisor_id, external_name) VALUES (?,?,?)",
@@ -356,7 +361,8 @@ def save_options(con, body):
         con.execute(f"DELETE FROM {table} WHERE id NOT IN ({','.join('?' * len(keep))})", keep)
 
 
-IMPORT_COLUMNS = ("username", "role", "department", "supervisors", "end_date", "number")
+IMPORT_COLUMNS = ("username", "role", "department", "supervisors", "end_date", "number", "work")
+WORK_MAX = 1000  # characters of research / work
 IGNORED_COLUMNS = ("github",)  # older files still have it; accepted, but ignored (the github module keeps that name)
 
 
@@ -405,7 +411,7 @@ def import_profiles(con, text, apply=False):
         out["name"], out["user_id"] = user["name"], user["id"]
         old = con.execute("SELECT * FROM user_profiles WHERE user_id=?", (user["id"],)).fetchone()
         new = dict(old) if old else {"role_id": None, "department_id": None, "department_text": None, "end_date": None,
-                                      "indefinite": 0, "number": None, "end_date_by_admin": 0}
+                                      "indefinite": 0, "number": None, "work": None, "end_date_by_admin": 0}
         try:
             if cell.get("role") and not new["role_id"]:
                 if cell["role"].casefold() not in roles:
@@ -433,6 +439,9 @@ def import_profiles(con, text, apply=False):
             if cell.get("number") and not (new["number"] or "").strip():
                 new["number"] = cell["number"][:40]
                 out["changes"].append("number")
+            if cell.get("work") and not (new["work"] or "").strip():
+                new["work"] = cell["work"][:WORK_MAX]
+                out["changes"].append("research / work")
             sups = []
             has_sups = con.execute("SELECT 1 FROM user_supervisors WHERE user_id=?", (user["id"],)).fetchone()
             if cell.get("supervisors") and not has_sups:
@@ -456,6 +465,7 @@ def import_profiles(con, text, apply=False):
         out["still_missing"] = [m for m in (
             "role" if not new["role_id"] else "", "department" if not (new["department_id"] or new["department_text"]) else "",
             "end date" if not (new["end_date"] or new["indefinite"]) else "", "number" if not (new["number"] or "").strip() else "",
+            "research / work" if not (new["work"] or "").strip() else "",
             "supervisors" if new["role_id"] and needs.get(new["role_id"]) and not (has_sups or sups) else "") if m]
     errors = sum(1 for r in rows if r["error"])
     if apply and not errors:
@@ -465,13 +475,13 @@ def import_profiles(con, text, apply=False):
             n = r["new"]
             con.execute(
                 "INSERT INTO user_profiles (user_id, role_id, department_id, department_text, end_date, indefinite,"
-                " number, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,1,?) ON CONFLICT(user_id)"
+                " number, work, to_confirm, end_date_by_admin) VALUES (?,?,?,?,?,?,?,?,1,?) ON CONFLICT(user_id)"
                 " DO UPDATE SET role_id=excluded.role_id, department_id=excluded.department_id,"
                 " department_text=excluded.department_text, end_date=excluded.end_date, indefinite=excluded.indefinite,"
-                " number=excluded.number, to_confirm=1,"
+                " number=excluded.number, work=excluded.work, to_confirm=1,"
                 " end_date_by_admin=excluded.end_date_by_admin",
                 (r["user_id"], n["role_id"], n["department_id"], n["department_text"], n["end_date"], n["indefinite"],
-                 n["number"], n["end_date_by_admin"]))
+                 n["number"], n["work"], n["end_date_by_admin"]))
             con.executemany("INSERT INTO user_supervisors (user_id, supervisor_id, external_name) VALUES (?,?,?)",
                             [(r["user_id"], sid, name) for sid, name in r["sups"]])
     for r in rows:

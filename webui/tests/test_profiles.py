@@ -22,7 +22,7 @@ class ProfileTests(AppTests):
 
     def form(self, **changes):
         return {"role_id": self.role["Staff"], "department_id": self.dept, "end_date": None, "indefinite": True,
-                "number": "123", "supervisors": [], **changes}
+                "number": "123", "work": "Flight tests", "supervisors": [], **changes}
 
     def save(self, uid, **changes):
         self.sign_in(uid)
@@ -49,6 +49,7 @@ class ProfileTests(AppTests):
         self.assertIn("supervisor", self.save(2, role_id=self.role["PhD Student"]).json["error"])
         self.assertIn("end date", self.save(2, indefinite=False, end_date="2000-01-01").json["error"])
         self.assertIn("number", self.save(2, number=" ").json["error"])
+        self.assertIn("research / work", self.save(2, work=" ").json["error"])
         self.assertIn("department", self.save(2, department_id=None).json["error"])
         self.assertEqual(self.save(2, department_id=None, department_text="Elsewhere").status_code, 200)
         # only people whose role can supervise are offered (and accepted) as supervisors
@@ -267,7 +268,7 @@ class ProfileTests(AppTests):
         # an admin fills in only what they know; the person is asked for the rest
         partial = self.client.put("/api/users/4/profile", json={"department_text": "Elsewhere", "supervisors": []})
         self.assertEqual(partial.status_code, 200, partial.json)
-        self.assertEqual(partial.json["missing"], ["role", "end_date", "number"])
+        self.assertEqual(partial.json["missing"], ["role", "work", "end_date", "number"])
         self.assertTrue(partial.json["profile"]["to_confirm"])
         self.assertEqual(self.client.put("/api/users/4/profile", json={"end_date": "2000-01-01"}).status_code, 200)
         self.assertEqual(self.client.put("/api/users/999/profile", json=body).status_code, 404)
@@ -275,26 +276,26 @@ class ProfileTests(AppTests):
     def test_csv_import_fills_only_empty_fields_and_asks_to_confirm(self):
         self.save(5)  # Uploader: Staff, can supervise; number 123
         self.sign_in(1)
-        csv_text = ("username,role,department,supervisors,end_date,number,github\n"
-                    f"viewer,Master Student,Other lab,uploader;Dr. Partner,{self.soon},555,\n"
-                    "uploader,PhD Student,,,,999,octocat\n"  # github: an old column, accepted and ignored
-                    "outsider,,,,,,\n")
+        csv_text = ("username,role,department,supervisors,end_date,number,work,github\n"
+                    f"viewer,Master Student,Other lab,uploader;Dr. Partner,{self.soon},555,Landing tests,\n"
+                    "uploader,PhD Student,,,,999,Other work,octocat\n"  # github: an old column, accepted and ignored
+                    "outsider,,,,,,,\n")
         preview = self.client.post("/api/admin/profiles/import", json={"csv": csv_text}).json
         self.assertEqual(preview["errors"], 0)
         rows = {r["username"]: r for r in preview["rows"]}
         self.assertEqual((rows["viewer"]["status"], rows["viewer"]["changes"]),
-                         ("new", ["role", "department", "end date", "number", "supervisors"]))
+                         ("new", ["role", "department", "end date", "number", "research / work", "supervisors"]))
         self.assertEqual((rows["uploader"]["status"], rows["uploader"]["changes"]), ("unchanged", []))  # role and number kept
         self.assertEqual(rows["outsider"]["status"], "unchanged")
         self.assertIsNone(self.con.execute("SELECT 1 FROM user_profiles WHERE user_id=3").fetchone())  # preview only
         applied = self.client.post("/api/admin/profiles/import", json={"csv": csv_text, "apply": True}).json
         self.assertTrue(applied["applied"])
         viewer = self.profiles.profile(self.con, 3)
-        self.assertEqual((viewer["role"], viewer["department"], viewer["number"], viewer["to_confirm"]),
-                         ("Master Student", "Other lab", "555", True))
+        self.assertEqual((viewer["role"], viewer["department"], viewer["number"], viewer["work"], viewer["to_confirm"]),
+                         ("Master Student", "Other lab", "555", "Landing tests", True))
         self.assertEqual([s["name"] for s in viewer["supervisors"]], ["Uploader", "Dr. Partner"])
         uploader = self.profiles.profile(self.con, 5)
-        self.assertEqual((uploader["role"], uploader["number"]), ("Staff", "123"))
+        self.assertEqual((uploader["role"], uploader["number"], uploader["work"]), ("Staff", "123", "Flight tests"))
         self.assertNotIn("github", {r["name"] for r in self.con.execute("PRAGMA table_info(user_profiles)")})  # ignored
         # complete but imported: the person still checks it at the next sign-in, and saving it confirms
         self.sign_in(3)
