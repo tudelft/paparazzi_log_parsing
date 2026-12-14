@@ -48,7 +48,7 @@ class NoGpsConversionTimeTests(unittest.TestCase):
 
 class NoGpsNameDateTests(unittest.TestCase):
     def test_the_file_name_of_a_no_gps_log_gives_no_date(self):
-        import date_suggest
+        from logbook import date_suggest
         undated = lambda iso: False  # every date is plausible here
         self.assertIsNone(date_suggest.date_in_name("26_11_19__10_25_00_no_GPS_SD.data", undated))
         self.assertEqual(date_suggest.date_in_name("CyberZoo 2026-11-12/26_11_19__10_25_00_no_GPS_SD.data", undated),

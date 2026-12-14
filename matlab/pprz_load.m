@@ -55,7 +55,7 @@ function logs = pprz_load(varargin)
         x = load(files{k}, 's');
         if ~isfield(x, 's') || ~isfield(x.s, 'info') || ~strcmp(x.s.info.exporter_version, '5')
             error('pprz_load:format', ['%s is not a format 5 export. Export it again from the logbook ' ...
-                  '(or with webui/matlab_export.py).'], files{k});
+                  '(or with webui/logbook/matlab_export.py).'], files{k});
         end
         s = x.s;
         s.file = files{k};

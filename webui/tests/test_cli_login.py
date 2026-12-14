@@ -1,6 +1,6 @@
 from unittest.mock import patch
 
-import accounts
+from accounts import accounts
 from .test_historical import AppTests
 
 

@@ -5,8 +5,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-import uas_zones
-import weather
+from fleet import uas_zones
+from logbook import weather
 from modules.agenda import operations, schema
 from .test_historical import AgendaAppTests
 
@@ -578,7 +578,7 @@ class OperationsTests(AgendaAppTests):
         self.assertEqual(self.client.get(f"/api/operations/{bid}").json["external"]["status"], "requested")
         sent = []
         smtp = type("FakeSMTP", (), {"send_message": lambda _, m: sent.append(m), "quit": lambda _: None})()
-        import mail
+        from core import mail
         mail.send_due(self.con, lambda: smtp)
         msg = next(m for m in sent if m["Subject"].startswith("Booking request:"))
         self.assertEqual(msg["To"], "ops@example.org")
@@ -588,7 +588,7 @@ class OperationsTests(AgendaAppTests):
 
 class GroundRiskTests(unittest.TestCase):
     def test_margin(self):
-        import ground_risk
+        from fleet import ground_risk
         field = {"type": "polygon", "points": [[52.0, 4.0], [52.0, 4.01], [52.005, 4.01], [52.005, 4.0]]}  # ~685 x 556 m
         middle = [[52.002, 4.004], [52.002, 4.006], [52.003, 4.006], [52.003, 4.004]]
         room = ground_risk.margin(middle, field)
@@ -605,7 +605,7 @@ class GroundRiskTests(unittest.TestCase):
 class DaylightTests(unittest.TestCase):
     def test_udp(self):
         """15 minutes before sunrise until 15 minutes after sunset at De Bilt, in local time."""
-        import daylight
+        from core import daylight
         from zoneinfo import ZoneInfo
         z = ZoneInfo("Europe/Amsterdam")
         at = lambda t: datetime.datetime.fromisoformat(t)  # noqa: E731

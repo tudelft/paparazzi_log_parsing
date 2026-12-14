@@ -3,7 +3,7 @@ import time
 from pathlib import Path
 from unittest.mock import patch
 
-import storage_usage
+from core import storage_usage
 import web
 
 from .test_historical import AppTests

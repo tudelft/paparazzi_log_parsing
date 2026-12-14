@@ -357,7 +357,7 @@ class AgendaSchemaTests(AgendaAppTests):
 
     def test_steps_leave_an_existing_database_alone(self):
         import sqlite3
-        import db
+        from core import db
         from modules.agenda import schema
         con = sqlite3.connect(":memory:")
         con.execute("PRAGMA foreign_keys=ON")
@@ -384,7 +384,7 @@ class AgendaSchemaTests(AgendaAppTests):
 
     def test_a_new_database_gets_the_tables_from_the_module(self):
         import sqlite3
-        import db
+        from core import db
         con = sqlite3.connect(":memory:")
         con.executescript(db.SCHEMA)
         tables = lambda: {r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table'")}

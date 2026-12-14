@@ -6,8 +6,8 @@ from types import SimpleNamespace
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import accounts
-import saml
+from accounts import accounts
+from core import saml
 from .test_historical import AppTests
 from .test_links import LinkFixtures
 

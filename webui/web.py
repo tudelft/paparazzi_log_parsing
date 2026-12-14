@@ -14,7 +14,7 @@ from pathlib import Path
 
 from flask import abort, g
 
-import db
+from core import db
 
 HERE = Path(__file__).resolve().parent
 PAGES_DIR = HERE / "static"

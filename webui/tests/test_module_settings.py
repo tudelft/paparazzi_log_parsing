@@ -6,7 +6,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-import config
+from core import config
 
 
 class ModuleSettingTests(unittest.TestCase):

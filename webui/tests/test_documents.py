@@ -8,7 +8,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-import document_import
+from documents import document_import
 
 from . import test_qualifications as tq
 from .test_historical import AppTests
@@ -302,7 +302,7 @@ class DocumentTests(AppTests):
         self.assertEqual((d["roles_limited"], d["role_ids"]), (True, []))
 
     def test_storage_counts_documents(self):
-        import storage_usage
+        from core import storage_usage
         self.upload()
         totals = storage_usage._walk(Path(self.app.config["DOCUMENTS_DIR"]).parent)
         self.assertEqual(list(totals), ["documents"])
@@ -510,7 +510,7 @@ class DocumentImportTests(AppTests):
             archive.writestr("../x.pdf", PDF)
         r = self.preview(raw.getvalue())
         self.assertEqual((r.status_code, r.json["error"]), (400, "ZIP contains an unsafe path."))
-        with patch("qualification_import.MAX_UPLOAD_BYTES", 100):
+        with patch("training.qualification_import.MAX_UPLOAD_BYTES", 100):
             self.assertEqual(self.preview(self.zip(self.MANIFEST, {"insurance.pdf": PDF * 10})).status_code, 413)
         self.assertEqual(list(Path(self.app.config["DOCUMENT_IMPORT_DIR"]).glob("*/meta.json")), [])
 

@@ -1,6 +1,6 @@
 function mat = convert(data)
 %CONVERT The whole-log MATLAB export of a local .data (or .data.gz) with its .log next to it, made offline with
-%   the parser and Python of pprz_setup (webui/matlab_export.py, the same file as the logbook's "Whole log").
+%   the parser and Python of pprz_setup (webui/logbook/matlab_export.py, the same file as the logbook's "Whole log").
 %   The .mat is written next to the .data and reused while it is newer than the .data and the parser; when that
 %   folder is read-only (an SD card), it goes to the cache folder of pprz_setup.
     found = dir(char(data));  % also expands ~ and relative paths: the converter gets an absolute path

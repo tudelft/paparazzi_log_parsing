@@ -7,8 +7,8 @@ import tempfile
 from pathlib import Path
 from unittest.mock import patch
 
-import db
-import scopes
+from core import db
+from core import scopes
 
 from .test_historical import AgendaAppTests
 

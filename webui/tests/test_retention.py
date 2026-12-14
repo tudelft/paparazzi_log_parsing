@@ -4,7 +4,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
-import logs
+from logbook import logs
 from .test_historical import AppTests
 
 

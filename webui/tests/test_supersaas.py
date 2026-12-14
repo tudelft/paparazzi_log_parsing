@@ -262,7 +262,7 @@ class WidenCheckTests(unittest.TestCase):
     def test_older_database_allows_supersaas(self):
         import sqlite3
         import tempfile
-        import db
+        from core import db
         path = os.path.join(tempfile.mkdtemp(), "old.db")
         con = sqlite3.connect(path)
         con.executescript(db.SCHEMA)  # as a database from before SuperSaaS: the old checks

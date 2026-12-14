@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-import mail
+from core import mail
 from .test_historical import AgendaAppTests
 
 MAIL_ENV = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org",

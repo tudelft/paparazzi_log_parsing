@@ -40,53 +40,53 @@ from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash
 
 if __name__ == "__main__" and sys.argv[1:2] == ["check-config"]:
-    import config
+    from core import config
     sys.exit(1 if config.check() else 0)
 
-import db
-import gps_quality
-import attachments
-import branding
-import historical
-import links
-import date_suggest
-import operators
-import categories
-import profiles
-import welcome
-import storage
-import local_cache
-import config
-import qualifications
-import training
-import audit
-import tags
-import documents
-import safety
-import uas_zones
-import scopes
-import mail
-import mav_parse
-import firmware
+from core import db
+from logbook import gps_quality
+from logbook import attachments
+from core import branding
+from logbook import historical
+from logbook import links
+from logbook import date_suggest
+from catalogs import operators
+from catalogs import categories
+from accounts import profiles
+from accounts import welcome
+from core import storage
+from core import local_cache
+from core import config
+from training import qualifications
+from training import training
+from core import audit
+from logbook import tags
+from documents import documents
+from documents import safety
+from fleet import uas_zones
+from core import scopes
+from core import mail
+from logbook import mav_parse
+from logbook import firmware
 import modules
 import web
-import accounts
-import admin
-import catalogs
-import downloads
-import fleet
-import flights
-import logbook
-import logs
-import overview
-import pages
-import people
-import places
-import projects
-import records
-from accounts import SSO_CHECKED, user_for_key, view_as_target
+from accounts import accounts
+from accounts import admin
+from catalogs import catalogs
+from logbook import downloads
+from fleet import fleet
+from logbook import flights
+from logbook import logbook
+from logbook import logs
+from logbook import overview
+from logbook import pages
+from accounts import people
+from fleet import places
+from catalogs import projects
+from logbook import records
+from accounts.accounts import SSO_CHECKED, user_for_key, view_as_target
 from web import admin_required, session_required
-from config import env, env_bool, env_float, env_int, env_path, parse_categories
+from core.config import env, env_bool, env_float, env_int, env_path, parse_categories
 
 HERE = Path(__file__).resolve().parent
 DATA_DIR = env_path("WEB_DATA")
@@ -3268,7 +3268,7 @@ _export_jobs = None
 _export_lock = threading.Lock()
 def export_jobs():
     global _export_jobs
-    import matlab_export  # h5py is only needed here
+    from logbook import matlab_export  # h5py is only needed here
     with _export_lock:
         if _export_jobs is None:
             _export_jobs = matlab_export.Jobs(DATA_DIR / "exports", TMP_DIR, env_int("EXPORT_WORKERS"),
@@ -3393,7 +3393,7 @@ def matlab_extras(con, row, days):
 
 def matlab_module():
     try:
-        import matlab_export
+        from logbook import matlab_export
     except ImportError:
         abort(make_response(jsonify(
             error="MATLAB export needs the h5py package on the server (see requirements.txt)."), 503))

@@ -2,7 +2,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-import db
+from core import db
 from . import test_historical
 from .test_simulation import parse_simulation_fixture
 
@@ -173,7 +173,7 @@ class PreflightReminderTests(test_historical.AppTests):
             self.assertEqual([r["user_id"] for r in sent()], [2, 5, 2])
 
     def test_mail_shows_labelled_links(self):
-        import mail
+        from core import mail
         body = mail.html_body("Pilot", "- 2026 · Drone: [Confirm…](https://logbook.example.org/?preflight=1) and https://x.example.org/a", False)
         self.assertIn('<a href="https://logbook.example.org/?preflight=1" style="color:#1f6feb">Confirm…</a>', body)
         self.assertIn('<a href="https://x.example.org/a"', body)

@@ -63,7 +63,7 @@ class TagTests(AppTests):
         tag = self.client.get("/api/tags").json["tags"][0]["id"]
         self.client.put(f"/api/admin/tags/{tag}", json={"hidden": True})
         rows = self.client.get("/api/logbook").json
-        home = __import__("home")
+        from logbook import home
         self.assertEqual([home.real_flight(r) for r in sorted(rows, key=lambda r: r["flight_id"])], [False, True])
 
 

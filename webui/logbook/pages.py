@@ -1,0 +1,103 @@
+"""Shared page assets: the scripts and style sheet every page loads, the favicon and logos, and /api/me (the signed-in
+person and site settings each page starts from).
+
+app.py adds the routes (web.Routes).
+"""
+import json
+import os
+
+from flask import Response, g, jsonify, request, send_from_directory
+
+from core import branding
+from core import mail
+from accounts import profiles
+import web
+from accounts.accounts import user_public
+from core.config import env_bool
+
+routes = web.Routes()
+
+
+@routes.get("/theme.css")
+def theme_css():
+    return send_from_directory(web.PAGES_DIR, "theme.css")
+
+
+@routes.get("/theme.js")
+def theme_js():
+    """theme.js, after window.SITE: the configured site name, logos and footer text (see branding.py)."""
+    with open(os.path.join(web.PAGES_DIR, "theme.js"), encoding="utf-8") as f:
+        source = f.read()
+    site = json.dumps(branding.site()).replace("<", "\\u003c")
+    scripts = json.dumps(web.MODULES.scripts()).replace("<", "\\u003c")  # page scripts of modules (theme.js loads them)
+    resp = Response(f"window.SITE = {site};\nwindow.MODULE_SCRIPTS = {scripts};\n{source}", mimetype="text/javascript")
+    resp.add_etag()  # with Cache-Control: no-cache the browser asks again and gets 304 while unchanged
+    return resp.make_conditional(request)
+
+
+@routes.get("/matlab.js")
+def matlab_js():
+    return send_from_directory(web.PAGES_DIR, "matlab.js")
+
+
+@routes.get("/indiflight.js")
+def indiflight_js():
+    return send_from_directory(web.PAGES_DIR, "indiflight.js")
+
+
+@routes.get("/area_editor.js")
+def area_editor_js():
+    return send_from_directory(web.PAGES_DIR, "area_editor.js")
+
+
+@routes.get("/uas_zones.js")
+def uas_zones_js():
+    return send_from_directory(web.PAGES_DIR, "uas_zones.js")
+
+
+@routes.get("/edit-dialogs.js")
+def edit_dialogs_js():
+    """The Edit <item> dialogs of the list pages and the item pages."""
+    return send_from_directory(web.PAGES_DIR, "edit-dialogs.js")
+
+
+@routes.get("/person-dialog.js")
+def person_dialog_js():
+    """The Edit person dialog of People and the person page (administrators)."""
+    return send_from_directory(web.PAGES_DIR, "person-dialog.js")
+
+
+@routes.get("/upload.js")
+def upload_js():
+    return send_from_directory(web.PAGES_DIR, "upload.js")
+
+
+@routes.get("/preflight.js")
+def preflight_js():
+    return send_from_directory(web.PAGES_DIR, "preflight.js")
+
+
+@routes.get("/download.js")
+def download_js():
+    return send_from_directory(web.PAGES_DIR, "download.js")
+
+
+@routes.get("/favicon.svg")
+def favicon():
+    return send_from_directory(web.PAGES_DIR, "favicon.svg", mimetype="image/svg+xml")
+
+
+@routes.get("/logos/<name>.svg")
+def logo(name):
+    return send_from_directory(os.path.join(web.PAGES_DIR, "logos"), name + ".svg", mimetype="image/svg+xml")
+
+
+@routes.get("/api/me")
+def me():
+    return jsonify(user=user_public(g.user), webui_version=web.app_py.WEBUI_VERSION,
+                   viewing_as_by=dict(id=g.real_user["id"], display_name=g.real_user["display_name"] or g.real_user["username"])
+                   if g.get("real_user") else None, training=env_bool("TRAINING"),
+                   **{"bookings": False, "operations": False, **web.MODULES.extend("me")},  # the agenda turns them on
+                   documents=env_bool("DOCUMENTS"), safety=env_bool("SAFETY"),
+                   can_upload=web.app_py.can_upload_any(web.conn()), person_profile=profiles.enabled(), email=mail.enabled(),
+                   module_nav=web.MODULES.nav(bool(g.user["is_admin"]), g.user, web.conn()))

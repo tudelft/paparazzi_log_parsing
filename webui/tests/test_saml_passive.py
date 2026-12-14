@@ -9,7 +9,7 @@ from urllib.parse import parse_qs, urlencode, urlparse
 
 from flask import Flask, g, jsonify, redirect, request, session
 
-import accounts
+from accounts import accounts
 import web
 
 

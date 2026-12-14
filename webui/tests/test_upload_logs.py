@@ -12,8 +12,8 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import upload_logs as upload
-import config
-import logs
+from core import config
+from logbook import logs
 from .test_historical import AppTests
 
 

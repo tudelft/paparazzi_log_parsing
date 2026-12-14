@@ -146,7 +146,7 @@ class ModuleScopeTests(ModuleTests):
         self.assertEqual(self.client.get("/api/admin/module-pending").status_code, 403)  # the queue is for administrators
 
     def test_queue_items_are_checked(self):
-        import qualifications
+        from training import qualifications
         item = {"key": 1, "kind": "x", "label": "X", "person": "p", "what": "w", "href": "/x/1"}
         self.assertFalse(qualifications.module_queue_item(item)["can_approve"])
         self.assertFalse(qualifications.module_queue_item({**item, "can_approve": True})["can_approve"])  # no review URL

@@ -1,6 +1,6 @@
 from datetime import datetime, timedelta
 
-import logs
+from logbook import logs
 
 from .test_historical import AppTests
 

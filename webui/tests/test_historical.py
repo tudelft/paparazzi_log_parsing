@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-import db
-import historical
+from core import db
+from logbook import historical
 
 
 class AppTests(unittest.TestCase):

@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 
-import db
+from core import db
 from .test_historical import AppTests
 
 

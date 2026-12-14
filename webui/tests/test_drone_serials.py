@@ -72,7 +72,7 @@ class DroneProjectMigrationTests(unittest.TestCase):
     def test_not_null_start_is_dropped_keeping_rows(self):
         import os
         import tempfile
-        import db
+        from core import db
         path = os.path.join(tempfile.mkdtemp(), "old.db")
         db.init(path)
         con = sqlite3.connect(path)  # a database from before: start_date NOT NULL

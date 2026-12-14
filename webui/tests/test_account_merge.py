@@ -1,7 +1,7 @@
 import json
 import unittest
 
-import accounts
+from accounts import accounts
 
 from .test_historical import AppTests
 

@@ -1,6 +1,6 @@
 import json
 
-import db
+from core import db
 from .test_historical import AppTests
 from .test_merge_identity import MergeIdentityTests
 

@@ -9,10 +9,10 @@ import zlib
 from pathlib import Path
 from unittest.mock import patch
 
-import licence_qr
-import qualifications
-import db
-import storage
+from training import licence_qr
+from training import qualifications
+from core import db
+from core import storage
 from .test_historical import AppTests
 
 PDF = b"%PDF-1.4\nTest evidence\n%%EOF\n"
@@ -984,7 +984,7 @@ class LicenceQrTests(AppTests):
     submit = QualificationTests.submit
 
     def test_facts_and_check(self):
-        import licence_qr
+        from training import licence_qr
         codes = ["https://register.example.org/verify?id=NLD-RP-abcdefgh1234", "Valid until: 01/05/2027"]
         found = licence_qr.facts(codes)
         self.assertEqual(found["number"], "NLD-RP-abcdefgh1234")
@@ -998,7 +998,7 @@ class LicenceQrTests(AppTests):
         self.assertEqual(licence_qr.check([], "X", None, None)["status"], "none")
 
     def test_authorities_and_country(self):
-        import licence_qr
+        from training import licence_qr
         nl = ["https://vliegbewijsonbemandeluchtvaartuigencontroleren.rdw.nl/raadplegen?code=0000-TEST"]
         fr = ["https://alphatango.aviation-civile.gouv.fr/mobile/verif.jsp?uid=1&key=test"]
         it = ["https://enacservizi.enac.gov.it/droni-frontend/#/validation/test"]
@@ -1016,7 +1016,7 @@ class LicenceQrTests(AppTests):
         self.assertEqual(check(["https://example.org/x"])["status"], "read")
 
     def test_check_all_reads_png_evidence(self):
-        import licence_qr
+        from training import licence_qr
         import shutil
         import subprocess
         if not (licence_qr.available(pdf=False) and shutil.which("qrencode")):
@@ -1077,7 +1077,7 @@ class ReadEvidenceTests(AppTests):
                                            " ORDER BY id DESC").fetchone()[0])
 
     def test_text_pdf_fills_number_and_dates(self):
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.submit(dated_pdf())
         self.assertEqual(r.status_code, 201, r.json)
         row = self.row(r.json["id"])
@@ -1085,7 +1085,7 @@ class ReadEvidenceTests(AppTests):
                          ("NLD-RP-0123456789ab", "2024-03-12", "2029-03-11"))  # not the date of birth
         self.assertEqual(self.audit()["read_from"], {"number": "text", "valid_from": "text", "valid_until": "text"})
         # unlabelled dates: the pair a whole number of years apart
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             self.client.post(f"/api/qualification-submissions/{r.json['id']}/review", json={"action": "withdraw"})
             pdf = dated_pdf().replace(b"Valid from ", b"").replace(b"Valid until ", b"")
             row = self.row(self.submit(pdf).json["id"])
@@ -1102,7 +1102,7 @@ class ReadEvidenceTests(AppTests):
             self.skipTest("pdftoppm/tesseract not installed")
         # scan_pdf has its text in the PDF too: hide it, as in an image-only scan. OCR runs when the file is
         # chosen (the read endpoint), not again on submit.
-        with patch("licence_qr.available", return_value=False), patch("qualifications.pdf_texts", return_value=[]):
+        with patch("training.licence_qr.available", return_value=False), patch("training.qualifications.pdf_texts", return_value=[]):
             r = self.read(scan_pdf(), valid_from="2024-01-01", valid_until="2029-01-01")
         self.assertEqual(r.status_code, 200, r.json)
         self.assertEqual(r.json["found"]["number"], {"value": "NL.66.12345", "source": "ocr"})
@@ -1133,7 +1133,7 @@ class ReadEvidenceTests(AppTests):
         self.con.execute("INSERT INTO qualification_submissions(user_id,type_id,number,status,submitted_by,submitted_at)"
                          " VALUES (3,?,'NLD-RP-0123456789ab','approved',1,'2025-01-01T00:00:00Z')", (other,))
         self.con.commit()
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.read(dated_pdf(), type_id=str(self.tid))
         self.assertEqual(r.status_code, 200, r.json)
         self.assertIn({"type_id": other, "reason": "number"}, r.json["suggestions"])
@@ -1149,7 +1149,7 @@ class ReadEvidenceTests(AppTests):
     def test_one_certificate_makes_a_record_per_type_with_its_own_file(self):
         a13 = self.covered_type("EU A1/A3 open category", requires_number=True, requires_evidence=True)
         sts = self.covered_type("STS theoretical knowledge", requires_expiry=True)
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.submit_also([a13, sts, a13, self.tid])  # repeats and the chosen type are dropped
         self.assertEqual(r.status_code, 201, r.json)
         self.assertEqual(len(r.json["ids"]), 3)
@@ -1180,7 +1180,7 @@ class ReadEvidenceTests(AppTests):
         self.client.put(f"/api/qualification-types/{inactive}", json={"name": "Old type", "active": False,
                                                                      "requires_evidence": False})
         numbered = self.covered_type("Radio licence", requires_number=True)
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.submit_also([inactive])
             self.assertEqual(r.status_code, 400, r.json)
             self.assertIn("not active", r.json["error"])
@@ -1203,9 +1203,9 @@ class ReadEvidenceTests(AppTests):
     def test_submit_reuses_the_dialog_read_of_the_same_file(self):
         qualifications._read_cache.clear()
         self.addCleanup(qualifications._read_cache.clear)
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             self.assertEqual(self.read(dated_pdf(), type_id=str(self.tid)).status_code, 200)
-            with patch("qualifications.read_evidence") as reading:
+            with patch("training.qualifications.read_evidence") as reading:
                 r = self.submit(dated_pdf())
             reading.assert_not_called()  # the dialog's read was used
             self.assertEqual(r.status_code, 201, r.json)
@@ -1213,14 +1213,14 @@ class ReadEvidenceTests(AppTests):
             self.assertEqual((row["number"], row["valid_from"], row["valid_until"]),
                              ("NLD-RP-0123456789ab", "2024-03-12", "2029-03-11"))
             self.client.post(f"/api/qualification-submissions/{r.json['id']}/review", json={"action": "withdraw"})
-            with patch("qualifications.read_evidence", wraps=qualifications.read_evidence) as reading:
+            with patch("training.qualifications.read_evidence", wraps=qualifications.read_evidence) as reading:
                 r = self.submit(dated_pdf() + b"\n%another file\n")  # another file: read on submit as before
             self.assertEqual(r.status_code, 201, r.json)
             reading.assert_called_once()
 
     def test_submit_does_not_run_ocr(self):
-        with patch("licence_qr.available", return_value=False), patch("qualifications.pdf_texts", return_value=[]), \
-                patch("qualifications.ocr_available", return_value=True), patch("qualifications.ocr_read") as ocr:
+        with patch("training.licence_qr.available", return_value=False), patch("training.qualifications.pdf_texts", return_value=[]), \
+                patch("training.qualifications.ocr_available", return_value=True), patch("training.qualifications.ocr_read") as ocr:
             r = self.submit(scan_pdf(), start="2024-01-01", until="2029-01-01")
         self.assertEqual(r.status_code, 201, r.json)
         ocr.assert_not_called()
@@ -1229,8 +1229,8 @@ class ReadEvidenceTests(AppTests):
     def test_ocr_stops_at_the_time_budget(self):
         self.app.config["QUALIFICATION_READ_SECONDS"] = 0
         self.addCleanup(self.app.config.pop, "QUALIFICATION_READ_SECONDS")
-        with patch("licence_qr.available", return_value=False), patch("qualifications.pdf_texts", return_value=[]), \
-                patch("qualifications.ocr_available", return_value=True), patch("subprocess.run") as run:
+        with patch("training.licence_qr.available", return_value=False), patch("training.qualifications.pdf_texts", return_value=[]), \
+                patch("training.qualifications.ocr_available", return_value=True), patch("subprocess.run") as run:
             r = self.read(scan_pdf())
         self.assertEqual(r.status_code, 200, r.json)
         run.assert_not_called()  # no time left: not even the page rendering starts
@@ -1239,13 +1239,13 @@ class ReadEvidenceTests(AppTests):
     def test_qr_read_shares_the_time_budget(self):
         self.app.config["QUALIFICATION_READ_SECONDS"] = 0
         self.addCleanup(self.app.config.pop, "QUALIFICATION_READ_SECONDS")
-        with patch("licence_qr.available", return_value=True), patch("qualifications.pdf_texts", return_value=[]), \
-                patch("qualifications.ocr_available", return_value=True), patch("subprocess.run") as run:
+        with patch("training.licence_qr.available", return_value=True), patch("training.qualifications.pdf_texts", return_value=[]), \
+                patch("training.qualifications.ocr_available", return_value=True), patch("subprocess.run") as run:
             r = self.read(scan_pdf())
         self.assertEqual(r.status_code, 200, r.json)
         run.assert_not_called()  # neither the QR rendering nor OCR starts without time left
         self.assertEqual((r.json["notes"], r.json["qr"]), ([qualifications.QR_TOO_LONG], None))
-        with patch("licence_qr.available", return_value=True), patch("subprocess.run") as run:
+        with patch("training.licence_qr.available", return_value=True), patch("subprocess.run") as run:
             self.assertIsNone(licence_qr.read_codes(Path(__file__), False, "application/pdf", time.monotonic() - 1))
             run.assert_not_called()
 
@@ -1260,7 +1260,7 @@ class ReadEvidenceTests(AppTests):
             if not during:
                 during["r"] = self.read(dated_pdf(), client=other)
             return real(*args, **kwargs)
-        with patch("licence_qr.available", return_value=False), patch("qualifications.read_evidence", busy):
+        with patch("training.licence_qr.available", return_value=False), patch("training.qualifications.read_evidence", busy):
             first = self.read(dated_pdf())
             again = self.read(dated_pdf())
         self.assertEqual(during["r"].status_code, 429, during["r"].json)
@@ -1269,7 +1269,7 @@ class ReadEvidenceTests(AppTests):
     def test_qr_code_fills_number_and_dates(self):
         codes = ["https://vliegbewijsonbemandeluchtvaartuigencontroleren.rdw.nl/raadplegen?code=NLD-RP-abcdefgh1234",
                  "valid from 2024-03-12 valid until 2029-03-12"]
-        with patch("licence_qr.available", return_value=True), patch("licence_qr.read_codes", return_value=codes):
+        with patch("training.licence_qr.available", return_value=True), patch("training.licence_qr.read_codes", return_value=codes):
             r = self.submit(dated_pdf(number=None, start=None, until=None))
             self.assertEqual(r.status_code, 201, r.json)
         row = self.row(r.json["id"])
@@ -1279,7 +1279,7 @@ class ReadEvidenceTests(AppTests):
         self.assertEqual(self.audit()["read_from"], {"number": "qr", "valid_from": "qr", "valid_until": "qr"})
 
     def test_typed_values_are_kept_and_differences_reported(self):
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             preview = self.client.post("/api/users/2/qualifications/read", data={
                 "valid_until": "2030-01-01", "evidence": (io.BytesIO(dated_pdf()), "evidence.pdf")})
             self.assertEqual(preview.status_code, 200, preview.json)
@@ -1295,7 +1295,7 @@ class ReadEvidenceTests(AppTests):
         self.assertEqual(len(self.audit()["differs"]), 2)
 
     def test_missing_everywhere_keeps_the_clear_error(self):
-        with patch("licence_qr.available", return_value=False), patch("qualifications.ocr_available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False), patch("training.qualifications.ocr_available", return_value=False):
             r = self.submit(dated_pdf(start=None, until=None))
         self.assertEqual((r.status_code, r.json["error"]), (400, "This qualification requires an expiry date."))
 
@@ -1310,7 +1310,7 @@ class ReadEvidenceTests(AppTests):
     def test_dialog_filled_values_are_audited(self):
         # the dialog filled all three fields from the PDF text (and the number by OCR); nothing is empty on submit
         values = dict(number="NLD-RP-0123456789ab", valid_from="2024-03-12", valid_until="2029-03-11")
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.submit_claimed(dated_pdf(), {"number": "ocr", "valid_from": "text", "valid_until": "text"}, **values)
         self.assertEqual(r.status_code, 201, r.json)
         # checked here; the number claimed as OCR is in the PDF text too, so the text confirms it
@@ -1319,13 +1319,13 @@ class ReadEvidenceTests(AppTests):
         self.assertNotIn("differs", self.audit())
         self.client.post(f"/api/qualification-submissions/{r.json['id']}/review", json={"action": "withdraw"})
         # an OCR claim nothing read on submit confirms (OCR does not run on submit) stays unchecked
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.submit_claimed(dated_pdf(number=None), {"number": "ocr"}, **values)
         self.assertEqual(r.status_code, 201, r.json)
         self.assertEqual(self.audit()["read_unchecked"], {"number": "ocr"})
         self.client.post(f"/api/qualification-submissions/{r.json['id']}/review", json={"action": "withdraw"})
         # a claim the server's read does not confirm is recorded as unchecked, and the difference is listed
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.submit_claimed(dated_pdf(), {"valid_until": "text"}, **dict(values, valid_until="2030-01-01"))
         self.assertEqual(r.status_code, 201, r.json)
         self.assertEqual(self.audit()["read_unchecked"], {"valid_until": "text"})
@@ -1342,19 +1342,19 @@ class ReadEvidenceTests(AppTests):
         def spy(*args, **kwargs):
             seen.append(kwargs.get("seconds"))
             return real(*args, **kwargs)
-        with patch("licence_qr.available", return_value=False), patch("qualifications.read_evidence", spy):
+        with patch("training.licence_qr.available", return_value=False), patch("training.qualifications.read_evidence", spy):
             self.assertEqual(self.submit(dated_pdf()).status_code, 201)
         self.assertEqual(seen, [7])
 
     def test_typed_valid_from_after_the_read_valid_until(self):
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.submit(dated_pdf(), start="2030-01-01")
         self.assertEqual((r.status_code, r.json["error"]),
                          (400, "Valid from must be on or before Valid until (read from the evidence: Valid until 2029-03-11)."))
 
     def test_read_endpoint_access(self):
         self.sign_in(2)
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             r = self.client.post("/api/users/3/qualifications/read",
                                  data={"evidence": (io.BytesIO(dated_pdf()), "evidence.pdf")})
             r.request.input_stream.close()
@@ -1373,8 +1373,8 @@ class ReadEvidenceTests(AppTests):
     def test_png_qr_code_and_filtered_check_for_non_admins(self):
         codes = ["https://vliegbewijsonbemandeluchtvaartuigencontroleren.rdw.nl/raadplegen?code=NLD-RP-abcdefgh1234"]
         self.sign_in(2)
-        with patch("licence_qr.available", return_value=True), patch("licence_qr.read_codes", return_value=codes) as read, \
-                patch("qualifications.ocr_read", return_value=(None, b"", True)):
+        with patch("training.licence_qr.available", return_value=True), patch("training.licence_qr.read_codes", return_value=codes) as read, \
+                patch("training.qualifications.ocr_read", return_value=(None, b"", True)):
             r = self.client.post("/api/users/2/qualifications/read", data={
                 "number": "NLD-RP-abcdefgh1234", "evidence": (io.BytesIO(PNG), "licence.png")})
             r.request.input_stream.close()
@@ -1383,16 +1383,16 @@ class ReadEvidenceTests(AppTests):
         self.assertEqual(r.json["found"]["number"], {"value": "NLD-RP-abcdefgh1234", "source": "qr"})
         self.assertEqual(set(r.json["qr"]), {"status", "authority", "issues"})  # not the decoded codes
         self.sign_in(1)
-        with patch("licence_qr.available", return_value=True), patch("licence_qr.read_codes", return_value=codes), \
-                patch("qualifications.ocr_read", return_value=(None, b"", True)):
+        with patch("training.licence_qr.available", return_value=True), patch("training.licence_qr.read_codes", return_value=codes), \
+                patch("training.qualifications.ocr_read", return_value=(None, b"", True)):
             r = self.client.post("/api/users/2/qualifications/read", data={
                 "evidence": (io.BytesIO(PNG), "licence.png")})
             r.request.input_stream.close()
         self.assertIn("codes", r.json["qr"])
 
     def test_images_are_ocrd_and_text_pdfs_are_not(self):
-        with patch("licence_qr.available", return_value=False), \
-                patch("qualifications.ocr_read", return_value=(None, b"Valid until 11.03.2029", True)) as ocr:
+        with patch("training.licence_qr.available", return_value=False), \
+                patch("training.qualifications.ocr_read", return_value=(None, b"Valid until 11.03.2029", True)) as ocr:
             r = self.client.post("/api/users/2/qualifications/read", data={
                 "evidence": (io.BytesIO(PNG), "licence.png")})
             r.request.input_stream.close()
@@ -1406,7 +1406,7 @@ class ReadEvidenceTests(AppTests):
             none = self.client.post("/api/qualification-types", json={
                 "name": "Briefing", "requires_evidence": False, "requires_start": False, "requires_expiry": False,
                 "requires_number": False}).json["id"]
-            with patch("qualifications.pdf_texts", return_value=[]):
+            with patch("training.qualifications.pdf_texts", return_value=[]):
                 self.assertEqual(self.read(scan_pdf(), type_id=str(none)).status_code, 200)
             ocr.assert_not_called()
 
@@ -1441,7 +1441,7 @@ class ReadEvidenceTests(AppTests):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_bytes(pdf)
         started = time.process_time()
-        with patch("licence_qr.available", return_value=False):
+        with patch("training.licence_qr.available", return_value=False):
             read = qualifications.read_evidence(path, False, "application/pdf", {}, ocr=False)
         self.assertLess(time.process_time() - started, 2)
         self.assertEqual(read["dates"], [{"date": "2000-01-01", "label": "valid_until", "source": "text"}])
@@ -1452,7 +1452,7 @@ class ReadEvidenceTests(AppTests):
         pdf = b"%PDF-1.4\n" + b"".join(b"1 0 obj<<>>stream\n" + stream + b"endstream\n" for _ in range(5))
         path = Path(self.app.config["QUALIFICATION_EVIDENCE_DIR"]) / "budget.pdf"
         path.write_bytes(pdf)
-        with patch("qualifications.PDF_TEXT_BUDGET", 2500):
+        with patch("training.qualifications.PDF_TEXT_BUDGET", 2500):
             chunks = qualifications.pdf_chunks(path, False)
         self.assertEqual([len(c) for c in chunks[1:]], [1000, 1000, 500])
 
@@ -1480,7 +1480,7 @@ class QualificationTypeDescriptionTests(AppTests):
         self.assertEqual({t["id"]: t["description"] for t in payload["types"]}[tid], "EASA A2 certificate")
 
     def test_migration_adds_the_column(self):
-        import db
+        from core import db
         self.assertIn("description", {r[1] for r in self.con.execute("PRAGMA table_info(qualification_types)")})
 
 

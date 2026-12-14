@@ -1,7 +1,7 @@
 import io
 from unittest.mock import patch
 
-import links
+from logbook import links
 
 from .test_historical import AppTests
 

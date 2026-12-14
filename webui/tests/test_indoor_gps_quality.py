@@ -5,8 +5,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import gps_quality
-import mav_parse
+from logbook import gps_quality
+from logbook import mav_parse
 from .test_historical import AppTests
 
 GPS_FMT = ("FMT, 128, 89, FMT, BBnNZ, Type,Length,Name,Format,Columns\n"

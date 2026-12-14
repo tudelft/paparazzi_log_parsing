@@ -98,7 +98,7 @@ class WelcomeTests(AppTests):
         self.assertIn("{end}", self.write("{if role: Staff}\nx").json["error"])
 
     def test_labelled_bullets_page_names_and_footer(self):
-        import welcome
+        from accounts import welcome
         self.assertEqual(welcome.render("Hi.\n\n- **Licences:** upload under /documents.\n- **Safety:** see /safety/emergency\n\n"
                                         "Questions? Mail lab@example.org.\n\nThe board"),
                          '<p>Hi.</p><ul class="labelled"><li><span class="lbl">Licences</span><span>Upload under '

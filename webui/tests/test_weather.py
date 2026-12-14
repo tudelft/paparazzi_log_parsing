@@ -10,9 +10,9 @@ from urllib.parse import parse_qs, urlsplit
 
 from flask import Flask
 
-import db
-import flights
-import weather
+from core import db
+from logbook import flights
+from logbook import weather
 import web
 
 
@@ -93,7 +93,8 @@ class WeatherTests(unittest.TestCase):
     def test_endpoint_visibility_and_explicit_fetch(self):
         # Load only the flights routes, without starting the application's parse workers.
         module = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
-        self.assertTrue(any(isinstance(n, ast.Import) and any(a.name == "flights" for a in n.names)
+        self.assertTrue(any(isinstance(n, ast.ImportFrom) and n.module == "logbook"
+                            and any(a.name == "flights" for a in n.names)
                             for n in module.body), "weather must be imported during normal server startup")
         self.assertIs(flights.weather, weather)
         app = Flask(__name__)
