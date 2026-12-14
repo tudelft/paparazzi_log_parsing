@@ -68,7 +68,7 @@
       <label>Weather location <select id="homePlace"></select></label><span class="mute" id="homeSaved" role="status"></span></div>
   </section>
   <section class="card" id="profileCard" data-pane="profile" hidden>
-    <div style="display:flex;align-items:baseline;gap:12px"><h2>My profile</h2><a href="/profile" style="margin-left:auto">Edit</a></div>
+    <div style="display:flex;align-items:baseline;gap:12px"><h2 class="tab-title">My profile</h2><a href="/profile" style="margin-left:auto">Edit</a></div>
     <div class="kv" id="profile"></div>
     <div id="studentsBox" hidden><h2 style="margin-top:14px">People I supervise</h2>
       <table><thead><tr><th>Name</th><th>Role</th><th>Department</th><th>Expected end</th></tr></thead><tbody id="students"></tbody></table></div>
@@ -77,7 +77,7 @@
     <div id="myQualifications">Loading qualifications...</div>
   </section>
   <section class="card" id="email" data-pane="email" hidden>
-    <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2>Email notifications</h2>
+    <div style="display:flex;align-items:baseline;gap:12px;flex-wrap:wrap"><h2 class="tab-title">Email notifications</h2>
       <span class="mute" id="emailTo"></span><span class="mute" id="emailSaved" role="status" style="margin-left:auto"></span></div>
     <div class="mail-prefs" id="emailPrefs"></div>
     <div class="row" id="emailTestRow" hidden><button type="button" class="sec" onclick="testEmail()">Send me a test email</button><span class="mute" id="emailTest"></span></div>
@@ -101,7 +101,7 @@
   </section>
 
   <section class="card" data-pane="keys" hidden>
-    <div class="section-heading"><h2>API keys</h2>
+    <div class="section-heading"><h2 class="tab-title">API keys</h2>
     <details><summary>Help</summary><p>A key lets a script use the API as you; it never does more than you may, and it cannot manage keys. Its <em>scopes</em> say what else it is limited to: <em>read</em> (everything a GET shows, e.g. for a script that builds a document), <em>logs:upload</em> (upload logs, attachments and paper records), <em>logs:edit</em> (project, date, crew and comment of logs and flights, reparse), and for administrators <em>documents:upload</em> (add a document, replace its file), <em>documents:manage</em> (edit and delete documents and groups) and <em>admin</em> (the other administration). Give a key only what its script needs. <em>Narrow</em> takes scopes away from a key; a key from before scopes shows as <em>full (old)</em> and can be narrowed too.
       Send it as <code>Authorization: Bearer &lt;key&gt;</code>. Revoke a key if it leaks.
       The Python package <code>mavlab-logbook-client</code> and the MATLAB tools can also sign in through the browser instead; they get a key that expires after a week.</p></details></div>
@@ -289,6 +289,10 @@ function showTab() {
     showTab();
   });
   document.querySelectorAll("main [data-pane]").forEach(el => { el.hidden = el.dataset.pane !== tab || el.dataset.only === 'never'; });
+  // the tab row heads the first card of the tab (no second title under it); a module's card is its own (above it)
+  const head = ['account', 'profile', 'qualifications', 'email', 'keys'].includes(tab)
+    && [...document.querySelectorAll(`main section.card[data-pane="${tab}"]`)].find(el => !el.hidden && el.getClientRects().length);
+  if (head) window.tabsHead($('accountTabs'), head); else $('err').after($('accountTabs'));
 }
 window.addEventListener('popstate', showTab);
 async function loadEmail() {

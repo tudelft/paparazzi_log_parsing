@@ -425,8 +425,9 @@ function renderHead() {
   }).join(' ');
   $('scope').textContent = D.all ? '' : 'Only flights and log files you have access to are counted.';
   $('viewAsBtn').hidden = !(KIND === 'people' && it.can_view_as);
-  // Edit <item> for who may change it: the list page opens the item with its Edit dialog (theme.js, ?edit=1).
-  const admin = !!D.all, edit = {people: admin && ['person', `/people?person=${ID}&edit=1`],
+  // Edit <item> for who may change it: the list page opens its Edit dialog (People, Projects: back here on close;
+  // Aircraft, Locations: the item beside the list, theme.js ?edit=1).
+  const admin = !!D.all, edit = {people: admin && ['person', `/people?edit_person=${ID}`],
     projects: (admin || it.role === 'manager') && ['project', `/projects?edit_project=${ID}`],
     aircraft: (admin || it.can_edit) && ['aircraft', `/aircraft?open=${ID}&edit=1`],
     locations: admin && ['location', `/locations?place=${ID}&edit=1`]}[KIND];

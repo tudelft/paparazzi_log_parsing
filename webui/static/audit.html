@@ -22,16 +22,26 @@
   th { font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; white-space:nowrap; }
   .mute { color:var(--mute); }
   .filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
-  .filters input[type=search] { min-width:240px; }
+  input, select { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; }  /* as on the other pages */
+  .filters input[type=search] { flex:0 1 260px; min-width:0; }
+  .filters select { max-width:200px; }
   .chips { display:flex; gap:4px; flex-wrap:wrap; }
   .chips button { border:1px solid var(--line); border-radius:12px; padding:2px 10px; background:transparent; color:var(--txt); cursor:pointer; font:inherit; font-size:12px; }
   .chips button[aria-pressed="true"] { background:var(--sec); border-color:var(--acc); }
-  table.audit th:nth-child(1) { width:10em; } table.audit th:nth-child(2) { width:12em; } table.audit th:nth-child(3) { width:16em; }
+  table.audit th:nth-child(1) { width:11em; } table.audit th:nth-child(2) { width:14em; } table.audit th:nth-child(3) { width:20em; }
   .audit .deleted { color:var(--err); }
   .changes { font-size:12px; margin:0; padding:0; list-style:none; }
   .changes .old { color:var(--err); text-decoration:line-through; } .changes .new { color:var(--ok); }
   .audit pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:4px 0 0; max-height:320px; overflow:auto; }
   .audit details summary { cursor:pointer; color:var(--mute); font-size:12px; }
+  /* one line per entry: When, Who and What do not wrap; the change and its details follow on the same line */
+  table.audit td:nth-child(-n+3) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:0; }
+  table.audit { table-layout:fixed; width:100%; }
+  .changes li { display:inline; } .changes li + li::before { content:' · '; color:var(--mute); }
+  .changes { display:inline; }
+  .audit td details { display:inline; margin-left:8px; } .audit td details[open] { display:block; margin-left:0; }
+  .audit td details summary { display:inline; } .audit td details summary::before { content:'▸ '; }
+  .audit td details[open] summary::before { content:'▾ '; }
   table.mail-log { table-layout:fixed; width:100%; }
   table.mail-log th:nth-child(1) { width:11em; } table.mail-log th:nth-child(2) { width:30%; }
   table.mail-log th:nth-child(3) { width:12em; } table.mail-log th:nth-child(5) { width:5.5em; }
@@ -55,7 +65,7 @@
   </div>
   <div role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden>
   <section class="card">
-    <div class="section-heading"><h2>Admin changes</h2><span class="mute" id="auditCount" style="font-size:12px;float:left"></span>
+    <div class="section-heading"><h2 class="tab-title">Admin changes</h2><span class="mute" id="auditCount" style="font-size:12px;float:left"></span>
       <details><summary>Help</summary><p>What administrators changed, newest first: every change made with administrator rights (also admin roles of modules, and changes made while viewing as someone), deleted logs, paper records and aircraft (with the reason and a copy), and the qualification history (submissions, reviews, date corrections, account merges and sign-in moves). For aircraft, projects, people, locations, operators and authorisations it shows the values before → after. Passwords, keys and tokens are never kept. This list cannot be changed or emptied.</p></details>
     </div>
     <div class="filters">
@@ -71,7 +81,7 @@
   </div>
   <div role="tabpanel" id="panel-emails" aria-labelledby="tab-emails" hidden>
   <section class="card" id="mailCard" hidden>
-    <div class="section-heading"><h2>Sent emails</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
+    <div class="section-heading"><h2 class="tab-title">Sent emails</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <span class="mute" id="mailCount" style="font-size:12px"></span>
       <select id="mailStatus" aria-label="Status"><option value="">All</option><option value="sent">Sent</option><option value="waiting">Waiting</option><option value="failed">Failed</option></select></span>
       <details><summary>Help</summary><p>The email notifications of the last 90 days, newest first, for administrators. <em>Waiting</em> mails are sent within a minute, or with the daily summary; a mail the relay refused five times is <em>Failed</em>, with the reason. Click a row to read the mail; one-time sign-in links are not kept after sending. People choose which mails they get under My account.</p></details>
@@ -115,6 +125,9 @@ function showTab(name) {
     b.tabIndex = on ? 0 : -1;
     $('panel-' + b.dataset.tab).hidden = !on;
   }
+  // the tab row heads the card it shows (shown at once, also while its list loads)
+  const card = $('panel-' + name).querySelector('.card');
+  if (card) { card.hidden = false; window.tabsHead($('auditTabs'), card); }
   const p = new URLSearchParams(location.search);
   if (name === 'changes') p.delete('tab'); else p.set('tab', name);
   history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
@@ -177,8 +190,8 @@ function auditRow(e) {
     change += fold(e.source === 'qualification' ? 'details' : 'fields sent', e.fields);
   }
   return `<tr><td>${esc(Times.dateTime(e.at, {label: true}))}</td>
-    <td>${esc(e.who)}${e.as_user ? `<br><span class="mute">viewing as ${esc(e.as_user)}</span>` : ''}</td>
-    <td${e.method === 'DELETE' ? ' class="deleted"' : ''}>${esc(e.action)}${target ? '<br>' + target : ''}</td><td>${change || '<span class="mute">—</span>'}</td></tr>`;
+    <td title="${esc(e.who + (e.as_user ? ' viewing as ' + e.as_user : ''))}">${esc(e.who)}${e.as_user ? ` <span class="mute">as ${esc(e.as_user)}</span>` : ''}</td>
+    <td${e.method === 'DELETE' ? ' class="deleted"' : ''} title="${esc(e.action + (e.target ? ' · ' + e.target : ''))}">${esc(e.action)}${target ? ' <span class="mute">·</span> ' + target : ''}</td><td>${change || '<span class="mute">—</span>'}</td></tr>`;
 }
 let peopleFilled = false;
 async function loadAudit() {

@@ -293,6 +293,8 @@ body > #nightBtn:hover { color:var(--txt); }
   .page-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; margin-bottom: 10px; }
   .page-tabs [role="tab"] { padding: 7px 11px; flex: none; }
 }
+.card > .page-tabs { margin:-4px 0 12px; }  /* the tab row heads the card it shows (window.tabsHead) */
+.card:has(> .page-tabs:not([hidden])) .tab-title { display:none; }  /* ...so the card's own title and count go */
 .page-tabs .tabs-end { margin-left: auto; align-self: center; display: flex; gap: 6px; align-items: center; padding-bottom: 4px; }
 .page-tabs [role="tab"]:focus-visible, .seg-tabs [role="tab"]:focus-visible { outline: 2px solid var(--acc); outline-offset: 2px; }
 details.card.tabbed > summary { display: none; }

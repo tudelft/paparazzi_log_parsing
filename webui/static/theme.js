@@ -938,13 +938,14 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
 
 // "Edit <item>" on a detail page (/people/<id>, ...) opens the list page with the item and ?edit=1: once its Edit
 // button shows (data loaded, panel open), it is clicked once. The parameter is removed so Back does not repeat it.
-// (Projects has no panel: /projects?edit_project=<id> opens the dialog itself and returns to the project page.)
+// (People and Projects have no panel: /people?edit_person=<id> and /projects?edit_project=<id> open their dialog
+// themselves and return to the item page.)
 (function () {
   const url = new URL(location.href);
   if (url.searchParams.get('edit') !== '1') return;
   url.searchParams.delete('edit');
   history.replaceState(history.state, '', url);
-  const id = {'/people': 'editPerson', '/aircraft': 'editAircraft', '/locations': 'editPlace'}[location.pathname];
+  const id = {'/aircraft': 'editAircraft', '/locations': 'editPlace'}[location.pathname];
   let tries = 0;
   const timer = id && setInterval(() => {
     const button = document.getElementById(id);
@@ -1514,6 +1515,10 @@ window.pageTabs = function (el, tabs, current, choose) {
   const chosen = el.querySelector('[aria-selected="true"]');
   if (chosen && el.scrollWidth > el.clientWidth) el.scrollLeft = Math.max(0, chosen.offsetLeft - el.offsetLeft - 24);
 };
+
+// The page tabs head the card they show (no second heading under the tabs): moved to the top of that card, whose
+// title and count (class tab-title) are hidden while the tabs show (theme.css).
+window.tabsHead = function (el, card) { if (card && el.parentElement !== card) card.prepend(el); };
 
 // A person profile (profiles.py) as label/value pairs of a .kv grid; the number only when the viewer may see it.
 window.profileHTML = function (p) {
