@@ -11,22 +11,25 @@
 ## Repository map
 
 - `cpp/`: fast Paparazzi parser; use Release builds for meaningful performance measurements.
-- `webui/app.py`: app setup, request hooks, ingestion/parsing coordination and the shared logbook read model; the
-  routes are in parts that `app.py` adds with `routes.register(app)`. `web.py` holds what they share (paths,
-  `web.conn()`, `web.now()`, access checks, `web.Routes`, which keeps plain endpoint names) and `web.app_py.<name>` for
-  helpers still in `app.py`. Parts: `accounts.py` (sign-in, SSO, view-as, Account page, API keys, CLI login),
-  `admin.py` (Statistics' Server/Storage/Mail tabs, Audit log, deleted records, module admin roles), `people.py`
-  (People page, name aliases, account administration), `projects.py` (Projects page, members, CSV import),
-  `places.py` (Locations), `fleet.py` (Aircraft page, fleet aircraft, requests, aliases and boards), `catalogs.py`
-  (operators, authorisations, category rules), `records.py` (paper records), `downloads.py` (ZIP and MATLAB
-  downloads), `overview.py` (Home, Statistics, Review), `flights.py` (flight page and edits, links, exports),
-  `logbook.py` (Logbook page and list, detail pages), `logs.py` (Logs page and API, uploads, date suggestions,
-  ingest status), `pages.py` (shared scripts, style sheet, logos, `/api/me`).
-- `webui/db.py`: SQLite schema and migrations; `config.py`: `LOGDB_*` configuration.
-- `webui/historical.py`: paper records; `mav_parse.py`: other telemetry formats.
+- `webui/app.py`: app setup, request hooks, ingestion/parsing coordination and the shared logbook read model. The
+  routes are in feature folders, each file adding its own with `routes.register(app)` (or `register(app)`).
+  `web.py` holds what they share (paths, `web.conn()`, `web.now()`, access checks, `web.Routes`, which keeps plain
+  endpoint names) and `web.app_py.<name>` for helpers still in `app.py`. Import across folders by folder
+  (`from core import db`, `from logbook import historical`). Folders:
+  - `core/`: `db.py` (SQLite schema and migrations), `config.py` (`LOGDB_*` configuration), storage, mail, audit
+    log, retention, SAML, API key scopes, branding.
+  - `accounts/`: sign-in, SSO, view-as, Account page and API keys (`accounts.py`), People and account
+    administration (`people.py`), profiles, welcome, Statistics' admin tabs and Audit log (`admin.py`).
+  - `logbook/`: Logbook and detail pages (`logbook.py`), Logs and uploads (`logs.py`), flight page (`flights.py`),
+    paper records (`records.py`, rules in `historical.py`), Home/Statistics/Review (`overview.py`, `home.py`),
+    downloads and MATLAB export, other telemetry formats (`mav_parse.py`), attachments, tags, links, weather,
+    shared page assets (`pages.py`).
+  - `fleet/`: Aircraft page and fleet (`fleet.py`), Locations (`places.py`), UAS zones, ground risk.
+  - `catalogs/`: operators, authorisations, category rules, choices, Projects (`projects.py`).
+  - `training/`: Training, qualifications and their import, licence QR codes.
+  - `documents/`: Documents and their import, Safety reports (`safety.py`).
 - `webui/modules/`: modules loaded with `LOGDB_MODULES` (the loader and its hooks in `__init__.py`; built-in
   `agenda/`: bookings, Outdoor operations, SuperSaaS); see the technical guide's [Modules](webui/TECHNICAL.md#modules).
-- `webui/qualifications.py`, `training.py`, `attachments.py`, `weather.py`, `storage.py`, `saml.py`: feature-specific helpers.
 - `python/mavlab-logbook-client/`: Python package `mavlab-logbook-client` (PyPI; browser login, cached downloads, uploads), sharing its
   login and cache with `matlab/` (`+pprz/config.m`); released to PyPI only when a merged pull request raises
   `__version__` to one not on PyPI: `.github/workflows/client.yml` then waits for maintainer approval of the `pypi` environment, publishes

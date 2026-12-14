@@ -14,9 +14,9 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
 
-import attachments
-import db
-import storage
+from logbook import attachments
+from core import db
+from core import storage
 from . import test_historical
 
 
@@ -359,7 +359,7 @@ class AttachmentTests(test_historical.AppTests):
             self.assertEqual(data["files"][0]["category"], "Archive")  # kept although no longer listed
             self.assertEqual(self.upload_file([flight], name="p.jpg", category="photos").status_code, 201)
             self.assertEqual(self.client.patch(f"/api/attachments/{aid}", json={"category": "Archive"}).status_code, 400)
-        config = __import__("config")
+        from core import config
         self.assertEqual(config.parse_categories(" A , B ,"), ["A", "B"])
         for value in ("", " , ", "A, a", "x" * 41):
             with self.subTest(value=value), self.assertRaises(ValueError):
@@ -663,7 +663,7 @@ class AttachmentTests(test_historical.AppTests):
             self.con.commit()
             return saved
 
-        with patch("storage.save_attachment", side_effect=revoke):
+        with patch("core.storage.save_attachment", side_effect=revoke):
             self.assertEqual(self.upload_file([paper]).status_code, 403)
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM attachments").fetchone()[0], 0)
         root = self.ns["STORAGE_DIR"]
@@ -880,7 +880,7 @@ class LocalCacheTests(AttachmentTests):
     """local_cache.py: copies of flight paths and attachments on the local disk, the share stays the real storage."""
     def setUp(self):
         super().setUp()
-        import local_cache
+        from core import local_cache
         self.cache = local_cache
         self.local = Path(tempfile.mkdtemp(prefix="logdb-cache-"))
         self.addCleanup(shutil.rmtree, self.local, True)

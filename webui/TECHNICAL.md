@@ -99,7 +99,7 @@ configuration. XML comments and `<description>` text no longer count, so a note 
 Optitrack" does not mark outdoor flights. Re-parse outdated logs to update existing flights.
 
 **GPS quality of positions (Paparazzi parser 1.15.0, mav-log parser 1.1.0).** Takeoff/landing locations, the path,
-distances and ranges from takeoff use only good fixes. One rule for every log type, in `webui/gps_quality.py`
+distances and ranges from takeoff use only good fixes. One rule for every log type, in `webui/logbook/gps_quality.py`
 (the C++ parser repeats the constants in `cpp/fastreader.cpp`, `GPS_MIN_*`/`GPS_MAX_*`):
 
 | Constant | Value | Meaning |
@@ -877,7 +877,7 @@ the windows match the stored takeoff/landing times. Without MATLAB on the server
 independent v7.3 reader; check new layouts in MATLAB itself.
 
 The layout of the file (format 5) and the MATLAB tools that read it are described in
-[matlab/README.md](../matlab/README.md). `python3 matlab_export.py LOG.data [--flights] [-o OUT]` converts local
+[matlab/README.md](../matlab/README.md). `python3 logbook/matlab_export.py LOG.data [--flights] [-o OUT]` converts local
 files the same way (without the logbook's later corrections).
 
 ## Storage and backup
@@ -1008,7 +1008,7 @@ or add server-side pagination.
 
 Settings are `LOGDB_<NAME>` values, read from the environment, else from one file: `$LOGDB_CONFIG`, else
 `/etc/flight-logs/logdb.env`, else `webui/logdb.env`. [logdb.env.example](logdb.env.example) lists them all with an
-explanation; it is generated from `SETTINGS` in `config.py` (`python3 config.py example > logdb.env.example`, checked by
+explanation; it is generated from `SETTINGS` in `config.py` (`python3 core/config.py example > logdb.env.example`, checked by
 `tests.test_config_example`). `python3 app.py check-config` shows the effective values and where they come from, and catches typos,
 a missing parser, unwritable directories and http/https mismatches. `install.sh` sets the first group for you.
 
@@ -2096,7 +2096,7 @@ warns. The team's preparation keeps the same `zones` as they were when it booked
 
 ### Email notifications
 
-Off unless `LOGDB_SMTP_HOST` is set (settings in the **Email** group of `config.py example`; use the organisation's
+Off unless `LOGDB_SMTP_HOST` is set (settings in the **Email** group of `core/config.py example`; use the organisation's
 mail relay and a functional sender address in `LOGDB_MAIL_FROM`, and set `LOGDB_PUBLIC_URL` so mails can link to
 pages). `LOGDB_MAIL_FROM_NAME` is the sender name (default: `LOGDB_SITE_NAME`) and `LOGDB_MAIL_FOOTER` the text above the settings link at the
 bottom of every mail (`\n` for a new line; default the sender name). Mails are HTML (header with the sender

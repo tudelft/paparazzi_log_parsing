@@ -101,7 +101,7 @@ class SafetyTests(AppTests):
         self.assertEqual(self.client.put("/api/admin/safety/settings", json={"reporting_text": "x"}).status_code, 403)
         self.assertEqual(self.client.get("/api/admin/safety/meetings").status_code, 404)  # board and promotion: removed
         self.sign_in(1)
-        import safety
+        from documents import safety
         self.assertEqual(self.client.get("/api/safety").json["reporting_text"], safety.DEFAULT_REPORTING_TEXT)
         r = self.client.put("/api/admin/safety/settings", json={"reporting_text": "Call the safety manager.\nThen the board."})
         self.assertEqual(r.status_code, 200, r.json)
@@ -184,14 +184,14 @@ class SafetyTests(AppTests):
         self.assertEqual(tuple(row), (None, "Pilot"))
 
     def test_config_check_warns_when_safety_is_off(self):
-        import config
+        from core import config
         with patch.dict(os.environ, LOGDB_SAFETY="0"), patch("builtins.print") as printed:
             config.check()
         lines = " ".join(str(c.args[0]) for c in printed.call_args_list if c.args)
         self.assertIn("LOGDB_SAFETY is off: /safety, linked from the Operations Manual, returns 404", lines)
 
     def test_incomplete_mail_settings_are_reported_not_a_startup_crash(self):
-        import config
+        from core import config
         mail = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "", "LOGDB_PUBLIC_URL": "",
                 "LOGDB_BIND": "127.0.0.1:8000"}
         with patch.dict(os.environ, mail):
@@ -203,7 +203,7 @@ class SafetyTests(AppTests):
         self.assertIn("warning: LOGDB_PUBLIC_URL is not set: emails cannot contain links", lines)
 
     def test_config_check_warns_when_reports_reach_nobody(self):
-        import config
+        from core import config
 
         def warnings(**settings):
             with patch.dict(os.environ, {"LOGDB_SAFETY": "1", "LOGDB_SMTP_HOST": "", "LOGDB_MAIL_FROM": "",

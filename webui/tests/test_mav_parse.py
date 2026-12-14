@@ -7,8 +7,8 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
-import fleet
-import mav_parse
+from fleet import fleet
+from logbook import mav_parse
 from .test_historical import AppTests
 
 

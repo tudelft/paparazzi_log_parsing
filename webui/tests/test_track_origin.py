@@ -2,7 +2,7 @@
 import json
 import os
 
-import flights
+from logbook import flights
 
 from .test_historical import AppTests
 

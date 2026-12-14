@@ -1,8 +1,8 @@
 import os
 from unittest.mock import patch
 
-import db
-import fleet
+from core import db
+from fleet import fleet
 from .test_historical import AppTests
 from .test_merge_identity import MergeIdentityTests
 

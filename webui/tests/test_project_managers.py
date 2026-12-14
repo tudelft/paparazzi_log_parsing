@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
-import db
+from core import db
 from .test_historical import AppTests
 from .test_mail import MAIL_ENV
 

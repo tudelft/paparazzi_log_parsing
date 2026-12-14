@@ -15,7 +15,7 @@ from .test_simulation import PARSER
 try:
     import h5py
     import numpy as np
-    import matlab_export
+    from logbook import matlab_export
 except ImportError:  # h5py is an optional server dependency for this feature only
     h5py = None
 
@@ -94,7 +94,7 @@ class MatlabExporterTests(unittest.TestCase):
         """MATLAB's pprz_setup only installs h5py and numpy: the converter must not need the server's Flask."""
         import subprocess
         import sys
-        code = "import sys; sys.modules['flask'] = None; import matlab_export; print(matlab_export.EXPORTER_VERSION)"
+        code = "import sys; sys.modules['flask'] = None; from logbook import matlab_export; print(matlab_export.EXPORTER_VERSION)"
         result = subprocess.run([sys.executable, "-c", code], cwd=Path(__file__).resolve().parents[1],
                                 capture_output=True, text=True)
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -585,7 +585,7 @@ class MatlabBulkRouteTests(MatlabRouteFixture):
         self.assertEqual(self.bulk([["10"]]).status_code, 400)
         self.assertEqual(self.bulk([[99]]).status_code, 409)
         job = self.bulk([[10], [30]]).json["id"]
-        import downloads
+        from logbook import downloads
         limit = patch.object(downloads, "MATLAB_BULK_MAX_LOGS", 1)
         limit.start()
         self.addCleanup(limit.stop)

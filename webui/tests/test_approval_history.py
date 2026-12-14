@@ -40,7 +40,7 @@ class ApprovalHistoryTests(AgendaAppTests):
                                          note='Training "Briefing" passed 9/10 on 2026-11-19 · briefed by Admin')
         self.imported = self.submission(3, "approved", stamp, stamp, 1, type_id=8)
         self.same_second = self.submission(4, "approved", stamp, stamp, 1, type_id=8)  # added and approved at once
-        import qualifications
+        from training import qualifications
         qualifications.audit(self.con, 4, 4, "training-passed", {"id": self.automatic})
         qualifications.audit(self.con, 3, 1, "approved", {"id": self.imported, "source": "csv-import"})
         self.con.commit()
@@ -104,7 +104,7 @@ class ApprovalHistoryTests(AgendaAppTests):
         self.assertEqual([i["key"] for i in self.history(q="UNREADABLE")["items"]], [f"q{self.rejected}"])
         self.assertEqual([i["key"] for i in self.history(q="room is")["items"]], [f"b{self.refused}"])
         self.assertEqual(self.history(period="all")["total"], 10)  # with the old one
-        import approval_history
+        from logbook import approval_history
         size = approval_history.PAGE_SIZE
         for n in range(size):
             self.submission(2, "rejected", ago(10), ago(10), 1, type_id=8)

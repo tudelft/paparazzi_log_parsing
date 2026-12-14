@@ -1,10 +1,10 @@
 import os
 import unittest
 
-import config
+from core import config
 
 
-EXAMPLE = os.path.join(os.path.dirname(config.__file__), "logdb.env.example")
+EXAMPLE = os.path.join(config.HERE, "logdb.env.example")
 
 
 class ConfigExampleTest(unittest.TestCase):
@@ -18,7 +18,8 @@ class ConfigExampleTest(unittest.TestCase):
     def test_example_file_matches_config(self):
         with open(EXAMPLE, encoding="utf-8") as f:
             self.assertEqual(f.read(), config.example() + "\n",
-                             "logdb.env.example is out of date: cd webui && python3 config.py example > logdb.env.example")
+                             "logdb.env.example is out of date: "
+                             "cd webui && python3 core/config.py example > logdb.env.example")
 
 
 if __name__ == "__main__":

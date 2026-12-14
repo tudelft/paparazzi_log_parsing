@@ -9,8 +9,8 @@ from unittest.mock import patch
 
 from urllib.parse import quote
 
-import attachments
-import weather
+from logbook import attachments
+from logbook import weather
 from .test_historical import AgendaAppTests, AppTests
 
 
@@ -164,7 +164,7 @@ class HomeTests(AppTests):
         def fake(url, timeout):
             calls.append(url)
             return io.BytesIO(json.dumps(body).encode())
-        with patch("weather.urlopen", fake):
+        with patch("logbook.weather.urlopen", fake):
             w = self.client.get("/api/home/weather?place=1").json
             self.assertEqual(self.client.get("/api/home/weather?place=1").status_code, 200)  # from the cache
         self.assertEqual(len(calls), 1)
@@ -197,7 +197,7 @@ class HomeTests(AppTests):
             target.parent.mkdir(parents=True, exist_ok=True)
             target.write_bytes(b"\xff\xd8thumb")
             return True
-        with patch.dict(self.app.config, ATTACHMENT_FFMPEG="ffmpeg"), patch("attachments.thumbnail", fake):
+        with patch.dict(self.app.config, ATTACHMENT_FFMPEG="ffmpeg"), patch("logbook.attachments.thumbnail", fake):
             for _ in range(2):
                 r = self.client.get(f"/api/attachments/{photo}/thumb")
                 self.assertEqual((r.status_code, r.mimetype, r.data), (200, "image/jpeg", b"\xff\xd8thumb"))
@@ -213,7 +213,7 @@ class HomeTests(AppTests):
         video = self.upload_file([dict(kind="flight", id=fid)], content=b"v" * 50, name="clip.mp4").json["id"]
         calls = []
         with patch.dict(self.app.config, ATTACHMENT_FFMPEG="ffmpeg"), \
-                patch("attachments.thumbnail", lambda *a: calls.append(a[3]) or False):
+                patch("logbook.attachments.thumbnail", lambda *a: calls.append(a[3]) or False):
             self.assertEqual(self.client.get(f"/api/attachments/{video}/thumb").status_code, 404)
             self.assertEqual(self.client.get(f"/api/attachments/{video}/thumb").status_code, 404)
         self.assertEqual(calls, [True])

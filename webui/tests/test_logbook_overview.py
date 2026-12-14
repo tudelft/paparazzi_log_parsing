@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from statistics import median
 from unittest.mock import patch
 
-import logbook
+from logbook import logbook
 
 from .test_historical import AppTests
 from .test_merge_identity import MergeIdentityTests

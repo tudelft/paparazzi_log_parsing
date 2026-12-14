@@ -114,7 +114,7 @@ class Core:
         LOGDB_GITHUB_APP_ID), from the environment or the config file like every setting; `default` when unset.
         `config.py check` accepts these names for the loaded modules and never prints values whose name has SECRET,
         TOKEN, PASSWORD or KEY in it."""
-        import config
+        from core import config
         value = config.module_setting(self.name, name)
         return default if value is None else value
 
@@ -256,14 +256,14 @@ class Core:
         in its group: "you" (default), "decisions" (something waits for their decision), "admin" (default for
         admin=True) or a name of the module's own. visible(user, con) may hide it from someone. Mails of it are
         sent while the module is loaded."""
-        import mail
+        from core import mail
         mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after, group)
 
     def notify(self, user_id, kind, subject, text, path=None, key=None):
         """Queue a mail of one of the module's kinds (mail_kind) to one person, in the caller's transaction (commit it
         under write_lock). It follows their choice on My account; nothing is queued without mail set up, for an
         inactive account or without an address. key makes it once-only. True when queued."""
-        import mail
+        from core import mail
         return mail.notify(self.conn(), user_id, kind, subject, text, path=path, key=key)
 
 

@@ -27,19 +27,19 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import abort, g, has_request_context, jsonify, redirect, request
 
-import categories
-import choices
-import daylight
-import db
-import ground_risk
-import home
-import links
-import mail
-import operators
-import uas_zones
-import weather
-from config import env, env_bool
-from qualifications import has_qualification
+from catalogs import categories
+from catalogs import choices
+from core import daylight
+from core import db
+from fleet import ground_risk
+from logbook import home
+from logbook import links
+from core import mail
+from catalogs import operators
+from fleet import uas_zones
+from logbook import weather
+from core.config import env, env_bool
+from training.qualifications import has_qualification
 
 from . import bookings, schema, supersaas
 from .bookings import BookingError, person_name, utc_now, when
@@ -197,7 +197,7 @@ def parse_booking_settings(body, row):
     """The external booking settings of a location from PUT /api/admin/places (missing keys keep `row`'s):
     (mode, provider, lead_hours, mail_to, mail_text); ValueError when invalid. By mail needs the mailbox and a text;
     SuperSaaS's own settings: parse_supersaas_settings."""
-    import training
+    from training import training
     get = lambda key: body[key] if key in body else row[key]  # noqa: E731
     mode, provider, lead, to, text = (get("booking_mode"), get("booking_provider"), get("booking_lead_hours"),
                                       get("booking_mail_to"), get("booking_mail_text"))

@@ -5,9 +5,9 @@ from unittest.mock import patch
 from flask import Flask, abort, g
 from werkzeug.security import check_password_hash, generate_password_hash
 
-import accounts
-import db
-import people
+from accounts import accounts
+from core import db
+from accounts import people
 import web
 
 

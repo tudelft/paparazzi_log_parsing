@@ -2,7 +2,7 @@ import json
 from copy import deepcopy
 from unittest.mock import patch
 
-import db
+from core import db
 from .test_historical import AppTests
 from .test_merge_identity import MergeIdentityTests
 from .test_simulation import parse_simulation_fixture

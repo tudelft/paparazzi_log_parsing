@@ -5,7 +5,7 @@ that has them already, and its once-only data fixes keep their names in data_mig
 The agenda's columns of places (bookable, max_height_m, flight_area, booking_*, supersaas_*) stay in db.py: the
 locations of the base keep them.
 """
-import db
+from core import db
 
 TABLES = """
 CREATE TABLE IF NOT EXISTS booking_things (

@@ -1,5 +1,5 @@
 """Previous/next flight on the flight page: same project, by takeoff, then log name (natural) and flight number."""
-import flights
+from logbook import flights
 
 from .test_historical import AppTests
 

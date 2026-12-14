@@ -1,7 +1,7 @@
 from copy import deepcopy
 from unittest.mock import patch
 
-import links
+from logbook import links
 
 from .test_links import LinkFixtures
 

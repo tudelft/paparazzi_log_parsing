@@ -23,10 +23,10 @@ import sqlite3
 
 from flask import Response, abort, g, jsonify, request
 
-import db
-from db import utc_now
-import mail
-from qualifications import has_qualification
+from core import db
+from core.db import utc_now
+from core import mail
+from training.qualifications import has_qualification
 
 from . import schema
 

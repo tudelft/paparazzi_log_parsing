@@ -10,8 +10,8 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
-import mail
-import training
+from core import mail
+from training import training
 from .test_historical import AppTests
 from .test_qualifications import PNG
 

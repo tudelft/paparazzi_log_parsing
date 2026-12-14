@@ -7,7 +7,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-import saml
+from core import saml
 
 
 class SamlMetadataTests(unittest.TestCase):

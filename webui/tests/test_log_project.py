@@ -1,7 +1,7 @@
 """A log without a project follows its flights when they are put in one project by hand."""
 import os
 
-import db
+from core import db
 from .test_historical import AppTests
 
 

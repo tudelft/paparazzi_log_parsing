@@ -2,7 +2,7 @@ import json
 
 from .test_clock import parse_fixture
 from .test_historical import AppTests
-import db
+from core import db
 
 
 class NonfiniteTests(AppTests):

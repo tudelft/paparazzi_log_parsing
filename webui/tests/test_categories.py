@@ -1,7 +1,7 @@
 import io
 from unittest.mock import patch
 
-import db
+from core import db
 
 from .test_links import LinkFixtures
 

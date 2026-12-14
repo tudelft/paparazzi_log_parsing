@@ -1,0 +1,933 @@
+"""Fleet: the Aircraft page, fleet aircraft (drones) and their details, projects over time, serial numbers, the CSV
+import, aircraft requests, and the aliases and autopilot boards that match uploaded logs to an aircraft.
+
+Uploaded-log `aircraft` rows stay apart from these fleet identities (AGENTS.md). app.py adds the routes (web.Routes).
+"""
+import csv
+from datetime import datetime, timedelta
+import json
+import re
+import sqlite3
+
+from flask import Response, abort, g, jsonify, request, send_from_directory
+
+from core import db
+from logbook import historical
+from core import mail
+from core import retention
+import web
+from core.config import env_bool
+
+routes = web.Routes()
+
+
+def parse_unique_id(raw):
+    uid = (raw or "").strip()
+    if not uid or len(uid) > 40:
+        return False
+    return uid
+
+
+DRONE_STATUSES = ("Ready", "Maintenance", "Development", "Discard")
+
+
+def parse_status(raw):
+    if raw in (None, ""):
+        return None
+    key = str(raw).strip().casefold()
+    for s in DRONE_STATUSES:
+        if s.casefold() == key:
+            return s
+    return False
+
+
+def clip_text(raw, max_len):
+    v = (raw or "").strip()
+    return v[:max_len] if v else None
+
+
+def match_inventory_project(con, label):
+    label = (label or "").strip()
+    if not label or label.casefold() in ("none", "n/a", "-"):
+        return None, None
+    row = con.execute("SELECT id, name FROM projects WHERE name=?", (label,)).fetchone()
+    if row:
+        return row["id"], row["name"]
+    want = web.app_py.fold_ac(label)
+    hits = [r for r in con.execute("SELECT id, name FROM projects") if web.app_py.fold_ac(r["name"]) == want]
+    if len(hits) == 1:
+        return hits[0]["id"], hits[0]["name"]
+    return None, label
+
+
+def find_import_drone(con, name, uid):
+    row = con.execute("SELECT * FROM drones WHERE unique_id=?", (uid,)).fetchone()
+    if row:
+        return row
+    row = con.execute("SELECT * FROM drones WHERE name=?", (name,)).fetchone()
+    if row:
+        return row
+    # Only fuzzy-match aircraft that do not already have a fleet serial, so a short
+    # name like Splash cannot swallow later rows such as Splash White.
+    want = web.app_py.fold_ac(name)
+    hits = []
+    for d in con.execute("SELECT * FROM drones"):
+        have_uid = (d["unique_id"] or "").upper()
+        if have_uid.startswith("TUD"):
+            continue
+        have = web.app_py.fold_ac(d["name"])
+        if have == want or (have and len(have) >= 8 and want.startswith(have)):
+            hits.append(d)
+    if len(hits) == 1:
+        return hits[0]
+    return None
+
+
+def unique_import_name(con, name, uid, drone_id=None):
+    if not web.app_py.name_taken(con, name, drone_id):
+        return name
+    alt = f"{name} ({uid})"
+    if len(alt) > 80:
+        alt = alt[:80]
+    if not web.app_py.name_taken(con, alt, drone_id):
+        return alt
+    n = 2
+    while True:
+        alt = f"{name} ({uid}-{n})"[:80]
+        if not web.app_py.name_taken(con, alt, drone_id):
+            return alt
+        n += 1
+
+
+def apply_drone_fields(con, drone_id, fields, old_name=None):
+    con.execute(
+        "UPDATE drones SET name=?, unique_id=?, default_project_id=?, manager_id=?, current_user=?,"
+        " status=?, bought_on=?, inventory_project=?, comments=? WHERE id=?",
+        (fields["name"], fields["unique_id"], fields["default_project_id"], fields["manager_id"],
+         fields["current_user"], fields["status"], fields["bought_on"], fields["inventory_project"],
+         fields["comments"], drone_id))
+    if old_name and old_name.casefold() != fields["name"].casefold() and not web.app_py.name_taken(con, old_name, drone_id):
+        try:
+            con.execute("INSERT INTO drone_aliases (drone_id, alias) VALUES (?,?)", (drone_id, old_name))
+        except sqlite3.IntegrityError:
+            pass
+
+
+SERIAL_PREFIX, SERIAL_DIGITS = "TUD", 5
+
+
+SERIAL_FIRST = 401  # numbers up to TUD00400 may belong to old aircraft that are no longer listed: never reuse them
+
+
+def next_serial(con):
+    """The lowest free TUDxxxxx serial from SERIAL_FIRST on, so gaps left by removed aircraft there are filled first."""
+    used = {int(r[0][len(SERIAL_PREFIX):]) for r in con.execute(
+        "SELECT unique_id FROM drones WHERE unique_id LIKE ?", (SERIAL_PREFIX + "%",))
+        if re.fullmatch(SERIAL_PREFIX + r"\d{%d}" % SERIAL_DIGITS, r[0], re.IGNORECASE)}
+    n = next(i for i in range(SERIAL_FIRST, SERIAL_FIRST + len(used) + 1) if i not in used)
+    return f"{SERIAL_PREFIX}{n:0{SERIAL_DIGITS}d}"
+
+
+def unique_id_taken(con, uid, drone_id=None):
+    row = con.execute("SELECT id FROM drones WHERE unique_id=?", (uid,)).fetchone()
+    return bool(row and row["id"] != drone_id)
+
+
+def relink_all_aircraft(con):
+    cache = {}
+    for r in con.execute("SELECT id FROM logs").fetchall():
+        web.app_py.link_log_aircraft(con, r["id"], cache=cache)
+
+
+def current_drone_project_id(periods):
+    open_ = [p for p in periods if not p.get("end_date")]
+    if len(open_) == 1:
+        return open_[0]["project_id"]
+    if periods:
+        return max(periods, key=lambda p: (p.get("end_date") or p["start_date"] or "", p["start_date"] or ""))["project_id"]
+    return None
+
+
+def validate_drone_periods(periods):
+    """periods is a list of {project_id, start_date, end_date}. Returns an error string or None."""
+    if not periods:
+        return None
+    cleaned = []
+    for p in periods:
+        pid = web.app_py.parse_project_id(p.get("project_id"))
+        if not pid:
+            return "each period needs a project"
+        start = web.app_py.parse_date_override(p.get("start_date"))  # None: from the start (only the first period)
+        end = web.app_py.parse_date_override(p.get("end_date")) if p.get("end_date") not in (None, "") else None
+        if start is False or end is False:
+            return "enter dates as YYYY-MM-DD"
+        if end and start and end < start:
+            return "until must be on or after from"
+        cleaned.append({"project_id": pid, "start_date": start, "end_date": end})
+    if sum(1 for p in cleaned if p["start_date"] is None) > 1:
+        return "only the first period can be without a from date"
+    cleaned.sort(key=lambda p: (p["start_date"] or "", p["end_date"] or "9999-12-31"))
+    prev_end = None
+    for p in cleaned:
+        end = p["end_date"] or "9999-12-31"
+        if prev_end and (p["start_date"] or "") <= prev_end:
+            return "these dates overlap; one aircraft cannot be on two projects on the same day"
+        prev_end = end
+    return None
+
+
+def replace_drone_periods(con, drone_id, periods):
+    err = validate_drone_periods(periods)
+    if err:
+        return err
+    cleaned = []
+    for p in periods:
+        start = web.app_py.parse_date_override(p.get("start_date"))
+        end = web.app_py.parse_date_override(p.get("end_date")) if p.get("end_date") not in (None, "") else None
+        cleaned.append({"project_id": int(p["project_id"]), "start_date": start, "end_date": end})
+    con.execute("DELETE FROM drone_projects WHERE drone_id=?", (drone_id,))
+    for p in cleaned:
+        if not web.app_py.live_project(con, p["project_id"]):
+            return "no such project"
+        con.execute(
+            "INSERT INTO drone_projects (drone_id, project_id, start_date, end_date) VALUES (?,?,?,?)",
+            (drone_id, p["project_id"], p["start_date"], p["end_date"]))
+    current = current_drone_project_id(cleaned)
+    con.execute("UPDATE drones SET default_project_id=? WHERE id=?", (current, drone_id))
+    web.app_py.redo_undated_projects(con, drone_id=drone_id)
+    return None
+
+
+def import_drone_project_period(con, drone_id, project_id, start):
+    periods = web.app_py.drone_periods(con, drone_id)
+    before = [dict(p) for p in periods if (p["start_date"] or "") < start]
+    after = [dict(p) for p in periods if (p["start_date"] or "") > start]
+    previous_day = (datetime.strptime(start, "%Y-%m-%d").date() - timedelta(days=1)).isoformat()
+    for p in before:
+        if not p["end_date"] or p["end_date"] >= start:
+            p["end_date"] = previous_day
+    next_start = min((p["start_date"] for p in after), default=None)
+    end = ((datetime.strptime(next_start, "%Y-%m-%d").date() - timedelta(days=1)).isoformat()
+           if next_start else None)
+    err = replace_drone_periods(con, drone_id, [
+        *before, {"project_id": project_id, "start_date": start, "end_date": end}, *after])
+    if err:
+        raise historical.RecordError(err)
+    rows = con.execute(
+        "SELECT f.id, f.takeoff_utc, l.start_utc AS log_start_utc, l.date_override"
+        " FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
+        " WHERE a.drone_id=? AND (f.project_source='timeline'"
+        " OR (f.project_source IS NULL AND f.project_id IS NULL))", (drone_id,)).fetchall()
+    for row in rows:
+        day = web.app_py.flight_calendar_day(row["takeoff_utc"], row["log_start_utc"], row["date_override"])
+        if day and day >= start and (end is None or day <= end):
+            con.execute("UPDATE flights SET project_id=?, project_source='timeline' WHERE id=?",
+                        (project_id, row["id"]))
+
+
+def fill_drone_defaults(con, drone_id):
+    """Fill unassigned flights from this aircraft's project timeline."""
+    web.app_py.assign_open_flights(con)
+
+
+@routes.get("/aircraft")
+def aircraft_page():
+    return send_from_directory(web.PAGES_DIR, "aircraft.html")
+
+
+def _group_unlinked_by_board(entries):
+    """One Aircraft-page row per flight-controller id, even if airframe names differ."""
+    leftover, by_board = [], {}
+    for e in entries:
+        bids = e.get("board_ids") or []
+        if len(bids) != 1:
+            leftover.append(e)
+            continue
+        by_board.setdefault(bids[0], []).append(e)
+    out = leftover
+    for bid, group in by_board.items():
+        if len(group) == 1:
+            e = dict(group[0])
+            e.setdefault("names", [e["name"]])
+            out.append(e)
+            continue
+        names, folders, cand, seen_c, autopilots = [], [], [], set(), []
+        count = 0
+        for e in sorted(group, key=lambda x: (-x["count"], x["name"].casefold())):
+            names.append(e["name"])
+            count += e["count"]
+            autopilots += [f for f in e.get("autopilots") or [] if f not in autopilots]
+            for folder in e["folders"]:
+                if folder not in folders:
+                    folders.append(folder)
+            for c in e.get("candidates") or []:
+                if c["id"] not in seen_c:
+                    seen_c.add(c["id"])
+                    cand.append(c)
+        out.append({
+            "name": names[0], "names": names, "count": count,
+            "folders": folders, "board_ids": [bid], "candidates": cand, "autopilots": autopilots,
+        })
+    out.sort(key=lambda e: (-e["count"], e["name"].casefold()))
+    return out
+
+
+def fleet_payload(con, include_unlinked=False, project_ids=None, manager_id=None):
+    """Fleet list. Unlinked log names and the project menu are only filled when include_unlinked is true.
+    project_ids, if given, keeps only aircraft whose default or timeline project is in that set, plus the ones
+    manager_id is the responsible person of (issue 225: everyone sees the drones they are responsible for)."""
+    drones, names = web.app_py.drone_name_map(con)
+    if project_ids is None:
+        rows = con.execute("SELECT * FROM drones ORDER BY name")
+    else:
+        q = ",".join("?" * len(project_ids))
+        rows = con.execute(
+            f"SELECT * FROM drones WHERE manager_id=? OR default_project_id IN ({q})"
+            f" OR id IN (SELECT drone_id FROM drone_projects WHERE project_id IN ({q})) ORDER BY name",
+            (manager_id, *project_ids, *project_ids))
+    fleet = []
+    flies = web.app_py.drone_autopilot_counts(con) if include_unlinked else {}
+    for d in rows:
+        item = web.app_py.drone_payload(con, d)
+        item["can_edit"] = web.app_py.can_edit_drone_details(con, d)
+        if include_unlinked:  # for the Link to aircraft list: the same autopilot first
+            item["autopilots"] = sorted(flies.get(d["id"], {}))
+        fleet.append(item)
+    unlinked, projects = [], []
+    if include_unlinked:
+        seen = {}
+        for a in con.execute(
+                "SELECT a.name AS ac_name, l.name AS log_name, l.log_type FROM aircraft a "
+                "JOIN logs l ON l.id = a.log_id WHERE a.drone_id IS NULL AND a.name IS NOT NULL "
+                "AND TRIM(a.name) != ''"):
+            ac_name = (a["ac_name"] or "").strip()
+            if not ac_name or web.app_py.resolve_drone(names, drones, ac_name) is not None:
+                continue
+            key = ac_name.casefold()
+            if key in names and names[key] is None:
+                continue
+            e = seen.setdefault(key, {"name": ac_name, "count": 0, "folders": [], "board_ids": [], "autopilots": []})
+            e["count"] += 1
+            if (family := web.app_py.log_autopilot(a["log_type"], a["log_name"])) and family not in e["autopilots"]:
+                e["autopilots"].append(family)
+            for folder in web.app_py.log_folder_labels(a["log_name"]):
+                if folder not in e["folders"]:
+                    e["folders"].append(folder)
+            for tok in web.app_py.identity_tokens(ac_name):
+                if tok not in e["board_ids"]:
+                    e["board_ids"].append(tok)
+        unlinked = []
+        for e in seen.values():
+            cand, seen_ids = [], set()
+            for folder in e["folders"]:
+                for d in web.app_py.matching_drones_for_folder(con, folder):
+                    if d["id"] not in seen_ids:
+                        seen_ids.add(d["id"])
+                        cand.append({"id": d["id"], "name": d["name"]})
+            e["candidates"] = cand
+            unlinked.append(e)
+        unlinked = _group_unlinked_by_board(unlinked)
+        projects = [dict(id=p["id"], name=p["name"]) for p in con.execute("SELECT id, name FROM projects ORDER BY name")]
+    ambiguous = []
+    if include_unlinked:
+        for row in con.execute("SELECT name FROM ambiguous_drone_names ORDER BY name"):
+            recordings = []
+            for r in con.execute(
+                    "SELECT a.log_id,a.ac_id,a.drone_id,a.mcu_uid,a.simulation,b.drone_id AS board_drone_id,"
+                    " l.name AS log_name, l.log_type,"
+                    " EXISTS(SELECT 1 FROM log_aircraft_links x WHERE x.log_id=a.log_id AND x.ac_id=a.ac_id) AS manual"
+                    " FROM aircraft a JOIN logs l ON l.id=a.log_id LEFT JOIN drone_boards b ON b.mcu_uid=a.mcu_uid"
+                    " WHERE TRIM(a.name)=? COLLATE NOCASE ORDER BY l.name,a.ac_id", (row["name"],)):
+                r = dict(r)
+                r["autopilot"] = web.app_py.log_autopilot(r.pop("log_type"), r["log_name"])
+                # A simulated run reports the PC's machine ID, which is not a board (see link_log_aircraft).
+                if (json.loads(r.pop("simulation") or "{}") or {}).get("detected"):
+                    r["mcu_uid"] = r["board_drone_id"] = None
+                recordings.append(r)
+            ambiguous.append(dict(name=row["name"], recordings=recordings,
+                                  default_name=web.app_py.is_default_log_name(row["name"])))  # always shared
+    excluded = web.app_py.board_payload(con, None) if include_unlinked else []
+    return dict(drones=fleet, unlinked=unlinked, projects=projects, ambiguous=ambiguous, excluded_boards=excluded)
+
+
+@routes.get("/api/drones")
+def list_drones():
+    """Fleet aircraft. Non-admins see aircraft of the projects they belong to and those they are responsible for."""
+    con = web.conn()
+    admin = bool(g.user["is_admin"])
+    pids = None
+    if not admin:
+        pids = [r["project_id"] for r in con.execute(
+            "SELECT project_id FROM project_members WHERE user_id=?", (g.user["id"],))]
+    roles = {r["project_id"]: r["role"] for r in con.execute(
+        "SELECT project_id, role FROM project_members WHERE user_id=?", (g.user["id"],))}
+    request_projects = [] if admin else [dict(id=r["id"], name=r["name"]) for r in con.execute(
+        "SELECT id, name FROM projects ORDER BY name") if roles.get(r["id"]) in web.app_py.ADD_ROLES]
+    return jsonify(**fleet_payload(con, include_unlinked=admin, project_ids=pids, manager_id=g.user["id"]),
+                   hide_unlinked_aircraft=env_bool("HIDE_UNLINKED_AIRCRAFT"), next_serial=next_serial(con) if admin else None,
+                   requests=drone_requests_payload(con), request_projects=request_projects)
+
+
+def drone_requests_payload(con):
+    """Pending aircraft requests this user may see: their own, those of projects they manage, all for admins."""
+    out = []
+    for r in con.execute(
+            "SELECT r.*, p.name AS project_name, COALESCE(u.display_name, u.username) AS requested_by_name"
+            " FROM drone_requests r JOIN projects p ON p.id=r.project_id JOIN users u ON u.id=r.requested_by"
+            " ORDER BY r.created_at, r.id"):
+        decide = web.app_py.manages_project(con, r["project_id"])
+        if not decide and r["requested_by"] != g.user["id"]:
+            continue
+        out.append(dict(id=r["id"], name=r["name"], comments=r["comments"],
+                        project_id=r["project_id"], project_name=r["project_name"], requested_by=r["requested_by"],
+                        requested_by_name=r["requested_by_name"], created_at=r["created_at"], can_decide=decide))
+    return out
+
+
+def notify_request_deciders(con, project_id, subject, text):
+    """New aircraft request: mail the project's managers and the administrators."""
+    for r in con.execute("SELECT m.user_id FROM project_members m JOIN users u ON u.id=m.user_id"
+                         " WHERE m.project_id=? AND m.role='manager' AND u.is_admin=0", (project_id,)).fetchall():
+        mail.notify(con, r["user_id"], "requests", subject, text, "/aircraft")
+    mail.notify_admins(con, subject, text, "/aircraft")
+
+
+@routes.post("/api/drone-requests")
+def request_drone():
+    """A member who may add logs to a project asks for a new aircraft there; an admin or project manager decides.
+    Nothing is reserved: the name is checked, and the serial generated, when it is approved."""
+    web.session_required()
+    body = request.get_json(silent=True) or {}
+    con = web.conn()
+    try:
+        project_id = int(body.get("project_id"))
+    except (TypeError, ValueError):
+        return jsonify(error="choose a project"), 400
+    project = con.execute("SELECT name FROM projects WHERE id=?", (project_id,)).fetchone()
+    if project is None:
+        return jsonify(error="no such project"), 404
+    if web.app_py.role_on(con, project_id) not in web.app_py.ADD_ROLES:
+        abort(403)
+    name = (body.get("name") or "").strip()
+    if not name or len(name) > 80:
+        return jsonify(error="an aircraft name is required (max 80 characters)"), 400
+    comments = clip_text(body.get("comments"), 400)
+    cur = con.execute("INSERT INTO drone_requests (project_id, requested_by, name, comments, created_at)"
+                      " VALUES (?,?,?,?,?)", (project_id, g.user["id"], name, comments, web.now()))
+    who = g.user["display_name"] or g.user["username"]
+    notify_request_deciders(con, project_id, f"Aircraft request: {name} for {project['name']}",
+                            f"{who} asks to add the aircraft {name} to the project "
+                            f"{project['name']}." + (f"\n\n{comments}" if comments else "")
+                            + "\n\nApprove or reject it on the Aircraft page.")
+    con.commit()
+    return jsonify(id=cur.lastrowid), 201
+
+
+def drone_request_row(con, request_id):
+    row = con.execute("SELECT r.*, p.name AS project_name FROM drone_requests r JOIN projects p ON p.id=r.project_id"
+                      " WHERE r.id=?", (request_id,)).fetchone()
+    if row is None:
+        abort(404)
+    return row
+
+
+@routes.post("/api/drone-requests/<int:request_id>/approve")
+def approve_drone_request(request_id):
+    """Create the requested aircraft in its project (as an admin adding it would), linked to the requester as
+    manager; it gets the next free serial. 409 when its name is taken by now."""
+    web.session_required()
+    con = web.conn()
+    row = drone_request_row(con, request_id)
+    if not web.app_py.manages_project(con, row["project_id"]):
+        abort(403)
+    try:
+        drone_id, uid = create_drone(con, dict(name=row["name"], default_project_id=row["project_id"],
+                                               comments=row["comments"],
+                                               manager_id=row["requested_by"]))
+    except DroneError as exc:
+        con.rollback()
+        if exc.status == 409:
+            return jsonify(error=f"Cannot approve: {exc}. Reject the request with a note, or rename the existing "
+                                 "aircraft first."), 409
+        return jsonify(error=str(exc)), exc.status
+    con.execute("DELETE FROM drone_requests WHERE id=?", (request_id,))
+    mail.notify(con, row["requested_by"], "requests", f"Aircraft approved: {row['name']}",
+                f"Your request to add {row['name']} to {row['project_name']} was approved. Its serial is {uid}.",
+                f"/aircraft/{drone_id}")
+    con.commit()
+    return jsonify(id=drone_id, unique_id=uid)
+
+
+@routes.delete("/api/drone-requests/<int:request_id>")
+def reject_drone_request(request_id):
+    """Reject (admin or project manager; the requester gets a mail with the optional reason) or withdraw (the
+    requester's own, no mail) a request. Either way it is removed."""
+    web.session_required()
+    con = web.conn()
+    row = drone_request_row(con, request_id)
+    decide = web.app_py.manages_project(con, row["project_id"])
+    if not decide and row["requested_by"] != g.user["id"]:
+        abort(403)
+    reason = clip_text((request.get_json(silent=True) or {}).get("reason"), 400)
+    con.execute("DELETE FROM drone_requests WHERE id=?", (request_id,))
+    if decide and row["requested_by"] != g.user["id"]:
+        mail.notify(con, row["requested_by"], "requests", f"Aircraft request rejected: {row['name']}",
+                    f"Your request to add {row['name']} to {row['project_name']} was rejected."
+                    + (f"\n\nReason: {reason}" if reason else ""), "/aircraft")
+    con.commit()
+    return jsonify(ok=True)
+
+
+@routes.get("/api/admin/drones")
+def admin_drones():
+    """Fleet aircraft, aliases, unlinked names from logs, and projects for the default-project menu."""
+    web.admin_required()
+    con = web.conn()
+    return jsonify(**fleet_payload(con, include_unlinked=True), next_serial=next_serial(con))
+
+
+class DroneError(Exception):
+    def __init__(self, message, status=400):
+        super().__init__(message)
+        self.status = status
+
+
+def manager_fields(con, body, row=None):
+    """The aircraft manager's account id from body: manager_id, or a manager name naming exactly one active,
+    non-external account. Unchanged (row's) when neither is sent. A manager is always a person: free text, an unknown
+    account or clearing a set manager raises DroneError."""
+    current = row["manager_id"] if row else None
+    if body.get("manager_id") not in (None, ""):
+        try:
+            uid = int(body["manager_id"])
+        except (TypeError, ValueError):
+            raise DroneError("no such person") from None
+        if uid != current and not con.execute(
+                "SELECT 1 FROM users WHERE id=? AND is_active=1 AND is_external=0", (uid,)).fetchone():
+            raise DroneError("no such person")
+        return uid
+    name = (body.get("manager") or "").strip()
+    if name:
+        uid = db.user_by_name(con, name)
+        if uid is None:
+            raise DroneError(f"the manager must be a registered person; '{name}' is not exactly one account")
+        return uid
+    if current and ("manager" in body or "manager_id" in body):
+        raise DroneError("an aircraft keeps its manager; pick another person instead")
+    return current
+
+
+def create_drone(con, body):
+    """Add a fleet aircraft (admin form, or an approved request); relinks logs. Raises DroneError. Caller commits."""
+    name = (body.get("name") or "").strip()
+    if not name or len(name) > 80:
+        raise DroneError("an aircraft name is required (max 80 characters)")
+    # without a serial the aircraft gets the next free one
+    uid = parse_unique_id(body.get("unique_id")) if (body.get("unique_id") or "").strip() else next_serial(con)
+    if uid is False:
+        raise DroneError("the unique ID can have at most 40 characters")
+    project_id = web.app_py.parse_project_id(body.get("default_project_id"))
+    if project_id is False:
+        raise DroneError("no such project")
+    if web.app_py.name_taken(con, name):
+        raise DroneError("that name is already used by an aircraft or alias", 409)
+    if unique_id_taken(con, uid):
+        raise DroneError("that ID is already used by another aircraft", 409)
+    if project_id is not None and not con.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+        raise DroneError("no such project", 404)
+    status = parse_status(body.get("status")) if "status" in body else None
+    if status is False:
+        raise DroneError("status must be Ready, Maintenance, Development or Discard")
+    manager_id = manager_fields(con, body)
+    if manager_id is None:
+        raise DroneError("choose the aircraft's manager (a registered person)")
+    try:
+        cur = con.execute(
+            "INSERT INTO drones (name, unique_id, default_project_id, manager_id, current_user, status,"
+            " bought_on, inventory_project, comments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+            (name, uid, project_id, manager_id, clip_text(body.get("current_user"), 80),
+             status, clip_text(body.get("bought_on"), 20), clip_text(body.get("inventory_project"), 80),
+             clip_text(body.get("comments"), 400), web.now()))
+    except sqlite3.IntegrityError:
+        raise DroneError("that ID is already used by another aircraft", 409) from None
+    relink_all_aircraft(con)
+    web.app_py.seed_drone_period(con, cur.lastrowid, project_id)  # from the start: earlier logs of this aircraft count too
+    fill_drone_defaults(con, cur.lastrowid)
+    return cur.lastrowid, uid
+
+
+@routes.post("/api/admin/drones")
+def admin_add_drone():
+    web.admin_required()
+    con = web.conn()
+    try:
+        drone_id, uid = create_drone(con, request.get_json(silent=True) or {})
+    except DroneError as exc:
+        con.rollback()
+        return jsonify(error=str(exc)), exc.status
+    con.commit()
+    return jsonify(id=drone_id, unique_id=uid)
+
+
+# What a project manager (or the aircraft's linked manager) may change; name, serial, projects stay with admins.
+DRONE_DETAIL_FIELDS = {"status", "current_user", "comments", "manager", "manager_id", "model_3d"}
+
+
+DRONE_MODELS_3D = ("quad", "plane")  # the aircraft drawn in a flight's 3D view
+
+
+@routes.put("/api/admin/drones/<int:drone_id>")
+@routes.put("/api/drones/<int:drone_id>")
+def admin_update_drone(drone_id):
+    """Change an aircraft. Admins change everything; project managers and its linked manager only the details."""
+    body = request.get_json(silent=True) or {}
+    con = web.conn()
+    row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None:
+        return jsonify(error="no such aircraft"), 404
+    if not g.user["is_admin"]:
+        if not web.app_py.can_edit_drone_details(con, row):
+            abort(403)
+        if set(body) - DRONE_DETAIL_FIELDS:
+            return jsonify(error="only administrators change the name, serial or project of an aircraft"), 403
+    name = row["name"]
+    if "name" in body:
+        name = (body.get("name") or "").strip()
+        if not name or len(name) > 80:
+            return jsonify(error="an aircraft name is required (max 80 characters)"), 400
+        if web.app_py.name_taken(con, name, drone_id):
+            return jsonify(error="that name is already used by an aircraft or alias"), 409
+    uid = row["unique_id"]
+    if "unique_id" in body:
+        uid = parse_unique_id(body.get("unique_id"))
+        if uid is False:
+            return jsonify(error="a unique ID is required (max 40 characters)"), 400
+        if unique_id_taken(con, uid, drone_id):
+            return jsonify(error="that ID is already used by another aircraft"), 409
+    project_id = row["default_project_id"]
+    if "default_project_id" in body:
+        project_id = web.app_py.parse_project_id(body.get("default_project_id"))
+        if project_id is False:
+            return jsonify(error="no such project"), 400
+        if project_id is not None and not con.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
+            return jsonify(error="no such project"), 404
+    status = row["status"]
+    if "status" in body:
+        status = parse_status(body.get("status"))
+        if status is False:
+            return jsonify(error="status must be Ready, Maintenance, Development or Discard"), 400
+    try:
+        manager_id = manager_fields(con, body, row)
+    except DroneError as exc:
+        return jsonify(error=str(exc)), exc.status
+    current_user = clip_text(body.get("current_user"), 80) if "current_user" in body else row["current_user"]
+    bought_on = clip_text(body.get("bought_on"), 20) if "bought_on" in body else row["bought_on"]
+    inventory_project = clip_text(body.get("inventory_project"), 80) if "inventory_project" in body else row["inventory_project"]
+    comments = clip_text(body.get("comments"), 400) if "comments" in body else row["comments"]
+    model_3d = row["model_3d"]
+    if "model_3d" in body:
+        model_3d = body.get("model_3d") or None
+        if model_3d not in (None, *DRONE_MODELS_3D):
+            return jsonify(error="the 3D model must be quad, plane or empty (guessed per flight)"), 400
+    old_name = row["name"]
+    try:
+        if name.casefold() != (old_name or "").casefold():
+            con.execute("DELETE FROM drone_aliases WHERE drone_id=? AND alias=?", (drone_id, name))
+        con.execute(
+            "UPDATE drones SET name=?, unique_id=?, default_project_id=?, manager_id=?, current_user=?,"
+            " status=?, bought_on=?, inventory_project=?, comments=?, model_3d=? WHERE id=?",
+            (name, uid, project_id, manager_id, current_user, status, bought_on, inventory_project, comments,
+             model_3d, drone_id))
+        if name.casefold() != (old_name or "").casefold() and old_name and not web.app_py.name_taken(con, old_name, drone_id):
+            try:
+                con.execute("INSERT INTO drone_aliases (drone_id, alias) VALUES (?,?)", (drone_id, old_name))
+            except sqlite3.IntegrityError:
+                pass
+    except sqlite3.IntegrityError:
+        con.rollback()
+        return jsonify(error="that name or ID is already used by another aircraft"), 409
+    # Logs only need relinking when a name they are matched by changed (the name, its alias or the serial);
+    # a manager, status or comment change touches no flight.
+    renamed = name.casefold() != (old_name or "").casefold() or (uid or "") != (row["unique_id"] or "")
+    if renamed:
+        relink_all_aircraft(con)
+    if "default_project_id" in body:
+        web.app_py.seed_drone_period(con, drone_id, project_id, web.app_py.parse_loose_date(bought_on))
+    if renamed or "default_project_id" in body:
+        fill_drone_defaults(con, drone_id)
+    con.commit()
+    return jsonify(ok=True)
+
+
+@routes.put("/api/admin/drones/<int:drone_id>/projects")
+def admin_set_drone_projects(drone_id):
+    """Replace this aircraft's project timeline. Empty until is the current project."""
+    web.admin_required()
+    body = request.get_json(silent=True) or {}
+    periods = body.get("periods")
+    if not isinstance(periods, list):
+        return jsonify(error="send a list of periods"), 400
+    con = web.conn()
+    if not con.execute("SELECT 1 FROM drones WHERE id=?", (drone_id,)).fetchone():
+        return jsonify(error="no such aircraft"), 404
+    err = replace_drone_periods(con, drone_id, periods)
+    if err:
+        return jsonify(error=err), 400
+    fill_drone_defaults(con, drone_id)
+    con.commit()
+    return jsonify(ok=True, projects=web.app_py.drone_periods(con, drone_id))
+
+
+@routes.post("/api/admin/drones/import")
+def admin_import_drones():
+    """Create or update fleet aircraft from the organisation CSV (AC Nice Name, Serial Unique, …)."""
+    web.admin_required()
+    con = web.conn()
+    created = updated = skipped = 0
+    try:
+        headers, rows = web.app_py.read_catalog_csv()
+        def col(*names):
+            return next((name.casefold() for name in names if name.casefold() in headers), None)
+        name_k = col("AC Nice Name", "name")
+        uid_k = col("Serial Unique", "unique_id", "serial")
+        if not name_k or not uid_k:
+            raise historical.RecordError("CSV needs columns AC Nice Name and Serial Unique.")
+        mgr_k = col("Manager (Post Holder)", "manager")
+        user_k = col("Current User", "current_user")
+        status_k = col("Status")
+        bought_k = col("Date Bought", "bought_on")
+        proj_k = col("Project", "inventory_project")
+        effective_k = col("project_effective_date", "Project Effective Date")
+        cmt_k = col("Comments", "comments")
+        seen = set()
+        with db.write_lock, con:
+            con.execute("BEGIN IMMEDIATE")
+            for line, rec in rows:
+                name, uid = rec[name_k], rec[uid_k]
+                if not name or not uid:
+                    raise historical.RecordError(f"Row {line}: aircraft name and serial are required.")
+                if len(name) > 80 or len(uid) > 40:
+                    raise historical.RecordError(f"Row {line}: name must be at most 80 characters and serial at most 40.")
+                if uid.casefold() in seen:
+                    raise historical.RecordError(f"Row {line}: duplicate aircraft serial '{uid}'.")
+                seen.add(uid.casefold())
+                existing = find_import_drone(con, name, uid)
+                if unique_id_taken(con, uid, existing["id"] if existing else None):
+                    raise historical.RecordError(f"Row {line}: serial '{uid}' is already used.")
+                project_label = rec.get(proj_k) or ""
+                proj_id, proj_label = match_inventory_project(con, project_label)
+                if project_label and not proj_id:
+                    raise historical.RecordError(f"Row {line}: unknown or ambiguous project '{project_label}'. Import projects first.")
+                effective = rec.get(effective_k) or ""
+                if effective and (web.app_py.parse_date_override(effective) is False or not re.fullmatch(r"\d{4}-\d{2}-\d{2}", effective)):
+                    raise historical.RecordError(f"Row {line}: project_effective_date must be YYYY-MM-DD.")
+                if existing and proj_id and proj_id != existing["default_project_id"] and not effective:
+                    raise historical.RecordError(f"Row {line}: changing the project requires project_effective_date (YYYY-MM-DD).")
+                if effective and not proj_id:
+                    raise historical.RecordError(f"Row {line}: project_effective_date requires a project.")
+                status = parse_status(rec.get(status_k) if status_k else None)
+                if status is False:
+                    status = clip_text(rec.get(status_k), 40)
+                fields = {
+                    "name": unique_import_name(con, name, uid, existing["id"] if existing else None), "unique_id": uid,
+                    "default_project_id": proj_id if proj_id else (existing["default_project_id"] if existing else None),
+                    "inventory_project": proj_label if project_label else (existing["inventory_project"] if existing else None),
+                }
+                # the manager is a person: a name naming exactly one account; required for a new aircraft, and a
+                # blank one keeps an existing aircraft's manager
+                manager = (rec.get(mgr_k) or "").strip() if mgr_k else ""
+                fields["manager_id"] = db.user_by_name(con, manager) if manager else (
+                    existing["manager_id"] if existing else None)
+                if manager and fields["manager_id"] is None:
+                    raise historical.RecordError(f"Row {line}: manager '{manager}' is not exactly one registered person.")
+                if not existing and fields["manager_id"] is None:
+                    raise historical.RecordError(f"Row {line}: a new aircraft needs a Manager (Post Holder), a registered person.")
+                for field, key, limit in (("current_user", user_k, 80),
+                                          ("bought_on", bought_k, 20), ("comments", cmt_k, 400)):
+                    fields[field] = clip_text(rec.get(key), limit) if key else (existing[field] if existing else None)
+                fields["status"] = status if status_k else (existing["status"] if existing else None)
+                if existing:
+                    apply_drone_fields(con, existing["id"], fields, existing["name"])
+                    drone_id = existing["id"]
+                    updated += 1
+                else:
+                    cur = con.execute(
+                        "INSERT INTO drones (name, unique_id, default_project_id, manager_id, current_user,"
+                        " status, bought_on, inventory_project, comments, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
+                        (fields["name"], uid, fields["default_project_id"], fields["manager_id"],
+                         fields["current_user"], fields["status"], fields["bought_on"], fields["inventory_project"],
+                         fields["comments"], web.now()))
+                    drone_id = cur.lastrowid
+                    created += 1
+                if effective:
+                    import_drone_project_period(con, drone_id, proj_id, effective)
+                else:
+                    web.app_py.seed_drone_period(con, drone_id, fields["default_project_id"], web.app_py.parse_loose_date(fields["bought_on"]))
+            relink_all_aircraft(con)
+            web.app_py.assign_open_flights(con)
+        return jsonify(created=created, updated=updated, skipped=skipped, errors=[])
+    except (historical.RecordError, csv.Error, sqlite3.IntegrityError) as exc:
+        return jsonify(error=str(exc)), 400
+
+
+@routes.get("/api/admin/drones/template")
+def aircraft_csv_template():
+    web.admin_required()
+    return Response("AC Nice Name,Serial Unique,Manager (Post Holder),Project,project_effective_date\n"
+                    "Example aircraft,EXAMPLE-001,Example person,Example project,2024-01-01\n", mimetype="text/csv",
+                    headers={"Content-Disposition": 'attachment; filename="aircraft.csv"'})
+
+
+@routes.delete("/api/admin/drones/<int:drone_id>")
+def admin_delete_drone(drone_id):
+    """Delete an aircraft that never flew: no log, flight or paper record links to it (else 409: discard it, status
+    Discard, which keeps it and its flights). A copy of it with its aliases, boards and projects is kept in
+    deleted_records (Audit log), with who deleted it and when."""
+    web.admin_required()
+    con = web.conn()
+    row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None:
+        return jsonify(error="no such aircraft"), 404
+    logs = con.execute("SELECT COUNT(DISTINCT log_id) FROM aircraft WHERE drone_id=?", (drone_id,)).fetchone()[0]
+    records = con.execute("SELECT COUNT(*) FROM flight_records WHERE drone_id=?", (drone_id,)).fetchone()[0]
+    if logs or records:
+        return jsonify(error=f"{row['name']} has " + " and ".join(filter(None, (
+            f"{logs} linked log{'s' * (logs != 1)}" if logs else "",
+            f"{records} paper record{'s' * (records != 1)}" if records else ""))) +
+            ": discard it instead (status Discard), which keeps it and its flights.", logs=logs, records=records), 409
+    body = request.get_json(silent=True)
+    reason = body.get("reason") if isinstance(body, dict) else None
+    reason = (reason.strip()[:retention.REASON_MAX] if isinstance(reason, str) else "") or "Aircraft deleted (no flights)"
+    rows = lambda table: [dict(r) for r in con.execute(f"SELECT * FROM {table} WHERE drone_id=? ORDER BY rowid",  # noqa: E731
+                                                       (drone_id,))]
+    snapshot = dict(drone=dict(row), aliases=rows("drone_aliases"), boards=rows("drone_boards"),
+                    projects=rows("drone_projects"))
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operation_drones'").fetchone():
+        snapshot["operations"] = rows("operation_drones")  # agenda module: the teams that fly it
+    label = f"Aircraft {row['name']}" + (f" ({row['unique_id']})" if row["unique_id"] else "")
+    with con:
+        retention.record_deletion(con, "aircraft", drone_id, label, snapshot, reason, g.user, web.now())
+        con.execute("DELETE FROM drones WHERE id=?", (drone_id,))
+    return jsonify(ok=True)
+
+
+@routes.post("/api/admin/drone-aliases")
+def admin_add_drone_alias():
+    web.admin_required()
+    body = request.get_json(silent=True) or {}
+    alias = (body.get("alias") or "").strip()
+    if not alias or len(alias) > 80:
+        return jsonify(error="alias must be 1-80 characters"), 400
+    try:
+        drone_id = int(body.get("drone_id"))
+    except (TypeError, ValueError):
+        return jsonify(error="choose an aircraft"), 400
+    con = web.conn()
+    if not con.execute("SELECT 1 FROM drones WHERE id=?", (drone_id,)).fetchone():
+        return jsonify(error="no such aircraft"), 404
+    if web.app_py.is_default_log_name(alias):
+        return jsonify(error=f"{alias} is an autopilot's default name, shared by every drone where it was never "
+                             "changed; link the board ID of its logs instead (Shared names)."), 409
+    if web.app_py.name_taken(con, alias, drone_id):
+        return jsonify(error="that name is already used by an aircraft or alias"), 409
+    try:
+        con.execute("INSERT INTO drone_aliases (drone_id, alias) VALUES (?,?)", (drone_id, alias))
+    except sqlite3.IntegrityError:
+        return jsonify(error="that name is already used by an aircraft or alias"), 409
+    web.app_py.remember_drone_log_identity(con, drone_id, alias)
+    relink_all_aircraft(con)
+    fill_drone_defaults(con, drone_id)
+    con.commit()
+    return jsonify(ok=True)
+
+
+@routes.route("/api/admin/ambiguous-drone-names", methods=["POST", "DELETE"])
+def admin_ambiguous_drone_name():
+    web.session_required()
+    web.admin_required()
+    body = request.get_json(silent=True)
+    name = body.get("name") if isinstance(body, dict) else None
+    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
+        return jsonify(error="name must be 1-80 characters"), 400
+    name = name.strip()
+    con = web.conn()
+    if request.method == "POST":
+        if con.execute("SELECT 1 FROM drones WHERE name=? OR unique_id=?", (name, name)).fetchone():
+            return jsonify(error="A fleet name or serial cannot be marked ambiguous; use the generic logged name."), 409
+        with con:
+            con.execute("INSERT OR IGNORE INTO ambiguous_drone_names(name) VALUES(?)", (name,))
+            con.execute("DELETE FROM drone_aliases WHERE alias=?", (name,))
+            for row in con.execute("SELECT DISTINCT log_id FROM aircraft WHERE TRIM(name)=? COLLATE NOCASE", (name,)):
+                web.app_py.link_log_aircraft(con, row["log_id"], logged_name=name)
+    else:
+        if web.app_py.is_default_log_name(name):
+            return jsonify(error=f"{name} is an autopilot's default name and stays shared; link the boards of its "
+                                 "logs instead."), 409
+        with con:
+            con.execute("DELETE FROM ambiguous_drone_names WHERE name=?", (name,))
+            for row in con.execute("SELECT DISTINCT log_id FROM aircraft WHERE TRIM(name)=? COLLATE NOCASE", (name,)):
+                web.app_py.link_log_aircraft(con, row["log_id"], logged_name=name)
+    return jsonify(ok=True)
+
+
+@routes.delete("/api/admin/drone-aliases")
+def admin_delete_drone_alias():
+    web.admin_required()
+    alias = ((request.get_json(silent=True) or {}).get("alias") or "").strip()
+    if not alias or len(alias) > 80:
+        return jsonify(error="alias must be 1-80 characters"), 400
+    con = web.conn()
+    con.execute("DELETE FROM drone_aliases WHERE alias=?", (alias,))
+    key = alias.casefold()
+    affected = [(r["log_id"], r["name"]) for r in con.execute("SELECT DISTINCT log_id, name FROM aircraft")
+                if key == (r["name"] or "").strip().casefold()
+                or any(key == token.casefold() for token in web.app_py.identity_tokens(r["name"]))]
+    for log_id, name in affected:
+        web.app_py.link_log_aircraft(con, log_id, logged_name=name, remember_identity=False)
+    con.commit()
+    return jsonify(ok=True)
+
+
+@routes.put("/api/admin/drone-boards")
+def admin_link_drone_board():
+    """Link an autopilot board ID to a fleet aircraft: every recording on that board follows it, now and in later
+    uploads. Hand assignments of single recordings on the board are replaced; a clear name still wins."""
+    web.admin_required()
+    body = request.get_json(silent=True) or {}
+    uid = (body.get("mcu_uid") or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{2,128}", uid):
+        return jsonify(error="send the board ID as hex"), 400
+    con = web.conn()
+    drone_id = body.get("drone_id")
+    if not isinstance(drone_id, int) or not con.execute("SELECT 1 FROM drones WHERE id=?", (drone_id,)).fetchone():
+        return jsonify(error="unknown aircraft"), 400
+    con.execute("INSERT INTO drone_boards (mcu_uid, drone_id, source, created_at) VALUES (?,?,'manual',?)"
+                " ON CONFLICT(mcu_uid) DO UPDATE SET drone_id=excluded.drone_id, source='manual'", (uid, drone_id, web.now()))
+    con.execute("DELETE FROM log_aircraft_links WHERE (log_id, ac_id) IN"
+                " (SELECT log_id, ac_id FROM aircraft WHERE mcu_uid=?)", (uid,))
+    cache = {}
+    for r in con.execute("SELECT DISTINCT log_id FROM aircraft WHERE mcu_uid=?", (uid,)).fetchall():
+        web.app_py.link_log_aircraft(con, r["log_id"], remember_identity=False, cache=cache)
+    con.commit()
+    return jsonify(ok=True)
+
+
+@routes.delete("/api/admin/drone-boards")
+@routes.post("/api/admin/drone-boards/allow")
+def admin_drone_board():
+    """Exclude an autopilot board ID from aircraft matching (DELETE), or let it be learned again (allow)."""
+    web.admin_required()
+    uid = ((request.get_json(silent=True) or {}).get("mcu_uid") or "").strip().lower()
+    if not re.fullmatch(r"[0-9a-f]{2,128}", uid):
+        return jsonify(error="send the board ID as hex"), 400
+    con = web.conn()
+    if request.method == "DELETE":
+        con.execute("INSERT INTO drone_boards (mcu_uid, drone_id, source, created_at) VALUES (?,NULL,'manual',?)"
+                    " ON CONFLICT(mcu_uid) DO UPDATE SET drone_id=NULL, source='manual'", (uid, web.now()))
+    else:
+        con.execute("DELETE FROM drone_boards WHERE mcu_uid=? AND drone_id IS NULL", (uid,))
+    cache = {}
+    for r in con.execute("SELECT DISTINCT log_id FROM aircraft WHERE mcu_uid=?", (uid,)).fetchall():
+        web.app_py.link_log_aircraft(con, r["log_id"], remember_identity=False, cache=cache)
+    con.commit()
+    return jsonify(ok=True)

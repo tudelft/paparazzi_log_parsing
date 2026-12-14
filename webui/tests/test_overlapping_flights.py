@@ -1,5 +1,5 @@
 """Overlapping flights on the flight page's Path & charts: other flights in the air between takeoff and landing."""
-import flights
+from logbook import flights
 
 from .test_historical import AppTests
 

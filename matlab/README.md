@@ -57,9 +57,9 @@ Tools to load, plot and analyse Paparazzi flights exported by the flight logbook
   downloaded one; `pprz_setup('parser', path)` sets one explicitly. The converter also runs without MATLAB:
 
   ```sh
-  python3 webui/matlab_export.py 24_10_30__16_27_37_SD.data              # whole log -> ..._whole_log.mat
-  python3 webui/matlab_export.py 24_10_30__16_27_37_SD.data --flights    # detected flights -> ..._flights.mat
-  python3 webui/matlab_export.py logs/*.data --flights -o out/           # many logs
+  python3 webui/logbook/matlab_export.py 24_10_30__16_27_37_SD.data              # whole log -> ..._whole_log.mat
+  python3 webui/logbook/matlab_export.py 24_10_30__16_27_37_SD.data --flights    # detected flights -> ..._flights.mat
+  python3 webui/logbook/matlab_export.py logs/*.data --flights -o out/           # many logs
   ```
 
   A local conversion has the crew, checklist, settings and configuration from the log itself, not the

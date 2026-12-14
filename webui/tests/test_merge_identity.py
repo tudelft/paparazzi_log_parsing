@@ -3,8 +3,8 @@ from copy import deepcopy
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch
 
-import config
-import db
+from core import config
+from core import db
 from .test_historical import AppTests
 
 

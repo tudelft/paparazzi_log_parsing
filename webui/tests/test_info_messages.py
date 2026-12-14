@@ -4,7 +4,7 @@ import sqlite3
 import tempfile
 from unittest.mock import patch
 
-import db
+from core import db
 
 from .test_historical import AppTests
 

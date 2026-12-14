@@ -3,8 +3,8 @@ import io
 import json
 from unittest.mock import patch
 
-import db
-import historical
+from core import db
+from logbook import historical
 
 from .test_links import LinkFixtures
 

@@ -12,9 +12,9 @@ from types import SimpleNamespace
 from unittest.mock import patch
 from urllib.error import HTTPError, URLError
 
-import db
-import config
-import firmware
+from core import db
+from core import config
+from logbook import firmware
 from .test_clock import START, StoredClockTests, gps_line, parse_fixture
 from .test_historical import AppTests
 
@@ -163,13 +163,13 @@ class FirmwareEvidenceTests(unittest.TestCase):
         con.executescript(db.SCHEMA)
         missing = {"resolution": "revision_unresolved", "lookup_warning": "not found"}
         with patch.object(firmware.time, "time", return_value=1000), patch.object(
-                firmware, "lookup", return_value=missing) as lookup, self.assertLogs("firmware"):
+                firmware, "lookup", return_value=missing) as lookup, self.assertLogs("logbook.firmware"):
             self.assertEqual(firmware.resolve(con, "abcdef1234"), missing)
             self.assertEqual(firmware.resolve(con, "abcdef1234"), missing)
             self.assertEqual(lookup.call_count, 1)
         with patch.object(firmware.time, "time", return_value=5000), patch.object(
                 firmware, "lookup", side_effect=firmware.LookupError("github_unavailable", "offline")) as lookup:
-            with self.assertLogs("firmware"):
+            with self.assertLogs("logbook.firmware"):
                 first = firmware.resolve(con, "abcdef1234")
             self.assertEqual(firmware.resolve(con, "bbbbbbb"), first)
             self.assertEqual(lookup.call_count, 1)
@@ -374,7 +374,7 @@ class StoredFirmwareTests(AppTests):
         self.assertTrue(self.client.get(f"/api/logs/{log_id}").json["date_estimated"])
         response = self.client.put(f"/api/logs/{log_id}/date", json={"date_override": "2023-09-15"})
         self.assertEqual(response.status_code, 200)
-        import db
+        from core import db
         db.store_parsed(self.con, log_id, doc, None)
         self.con.commit()
         result = self.client.get(f"/api/logs/{log_id}").json
