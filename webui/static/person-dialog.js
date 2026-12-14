@@ -336,19 +336,26 @@
         <p>⋯ has the rare actions: set or reset the password, remove it, move a TU Delft sign-in matched to the wrong person or remove it (the account becomes a local one), merge two accounts of one person (flights, records, uploads, projects, qualifications and API keys move to the account you keep; this account's names become aliases) and remove the person (uploaded logs are kept). Merges and moves are recorded in the audit log.</p></details>`;
     }
   }
-  // ⋯ of the open person (administrators): password, sign-in, merge and remove.
-  function paintPersonMore(user) {
+  // ⋯ of the open person (administrators): password, sign-in, merge and remove; [[label, run, danger]]. Also the ⋯ of
+  // a row on People (PersonDialog.more): the setup link shows in the Edit person dialog, so that one opens it first.
+  function personMore(user, fromRow) {
     const items = [];
     if (me?.is_admin) {
       const id = user.id;
-      if (!user.is_external && ['local', 'log'].includes(user.provider)) items.push([`PD.newSetupLink(${id})`, user.has_password ? 'Reset password…' : 'Set password…']);
-      if (user.provider === 'local' && user.has_password) items.push([`PD.removePassword(${id})`, 'Remove password…', true]);
-      if (user.has_sso) items.push([`PD.openSsoMove(${id})`, 'Move TU Delft sign-in…']);
-      if (user.has_sso) items.push([`PD.removeSso(${id})`, 'Remove TU Delft sign-in…', true]);
-      if (id !== me.id) items.push([`PD.openMerge(${id})`, 'Merge into…'], [`PD.removeUser(${id})`, 'Remove user…', true]);
+      const setup = () => { if (fromRow) ctx.edit?.(id); newSetupLink(id); };
+      if (!user.is_external && ['local', 'log'].includes(user.provider)) items.push([user.has_password ? 'Reset password…' : 'Set password…', setup]);
+      if (user.provider === 'local' && user.has_password) items.push(['Remove password…', () => removePassword(id), true]);
+      if (user.has_sso) items.push(['Move TU Delft sign-in…', () => openSsoMove(id)]);
+      if (user.has_sso) items.push(['Remove TU Delft sign-in…', () => removeSso(id), true]);
+      if (id !== me.id) items.push(['Merge into…', () => openMerge(id)], ['Remove user…', () => removeUser(id), true]);
     }
-    $('pdMoreMenu').innerHTML = items.map(([run, label, danger]) =>
-      `<button type="button" class="ext-item${danger ? ' danger-item' : ''}" role="menuitem" onclick="${run}">${label}</button>`).join('');
+    return items;
+  }
+  function paintPersonMore(user) {
+    const items = personMore(user);
+    $('pdMoreMenu').innerHTML = items.map(([label, , danger], i) =>
+      `<button type="button" class="ext-item${danger ? ' danger-item' : ''}" role="menuitem" data-more="${i}">${label}</button>`).join('');
+    $('pdMoreMenu').onclick = e => { const b = e.target.closest('[data-more]'); if (b) { closeMenus(); items[+b.dataset.more][1](); } };
     $('pdMoreWrap').hidden = !items.length;
   }
   // The Edit dialog: fields, then Save sends what changed; an error stays at its field and keeps the dialog open.
@@ -824,6 +831,16 @@
     // The tabs this person has (details, profile, qualifications, api, aliases) and their pending qualifications.
     tabs(id) { return personTabs(people.users.find(u => u.id === id)); },
     pending(id) { return (people.users.find(u => u.id === id)?.qualifications?.items || []).filter(q => q.status === 'pending').length; },
+    // The ⋯ of a row on People: the same actions as Edit person's ⋯ ([[label, run, danger]]), with options as for
+    // open() plus edit(id), which opens Edit person (where a new setup link shows).
+    more(id, options = {}) {
+      ctx = options;
+      people = ctx.people?.() || people;
+      me = ctx.me?.() || me;
+      mailOn = !!ctx.mailOn;
+      const user = people.users.find(u => u.id === id);
+      return user ? personMore(user, true) : [];
+    },
     close() { if ($('personDialog').open) $('personDialog').close(); },
     current: () => $('personDialog').open ? {id: selectedPerson, tab: selectedTab} : null,
     showSetup,

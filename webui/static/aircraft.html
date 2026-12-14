@@ -237,6 +237,8 @@ let me = null;
 const isAdmin = () => !!me?.is_admin;
 const mayEdit = d => !!d && (isAdmin() || !!d.can_edit);  // project managers and its manager: the details only
 const editAircraft = id => EditDialogs.open('aircraft', id, {saved: load, deleted: load});
+// a row's ⋯ (administrators): the rare actions of Edit aircraft's ⋯
+const moreOfAircraft = (id, button) => EditDialogs.more('aircraft', id, button, {saved: load, deleted: load});
 
 function projectOptions(selected) {
   return '<option value="">No project</option>' + data.projects.map(p =>
@@ -294,7 +296,7 @@ function renderFleet() {
   const shown = data.drones.filter(d => matches(d, q, status));
   $('fleetCount').textContent = shown.length === data.drones.length ? String(shown.length) : `${shown.length} of ${data.drones.length}`;
   $('fleetCount').classList.toggle('tab-title', shown.length === data.drones.length);  // the tab has the total; "x of y" stays
-  $('droneCols').innerHTML = FLEET_COLUMNS.map(c => `<col style="width:${c.width}">`).join('') + '<col style="width:64px">';
+  $('droneCols').innerHTML = FLEET_COLUMNS.map(c => `<col style="width:${c.width}">`).join('') + `<col style="width:${isAdmin() ? 96 : 64}px">`;
   $('droneHead').innerHTML = '<tr>' + FLEET_COLUMNS.map(c => {
     if (!c.sort) return `<th>${esc(c.label)}</th>`;
     const sorted = sortKey === c.sort;
@@ -319,7 +321,7 @@ function renderFleet() {
       <td class="mute" title="${esc(d.comments || '')}">${esc(d.comments || '')}</td>
       <td class="num" title="${d.log_count} uploaded log${d.log_count === 1 ? '' : 's'} · ${d.record_count || 0} paper record${d.record_count === 1 ? '' : 's'}">${total || '<span class="mute">0</span>'}</td>
       <td title="${esc(aliases.join(', '))}">${aliases.length ? `<span class="chip">${esc(aliases[0])}</span>${aliases.length > 1 ? ` <span class="mute">+${aliases.length - 1}</span>` : ''}` : ''}</td>
-      ${EditDialogs.rowButton(mayEdit(d), `Edit aircraft ${d.name}`)}</tr>`;
+      ${EditDialogs.rowButton(mayEdit(d), `Edit aircraft ${d.name}`, isAdmin())}</tr>`;
   }).join('')
     || `<tr><td colspan="${FLEET_COLUMNS.length + 1}" class="mute">${data.drones.length ? 'Nothing matches the filter.' : (isAdmin() ? 'No aircraft yet.' : 'No aircraft on your projects yet.')}</td></tr>`;
   window.viewState.ready();
@@ -361,9 +363,12 @@ $('droneHead').onclick = e => {
   window.viewState.save(true);
   render();
 };
-// A row opens the aircraft page (its name is a link to it too); its Edit button opens Edit aircraft over the list.
+// A row opens the aircraft page (its name is a link to it too); its Edit button opens Edit aircraft over the list,
+// its ⋯ (administrators) the rare actions.
 $('drones').onclick = e => {
   const tr = e.target.closest('tr[data-id]');
+  const more = tr && e.target.closest('[data-row-more]');
+  if (more) { moreOfAircraft(+tr.dataset.id, more); return; }
   if (tr && e.target.closest('[data-row-edit]')) { editAircraft(+tr.dataset.id); return; }
   if (!tr || e.target.closest('a, button, input, select')) return;
   const url = `/aircraft/${tr.dataset.id}`;
