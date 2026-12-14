@@ -81,6 +81,7 @@ import modules
 import web
 import accounts
 import admin
+import catalogs
 import fleet
 import people
 import places
@@ -2265,157 +2266,6 @@ def place_resolver(con):
     return place
 
 
-@app.get("/api/operators")
-def list_operators():
-    """UAS operators flights can be flown under (operators.py); a reference catalog, like projects. Each with the
-    qualification types needed to choose it (choices.py) and whether the signed-in person may."""
-    con = conn()
-    rules, may = choices.rules(con), choices.allowed(con, g.user)["operators"]
-    catalog = [dict(o, qualification_types=rules.get(("operator", str(o["id"])), []), may_choose=may.get(o["id"], True))
-               for o in operators.catalog(con)]
-    return jsonify(operators=catalog, admin=bool(g.user["is_admin"]), countries=countries.choices(),
-                   qualification_types=qualification_type_list(con))
-
-
-def qualification_type_list(con):
-    """The active qualification types, for the "Who may choose" fields."""
-    return [dict(r) for r in con.execute("SELECT id, name, grp FROM qualification_types WHERE active=1"
-                                         " ORDER BY sort_order, name COLLATE NOCASE")]
-
-
-@app.post("/api/operators")
-def add_operator():
-    """Anyone who flies can add the operator of a new partner; changing or removing operators, and marking our
-    own, stays with admins."""
-    session_required()
-    body = request.get_json(silent=True)
-    if isinstance(body, dict) and body.get("own") and not g.user["is_admin"]:
-        return jsonify(error="Only an administrator can mark our own operator."), 403
-    if isinstance(body, dict) and body.get("qualification_types") and not g.user["is_admin"]:
-        return jsonify(error="Only an administrator decides who may choose an operator."), 403
-    con = conn()
-    try:
-        operator_id = operators.save(con, operators.validate(con, body), now())
-        if isinstance(body, dict) and "qualification_types" in body:
-            choices.set_types(con, "operator", operator_id, choices.parse_types(con, body["qualification_types"]))
-    except (operators.OperatorError, choices.ChoiceError) as exc:
-        con.rollback()
-        return jsonify(error=str(exc)), exc.status
-    con.commit()
-    return jsonify(id=operator_id), 201
-
-
-@app.post("/api/admin/operators")
-@app.put("/api/admin/operators/<int:operator_id>")
-def admin_save_operator(operator_id=None):
-    admin_required()
-    con = conn()
-    if operator_id is not None and not con.execute("SELECT 1 FROM operators WHERE id=?", (operator_id,)).fetchone():
-        return jsonify(error="no such operator"), 404
-    body = request.get_json(silent=True)
-    try:
-        values = operators.validate(con, body, operator_id)
-        operator_id = operators.save(con, values, now(), operator_id)
-        if "qualification_types" in body:  # who may choose it (choices.py)
-            choices.set_types(con, "operator", operator_id, choices.parse_types(con, body["qualification_types"]))
-    except (operators.OperatorError, choices.ChoiceError) as exc:
-        con.rollback()
-        return jsonify(error=str(exc)), exc.status
-    con.commit()
-    return jsonify(id=operator_id)
-
-
-@app.delete("/api/admin/operators/<int:operator_id>")
-def admin_delete_operator(operator_id):
-    admin_required()
-    con = conn()
-    if not con.execute("SELECT 1 FROM operators WHERE id=?", (operator_id,)).fetchone():
-        return jsonify(error="no such operator"), 404
-    used = {label: n for label, n in operators.usage(con, operator_id, MODULES.collect("choice_tables")).items() if n}
-    if used:
-        return jsonify(error="This operator is used by " + ", ".join(f"{n} {label}" for label, n in used.items())
-                       + ". Choose another operator there first."), 409
-    choices.forget(con, "operator", operator_id)
-    con.execute("DELETE FROM operators WHERE id=?", (operator_id,))
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.get("/api/authorisations")
-def list_authorisations():
-    """Operation categories and the authorisations (ROCs, operational authorisations) flights are flown under."""
-    con = conn()
-    used = {}  # where each authorisation is set by hand (flights by the date rule are not counted)
-    for table, key in (("flights", "flights"), ("flight_records", "paper_records"), ("projects", "projects"),
-                       ("places", "locations"),
-                       *[(t, label.replace(" ", "_")) for label, t in MODULES.collect("choice_tables")]):
-        for row in con.execute(f"SELECT authorisation_id, COUNT(*) FROM {table} WHERE authorisation_id IS NOT NULL"
-                               " GROUP BY authorisation_id"):
-            used.setdefault(row[0], {})[key] = row[1]
-    rules, may = choices.rules(con), choices.allowed(con, g.user)  # who may choose each (choices.py)
-    catalog = [dict(a, used=used.get(a["id"], {}), qualification_types=rules.get(("authorisation", str(a["id"])), []),
-                    may_choose=may["authorisations"].get(a["id"], True)) for a in categories.catalog(con)]
-    category_rules = {key: rules.get(("category", key), []) for key in categories.CATEGORIES}
-    return jsonify(authorisations=catalog, categories=categories.CATEGORIES, admin=bool(g.user["is_admin"]),
-                   category_rules=category_rules, may_choose_categories=may["categories"],
-                   free_categories=list(choices.FREE_CATEGORIES), qualification_types=qualification_type_list(con))
-
-
-@app.put("/api/admin/categories/<key>")
-def admin_category_rule(key):
-    """Who may choose a category (choices.py): {"qualification_types": [ids]}; [] = everyone. OPEN is always free."""
-    admin_required()
-    if key not in categories.CATEGORIES or key in choices.FREE_CATEGORIES:
-        return jsonify(error="No such category, or one everyone may choose."), 404
-    con = conn()
-    try:
-        choices.set_types(con, "category", key, choices.parse_types(con, (request.get_json(silent=True) or {})
-                                                                    .get("qualification_types")))
-    except choices.ChoiceError as exc:
-        con.rollback()
-        return jsonify(error=str(exc)), exc.status
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.post("/api/admin/authorisations")
-@app.put("/api/admin/authorisations/<int:authorisation_id>")
-def admin_save_authorisation(authorisation_id=None):
-    admin_required()
-    con = conn()
-    if authorisation_id is not None and not con.execute(
-            "SELECT 1 FROM authorisations WHERE id=?", (authorisation_id,)).fetchone():
-        return jsonify(error="no such authorisation"), 404
-    body = request.get_json(silent=True)
-    try:
-        values = categories.validate(con, body, authorisation_id)
-        authorisation_id = categories.save(con, values, now(), authorisation_id, MODULES.collect("choice_tables"))
-        if "qualification_types" in body:  # who may choose it (choices.py)
-            choices.set_types(con, "authorisation", authorisation_id,
-                              choices.parse_types(con, body["qualification_types"]))
-    except (categories.CategoryError, choices.ChoiceError) as exc:
-        con.rollback()
-        return jsonify(error=str(exc)), exc.status
-    con.commit()
-    return jsonify(id=authorisation_id)
-
-
-@app.delete("/api/admin/authorisations/<int:authorisation_id>")
-def admin_delete_authorisation(authorisation_id):
-    admin_required()
-    con = conn()
-    if not con.execute("SELECT 1 FROM authorisations WHERE id=?", (authorisation_id,)).fetchone():
-        return jsonify(error="no such authorisation"), 404
-    used = {label: n for label, n in categories.usage(con, authorisation_id, MODULES.collect("choice_tables")).items() if n}
-    if used:
-        return jsonify(error="This authorisation is used by " + ", ".join(f"{n} {label}" for label, n in used.items())
-                       + ". Choose another one there first."), 409
-    choices.forget(con, "authorisation", authorisation_id)
-    con.execute("DELETE FROM authorisations WHERE id=?", (authorisation_id,))
-    con.commit()
-    return jsonify(ok=True)
-
-
 MEMBER_ROLES = ("view", "add", "edit", "full")  # what a project manager may give; only admins appoint managers
 ADD_ROLES = ("add", "edit", "full", "manager")
 EDIT_ROLES = ("edit", "full", "manager")  # change flights, logs and paper records of the project, but not delete them
@@ -3355,35 +3205,6 @@ def notify_new_admin(con, user_id, actor):
                          f"{name} (username {u['username']}, email {u['email'] or '-'}) became an administrator of"
                          f" {branding.site_name()}.\nBy: {who}\nAt: {now()}\n\nIf this was not intended, remove the rights"
                          " on the People page and check the account's API keys.", f"/people/{user_id}", skip=user_id)
-
-
-@app.post("/api/admin/aliases")
-def admin_add_alias():
-    admin_required()
-    body = request.get_json(silent=True) or {}
-    alias = (body.get("alias") or "").strip()
-    if not alias or len(alias) > 80:
-        return jsonify(error="alias must be 1-80 characters"), 400
-    con = conn()
-    if not con.execute("SELECT 1 FROM users WHERE id=?", (body.get("user_id"),)).fetchone():
-        return jsonify(error="no such user"), 404
-    try:
-        con.execute("INSERT INTO user_aliases (user_id, alias) VALUES (?,?)", (body["user_id"], alias))
-        assign_open_flights(con)
-        con.commit()
-    except sqlite3.IntegrityError:
-        return jsonify(error="alias is already linked to a user"), 409
-    return jsonify(ok=True)
-
-
-@app.delete("/api/admin/aliases")
-def admin_delete_alias():
-    admin_required()
-    alias = ((request.get_json(silent=True) or {}).get("alias") or "").strip()
-    con = conn()
-    con.execute("DELETE FROM user_aliases WHERE alias=?", (alias,))
-    con.commit()
-    return jsonify(ok=True)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -6484,6 +6305,7 @@ people.routes.register(app)
 projects.routes.register(app)
 places.routes.register(app)
 fleet.routes.register(app)
+catalogs.routes.register(app)
 audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known
 # Modules (LOGDB_MODULES, modules/): registered after the built-in routes, so they cannot take their paths
 if config.retired()[0]:
