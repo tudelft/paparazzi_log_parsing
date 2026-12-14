@@ -204,6 +204,16 @@ class ProfileTests(AppTests):
         page = self.client.get("/projects/1").get_data(as_text=True)
         self.assertIn("Modules.call('detail.cards', ctx)", page)
 
+    def test_detail_page_has_tabs_and_a_line_when_there_is_nothing_yet(self):
+        self.sign_in(1)
+        self.assertEqual(self.client.put("/api/profile", json=self.form()).status_code, 200)
+        page = self.client.get("/projects/1").get_data(as_text=True)
+        self.assertIn('id="pageTabs"', page)
+        for pane in ("overview", "flights", "logs"):
+            self.assertIn(f'data-pane="{pane}"', page)
+        self.assertIn("No flights or log files yet.", page)
+        self.assertIn("set(p,'tab',tab,'overview')", page)  # the open tab is kept in the URL
+
     def test_migration_seeds_the_lists_once(self):
         db = self.ns["db"]
         self.con.execute("DROP TABLE user_supervisors")

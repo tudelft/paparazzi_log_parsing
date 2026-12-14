@@ -66,7 +66,7 @@
   .breakdown th { font-size:11px; }
   .breakdown td { font-size:12px; }
   .show-all { margin-top:8px; padding:3px 7px; font-size:12px; }
-  [hidden] { display:none !important; }
+  [hidden], .off-tab { display:none !important; }
   @media (max-width: 960px) { .cols { grid-template-columns:1fr; } }
   .kv { display:grid; grid-template-columns:max-content 1fr; gap:4px 16px; }
   .kv > span:nth-child(odd) { color:var(--mute); }
@@ -143,10 +143,13 @@
       <div class="profile-line" id="profileLine" hidden></div>
     </section>
     <div class="profile-pop" id="profilePop" role="dialog" aria-label="Profile" hidden></div>
+    <div class="page-tabs" id="pageTabs" aria-label="Page sections" hidden></div>
 
+    <div data-pane="overview">
     <div class="cols">
       <section class="card">
         <div class="totals" id="totals"></div>
+        <p class="mute" id="nothingYet" style="margin:0" hidden>No flights or log files yet.</p>
         <div class="role-summary" id="roleSummary" aria-label="Flights by crew role" hidden></div>
         <h2 style="margin-top:18px" id="infoHeading">Details</h2><div class="kv" id="info"></div>
       </section>
@@ -169,8 +172,9 @@
     </section>
 
     <div class="grid3" id="breakdowns"></div>
+    </div>
 
-    <section class="card">
+    <section class="card" data-pane="flights">
       <div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Flights</h2><span class="mute" id="flightCount"></span></div>
       <div class="scroll"><table>
         <thead id="flightHead"></thead>
@@ -179,7 +183,7 @@
       <div class="pager" id="flightPager"></div>
     </section>
 
-    <section class="card">
+    <section class="card" data-pane="logs">
       <div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Log files</h2><span class="mute" id="logCount"></span></div>
       <div class="scroll"><table>
         <thead><tr><th>File</th><th>Type</th><th>Date (UTC)</th><th class="num">Size</th><th class="num">Flights</th><th>Aircraft</th><th>Project</th><th>Uploaded by</th><th></th></tr></thead>
@@ -187,6 +191,7 @@
       </table></div>
       <div class="pager" id="logPager"></div>
     </section>
+    <div id="moduleCards"></div>
   </div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
@@ -332,16 +337,48 @@ fetch(`/api/detail/${KIND}/${ITEM_ID}`).then(async r => {
   loadProfile();
 });
 // Modules add cards to a detail page (hook detail.cards(ctx) -> [{key, open(el, ctx)}], ctx = {kind, id, item}; e.g.
-// the github module's GitHub card on a project): each gets its own card after Details, filled by open() once
+// the github module's GitHub card on a project): each gets its own card and tab, filled by open() once. The tab
+// shows while the card is not hidden and has content; its label is c.label, else the card's first heading.
+const RESERVED_TABS = ['overview', 'flights', 'logs'];
+const modulePanes = [];
 function moduleCards() {
   const ctx = {kind: KIND, id: ITEM_ID, item: D.item};
-  const cards = Modules.call('detail.cards', ctx).flat().filter(c => c && /^[a-z][a-z0-9_-]*$/.test(c.key));
+  const cards = Modules.call('detail.cards', ctx).flat().filter(c => c && /^[a-z][a-z0-9_-]*$/.test(c.key) && !RESERVED_TABS.includes(c.key));
   for (const c of cards) {
     const el = document.createElement('section');
-    el.className = 'card'; el.dataset.module = c.key;
-    $('timeCard').before(el);
+    el.className = 'card off-tab'; el.dataset.module = el.dataset.pane = c.key;
+    $('moduleCards').append(el);
+    modulePanes.push({key: c.key, label: c.label, el});
+    new MutationObserver(() => renderTabs()).observe(el, {attributes: true, attributeFilter: ['hidden'], childList: true});
     try { c.open?.(el, ctx); } catch (e) { console.error('detail.cards', c.key, e); }
   }
+}
+
+// Tabs: Overview, then Flights and Log files when the item has any (counts follow the flight filters), then module
+// cards. Empty tabs are left out; with only Overview there is no tab row. The tab is kept in the URL (?tab=).
+let tab = 'overview';
+function tabList() {
+  const tabs = [['overview', 'Overview']];
+  if (D.flights.length) tabs.push(['flights', 'Flights', shown().length]);
+  if (D.logs.length) tabs.push(['logs', 'Log files', shownLogs().length]);
+  for (const m of modulePanes) {
+    if (!m.el.hidden && m.el.childElementCount) tabs.push([m.key, esc(m.label || m.el.querySelector('h2')?.textContent || m.key)]);
+  }
+  return tabs;
+}
+function renderTabs() {
+  if (!D) return;
+  const tabs = tabList();
+  const cur = tabs.some(t => t[0] === tab) ? tab : 'overview';  // a module tab still loading: Overview until it shows
+  window.pageTabs($('pageTabs'), tabs, cur, key => {
+    if (key === cur) return;
+    tab = key;
+    window.viewState.save(true);
+    renderTabs();
+  });
+  const wasOff = document.querySelector('[data-pane="overview"]').classList.contains('off-tab');
+  document.querySelectorAll('#page [data-pane]').forEach(el => el.classList.toggle('off-tab', el.dataset.pane !== cur));
+  if (cur === 'overview' && wasOff && map) renderMap(shown());  // the map was laid out while hidden
 }
 
 function shown() {
@@ -462,7 +499,7 @@ function renderInfo() {
       + kv('Comments', esc(it.comments));
   } else if (KIND === 'projects') {
     html = chipSection('Members', it.members.map(m => `<a class="project-chip" href="/people/${m.id}">${esc(m.name)}</a>`))
-      + chipSection('Default aircraft', it.drones.map(d => `<a class="project-chip" href="/aircraft/${d.id}">${esc(d.name)}</a>`))
+      + (it.drones.length ? chipSection('Default aircraft', it.drones.map(d => `<a class="project-chip" href="/aircraft/${d.id}">${esc(d.name)}</a>`)) : '')
       + `<details><summary>Project details</summary><div class="kv account-info">${kv('Created', esc(fmtDate(it.created_at)))}</div></details>`;
   } else if (KIND === 'locations') {
     const sh = it.shape;
@@ -708,11 +745,17 @@ function render() {
   $('timeCard').hidden = $('breakdowns').hidden = !list.length;
   document.querySelector('.mapCard').hidden = !list.length && KIND !== 'locations';
   renderTotals(list);
+  // Nothing at all yet (e.g. a project used only for GitHub): one line instead of the tiles
+  const nothing = !D.flights.length && !D.logs.length;
+  $('totals').hidden = nothing;
+  $('nothingYet').hidden = !nothing;
+  if (nothing) $('roleSummary').hidden = true;
   renderChart(list);
   renderBreakdowns(list);
   renderFlights(list);
   renderLogs();
   renderMap(list);
+  renderTabs();
   window.viewState.ready();
 }
 
@@ -729,6 +772,7 @@ window.viewState.setup((p, extra) => {
     pages[key].size = PAGE_SIZES.includes(size) ? size : 10;
   }
   $('step').value = ['day','week','month','year'].includes(p.get('step')) ? p.get('step') : 'month';
+  tab = /^[a-z][a-z0-9_-]*$/.test(p.get('tab') || '') ? p.get('tab') : 'overview';
   expandedBreakdowns.clear(); (extra.breakdowns || []).forEach(k => expandedBreakdowns.add(k));
 }, p => {
   const set = window.viewState.set;
@@ -736,6 +780,7 @@ window.viewState.setup((p, extra) => {
     set(p,key+'_page',pages[key].page+1,1); set(p,key+'_size',pages[key].size,10);
   }
   set(p,'step',$('step').value,'month');
+  set(p,'tab',tab,'overview');
   return {breakdowns:[...expandedBreakdowns]};
 }, render);
 </script>
