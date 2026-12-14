@@ -74,9 +74,14 @@
   .supervision-table td { padding:4px 8px; border-top:1px solid var(--line); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .supervision-table a { text-decoration:none; }
   .supervision-table a:hover { text-decoration:underline; }
-  .supervision-table tr.sup td { background:var(--detail); padding-top:7px; cursor:pointer; }
-  .supervision-table tr.sup .sup-name { font-size:14px; font-weight:600; }
-  .supervision-table tr.sup .fold { float:right; color:var(--mute); }
+  /* a supervisor heads a group: accent bar, more space above; the people below are indented under a guide line */
+  .supervision-table tr.sup td { background:var(--detail); padding:9px 8px 7px; cursor:pointer; border-top:2px solid var(--line);
+    box-shadow:inset 3px 0 0 var(--acc); }
+  .supervision-table tr.sup .sup-name { font-size:15px; font-weight:600; }
+  .supervision-table tr.sup .fold { display:inline-block; width:16px; color:var(--mute); }
+  .supervision-table tr.member td:first-child { padding-left:36px; position:relative; }
+  .supervision-table tr.member td:first-child::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px;
+    background:color-mix(in srgb, var(--acc) 50%, transparent); }
   .supervision-table td.end-ended { color:var(--err); }
   .supervision-table td.end-soon { color:var(--warn); }
   .supervision-table td.projects { white-space:normal; }
@@ -430,7 +435,7 @@
       <label><input type="checkbox" id="supervisionEnded" onchange="profileState('ended', this.checked ? '1' : '')"> Include ended</label>
       <details><summary>Help</summary><p>Who supervises whom, from the profiles. One table with a row per supervisor (click it to fold) and under it the people they supervise: role, expected end (orange: within 3 months; red: ended) and every project you can open. Hover a name for their research / work. External supervisors have no account and are grouped by name.</p></details></div>
     <div class="scroll"><table class="supervision-table"><colgroup><col style="width:26%"><col style="width:16%"><col style="width:12%"><col></colgroup>
-      <thead><tr><th>Person</th><th>Role</th><th>Ends</th><th>Projects</th></tr></thead><tbody id="supervisionGroups"></tbody></table></div>
+      <thead><tr><th>Supervisor › person</th><th>Role</th><th>Ends</th><th>Projects</th></tr></thead><tbody id="supervisionGroups"></tbody></table></div>
   </section>
   <dialog class="entry-dialog" id="fillNumbersDialog" aria-labelledby="fillNumbersTitle">
     <div class="dialog-header"><h2 id="fillNumbersTitle">Fill numbers from PDFs</h2>
@@ -2108,10 +2113,10 @@ function renderSupervision() {
   $('supervisionGroups').innerHTML = groups.map(g => {
     const own = g.id && byId.get(g.id)?.profile, key = g.id ? 'u' + g.id : 'x' + g.name.toLowerCase(), shut = folded.has(key);
     const sub = g.id ? [own?.role, own?.department].filter(Boolean).map(esc).join(' · ') : 'External supervisor';
-    return `<tr class="sup" data-fold="${esc(key)}" aria-expanded="${!shut}" title="Click to ${shut ? 'show' : 'fold'} the people of ${esc(g.name)}"><td colspan="4">
+    return `<tr class="sup" data-fold="${esc(key)}" aria-expanded="${!shut}" title="Click to ${shut ? 'show' : 'fold'} the people of ${esc(g.name)}"><td colspan="4"><span class="fold" aria-hidden="true">${shut ? '▸' : '▾'}</span>
         <span class="sup-name">${g.id ? `<a href="/people/${g.id}">${esc(g.name)}</a>` : esc(g.name)}</span>
-        <span class="mute"> · ${sub ? sub + ' · ' : ''}${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}</span><span class="fold">${shut ? '▸' : '▾'}</span></td></tr>`
-      + (shut ? '' : g.people.map(x => `<tr><td title="${esc([x.name, x.profile?.work].filter(Boolean).join(': '))}"><a href="/people/${x.id}">${esc(x.name)}</a></td>
+        <span class="mute"> · ${sub ? sub + ' · ' : ''}${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}</span></td></tr>`
+      + (shut ? '' : g.people.map(x => `<tr class="member"><td title="${esc([x.name, x.profile?.work].filter(Boolean).join(': '))}"><a href="/people/${x.id}">${esc(x.name)}</a></td>
         <td title="${esc(x.profile?.role || '')}">${esc(x.profile?.role || '')}</td>
         <td class="${x.status === 'ended' || x.status === 'soon' ? 'end-' + x.status : ''}" title="${esc(x.profile?.end_date || '')}${x.status === 'ended' ? ' (ended)' : x.status === 'soon' ? ' (within 3 months)' : ''}">${x.profile?.indefinite ? 'Indefinite' : esc(month(x.profile?.end_date || ''))}</td>
         <td class="projects">${x.projects.map(p => `<a class="chip" href="/projects/${p.id}">${esc(p.name)}</a>`).join('') || '<span class="mute">—</span>'}</td></tr>`).join(''));
