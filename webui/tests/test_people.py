@@ -6,6 +6,7 @@ from types import SimpleNamespace
 
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import accounts
 import saml
 from .test_historical import AppTests
 from .test_links import LinkFixtures
@@ -421,7 +422,7 @@ class UsernameTests(AppTests):
         sent = {"NameID": ["test-subject"], "displayName": ["New Name"], "givenName": ["New"],
                 "eduPersonAffiliation": ["student", "member"]}
         with self.app.test_request_context():
-            user, error = self.ns["login_saml_identity"](
+            user, error = accounts.login_saml_identity(
                 dict(subject="test-subject", username="pic", display_name="New Name", attributes=sent))
         self.assertIsNone(error)
         self.assertEqual(user["display_name"], "New Name")  # TU Delft's name at every sign-in
@@ -440,7 +441,7 @@ class UsernameTests(AppTests):
         self.assertEqual(self.client.put("/api/admin/users/2/profile", json=body).status_code, 200)
         # the email follows TU Delft's at every sign-in, and is then locked in Edit account too
         with self.app.test_request_context():
-            user, _ = self.ns["login_saml_identity"](dict(subject="test-subject", email="new@example.test"))
+            user, _ = accounts.login_saml_identity(dict(subject="test-subject", email="new@example.test"))
         self.assertEqual(user["email"], "new@example.test")
         body["email"] = "other@example.test"
         self.assertEqual(self.client.put("/api/admin/users/2/profile", json=body).status_code, 400)
@@ -448,13 +449,13 @@ class UsernameTests(AppTests):
         self.con.execute("UPDATE users SET email='taken@example.test' WHERE id=3")
         self.con.commit()
         with self.app.test_request_context():  # another account's address is not taken
-            user, _ = self.ns["login_saml_identity"](dict(subject="test-subject", email="taken@example.test"))
+            user, _ = accounts.login_saml_identity(dict(subject="test-subject", email="taken@example.test"))
         self.assertEqual(user["email"], "new@example.test")
         # a name that is another person's log alias is not taken
         self.con.execute("INSERT INTO user_aliases(user_id,alias) VALUES(3,'Taken Name')")
         self.con.commit()
         with self.app.test_request_context():
-            user, _ = self.ns["login_saml_identity"](dict(subject="test-subject", display_name="Taken Name"))
+            user, _ = accounts.login_saml_identity(dict(subject="test-subject", display_name="Taken Name"))
         self.assertEqual(user["display_name"], "New Name")
 
     def test_admins_correct_name_and_email_until_the_next_sso_sign_in(self):
@@ -465,7 +466,7 @@ class UsernameTests(AppTests):
         body = dict(username="pic", display_name="Right Name", email="right@example.test", default_project_id=None)
         self.assertEqual(self.client.put("/api/admin/users/2/profile", json=body).status_code, 200)
         with self.app.test_request_context():  # signed in since: now TU Delft's, and locked
-            self.ns["login_saml_identity"](dict(subject="pilotnetid", display_name="TU Name", attributes={}))
+            accounts.login_saml_identity(dict(subject="pilotnetid", display_name="TU Name", attributes={}))
         body["display_name"] = "Other"
         self.assertEqual(self.client.put("/api/admin/users/2/profile", json=body).status_code, 400)
         people = {u["id"]: u for u in self.client.get("/api/admin/people").json["users"]}
@@ -476,10 +477,10 @@ class UsernameTests(AppTests):
         self.con.execute("UPDATE users SET provider='saml',subject='_0ld',email='pilot@example.test' WHERE id=2")
         self.con.commit()
         with self.app.test_request_context():
-            user, error = self.ns["login_saml_identity"](dict(subject="pilotnetid", email="Pilot@example.test"))
+            user, error = accounts.login_saml_identity(dict(subject="pilotnetid", email="Pilot@example.test"))
         self.assertEqual((user["id"], user["subject"], error), (2, "pilotnetid", None))
         with self.app.test_request_context():  # found by the NetID from now on, even with another address
-            user, _ = self.ns["login_saml_identity"](dict(subject="pilotnetid", email="new@example.test"))
+            user, _ = accounts.login_saml_identity(dict(subject="pilotnetid", email="new@example.test"))
         self.assertEqual((user["id"], user["email"]), (2, "new@example.test"))
 
     def test_sso_sign_in_takes_the_netid_as_username(self):
@@ -489,7 +490,7 @@ class UsernameTests(AppTests):
 
         def sign_in(email, netid, subject=None):
             with self.app.test_request_context():
-                user, error = self.ns["login_saml_identity"](
+                user, error = accounts.login_saml_identity(
                     dict(subject=subject or netid, email=email, username=netid, netid=netid))
             self.assertIsNone(error)
             return user
@@ -511,7 +512,7 @@ class UsernameTests(AppTests):
         # a new account is named after the NetID too; without a NetID nothing changes
         self.assertEqual(sign_in("new@example.test", "newnetid")["username"], "newnetid")
         with self.app.test_request_context():
-            user, _ = self.ns["login_saml_identity"](dict(subject="pnetid", email="pilot@example.test"))
+            user, _ = accounts.login_saml_identity(dict(subject="pnetid", email="pilot@example.test"))
         self.assertEqual(user["username"], "pnetid")
 
     def test_sso_rename_preserves_subject(self):
@@ -520,7 +521,7 @@ class UsernameTests(AppTests):
         self.sign_in(1)
         self.assertEqual(self.rename("renamed-sso").status_code, 200)
         with self.app.test_request_context():
-            user, error = self.ns["login_saml_identity"](
+            user, error = accounts.login_saml_identity(
                 dict(subject="test-subject", username="pic", display_name="Pilot"))
         self.assertIsNone(error)
         self.assertEqual(user["id"], 2)

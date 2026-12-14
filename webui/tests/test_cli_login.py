@@ -1,5 +1,6 @@
 from unittest.mock import patch
 
+import accounts
 from .test_historical import AppTests
 
 
@@ -8,8 +9,8 @@ class CliLoginTests(AppTests):
 
     def setUp(self):
         super().setUp()
-        self.ns["_failures"].clear()
-        self.addCleanup(self.ns["_failures"].clear)
+        accounts._failures.clear()
+        self.addCleanup(accounts._failures.clear)
 
     def start(self):
         with self.client.session_transaction() as session:
@@ -19,7 +20,7 @@ class CliLoginTests(AppTests):
         return response.json
 
     def poll(self, device_code):
-        with patch.dict(self.ns, CLI_POLL_SECONDS=0):  # no slow_down between the polls of a test
+        with patch.object(accounts, "CLI_POLL_SECONDS", 0):  # no slow_down between the polls of a test
             return self.client.post("/api/cli-login/token", data={"device_code": device_code})
 
     def test_approved_login_hands_over_an_expiring_key_once(self):
@@ -131,7 +132,7 @@ class CliLoginTests(AppTests):
         self.assertEqual(response.status_code, 403)
 
     def test_safe_next(self):
-        safe = self.ns["safe_next"]
+        safe = accounts.safe_next
         self.assertEqual(safe("/cli-login?code=BCDF-GHJK"), "/cli-login?code=BCDF-GHJK")
         for bad in (None, "", "https://example.org", "//example.org", "/\\example.org", "/x\nLocation: y"):
             self.assertEqual(safe(bad), "/home")  # the Home page when there is no page of this site to return to

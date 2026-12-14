@@ -1,6 +1,8 @@
 import json
 import unittest
 
+import accounts
+
 from .test_historical import AppTests
 
 
@@ -150,7 +152,7 @@ class AccountMergeTests(AppTests):
         self.assertEqual((new["username"], new["display_name"], new["subject"], new["provider"]),
                          ("pilot-tud", "P. Pilot", "netid-pilot", "saml"))
         with self.app.test_request_context():
-            user, error = self.ns["login_saml_identity"](dict(subject="netid-pilot", email="pilot@example.org"))
+            user, error = accounts.login_saml_identity(dict(subject="netid-pilot", email="pilot@example.org"))
         self.assertEqual((user["id"], error), (new["id"], None))  # the next TU Delft login goes there
         self.assertEqual([r[0] for r in con.execute("SELECT action FROM qualification_audit")], ["sso_moved"] * 3)
 

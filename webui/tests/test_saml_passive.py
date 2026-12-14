@@ -4,9 +4,13 @@ import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 from urllib.parse import parse_qs, urlencode, urlparse
 
-from flask import Flask, g, jsonify, redirect, request, send_from_directory, session
+from flask import Flask, g, jsonify, redirect, request, session
+
+import accounts
+import web
 
 
 class FakeAuth:
@@ -53,18 +57,20 @@ class SamlPassiveTests(unittest.TestCase):
             session["uid"] = 1
             return {"id": 1}, None
 
+        for patcher in (patch.multiple(web, _connect=lambda: self, PAGES_DIR=self.pages.name,
+                                       DATA_DIR=Path(self.pages.name)),
+                        patch.multiple(accounts, saml=fake_saml, login_saml_identity=login_saml_identity)):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        accounts.routes.register(self.app)  # the login routes; require_login comes from app.py
         namespace = dict(app=self.app, request=request, session=session, redirect=redirect, jsonify=jsonify, g=g,
-                         urlencode=urlencode, send_from_directory=send_from_directory, PAGES_DIR=self.pages.name,
-                         DATA_DIR=Path(self.pages.name), saml=fake_saml, login_saml_identity=login_saml_identity,
-                         conn=lambda: self, user_for_key=lambda key: None, scopes=None, profiles=None)
+                         urlencode=urlencode, SSO_CHECKED=accounts.SSO_CHECKED, conn=lambda: self,
+                         user_for_key=lambda key: None, scopes=None, profiles=None)
         tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
-        funcs = {"safe_next", "passive_fallback", "login_page", "saml_login", "saml_acs", "saml_sls", "logout",
-                 "require_login"}
-        consts = {"SSO_CHECKED", "PASSIVE_RELAY", "PUBLIC_ENDPOINTS"}
         nodes = [n for n in tree.body
-                 if (isinstance(n, ast.FunctionDef) and n.name in funcs)
-                 or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) in consts for t in n.targets))]
-        self.assertEqual(len(nodes), len(funcs) + len(consts))
+                 if (isinstance(n, ast.FunctionDef) and n.name == "require_login")
+                 or (isinstance(n, ast.Assign) and any(getattr(t, "id", None) == "PUBLIC_ENDPOINTS" for t in n.targets))]
+        self.assertEqual(len(nodes), 2)
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "app.py", "exec"), namespace)
 
         @self.app.get("/")
