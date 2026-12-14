@@ -1125,7 +1125,7 @@ API key, and ends when the setting is switched off, the administrator loses admi
 longer sign in, or the administrator signs out.
 
 <a id="projects-page"></a>**Projects page** ([UI rule](#ui-rule)). Tabs Projects,
-Categories and Operators (`tab=projects|authorisations|operators`), the last two for admins only (others have no tab row;
+Categories and Operators (`tab=projects|authorisations|operators`), the last two for admins only (the tab row heads the card, which then has no title and count of its own; others have no tab row;
 `/api/operators` and `/api/authorisations` stay readable for Plan flight and Edit flight). **Projects** is a table:
 Project, Members (the first three, "+N", all on hover), Logs, then for admins Operator and Category of its flights
 (`GET /api/projects` returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`) and

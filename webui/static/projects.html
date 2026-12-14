@@ -45,6 +45,9 @@
   label.field input, label.field select, label.field textarea { font-size:14px; color:var(--txt); }
   .toolbar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   .toolbar h2 { margin:0; }
+  /* with the tab row (admins) the tab names the card: no second title and count */
+  .toolbar.tabbed > h2, .toolbar.tabbed > .count { display:none; }
+  .card > .page-tabs { margin:-4px 0 12px; }
   .toolbar input[type=search] { flex:0 1 260px; }
   .toolbar-end { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .count { color:var(--mute); }
@@ -209,6 +212,8 @@ function paintTabs() {
   window.pageTabs($('pageTabs'), [['projects', 'Projects', projects.length], ...isAdmin() ? [['authorisations', 'Categories', authorisations.length],
     ['operators', 'Operators', operators.length]] : []], tab, key => { tab = key; window.viewState.save(true); paintTabs(); });
   for (const t of ['projects', 'authorisations', 'operators']) $(t + 'Card').hidden = t !== tab;
+  for (const c of ['projectsCard', 'categoriesCard', 'operatorsCard']) $(c).querySelector('.toolbar').classList.toggle('tabbed', isAdmin());
+  $(tab === 'authorisations' ? 'categoriesCard' : tab + 'Card').prepend($('pageTabs'));  // the tabs head the card they show
   $('categoriesCard').hidden = tab !== 'authorisations';
 }
 
