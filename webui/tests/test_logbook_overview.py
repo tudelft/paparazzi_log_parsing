@@ -7,6 +7,8 @@ from datetime import datetime, timedelta
 from statistics import median
 from unittest.mock import patch
 
+import logbook
+
 from .test_historical import AppTests
 from .test_merge_identity import MergeIdentityTests
 
@@ -28,8 +30,8 @@ class LogbookOverviewTests(AppTests):
         compact = self.client.get("/api/logbook?compact=1").json
         self.assertEqual([r["record_key"] for r in compact], [r["record_key"] for r in full])
         for before, after in zip(full, compact):
-            self.assertEqual({k: before[k] for k in self.ns["LOGBOOK_OVERVIEW_KEYS"] if k in before},
-                             {k: v for k, v in after.items() if k in self.ns["LOGBOOK_OVERVIEW_KEYS"]})
+            self.assertEqual({k: before[k] for k in logbook.LOGBOOK_OVERVIEW_KEYS if k in before},
+                             {k: v for k, v in after.items() if k in logbook.LOGBOOK_OVERVIEW_KEYS})
             for role in ("pic", "pac", "gcs"):
                 user = before[role + "_user"]
                 self.assertEqual(after[role + "_user"],

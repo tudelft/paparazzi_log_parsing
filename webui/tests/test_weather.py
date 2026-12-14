@@ -8,10 +8,12 @@ from unittest.mock import patch
 from urllib.error import URLError
 from urllib.parse import parse_qs, urlsplit
 
-from flask import Flask, abort, jsonify, request
+from flask import Flask
 
 import db
+import flights
 import weather
+import web
 
 
 class WeatherTests(unittest.TestCase):
@@ -89,18 +91,18 @@ class WeatherTests(unittest.TestCase):
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM weather_cache").fetchone()[0], 0)
 
     def test_endpoint_visibility_and_explicit_fetch(self):
-        # Load only the route, without starting the application's parse workers.
-        source = (Path(__file__).resolve().parents[1] / "app.py").read_text()
-        module = ast.parse(source)
-        self.assertTrue(any(isinstance(n, ast.Import) and any(a.name == "weather" for a in n.names)
+        # Load only the flights routes, without starting the application's parse workers.
+        module = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
+        self.assertTrue(any(isinstance(n, ast.Import) and any(a.name == "flights" for a in n.names)
                             for n in module.body), "weather must be imported during normal server startup")
-        route = next(n for n in module.body
-                     if isinstance(n, ast.FunctionDef) and n.name == "flight_weather")
+        self.assertIs(flights.weather, weather)
         app = Flask(__name__)
+        flights.routes.register(app)
         entries = []
-        namespace = dict(app=app, abort=abort, jsonify=jsonify, request=request, weather=weather,
-                         logbook_rows=lambda **kwargs: entries, conn=lambda: self.con)
-        exec(compile(ast.Module(body=[route], type_ignores=[]), "app.py", "exec"), namespace)
+        parts = patch.multiple(web, _connect=lambda: self.con,
+                               app_py=web.AppNames(dict(logbook_rows=lambda **kwargs: entries)))
+        parts.start()
+        self.addCleanup(parts.stop)
         client = app.test_client()
         with patch.object(weather, "urlopen", return_value=self.response()) as provider:
             self.assertEqual(client.post("/api/flights/42/weather").status_code, 404)
