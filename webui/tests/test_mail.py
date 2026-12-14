@@ -45,8 +45,13 @@ class MailTests(AgendaAppTests):
         self.sign_in(2)
         kinds = {k["kind"]: k["mode"] for k in self.client.get("/api/account/email").json["kinds"]}
         self.assertEqual(kinds, {"account": "immediate", "expiry": "immediate", "bookings": "immediate",
-                                 "booking_requests": "immediate", "reviews": "immediate",
+                                 "booking_overlaps": "off", "booking_requests": "immediate", "reviews": "immediate",
                                  "requests": "immediate", "preflight": "daily"})  # no admin kind
+        d = self.client.get("/api/account/email").json
+        self.assertEqual([(k["kind"], k["group"]) for k in d["kinds"]],
+                         [("account", "you"), ("expiry", "you"), ("bookings", "you"), ("booking_overlaps", "you"), ("reviews", "you"),
+                          ("preflight", "you"), ("booking_requests", "decisions"), ("requests", "decisions")])
+        self.assertEqual(d["groups"]["decisions"], "Decisions waiting for you")
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"admin": "off"}}).status_code, 400)
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"account": "off"}}).status_code, 400)
         mail.notify(self.con, 2, "bookings", "Booked: arena", "You booked the arena.", "/agenda")
@@ -149,6 +154,13 @@ class MailTests(AgendaAppTests):
         self.assertEqual(first.status_code, 201, first.json)
         msg, = self.send()
         self.assertEqual(msg["Subject"], "Booked: Arena, Mon 16 Nov 2026 10:00–12:00")
+        self.sign_in(3)  # overlap mails are off by default
+        self.client.post("/api/bookings", json={"thing_id": 1, "description": "Early", "start": "2026-11-16T09:00",
+                                                "end": "2026-11-16T10:30", "flags": [1]})
+        self.assertEqual([m["To"] for m in self.send()], ["Viewer <viewer@example.org>"])
+        self.sign_in(2)
+        self.assertEqual(self.client.put("/api/account/email", json={"modes": {"booking_overlaps": "immediate"}})
+                         .status_code, 200)
         self.sign_in(3)
         self.client.post("/api/bookings", json={"thing_id": 1, "description": "Swarm", "start": "2026-11-16T11:00",
                                                 "end": "2026-11-16T13:00", "flags": [1]})
@@ -241,3 +253,23 @@ class AccessMarkupTests(unittest.TestCase):
         self.assertIn("Person:", page)
         self.assertNotIn("**", page)
         self.assertIn("**", mail.html_body("MAVLab", "a **b**", "bookings"))
+
+
+class GroupTests(unittest.TestCase):
+    def test_module_group_and_admin_group_order(self):
+        kinds, group = dict(mail.KINDS), dict(mail.GROUP)
+        try:
+            mail.add_kind("x_own", ("X", "Own group.", ("immediate", "off"), "immediate", False), group="Robots")
+            mail.add_kind("x_dec", ("Y", "Decide.", ("immediate", "off"), "immediate", False), group="decisions")
+            self.assertEqual((mail.group_of("x_own"), mail.group_of("x_dec"), mail.group_of("expiry_all"),
+                              mail.group_of("expiry")), ("Robots", "decisions", "admin", "you"))
+            user = {"id": 1, "is_admin": True}
+            con = unittest.mock.MagicMock()
+            con.execute.return_value.fetchall.return_value = []
+            order = [k["group"] for k in mail.preferences(con, user)]
+            seen = list(dict.fromkeys(order))
+            self.assertEqual(seen[:2], ["you", "decisions"])
+            self.assertEqual(seen[-2:], ["Robots", "admin"])
+            self.assertEqual(len(seen), len(set(seen)))  # each group in one block
+        finally:
+            mail.KINDS, mail.GROUP = kinds, group

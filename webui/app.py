@@ -1956,7 +1956,7 @@ def account_email():
         except ValueError as exc:
             return jsonify(error=str(exc)), 400
     return jsonify(enabled=mail.enabled(), email=g.user["email"], kinds=mail.preferences(con, g.user),
-                   modes=mail.MODE_LABELS)
+                   modes=mail.MODE_LABELS, groups=mail.GROUPS)
 
 
 @app.post("/api/account/email/test")

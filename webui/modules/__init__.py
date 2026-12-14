@@ -250,11 +250,13 @@ class Core:
         self._registry.hooks.setdefault(hook, []).append((self.name, fn))
 
     def mail_kind(self, kind, label, help_text, modes=("immediate", "daily", "off"), default="immediate",
-                  admin=False, visible=None, after=None):
-        """A kind of notification mail people choose how to receive (My account), listed after the kind `after`;
-        visible(user, con) may hide it from someone. Mails of it are sent while the module is loaded."""
+                  admin=False, visible=None, after=None, group=None):
+        """A kind of notification mail people choose how to receive (My account), listed after the kind `after`
+        in its group: "you" (default), "decisions" (something waits for their decision), "admin" (default for
+        admin=True) or a name of the module's own. visible(user, con) may hide it from someone. Mails of it are
+        sent while the module is loaded."""
         import mail
-        mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after)
+        mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after, group)
 
     def notify(self, user_id, kind, subject, text, path=None, key=None):
         """Queue a mail of one of the module's kinds (mail_kind) to one person, in the caller's transaction (commit it
