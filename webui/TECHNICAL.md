@@ -1774,7 +1774,7 @@ Where it shows:
 - My account: the person's own profile and the people they supervise;
 - People: the profile columns, filters and CSV download of the table ([People page](#people-page)) and the
   **Supervision** tab, right after People: one table with a row per supervisor (external ones by name; a click folds
-  it) and under it their people by role in the order of Profile options, then the furthest expected end (shown as
+  it; a gap above it, an accent bar and the fold arrow before the name) and right under it, indented with the bar running down along them, their people by role in the order of Profile options, then the furthest expected end (shown as
   month and year, the date on hover), with all their projects; its search, Include ended and folded supervisors in
   the URL as `p_*` (`p_fold`). Admins see everyone; a supervisor sees the people they supervise. Both come from `GET /api/profiles`;
 - People: the person's Profile tab, where admins use **Edit profile** ( `PUT /api/users/<id>/profile`):
