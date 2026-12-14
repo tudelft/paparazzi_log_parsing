@@ -153,12 +153,6 @@ const fmt = t => {
   if (!t || isNaN(d)) return '<span class="mute">never</span>';
   return `<span class="keys-when" title="${esc(Times.format(t, {dateStyle: 'medium', timeStyle: 'medium', label: true}, undefined))}">${esc(Times.format(t, {dateStyle: 'medium'}, undefined))}</span>`;
 };
-async function api(url, opt) {
-  const r = await fetch(url, opt);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText);
-  return d;
-}
 async function load() {
   try {
     const keys = await api('/api/keys');

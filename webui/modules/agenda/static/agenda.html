@@ -318,14 +318,6 @@
     <div class="row"><button type="submit" class="primary">Save</button> <button type="button" class="sec" onclick="$('itemDialog').close()">Cancel</button></div>
   </form>
 </dialog>
-<dialog class="entry-dialog" id="actDialog" aria-labelledby="actTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
-  <div class="dialog-header"><h2 id="actTitle"></h2><button type="button" class="sec" onclick="$('actDialog').close()">Close</button></div>
-  <form id="actForm">
-    <div id="actBody"></div>
-    <p class="dialog-error" id="actError" role="alert"></p>
-    <div class="row"><button type="submit" class="primary" id="actOk">OK</button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
-  </form>
-</dialog>
 <dialog class="entry-dialog op-wide op-plan" id="planDialog" aria-labelledby="planTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <form id="planForm">
     <div class="dialog-header"><h2 id="planTitle">Plan flight</h2><button type="button" class="sec" onclick="$('planDialog').close()">Close</button></div>
@@ -396,12 +388,6 @@ function inTz(moment) {
     year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}).formatToParts(new Date(moment)).map(p => [p.type, p.value]));
   return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
 }
-async function api(url, opt) {
-  const r = await fetch(url, opt);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { const e = new Error(d.error || r.statusText); e.status = r.status; e.data = d; throw e; }
-  return d;
-}
 const json = (method, body) => ({method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
 function mondayOf(d) {
   const m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
@@ -429,24 +415,7 @@ function setView(v) {
 }
 const admin = () => !!me?.is_admin;
 // One small confirmation dialog (instead of confirm()); run returns true to close it.
-function actDialog(title, body, okLabel, run) {
-  $('actDialog').style.width = 'min(460px,calc(100% - 32px))';  // a wider one (Change time with blocks) sets its own
-  $('actTitle').textContent = title;
-  $('actBody').innerHTML = body;
-  $('actError').textContent = '';
-  $('actOk').textContent = okLabel;
-  $('actForm').onsubmit = async event => {
-    event.preventDefault();
-    $('actOk').disabled = true;
-    try { if (await run($('actError'))) $('actDialog').close(); } finally { $('actOk').disabled = false; }
-  };
-  $('actDialog').showModal();
-}
 // Manage ▾ and the open item's ⋯: small menus that close on a click elsewhere or Escape.
-function closeMenus() {
-  for (const pop of document.querySelectorAll('.menu-pop')) pop.hidden = true;
-  for (const b of document.querySelectorAll('[aria-haspopup="menu"]')) b.setAttribute('aria-expanded', 'false');
-}
 document.addEventListener('click', e => {
   const pick = e.target.closest('#viewSeg [data-view]');
   if (pick) { setView(pick.dataset.view); return; }

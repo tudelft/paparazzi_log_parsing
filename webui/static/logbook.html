@@ -1164,13 +1164,6 @@ function renderSelBar() {
   allow($('hideSelected'), logs.length ? 'Hide applies to flights and paper records; untick the logs without flights' : '');
 }
 
-function closeMenus() {
-  $('manageMenu').hidden = true;
-  $('manageBtn').setAttribute('aria-expanded', 'false');
-  $('filesMenu').hidden = true;
-  $('filesBtn').setAttribute('aria-expanded', 'false');
-  $('filesChipLabel').setAttribute('aria-expanded', 'false');
-}
 // One small dialog (the date of an undated log): fields, then Save runs the action and reloads the logbook.
 function actDialog(title, what, fields, save, extra, saveLabel = 'Save') {
   $('actTitle').textContent = title;

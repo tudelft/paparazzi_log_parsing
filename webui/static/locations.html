@@ -521,9 +521,6 @@ async function removeZones() {
   location.reload();
 }
 // Manage ▾: a small menu that closes on a click elsewhere or Escape.
-function closeMenus() {
-  for (const [b, p] of [['manageBtn', 'manageMenu']]) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
-}
 for (const [b, p] of [['manageBtn', 'manageMenu']]) {
   $(b).onclick = e => { e.stopPropagation(); const open = $(p).hidden; closeMenus(); $(p).hidden = !open; $(b).setAttribute('aria-expanded', String(open)); if (open) $(p).querySelector('button, a')?.focus(); };
   $(p).addEventListener('click', e => { if (e.target.closest('.ext-item')) closeMenus(); });

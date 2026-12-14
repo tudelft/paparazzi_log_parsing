@@ -349,6 +349,7 @@ dialog.entry-dialog input[type=datetime-local], dialog.entry-dialog input[type=d
 dialog.entry-dialog label.field { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--mute); }
 dialog.entry-dialog label.field input, dialog.entry-dialog label.field select { font-size:14px; color:var(--txt); }
 .dialog-error { color:var(--err); font-size:13px; }
+#actError:empty { display:none; }
 /* One licence in a qualifications list (qualifications.js): details left, review actions right */
 /* Qualifications (qualifications.js): a header row, then one line per qualification (details in its tooltip) */
 .qual-head { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; margin-bottom:8px; }

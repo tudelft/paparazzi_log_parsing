@@ -142,14 +142,6 @@
         <button type="button" class="danger" id="editDelete" hidden style="margin-left:auto">Delete…</button></div>
     </form>
   </dialog>
-  <dialog class="entry-dialog" id="actDialog" aria-labelledby="actTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
-    <div class="dialog-header"><h2 id="actTitle"></h2><button type="button" onclick="$('actDialog').close()">Close</button></div>
-    <form id="actForm" class="dialog-fields">
-      <div id="actBody"></div>
-      <p class="dialog-error" id="actError" role="alert"></p>
-      <div class="row"><button type="submit" class="primary" id="actOk">OK</button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
-    </form>
-  </dialog>
 </main>
 <script>
 const $ = id => document.getElementById(id);
@@ -337,20 +329,6 @@ function editDialog(title, what, fields, save, focus, remove) {
 const field = (key, label, control, wide) => `<label class="field${wide ? ' wide' : ''}">${label}${control}<span class="field-error" data-error="${key}"></span></label>`;
 const val = name => $('editFields').querySelector(`[name=${name}]`);
 // ---- small dialogs: add, import, delete ----
-function actDialog(title, body, okLabel, run, danger) {
-  $('actTitle').textContent = title;
-  $('actBody').innerHTML = body;
-  $('actError').textContent = '';
-  $('actOk').textContent = okLabel;
-  $('actOk').className = danger ? 'danger' : 'primary';
-  $('actForm').onsubmit = async event => {
-    event.preventDefault();
-    $('actOk').disabled = true;
-    try { if (await run($('actError'))) $('actDialog').close(); } finally { $('actOk').disabled = false; }
-  };
-  $('actDialog').showModal();
-  $('actBody').querySelector('input, select')?.focus();
-}
 function openAddProject() {
   actDialog('Add project', `<label class="field">Name<input name="name" required maxlength="80" autocomplete="off"></label>`, 'Add project', async out => {
     const name = $('actBody').querySelector('[name=name]').value.trim();
@@ -379,9 +357,6 @@ function openImport() {
   }, true);
 }
 // ---- Manage ▾ ----
-function closeMenus() {
-  for (const [b, p] of [['manageBtn', 'manageMenu']]) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
-}
 for (const [b, p] of [['manageBtn', 'manageMenu']]) {
   $(b).onclick = e => { e.stopPropagation(); const open = $(p).hidden; closeMenus(); $(p).hidden = !open; $(b).setAttribute('aria-expanded', String(open)); if (open) $(p).querySelector('button, a')?.focus(); };
   $(p).addEventListener('click', e => { if (e.target.closest('.ext-item')) closeMenus(); });
