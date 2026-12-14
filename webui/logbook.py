@@ -6,7 +6,7 @@ from datetime import datetime
 import json
 import re
 
-from flask import abort, current_app, g, jsonify, request
+from flask import abort, current_app, g, jsonify, request, send_from_directory
 
 import categories
 import choices
@@ -24,6 +24,20 @@ from accounts import sign_in_label, view_as_target
 from config import env_bool
 
 routes = web.Routes()
+
+
+@routes.get("/")
+@routes.get("/logbook")
+def logbook_page():
+    return send_from_directory(web.PAGES_DIR, "logbook.html")
+
+
+@routes.get("/people/<int:item_id>")
+@routes.get("/aircraft/<int:item_id>")
+@routes.get("/projects/<int:item_id>")
+@routes.get("/locations/<int:item_id>")
+def detail_page(item_id):
+    return send_from_directory(web.PAGES_DIR, "detail.html")
 
 
 def flight_pic_id(con, flight_id, resolve):

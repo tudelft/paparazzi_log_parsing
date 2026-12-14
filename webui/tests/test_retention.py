@@ -4,6 +4,7 @@ import sqlite3
 from datetime import datetime, timedelta, timezone
 from unittest.mock import patch
 
+import logs
 from .test_historical import AppTests
 
 
@@ -58,9 +59,9 @@ class RetentionTests(AppTests):
 
     def test_an_undated_log_counts_from_its_upload(self):
         self.add_log(1, "1980-01-06T00:10:00.000Z")  # file clock without a calendar date
-        self.assertEqual(self.ns["log_kept_until"](self.con, 1), "2029-01-02")
+        self.assertEqual(logs.log_kept_until(self.con, 1), "2029-01-02")
         self.con.execute("UPDATE logs SET date_override='2010-05-01'")
-        self.assertEqual(self.ns["log_kept_until"](self.con, 1), "2013-05-01")
+        self.assertEqual(logs.log_kept_until(self.con, 1), "2013-05-01")
 
     def test_paper_records_and_the_setting(self):
         recent = self.create(date=self.recent[:10]).json["id"]

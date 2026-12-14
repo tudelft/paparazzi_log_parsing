@@ -13,6 +13,7 @@ from unittest.mock import Mock, patch
 
 import upload_logs as upload
 import config
+import logs
 from .test_historical import AppTests
 
 
@@ -582,7 +583,7 @@ class UploadStatusTests(AppTests):
         self.assertFalse(stage.exists())
 
     def test_failed_ingestion_releases_local_raw_staging(self):
-        relative = self.ns["new_stage_rel"]()
+        relative = logs.new_stage_rel()
         stage = self.ns["ingest_stage"](relative)
         stage.mkdir(parents=True)
         (stage / "log.data").write_bytes(b"test data")
