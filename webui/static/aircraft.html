@@ -5,6 +5,7 @@
 <title>Aircraft</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="/theme.js"></script>
+<script src="/edit-dialogs.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --err:#cf222e; }
@@ -53,10 +54,6 @@
   .fleet-toolbar .field { flex-direction:row; align-items:center; gap:6px; }
   .fleet-toolbar input, .fleet-toolbar select { max-width:100%; min-width:0; }
   #err:empty { display:none; }
-  #aircraftPanel { border:1px solid var(--line); border-top:4px solid var(--acc); border-radius:8px; padding:16px; min-width:0; overflow-wrap:anywhere; }
-  #aircraftHeading { font-size:20px; margin:0; }
-  .panel-header { display:flex; justify-content:space-between; gap:8px; flex-wrap:wrap; align-items:center; }
-  #aircraftContent input, #aircraftContent select, #aircraftContent textarea { max-width:100%; min-width:0; }
   [hidden] { display:none !important; }
   /* read-only overview: one line per aircraft, details on hover */
   table.fleet { width:100%; table-layout:fixed; }
@@ -80,12 +77,8 @@
     border:1px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 2px 8px #0003; display:grid; gap:2px; }
   .col-menu label { white-space:nowrap; }
   .col-menu .col-actions { display:flex; justify-content:space-between; gap:12px; margin-top:6px; }
-  /* the open aircraft beside the list (UI rule): the table keeps its place, the panel takes the right part */
-  .fleet-layout { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }
-  .fleet-layout.with-panel { grid-template-columns:minmax(0,1fr) minmax(320px,36%); }
-  @media (max-width:900px) { .fleet-layout.with-panel { grid-template-columns:minmax(0,1fr); } #aircraftPanel { order:-1; } }
   table.fleet tbody tr[data-id] { cursor:pointer; }
-  /* phones: Aircraft, Status and Flights (the rest is in the panel a tap opens) */
+  /* phones: Aircraft, Status, Flights and Edit (the rest is on the aircraft page a tap opens) */
   @media (max-width:600px) {
     table.fleet tr > :is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)),
     table.fleet col:is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)) { display:none; }
@@ -93,24 +86,13 @@
   }
   table.fleet td:nth-child(3) { overflow:visible; text-overflow:clip; }  /* the status chip is never cut */
   table.fleet .badge { white-space:nowrap; }
-  /* with the panel open, Comments and Aliases (shown in the panel) leave room for the rest */
-  .with-panel table.fleet tr > :nth-child(6), .with-panel table.fleet tr > :nth-child(8),
-  .with-panel table.fleet col:nth-child(6), .with-panel table.fleet col:nth-child(8) { display:none; }
   table.fleet tbody tr[data-id]:hover { background:var(--hover); }
-  table.fleet tbody tr.open { background:var(--hover); box-shadow:inset 3px 0 0 var(--acc); }
-  .panel-actions { display:flex; gap:6px; align-items:center; }
-  #aircraftPanel .kv { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:4px 14px; margin-top:10px; }
-  #aircraftPanel .note { white-space:pre-wrap; }
-  ul.plain { margin:10px 0; padding-left:18px; }
-  .edit-val, .edit-key { cursor:pointer; border-radius:4px; }
-  .edit-val:hover, .edit-key:hover { background:var(--hover); box-shadow:0 0 0 3px var(--hover); }
   .toolbar-end { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .edit-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; }
   .edit-grid .wide { grid-column:1 / -1; }
   .edit-grid div.field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
   .edit-grid .periods { display:flex; flex-direction:column; gap:4px; }
   .edit-grid textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; color:var(--txt); background:var(--field, var(--card)); }
-  #editDialog { width:min(680px, calc(100% - 32px)); }
   .field-error { color:var(--err); font-size:12px; }
   .field-error:empty, .dialog-error:empty { display:none; }
   td.chk, th.chk { width:28px; padding-right:0; }
@@ -180,27 +162,12 @@
         <details><summary>Help</summary><p id="fleetHint">Each aircraft has a unique serial (TUDxxxxx) that stays with it if the name changes. Names in the logs that differ from the nice name are aliases.</p></details>
       </span></div>
     <div id="requestsBox" hidden><h3>Requested aircraft</h3><table><colgroup><col style="width:26%"><col style="width:18%"><col style="width:18%"><col style="width:20%"><col style="width:18%"></colgroup><tbody id="requestRows"></tbody></table></div>
-    <div class="fleet-layout" id="fleetLayout">
-      <div id="aircraftOverview"><div class="scroll"><table class="fleet"><colgroup id="droneCols"></colgroup><thead id="droneHead"></thead><tbody id="drones"></tbody></table></div>
+    <div id="aircraftOverview"><div class="scroll"><table class="fleet"><colgroup id="droneCols"></colgroup><thead id="droneHead"></thead><tbody id="drones"></tbody></table></div>
         <div class="fleet-foot"><span class="mute">Rows per page</span>
           <select id="size" aria-label="Rows per page"><option selected>20</option><option>50</option><option>100</option><option>200</option></select>
           <div id="fleetPages" class="navigation-pages"></div></div></div>
-      <section id="aircraftPanel" aria-label="Selected aircraft" hidden>
-        <div class="panel-header"><h2 id="aircraftHeading"></h2>
-          <span class="panel-actions"><button type="button" class="sec" id="editAircraft" hidden>Edit aircraft</button>
-            <span class="menu-wrap" id="moreWrap" hidden><button type="button" class="sec" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="Rare actions">⋯</button>
-              <div class="menu-pop" id="moreMenu" role="menu" hidden></div></span>
-            <button type="button" class="sec" id="closePanel" aria-label="Close the aircraft" title="Close">✕</button></span></div>
-        <p class="mute" id="aircraftIdentity"></p>
-        <div class="seg-tabs" id="aircraftTabs" role="tablist" aria-label="Aircraft">
-          <button type="button" role="tab" id="aircraft-tab-details" aria-controls="aircraftContent" data-atab="details">Details</button>
-          <button type="button" role="tab" id="aircraft-tab-projects" aria-controls="aircraftContent" data-atab="projects">Project history</button>
-          <button type="button" role="tab" id="aircraft-tab-aliases" aria-controls="aircraftContent" data-atab="aliases">Aliases</button>
-        </div>
-        <div id="aircraftContent" role="tabpanel"></div>
-      </section>
-    </div>
   </section>
+
 
   <dialog class="entry-dialog" id="addAircraftDialog" aria-labelledby="addAircraftTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="addAircraftTitle">Add aircraft</h2><button type="button" onclick="$('addAircraftDialog').close()" aria-label="Close Add aircraft">Close</button></div>
@@ -220,15 +187,6 @@
   </dialog>
   <datalist id="peopleNames"></datalist>
   <datalist id="managerNames"></datalist>
-  <dialog class="entry-dialog" id="editDialog" aria-labelledby="editTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
-  <div class="dialog-header"><h2 id="editTitle">Edit aircraft</h2><button type="button" onclick="$('editDialog').close()">Close</button></div>
-  <form id="editForm" class="dialog-fields" onsubmit="saveEdit(event)">
-    <p class="mute" id="editWhat" style="margin:0"></p>
-    <div id="editFields"></div>
-    <p class="dialog-error" id="editError" role="alert"></p>
-    <div class="row"><button type="submit" class="primary" id="editSave">Save</button> <button type="button" class="sec" onclick="$('editDialog').close()">Cancel</button></div>
-  </form>
-  </dialog>
   <dialog class="entry-dialog" id="actDialog" aria-labelledby="actTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="actTitle"></h2><button type="button" onclick="$('actDialog').close()">Close</button></div>
   <form id="actForm" class="dialog-fields">
@@ -284,9 +242,9 @@ window.fetch = async (...args) => {
 // that takes requests have Request aircraft. The server checks every change as before.
 let data = {drones: [], unlinked: [], projects: []};
 let me = null;
-let selectedAircraft = null, selectedAircraftTab = 'details';
 const isAdmin = () => !!me?.is_admin;
 const mayEdit = d => !!d && (isAdmin() || !!d.can_edit);  // project managers and its manager: the details only
+const editAircraft = id => EditDialogs.open('aircraft', id, {saved: load, deleted: load});
 
 function projectOptions(selected) {
   return '<option value="">No project</option>' + data.projects.map(p =>
@@ -298,23 +256,8 @@ function periodText(p) {
   if (!p.end_date) return `${name} from ${p.start_date} (current)`;
   return `${name} ${p.start_date}–${p.end_date}`;
 }
-function periodRow(p) {
-  return `<div class="period">
-    <select class="p-proj" aria-label="Project">${projectOptions(p.project_id)}</select>
-    <input type="date" class="p-from" value="${esc(p.start_date || '')}" aria-label="From" title="From — leave empty on the first period for all earlier flights">
-    <input type="date" class="p-until" value="${esc(p.end_date || '')}" aria-label="Until" title="Until — leave empty if this is the current project">
-    <button type="button" class="sec" title="Remove this period" aria-label="Remove this period" onclick="this.closest('.period').remove()">×</button>
-  </div>`;
-}
-const readPeriods = box => [...box.querySelectorAll('.period')].map(row => ({
-  project_id: row.querySelector('.p-proj').value ? +row.querySelector('.p-proj').value : null,
-  start_date: row.querySelector('.p-from').value || null,
-  end_date: row.querySelector('.p-until').value || null,
-})).filter(p => p.project_id || p.start_date || p.end_date);
-
 function matches(d, q, status) {
   const mine = $('mineOnly').checked;
-  if (d.id === selectedAircraft) return true;  // the open aircraft stays in the list
   if (mine && !(me && d.manager_id === me.id)) return false;
   if ((d.status || '') === 'Discard' && !$('showDiscarded').checked && status !== 'Discard') return false;
   if (!mine && !d.log_count && !d.record_count && $('onlyWithLogs').checked) return false;
@@ -326,11 +269,6 @@ function matches(d, q, status) {
     ...(d.aliases || [])].join(' ').toLowerCase();
   return blob.includes(q);
 }
-function statusOptions(selected) {
-  return '<option value="">—</option>' + ['Ready', 'Maintenance', 'Development', 'Discard'].map(s =>
-    `<option${s === selected ? ' selected' : ''}>${s}</option>`).join('');
-}
-
 // Administrators: Unlinked names (when there are any) and Shared names are tabs next to the fleet, always shown.
 let pageTab = 'fleet';
 function paintPageTabs(open) {
@@ -360,12 +298,12 @@ function render() {
   const shown = data.drones.filter(d => matches(d, q, status));
   $('fleetCount').textContent = shown.length === data.drones.length ? String(shown.length) : `${shown.length} of ${data.drones.length}`;
   $('fleetCount').classList.toggle('tab-title', shown.length === data.drones.length);  // the tab has the total; "x of y" stays
-  $('droneCols').innerHTML = FLEET_COLUMNS.map(c => `<col style="width:${c.width}">`).join('');
+  $('droneCols').innerHTML = FLEET_COLUMNS.map(c => `<col style="width:${c.width}">`).join('') + '<col style="width:64px">';
   $('droneHead').innerHTML = '<tr>' + FLEET_COLUMNS.map(c => {
     if (!c.sort) return `<th>${esc(c.label)}</th>`;
     const sorted = sortKey === c.sort;
     return `<th class="${c.num ? 'num' : ''}"${sorted ? ` aria-sort="${sortDesc ? 'descending' : 'ascending'}"` : ''}><span data-sort="${c.sort}" title="Sort by ${esc(c.label.toLowerCase())}">${esc(c.label)}${sorted ? (sortDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
-  }).join('') + '</tr>';
+  }).join('') + '<th><span class="sr-only">Edit</span></th></tr>';
   const sorted = sortDrones(shown);
   page = Math.min(page, Math.max(0, Math.ceil(sorted.length / pageSize) - 1));
   window.viewState.pager($('fleetPages'), page, pageSize, sorted.length, n => { page = n; window.viewState.save(true); render(); });
@@ -376,7 +314,7 @@ function render() {
     const history = ps.map(periodText).join('\n') || project || 'No project';
     const total = (d.log_count || 0) + (d.record_count || 0);
     const aliases = d.aliases || [];
-    return `<tr data-id="${d.id}" class="${d.id === selectedAircraft ? 'open' : ''}" aria-selected="${d.id === selectedAircraft}" title="Open ${esc(d.name)} beside the list">
+    return `<tr data-id="${d.id}" title="Open the aircraft page of ${esc(d.name)}">
       <td class="serial" title="${esc(d.unique_id || '')}">${esc(d.unique_id || '')}</td>
       <td><a href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">${esc(d.name)}</a></td>
       <td>${st ? `<span class="badge st-${esc(st)}">${esc(st)}</span>` : ''}</td>
@@ -384,10 +322,10 @@ function render() {
       <td title="${esc(history)}">${project ? esc(project) : '<span class="mute">—</span>'}${ps.length > 1 ? ` <span class="mute">+${ps.length - 1}</span>` : ''}</td>
       <td class="mute" title="${esc(d.comments || '')}">${esc(d.comments || '')}</td>
       <td class="num" title="${d.log_count} uploaded log${d.log_count === 1 ? '' : 's'} · ${d.record_count || 0} paper record${d.record_count === 1 ? '' : 's'}">${total || '<span class="mute">0</span>'}</td>
-      <td title="${esc(aliases.join(', '))}">${aliases.length ? `<span class="chip">${esc(aliases[0])}</span>${aliases.length > 1 ? ` <span class="mute">+${aliases.length - 1}</span>` : ''}` : ''}</td></tr>`;
+      <td title="${esc(aliases.join(', '))}">${aliases.length ? `<span class="chip">${esc(aliases[0])}</span>${aliases.length > 1 ? ` <span class="mute">+${aliases.length - 1}</span>` : ''}` : ''}</td>
+      ${EditDialogs.rowButton(mayEdit(d), `Edit aircraft ${d.name}`)}</tr>`;
   }).join('')
-    || `<tr><td colspan="${FLEET_COLUMNS.length}" class="mute">${data.drones.length ? 'Nothing matches the filter.' : (isAdmin() ? 'No aircraft yet.' : 'No aircraft on your projects yet.')}</td></tr>`;
-  renderAircraftPanel();
+    || `<tr><td colspan="${FLEET_COLUMNS.length + 1}" class="mute">${data.drones.length ? 'Nothing matches the filter.' : (isAdmin() ? 'No aircraft yet.' : 'No aircraft on your projects yet.')}</td></tr>`;
   window.viewState.ready();
 }
 
@@ -427,11 +365,13 @@ $('droneHead').onclick = e => {
   window.viewState.save(true);
   render();
 };
-// A row opens the aircraft beside the list; its name stays a link to the aircraft's overview page.
+// A row opens the aircraft page (its name is a link to it too); its Edit button opens Edit aircraft over the list.
 $('drones').onclick = e => {
   const tr = e.target.closest('tr[data-id]');
+  if (tr && e.target.closest('[data-row-edit]')) { editAircraft(+tr.dataset.id); return; }
   if (!tr || e.target.closest('a, button, input, select')) return;
-  selectAircraft(+tr.dataset.id === selectedAircraft ? null : +tr.dataset.id);
+  const url = `/aircraft/${tr.dataset.id}`;
+  if (e.metaKey || e.ctrlKey || e.button === 1) open(url, '_blank'); else location.href = url;
 };
 // Hidden overview columns are a per-browser preference, like the logbook's.
 const COLUMNS_KEY = 'aircraft.hiddenColumns';
@@ -463,7 +403,7 @@ document.addEventListener('click', e => { if (!$('colForm').hidden && !e.target.
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('colForm').hidden) { $('colButton').click(); $('colButton').focus(); } });
 applyColumns();
 
-// Manage ▾ and ⋯: small menus that close on a click elsewhere or Escape.
+// Manage ▾: a small menu that closes on a click elsewhere or Escape.
 function menu(button, pop) {
   button.onclick = e => {
     e.stopPropagation();
@@ -476,141 +416,16 @@ function menu(button, pop) {
   pop.onclick = e => { if (e.target.closest('.ext-item')) closeMenus(); };
 }
 function closeMenus() {
-  for (const [b, p] of [['manageBtn', 'manageMenu'], ['moreBtn', 'moreMenu']]) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
+  $('manageMenu').hidden = true; $('manageBtn').setAttribute('aria-expanded', 'false');
 }
 menu($('manageBtn'), $('manageMenu'));
-menu($('moreBtn'), $('moreMenu'));
 document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
 document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
-  const open = !$('manageMenu').hidden ? 'manageBtn' : !$('moreMenu').hidden ? 'moreBtn' : null;
-  if (open) { closeMenus(); $(open).focus(); }
+  if (!$('manageMenu').hidden) { closeMenus(); $('manageBtn').focus(); }
 });
 
-// The open aircraft: read view for everyone; Edit aircraft and ⋯ only for who may use them.
-function selectAircraft(id) {
-  selectedAircraft = id;
-  if (!id) selectedAircraftTab = 'details';
-  window.viewState.save(true);
-  render();
-  if (id) $('aircraftPanel').scrollIntoView({block: 'nearest'});
-}
-function selectAircraftTab(tab) {
-  selectedAircraftTab = tab;
-  window.viewState.save();
-  renderAircraftPanel();
-}
-for (const tab of document.querySelectorAll('[data-atab]')) tab.onclick = () => selectAircraftTab(tab.dataset.atab);
-$('aircraftTabs').addEventListener('keydown', event => {
-  if (!['ArrowLeft','ArrowRight','Home','End'].includes(event.key)) return;
-  event.preventDefault();
-  const tabs = ['details','projects','aliases'];
-  const index = tabs.indexOf(selectedAircraftTab);
-  const next = event.key === 'Home' ? 0 : event.key === 'End' ? 2 : (index + (event.key === 'ArrowRight' ? 1 : 2)) % 3;
-  selectAircraftTab(tabs[next]);
-  $('aircraft-tab-' + selectedAircraftTab).focus();
-});
-$('closePanel').onclick = () => selectAircraft(null);
-$('editAircraft').onclick = () => openEdit();
-// A value the user may change: clicking it (not a link in it) opens Edit aircraft at that field.
-document.addEventListener('click', e => {
-  const value = e.target.closest('#aircraftContent [data-edit-field]');
-  if (value && !e.target.closest('a, button')) openEdit(value.dataset.editField);
-});
-const MODEL_3D = {quad: 'Multirotor (quad)', plane: 'Fixed-wing (plane)'};
-function editableFields(d) {
-  const admin = isAdmin(), details = mayEdit(d);
-  return {name: admin, unique_id: admin, status: details, manager: details, current_user: details, comments: details, model_3d: details,
-    aliases: admin, periods: admin};
-}
-function renderAircraftPanel() {
-  const d = data.drones.find(d => d.id === selectedAircraft);
-  $('fleetLayout').classList.toggle('with-panel', !!d);
-  $('aircraftPanel').hidden = !d;
-  if (!d) { closeMenus(); return; }
-  const may = editableFields(d);
-  $('aircraftHeading').innerHTML = `${esc(d.name)} <a class="pilot-link" href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">Aircraft page ↗</a>`;
-  $('aircraftIdentity').textContent = `${d.unique_id || 'No serial'} · ${d.log_count} log${d.log_count === 1 ? '' : 's'}`
-    + (d.record_count ? ` · ${d.record_count} paper record${d.record_count === 1 ? '' : 's'}` : '');
-  $('editAircraft').hidden = !Object.values(may).some(Boolean);
-  paintMore(d);
-  for (const tab of ['details','projects','aliases']) {
-    $('aircraft-tab-' + tab).setAttribute('aria-selected', String(tab === selectedAircraftTab));
-    $('aircraft-tab-' + tab).tabIndex = tab === selectedAircraftTab ? 0 : -1;
-  }
-  $('aircraftContent').setAttribute('aria-labelledby', 'aircraft-tab-' + selectedAircraftTab);
-  // label and value of one row; an editable one opens the Edit dialog at that field
-  const row = (key, label, value) => may[key]
-    ? `<span class="mute edit-key" data-edit-field="${key}" title="Click to change">${label}</span><span class="edit-val" data-edit-field="${key}" title="Click to change">${value || '<span class="mute">—</span>'}</span>`
-    : `<span class="mute">${label}</span><span>${value || '<span class="mute">—</span>'}</span>`;
-  if (selectedAircraftTab === 'projects') {
-    const ps = d.projects || [];
-    $('aircraftContent').innerHTML = (ps.length ? `<ul class="plain${may.periods ? ' edit-val' : ''}"${may.periods ? ' data-edit-field="periods" title="Click to change"' : ''}>${ps.map(p => `<li>${esc(periodText(p))}</li>`).join('')}</ul>`
-      : `<p class="mute">No project periods${d.default_project_name ? `; default project ${esc(d.default_project_name)}` : ''}.</p>`)
-      + (d.inventory_project ? `<p class="mute">Inventory project: ${esc(d.inventory_project)}</p>` : '')
-      + '<p class="mute">Flights are assigned to the project of the period they fall in.</p>';
-  } else if (selectedAircraftTab === 'aliases') {
-    $('aircraftContent').innerHTML = `<p class="mute" style="margin-top:0">Names in logs that link to this aircraft.</p>
-      <div${may.aliases ? ' class="edit-val" data-edit-field="aliases" title="Click to change"' : ''}>${(d.aliases || []).map(a => `<span class="chip">${esc(a)}</span>`).join('') || '<span class="mute">No aliases.</span>'}</div>
-      ${isAdmin() && (d.boards || []).length ? `<h3>Autopilot boards</h3>
-      <p class="mute">Learned from logs whose name clearly matched this aircraft; a log with a shared or unknown name on the same board is linked here too.</p>
-      ${d.boards.map(b => `<span class="chip" title="${b.source === 'manual' ? 'From a hand assignment' : 'Learned automatically'} · ${b.log_count} log${b.log_count === 1 ? '' : 's'}${b.other_count ? ` · ${b.other_count} linked to another aircraft by name` : ''}"><span class="mono">${esc(b.mcu_uid)}</span>${b.other_count ? ' <span class="elsewhere">also on another aircraft</span>' : ''}</span>`).join('')}` : ''}`;
-  } else {
-    const st = d.status ? `<span class="badge st-${esc(d.status)}">${esc(d.status)}</span>` : '';
-    $('aircraftContent').innerHTML = `<div class="kv">
-      ${row('name', 'Name', esc(d.name))}${row('unique_id', 'Serial', `<span class="mono">${esc(d.unique_id || '')}</span>`)}
-      ${row('status', 'Status', st)}${row('manager', 'Manager', esc(d.manager || ''))}${row('current_user', 'Current user', esc(d.current_user || ''))}
-      ${row('periods', 'Project', esc(currentProject(d)))}
-      ${row('comments', 'Comments', d.comments ? `<span class="note">${esc(d.comments)}</span>` : '')}
-      ${d.model_3d ? row('model_3d', '3D model', esc(MODEL_3D[d.model_3d] || d.model_3d)) : ''}
-      <span class="mute">Flights</span><span>${(d.log_count || 0) + (d.record_count || 0)}</span>
-    </div>`;
-  }
-}
-
-// ⋯ (administrators): mark one of its aliases as a shared name, stop matching one of its boards, discard (or restore)
-// the aircraft, delete it. Discard keeps it and its flights; only an aircraft that never flew can be deleted (a copy
-// is kept in the Audit log).
-function paintMore(d) {
-  const items = [];
-  if (isAdmin() && (d.aliases || []).length) items.push(['shared', 'Mark an alias as shared…']);
-  if (isAdmin() && (d.boards || []).length) items.push(['board', 'Stop matching a board…']);
-  if (isAdmin()) items.push(d.status === 'Discard' ? ['restore', 'Restore aircraft…'] : ['discard', 'Discard aircraft…']);
-  if (isAdmin()) items.push(['remove', 'Delete aircraft…', true]);
-  $('moreMenu').innerHTML = items.map(([act, label, danger]) =>
-    `<button type="button" class="ext-item${danger ? ' danger-item' : ''}" role="menuitem" data-more="${act}">${label}</button>`).join('');
-  $('moreWrap').hidden = !items.length;
-}
-$('moreMenu').addEventListener('click', e => {
-  const item = e.target.closest('[data-more]');
-  const d = data.drones.find(x => x.id === selectedAircraft);
-  if (!item || !d) return;
-  const name = `<b>${esc(d.name)}</b>${d.unique_id ? ` (${esc(d.unique_id)})` : ''}`;
-  const discard = out => send('PUT', '/api/drones/' + d.id, {status: 'Discard'}, out);
-  const flights = (d.log_count || 0) + (d.record_count || 0);
-  if (item.dataset.more === 'discard') {
-    actDialog('Discard aircraft', `<p style="margin:0">Discard ${name}? It is hidden from the aircraft list (tick Discarded to see it) and no longer offered for new links. Its flights stay.</p>`, 'Discard', discard);
-  } else if (item.dataset.more === 'restore') {
-    actDialog('Restore aircraft', `<label class="field">New status of ${name}<select name="status">${['Ready', 'Maintenance', 'Development'].map(s => `<option>${s}</option>`).join('')}</select></label>`, 'Restore',
-      out => send('PUT', '/api/drones/' + d.id, {status: $('actBody').querySelector('[name=status]').value}, out));
-  } else if (item.dataset.more === 'remove' && flights) {
-    actDialog('Delete aircraft', `<p style="margin:0">${name} has <b>${flights} linked flight${flights === 1 ? '' : 's'}</b>, so it cannot be deleted. ${d.status === 'Discard' ? 'It is already discarded: it stays on record with its flights.' : 'Discard it instead: it stays on record with its flights.'}</p>`,
-      d.status === 'Discard' ? 'Close' : 'Discard instead', d.status === 'Discard' ? async () => true : discard);
-  } else if (item.dataset.more === 'remove') {
-    actDialog('Delete aircraft', `<p style="margin:0">Delete ${name}? It has no flights. A copy with its aliases, boards and projects is kept in the Audit log.</p>
-      <label class="field">Reason (optional)<input name="reason" maxlength="1000" placeholder="Aircraft deleted (no flights)"></label>`, 'Delete',
-      out => send('DELETE', '/api/admin/drones/' + d.id, {reason: $('actBody').querySelector('[name=reason]').value}, out).then(ok => { if (ok) selectedAircraft = null; return ok; }));
-  } else if (item.dataset.more === 'shared') {
-    actDialog('Mark an alias as shared', `<label class="field">Alias<select name="alias">${d.aliases.map(a => `<option>${esc(a)}</option>`).join('')}</select></label>
-      <p class="mute" style="margin:0">A shared name does not identify one aircraft: its alias and automatic aircraft links are removed. Explicit per-log assignments stay.</p>`, 'Mark as shared',
-      out => send('POST', '/api/admin/ambiguous-drone-names', {name: $('actBody').querySelector('[name=alias]').value}, out));
-  } else if (item.dataset.more === 'board') {
-    actDialog('Stop matching a board', `<label class="field">Autopilot board<select name="board">${d.boards.map(b => `<option>${esc(b.mcu_uid)}</option>`).join('')}</select></label>
-      <p class="mute" style="margin:0">Logs linked only by this board become unlinked. The board can be allowed again under Shared names.</p>`, 'Stop matching',
-      out => send('DELETE', '/api/admin/drone-boards', {mcu_uid: $('actBody').querySelector('[name=board]').value}, out));
-  }
-});
-// One small dialog for the ⋯ and Manage ▾ actions; OK runs the action and reloads.
+// One small dialog for the Manage ▾ and request actions; OK runs the action and reloads.
 function actDialog(title, body, okLabel, run) {
   $('actTitle').textContent = title;
   $('actBody').innerHTML = body;
@@ -625,100 +440,11 @@ function actDialog(title, body, okLabel, run) {
   $('actBody').querySelector('input, select')?.focus();
 }
 
-// Edit aircraft: one dialog with the fields this user may change; Save sends only what changed.
-let editStart = null;
-function openEdit(focus) {
-  const d = data.drones.find(x => x.id === selectedAircraft);
-  if (!mayEdit(d)) return;
-  const may = editableFields(d);
-  const field = (key, label, control, wide) => may[key]
-    ? `<label class="field${wide ? ' wide' : ''}">${label}${control}<span class="field-error" data-error="${key}"></span></label>` : '';
-  const periods = (d.projects || []).length ? d.projects : [{project_id: d.default_project_id, start_date: (d.bought_on || '').slice(0, 10), end_date: ''}];
-  $('editTitle').textContent = `Edit aircraft ${d.name}`;
-  $('editWhat').textContent = `${d.unique_id || 'No serial'} · ${d.log_count} log${d.log_count === 1 ? '' : 's'}`;
-  $('editFields').innerHTML = `<div class="edit-grid">
-    ${field('name', 'Name', `<input name="name" value="${esc(d.name)}" required maxlength="80" title="Renaming keeps the old name as an alias, so existing logs still match">`)}
-    ${field('unique_id', 'Serial', `<input name="unique_id" value="${esc(d.unique_id || '')}" required maxlength="40">`)}
-    ${field('status', 'Status', `<select name="status">${statusOptions(d.status)}</select>`)}
-    ${field('manager', 'Manager', `<input name="manager" value="${esc(d.manager || '')}" data-pid="${d.manager_id || ''}" list="managerNames" maxlength="80" autocomplete="off"${d.manager_id ? ' required' : ''} oninput="matchManager(this)" title="The responsible person: pick a registered person">`)}
-    ${field('current_user', 'Current user', `<input name="current_user" value="${esc(d.current_user || '')}" list="peopleNames" maxlength="80" autocomplete="off" onchange="matchPerson(this)">`)}
-    ${field('comments', 'Comments', `<textarea name="comments" maxlength="400" rows="2">${esc(d.comments || '')}</textarea>`, true)}
-    ${field('model_3d', '3D model', `<select name="model_3d" title="The aircraft drawn in a flight's 3D view (Path &amp; charts); Auto guesses it per flight from the airspeed">${[['', 'Auto (per flight)'], ...Object.entries(MODEL_3D)].map(([v, label]) => `<option value="${v}"${(d.model_3d || '') === v ? ' selected' : ''}>${label}</option>`).join('')}</select>`)}
-    ${field('aliases', 'Aliases (names in logs, one per line)', `<textarea name="aliases" rows="3">${esc((d.aliases || []).join('\n'))}</textarea>`, true)}
-    ${may.periods ? `<div class="field wide" data-field="periods"><span>Project history (From empty on the first period: all earlier flights; Until empty: current)</span>
-      <div class="periods" id="editPeriods">${periods.map(periodRow).join('')}</div>
-      <div><button type="button" class="sec" onclick="$('editPeriods').insertAdjacentHTML('beforeend', periodRow({}))">Add period</button></div>
-      <span class="field-error" data-error="periods"></span></div>` : ''}
-  </div>`;
-  editStart = snapshot();
-  $('editError').textContent = '';
-  $('editDialog').showModal();
-  const target = focus === 'periods' ? $('editPeriods')?.querySelector('select') : $('editFields').querySelector(`[name=${focus}]`);
-  (target || $('editFields').querySelector('input, select, textarea'))?.focus();
-}
-function snapshot() {
-  const f = name => $('editFields').querySelector(`[name=${name}]`);
-  const out = {};
-  for (const key of ['name', 'unique_id', 'status', 'manager', 'current_user', 'comments', 'model_3d']) if (f(key)) out[key] = f(key).value.trim();
-  if (f('aliases')) out.aliases = [...new Set(f('aliases').value.split('\n').map(a => a.trim()).filter(Boolean))];
-  if ($('editPeriods')) out.periods = JSON.stringify(readPeriods($('editPeriods')));
-  return out;
-}
-async function saveEdit(event) {
-  event.preventDefault();
-  const d = data.drones.find(x => x.id === selectedAircraft);
-  if (!d || !editStart) return;
-  const now = snapshot(), errors = $('editFields').querySelectorAll('[data-error]');
-  errors.forEach(el => { el.textContent = ''; });
-  $('editError').textContent = '';
-  const out = key => $('editFields').querySelector(`[data-error="${key}"]`) || $('editError');
-  const changed = key => JSON.stringify(now[key]) !== JSON.stringify(editStart[key]);
-  let failed = 0;
-  $('editSave').disabled = true;
-  try {
-    const details = {};
-    for (const key of ['name', 'unique_id', 'status', 'current_user', 'comments', 'model_3d']) if (key in now && changed(key)) details[key] = now[key];
-    if ('manager' in now && changed('manager')) {
-      const input = $('editFields').querySelector('[name=manager]');
-      details.manager = now.manager;
-      details.manager_id = input.dataset.pid ? +input.dataset.pid : null;
-    }
-    if (Object.keys(details).length && !await send('PUT', '/api/drones/' + d.id, details, out(Object.keys(details)[0]), false)) failed++;
-    if ('aliases' in now && changed('aliases')) {
-      const was = new Set(editStart.aliases), is = new Set(now.aliases);
-      for (const alias of editStart.aliases.filter(a => !is.has(a)))
-        if (!await send('DELETE', '/api/admin/drone-aliases', {alias}, out('aliases'), false)) failed++;
-      for (const alias of now.aliases.filter(a => !was.has(a)))
-        if (!await send('POST', '/api/admin/drone-aliases', {drone_id: d.id, alias}, out('aliases'), false)) failed++;
-    }
-    if ('periods' in now && changed('periods')
-        && !await send('PUT', `/api/admin/drones/${d.id}/projects`, {periods: JSON.parse(now.periods)}, out('periods'), false)) failed++;
-  } finally { $('editSave').disabled = false; }
-  await load();
-  if (failed) { $('editError').textContent = `${failed} change${failed > 1 ? 's were' : ' was'} not saved; see above.`; editStart = null; openEditKeep(now); return; }
-  $('editDialog').close();
-}
-// After a partial failure the dialog stays open with what was typed; the saved parts are the new starting point.
-function openEditKeep(typed) {
-  const errors = [...$('editFields').querySelectorAll('[data-error]')].map(el => [el.dataset.error, el.textContent]);
-  const message = $('editError').textContent;
-  $('editDialog').close();
-  openEdit();
-  for (const [key, value] of Object.entries(typed)) {
-    const el = $('editFields').querySelector(`[name=${key}]`);
-    if (el && key !== 'aliases') el.value = value;
-    else if (el) el.value = value.join('\n');
-  }
-  for (const [key, text] of errors) { const el = $('editFields').querySelector(`[data-error="${key}"]`); if (el) el.textContent = text; }
-  $('editError').textContent = message;
-}
-
 async function load() {
   const r = await fetch('/api/drones');
   if (!r.ok) { $('err').textContent = 'Could not load aircraft.'; return; }
   data = await r.json();
   $('newProject').innerHTML = projectOptions(null);
-  if (selectedAircraft && !data.drones.some(d => d.id === selectedAircraft)) selectedAircraft = null;
   render();
 }
 // A change: errors go to out (a field, a dialog) or the page; reload unless asked not to (the caller reloads).
@@ -1020,7 +746,12 @@ $('q').oninput = () => { page = 0; window.viewState.save(); render(); };
 $('unlinkedQ').oninput = () => { window.viewState.save(); render(); };
 $('statusFilter').onchange = $('mineOnly').onchange = $('showDiscarded').onchange = $('onlyWithLogs').onchange = () => { page = 0; window.viewState.save(true); render(); };
 $('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
-// Search, filters, sort, page tab and the open aircraft (with its tab) live in the URL, so Back returns to the same view.
+// Search, filters, sort and page tab live in the URL, so Back returns to the same view.
+// Old links: ?open=<id> (the aircraft once opened beside the list, also with &edit=1) open the aircraft page.
+{
+  const opened = window.viewState.integer(new URLSearchParams(location.search).get('open'), null);
+  if (opened) location.replace(`/aircraft/${opened}`);
+}
 window.viewState.setup(p => {
   $('q').value = p.get('q') || '';
   $('statusFilter').value = p.get('status') || '';
@@ -1035,8 +766,6 @@ window.viewState.setup(p => {
   $('unlinkedQ').value = p.get('uq') || '';
   const size = [...$('size').options].some(o => o.value === p.get('size')) ? p.get('size') : '20';
   $('size').value = size; pageSize = +size;
-  selectedAircraft = window.viewState.integer(p.get('open'), null);
-  selectedAircraftTab = ['projects', 'aliases'].includes(p.get('atab')) ? p.get('atab') : 'details';
   sharedOpen = p.get('sname') || '';
 }, p => {
   const set = window.viewState.set;
@@ -1046,15 +775,14 @@ window.viewState.setup(p => {
   set(p, 'sort', `${sortKey}-${sortDesc ? 'desc' : 'asc'}`, 'serial-desc');
   set(p, 'page', page + 1, 1); set(p, 'size', pageSize, 20);
   set(p, 'tab', pageTab, 'fleet'); set(p, 'uq', $('unlinkedQ').value);
-  set(p, 'open', selectedAircraft || ''); set(p, 'atab', selectedAircraft ? selectedAircraftTab : 'details', 'details');
   set(p, 'sname', pageTab === 'shared' ? sharedOpen : '');
 }, () => render());
 fetch('/api/me').then(r => r.json()).then(d => {
   me = d.user;
   $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
   $('fleetHint').textContent = d.user.is_admin
-    ? 'Each aircraft has a unique serial (TUDxxxxx) that stays with it if you rename it. Click a row to open the aircraft beside the list; Edit aircraft changes its details, aliases and project history, ⋯ has the rare actions. Manage ▾ → Import CSV adds the fleet from the organisation CSV; the Project column becomes the current period on that aircraft (from Date Bought, no end date). Add more periods only for airframes that moved project. Removing an aircraft keeps the logs.'
-    : 'Aircraft on a project you belong to, and the ones you are the responsible person of (My aircraft). Click a row to open the aircraft beside the list. Each aircraft has a unique serial (TUDxxxxx). Names in the logs that differ from the nice name are aliases.';
+    ? 'Each aircraft has a unique serial (TUDxxxxx) that stays with it if you rename it. Click a row to open the aircraft page. Edit (in the row, or on the aircraft page) changes its details, aliases and project history; ⋯ in that dialog has the rare actions. Manage ▾ → Import CSV adds the fleet from the organisation CSV; the Project column becomes the current period on that aircraft (from Date Bought, no end date). Add more periods only for airframes that moved project. Removing an aircraft keeps the logs.'
+    : 'Aircraft on a project you belong to, and the ones you are the responsible person of (My aircraft). Click a row to open the aircraft page; Edit is in the rows of the aircraft whose details you may change. Each aircraft has a unique serial (TUDxxxxx). Names in the logs that differ from the nice name are aliases.';
   loadPeople();
   load();
 });
