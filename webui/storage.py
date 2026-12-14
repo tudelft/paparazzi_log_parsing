@@ -19,11 +19,12 @@ UNAVAILABLE = "The file could not be read from storage just now. Try again in a 
               "if it keeps failing, contact an administrator."
 
 
-def stored_file_problem(path):
+def stored_file_problem(path, retries=None):
     """None when the stored file at path is there; else why not, for the log: "not found" or the error of the
-    lookup (e.g. a timeout of the share). A file that seems absent is looked up again after STORED_FILE_RETRIES."""
+    lookup (e.g. a timeout of the share). A file that seems absent is looked up again after the pauses of retries
+    (lists that check many files pass retries=() so a missing file does not hold up the page)."""
     problem = None
-    for pause in (0, *STORED_FILE_RETRIES):
+    for pause in (0, *(STORED_FILE_RETRIES if retries is None else retries)):
         time.sleep(pause)
         try:
             if stat.S_ISREG(os.stat(path).st_mode):

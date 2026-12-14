@@ -401,9 +401,9 @@ def private_subject(con, user, uid):
         raise QualificationError("No such person.", 404)
 
 
-def approval_problem(row, root):
+def approval_problem(row, root, retries=None):
     """Why a pending submission (with its type's requires_* and active columns) cannot be approved now, or None.
-    One rule set for the review endpoint and the approval queue."""
+    One rule set for the review endpoint and the approval queue (which looks once per file: retries=())."""
     if not row["active"]:
         return "This qualification type is disabled."
     if row["requires_expiry"] and not row["valid_until"]:
@@ -413,7 +413,7 @@ def approval_problem(row, root):
     if row["requires_number"] and not row["number"]:
         return "A number is required before approval. Add it with Edit."
     if row["requires_evidence"] and (
-            not row["evidence_path"] or storage.stored_file_problem(root / row["evidence_path"])):
+            not row["evidence_path"] or storage.stored_file_problem(root / row["evidence_path"], retries)):
         return "Evidence must be available before approval."
     return None
 
@@ -960,7 +960,7 @@ def register(app, connection, root, require_session, history_items=None, queue_i
             retake = con.execute(  # a retake for an access extension: sent with the new end date once approved
                 "SELECT end_date FROM training_extensions WHERE user_id=? AND training_id=? AND status='retake'"
                 " ORDER BY id DESC LIMIT 1", (r["user_id"], link["training_id"])).fetchone() if link else None
-            problem = approval_problem(r, evidence_root())
+            problem = approval_problem(r, evidence_root(), retries=())
             out.append({
                 "id": r["id"], "user_id": r["user_id"], "type_id": r["type_id"],
                 "category": r["category"], "requires_start": r["requires_start"],

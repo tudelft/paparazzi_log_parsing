@@ -1282,6 +1282,10 @@ def init(path):
     run_once(con, "preflight_done_before_recording",
              "UPDATE flights SET preflight_at=strftime('%Y-%m-%dT%H:%M:%SZ','now') WHERE preflight_at IS NULL")
     run_once(con, "preflight_paper_done_before_recording", "UPDATE flight_records SET preflight=1 WHERE preflight IS NULL")
+    # lookups per person and per submission (People, the approval queue): without them each one scans the table
+    con.execute("CREATE INDEX IF NOT EXISTS ix_qualification_submissions_user ON qualification_submissions(user_id)")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_training_progress_submission ON training_progress(submission_id)")
+    con.execute("CREATE INDEX IF NOT EXISTS ix_user_aliases_user ON user_aliases(user_id)")
     logbook_version_triggers(con)
     con.commit()
 
@@ -1298,8 +1302,16 @@ LOGBOOK_UNRELATED = {
     "safety_settings", "safety_reports", "safety_emergency",
     "mail_outbox", "mail_prefs", "mail_sent_keys",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
+    # files, qualifications and bookkeeping: shown on their own pages, not in the logbook read model
+    "attachments", "attachment_links", "qualification_submissions", "qualification_types", "setting_changes",
+    "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
 }
-LOGBOOK_UNRELATED_COLUMNS = {"users": {"last_login", "home_cards"}}
+# Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) or the agenda's SuperSaaS
+# check, every few minutes, would otherwise empty the logbook cache each time.
+LOGBOOK_UNRELATED_COLUMNS = {
+    "users": {"last_login", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
+    "operation_slots": {"supersaas_found", "supersaas_checked_at"},
+}
 
 
 def logbook_version_triggers(con):

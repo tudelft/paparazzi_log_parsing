@@ -1130,14 +1130,27 @@ def no_cache_pages(resp):
 
 
 COMPRESSED_TYPES = {"application/json", "text/html", "text/css", "text/javascript", "application/javascript"}
+COMPRESSED_FILE_MAX = 2 << 20  # pages and scripts from disk; larger files are downloads
 
 
 @app.after_request
 def compress(resp):
     """gzip large JSON, HTML, CSS and JavaScript answers for clients that accept it (the proxy does not compress them;
-    for example /api/stats and /api/admin/people are megabytes of JSON). Files sent from disk and streams are left alone."""
-    if (resp.status_code != 200 or resp.direct_passthrough or resp.is_streamed or "Content-Encoding" in resp.headers
-            or resp.mimetype not in COMPRESSED_TYPES):
+    for example /api/stats and /api/admin/people are megabytes of JSON). The pages and scripts sent from disk are
+    compressed too, up to COMPRESSED_FILE_MAX (people.html is about 190 kB, a fifth of that gzipped). Files of /api/
+    routes, larger files, ranges and streams are left alone."""
+    if (resp.status_code != 200 or "Content-Encoding" in resp.headers or resp.mimetype not in COMPRESSED_TYPES
+            or "Content-Range" in resp.headers):
+        return resp
+    if resp.direct_passthrough:
+        if not (resp.content_length or 0) or resp.content_length > COMPRESSED_FILE_MAX or request.path.startswith("/api/"):
+            return resp
+        resp.direct_passthrough = False
+        body = b"".join(resp.response)
+        if hasattr(resp.response, "close"):
+            resp.response.close()
+        resp.set_data(body)
+    elif resp.is_streamed:
         return resp
     return gzip_json(resp, minimum=16 * 1024)
 
@@ -6444,6 +6457,11 @@ def parse_iso_utc(iso):
     """Parse an API/parser UTC string to a timezone-aware datetime, or None."""
     if not iso or not isinstance(iso, str):
         return None
+    return _parse_iso_utc(iso)
+
+
+@functools.lru_cache(maxsize=1 << 16)  # the logbook parses the same few thousand times on every rebuild
+def _parse_iso_utc(iso):
     s = iso.strip()
     if s.endswith("Z"):
         s = s[:-1]
@@ -7784,7 +7802,10 @@ def endpoint_location_fallback(row):
 _LOGBOOK_CACHE = {}  # (database version, user, request options) -> rows; also (..., "body", options) -> bytes
 _LOGBOOK_LOCK = threading.Lock()
 _LOGBOOK_WATCH = {}  # DB_PATH -> connection that only reads the logbook version
-LOGBOOK_CACHE_SIZE = 8  # read models kept (about 25 MB each for 5000 flights), plus as many logbook responses
+# read models kept, plus as many logbook responses. All administrators share one (about 25 MB for 5000 flights);
+# another user's holds only their projects, so it is much smaller. 8 meant that with a dozen people browsing,
+# nearly every page rebuilt the logbook (about a second).
+LOGBOOK_CACHE_SIZE = 32
 
 
 def _database_version():
@@ -7804,7 +7825,9 @@ def logbook_key(hidden=False, hide_unlinked=False):
     version = _database_version()
     if version is None:
         return None
-    return (version, datetime.now(timezone.utc).date(), g.user["id"], bool(g.user["is_admin"]), bool(g.get("via_key")),
+    # administrators all see the same logbook: one read model for them, not one per administrator
+    who = "admin" if g.user["is_admin"] else g.user["id"]
+    return (version, datetime.now(timezone.utc).date(), who, bool(g.user["is_admin"]), bool(g.get("via_key")),
             hidden, hide_unlinked, request.args.get("project"))
 
 

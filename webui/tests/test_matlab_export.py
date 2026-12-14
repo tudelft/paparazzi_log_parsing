@@ -433,6 +433,19 @@ class MatlabExportRouteTests(MatlabRouteFixture):
             with self.client.get(src) as response:
                 self.assertEqual(response.status_code, 200, src)
 
+    def test_pages_and_scripts_from_disk_are_gzipped(self):
+        static = Path(__file__).parent.parent / "static"
+        for src, name in (("/attachments.js", "attachments.js"), ("/theme.css", "theme.css")):
+            plain = self.client.get(src)
+            self.assertNotIn("Content-Encoding", plain.headers)
+            self.assertEqual(plain.data, (static / name).read_bytes())
+            packed = self.client.get(src, headers={"Accept-Encoding": "gzip"})
+            self.assertEqual(packed.headers["Content-Encoding"], "gzip", src)
+            self.assertEqual(gzip.decompress(packed.data), (static / name).read_bytes())
+            self.assertIn("Accept-Encoding", packed.headers["Vary"])
+            again = self.client.get(src, headers={"Accept-Encoding": "gzip", "If-None-Match": packed.headers["ETag"]})
+            self.assertEqual(again.status_code, 304)
+
     def test_refusals_and_permissions(self):
         self.assertEqual(self.ask(scope="everything").status_code, 400)
         self.assertEqual(self.ask(scope="flight", flight_id=99).status_code, 404)

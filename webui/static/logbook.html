@@ -328,6 +328,7 @@ async function loadFlights() {
     if (generation !== loadGeneration) return;
     if (!r.ok) throw new Error(d.error || 'Could not load the logbook');
     flights = d;
+    textCache = new WeakMap();
     const available = new Set([...flights.flatMap(crewIds), ...noFlightLogs.map(l => l.record_key)]);
     for (const id of selected) if (!available.has(id)) selected.delete(id);
     syncEditUi();
@@ -664,6 +665,7 @@ async function loadLogbookFiles() {
     const r = await fetch('/api/logbook/files');
     if (!r.ok) return;
     files = await r.json();
+    textCache = new WeakMap();
   } catch (e) { return; }
   const want = $('filesFilter').value || wantedFiles;
   const used = new Set(Object.values(files.flights).concat(Object.values(files.paper)).flat().map(file => file[1] || ''));
@@ -675,7 +677,10 @@ async function loadLogbookFiles() {
   syncFiles();
   if (flights.length) render();
 }
-const text = f => filesOf(f).map(file => file[0]).join(' ').toLowerCase() + ' ' + [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)])].filter(id => id != null).map(id => '#' + id).join(' ') + ' ' + [f.takeoff_place, f.landing_place, fmtTime(f.takeoff_utc), fmtTime(f.landing_utc), f.date_ok ? '' : 'date unknown', f.date_estimated ? 'estimated date' : '', f.date_override, f.aircraft, f.aircraft_uid, f.project_name, f.operator_name, f.operator_registration, categoryText(f), f.authorisation_name, srcLabel([f]), f.pic, f.pac, f.gcs, f.goal, f.comment, f.reference, ...(f.tags || []), f.indoor ? 'indoor' : '', f.optitrack ? 'optitrack motion capture ' + (f.external_positioning || '') : '', f.takeoff_lat == null ? 'no gps' : '', ...['pic', 'pac', 'gcs'].map(r => f[r + '_user']?.display_name)].join(' ').toLowerCase();
+// The search text of a flight, kept until the flights or their files load again (searching re-reads it per keystroke).
+let textCache = new WeakMap();
+const text = f => { let t = textCache.get(f); if (t === undefined) textCache.set(f, t = searchText(f)); return t; };
+const searchText = f => filesOf(f).map(file => file[0]).join(' ').toLowerCase() + ' ' + [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)])].filter(id => id != null).map(id => '#' + id).join(' ') + ' ' + [f.takeoff_place, f.landing_place, fmtTime(f.takeoff_utc), fmtTime(f.landing_utc), f.date_ok ? '' : 'date unknown', f.date_estimated ? 'estimated date' : '', f.date_override, f.aircraft, f.aircraft_uid, f.project_name, f.operator_name, f.operator_registration, categoryText(f), f.authorisation_name, srcLabel([f]), f.pic, f.pac, f.gcs, f.goal, f.comment, f.reference, ...(f.tags || []), f.indoor ? 'indoor' : '', f.optitrack ? 'optitrack motion capture ' + (f.external_positioning || '') : '', f.takeoff_lat == null ? 'no gps' : '', ...['pic', 'pac', 'gcs'].map(r => f[r + '_user']?.display_name)].join(' ').toLowerCase();
 
 // A day row shows its most common project; "+N" when its flights differ, with the split on hover.
 function groupProject(g, first) {
@@ -942,14 +947,18 @@ function samePlace(a, b) {
 const crewFits = (g, f) => crewName(f, 'pic') === g.crew.pic
   && ['pac', 'gcs'].every(r => !g.crew[r] || !crewName(f, r) || g.crew[r] === crewName(f, r));
 function combine(list) {
-  const groups = [];
+  const groups = [], byKey = new Map();  // the groups of each key: only those can take the flight
   for (const f of [...list].sort(inOrder)) {
     const key = [f.manual_id ? 'paper' : 'log', f.drone_id ?? f.aircraft, whenDay(f), !!f.simulation?.detected, !!f.date_estimated].join('|');
-    const g = groupable(f) && groups.find(g => g.key === key && groupable(g.flights[0]) && samePlace(g.flights[0], f) && crewFits(g, f));
+    const g = groupable(f) && (byKey.get(key) || []).find(g => groupable(g.flights[0]) && samePlace(g.flights[0], f) && crewFits(g, f));
     if (g) {
       g.flights.push(f);
       for (const r of ['pac', 'gcs']) g.crew[r] ||= crewName(f, r);
-    } else groups.push({key, flights: [f], crew: Object.fromEntries(['pic', 'pac', 'gcs'].map(r => [r, crewName(f, r)]))});
+    } else {
+      const g = {key, flights: [f], crew: Object.fromEntries(['pic', 'pac', 'gcs'].map(r => [r, crewName(f, r)]))};
+      groups.push(g);
+      byKey.has(key) ? byKey.get(key).push(g) : byKey.set(key, [g]);
+    }
   }
   for (const g of groups) {
     const fl = g.flights, last = fl[fl.length - 1];
@@ -1313,7 +1322,8 @@ $('selCopy').onclick = async () => {
   copiedTimer = setTimeout(() => { copiedTimer = null; $('selCopy').textContent = 'Copy numbers'; }, 2000);
 };
 $('selClear').onclick = () => { selected.clear(); $('bulkMsg').textContent = ''; render(); };
-$('q').oninput = () => { page = 0; window.viewState.save(); render(); };
+let searchTimer = 0;  // redraw once typing pauses, not per keystroke
+$('q').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { page = 0; window.viewState.save(); render(); }, 150); };
 $('combine').onchange = () => { page = 0; window.viewState.save(true); render(); };
 
 document.addEventListener('attachmentsuploaded', loadLogbookFiles);  // the general Upload added files
