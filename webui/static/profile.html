@@ -160,6 +160,8 @@ function safeNext() {
     $('intro').textContent = passed ? `Your expected end date has passed. Give a new one${r && r.allow_indefinite ? ', or tick Indefinite' : ''}.`
       : `Your expected end date does not fit your role${r ? ' (' + r.name + ')' : ''}: ${why}. Give a new one.`;
   }
+  else if (d.profile && d.missing.length === 1 && d.missing[0] === 'work')
+    $('intro').textContent = 'New: describe your research / work, what you work on and what for.';
   else if (d.profile && d.profile.to_confirm)
     $('intro').textContent = 'An administrator filled in (part of) your profile. Check it, complete it where needed and save.';
   if (d.profile && d.profile.to_confirm) $('title').textContent = 'Check your profile';
