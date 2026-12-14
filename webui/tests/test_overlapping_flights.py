@@ -1,4 +1,6 @@
 """Overlapping flights on the flight page's Path & charts: other flights in the air between takeoff and landing."""
+import flights
+
 from .test_historical import AppTests
 
 
@@ -12,7 +14,7 @@ class OverlappingFlightTests(AppTests):
                 row(4, "2026-11-10T09:02:00Z", None, duration_s=60),           # landing from the duration
                 dict(row(5, "2026-11-10T09:03:00Z", "2026-11-10T09:04:00Z"), date_ok=False),  # clock not trusted
                 dict(row(6, "2026-11-10T09:01:00Z", "2026-11-10T09:02:00Z"), flight_id=None, manual_id=1)]  # paper
-        overlapping = self.ns["overlapping_flights"]
+        overlapping = flights.overlapping_flights
         self.assertEqual([r["flight_id"] for r in overlapping(rows, rows[0])], [4, 2])
         self.assertEqual([r["flight_id"] for r in overlapping(rows, rows[1])], [1])
         self.assertEqual(overlapping(rows, rows[4]), [])  # no trusted clock

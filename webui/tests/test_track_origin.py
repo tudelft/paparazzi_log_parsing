@@ -2,6 +2,8 @@
 import json
 import os
 
+import flights
+
 from .test_historical import AppTests
 
 SQUARE = json.dumps({"type": "polygon", "points": [[52.0, 4.0], [52.0, 4.002], [52.002, 4.002], [52.002, 4.0]]})
@@ -39,7 +41,7 @@ class TrackOriginTests(AppTests):
         self.ns["flight_path"] = lambda *args: self.path
 
     def test_place_local_track(self):
-        place, has_local = self.ns["place_local_track"], self.ns["has_local_track"]
+        place, has_local = flights.place_local_track, flights.has_local_track
         origin = {"lat": 52.0, "lon": 4.0}
         placed = place(self.path, origin)
         self.assertEqual((placed[0]["ins"]["lat"], placed[0]["ins"]["lon"]), (52.0, 4.0))
@@ -61,7 +63,7 @@ class TrackOriginTests(AppTests):
         self.sign_in(1)
         self.assertEqual(self.client.put("/api/admin/projects/1", json={"track_origin_place_id": 9}).status_code, 400)
         self.assertEqual(self.client.put("/api/admin/projects/1", json={"track_origin_place_id": 11}).status_code, 200)
-        self.assertEqual(self.ns["track_origin"](self.con, self.flight)["source"], "project")
+        self.assertEqual(flights.track_origin(self.con, self.flight)["source"], "project")
         self.assertAlmostEqual(self.client.get(path_url).json[0]["ins"]["lat"], 52.001)  # the place's centre
         self.sign_in(3)  # See only
         self.assertEqual(self.client.put(url, json={"place_id": 12}).status_code, 403)
@@ -70,15 +72,15 @@ class TrackOriginTests(AppTests):
         self.assertEqual(self.client.put(url, json={"place_id": 12}).status_code, 400)  # a location they cannot see
         self.flown_at_hall()
         self.assertEqual(self.client.put(url, json={"place_id": 12}).status_code, 200)
-        origin = self.ns["track_origin"](self.con, self.flight)
+        origin = flights.track_origin(self.con, self.flight)
         self.assertEqual((origin["name"], origin["source"], origin["project_place"]["name"]), ("Hall", "flight", "Arena"))
         snapshot = self.ns["snapshot_flight_edits"](self.con, self.log_id)  # kept across a re-parse
         self.assertEqual(snapshot[(1, 0)]["track_origin_place_id"], 12)
         self.assertEqual(self.client.put(url, json={"place_id": None}).status_code, 200)
-        self.assertEqual(self.ns["track_origin"](self.con, self.flight)["source"], "project")
+        self.assertEqual(flights.track_origin(self.con, self.flight)["source"], "project")
         self.sign_in(1)
         self.assertEqual(self.client.delete("/api/admin/places/11").status_code, 200)
-        self.assertIsNone(self.ns["track_origin"](self.con, self.flight))
+        self.assertIsNone(flights.track_origin(self.con, self.flight))
 
     def test_only_locations_the_person_may_see_are_offered(self):
         self.con.execute("INSERT INTO places(id,name,indoor,shape) VALUES (13,'Secret site',0,?)",
@@ -108,9 +110,9 @@ class TrackOriginTests(AppTests):
         self.flown_at_hall()
         self.assertEqual([p["name"] for p in self.client.get(url).json["places"]], ["Hall"])
         self.assertEqual(self.client.put(url, json={"place_id": 12}).status_code, 200)
-        self.assertEqual(self.ns["track_origin"](self.con, self.flight)["name"], "Hall")
+        self.assertEqual(flights.track_origin(self.con, self.flight)["name"], "Hall")
         self.assertEqual(self.client.put(url, json={"place_id": None}).status_code, 200)
-        self.assertIsNone(self.ns["track_origin"](self.con, self.flight))
+        self.assertIsNone(flights.track_origin(self.con, self.flight))
         self.assertEqual(self.client.put("/api/admin/projects/1", json={"name": "Renamed"}).status_code, 403)
         self.sign_in(1)
         self.assertEqual(self.client.put(url, json={"place_id": 11}).status_code, 200)  # administrators: any location

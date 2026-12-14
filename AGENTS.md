@@ -19,7 +19,8 @@
   account administration), `projects.py` (Projects page, members, CSV import), `places.py` (Locations),
   `fleet.py` (Aircraft page, fleet aircraft, requests, aliases and boards), `catalogs.py` (operators,
   authorisations, category rules), `records.py` (paper records), `downloads.py` (ZIP and MATLAB downloads),
-  `overview.py` (Home, Statistics, Review).
+  `overview.py` (Home, Statistics, Review), `flights.py` (flight page and edits, links, exports), `logbook.py`
+  (logbook list, detail pages).
 - `webui/db.py`: SQLite schema and migrations; `config.py`: `LOGDB_*` configuration.
 - `webui/historical.py`: paper records; `mav_parse.py`: other telemetry formats.
 - `webui/modules/`: modules loaded with `LOGDB_MODULES` (the loader and its hooks in `__init__.py`; built-in

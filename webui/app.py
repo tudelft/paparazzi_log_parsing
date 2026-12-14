@@ -34,7 +34,6 @@ import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
-from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 
 from flask import (Flask, Response, abort, g, jsonify, make_response, redirect, request, send_from_directory,
@@ -51,14 +50,10 @@ import gps_quality
 import attachments
 import branding
 import historical
-import home
 import links
 import date_suggest
 import operators
-import overview
 import categories
-import choices
-import countries
 import profiles
 import welcome
 import storage
@@ -69,13 +64,11 @@ import training
 import audit
 import retention
 import tags
-import ground_risk
 import documents
 import safety
 import uas_zones
 import scopes
 import mail
-import weather
 import mav_parse
 import firmware
 import modules
@@ -85,11 +78,14 @@ import admin
 import catalogs
 import downloads
 import fleet
+import flights
+import logbook
+import overview
 import people
 import places
 import projects
 import records
-from accounts import SSO_CHECKED, sign_in_label, user_for_key, user_public, view_as_target
+from accounts import SSO_CHECKED, user_for_key, user_public, view_as_target
 from web import admin_required, session_required
 from config import env, env_bool, env_float, env_int, env_path, parse_categories
 
@@ -188,14 +184,6 @@ ingest_jobs: "queue.Queue[int]" = queue.Queue()
 HAVE_PATH_GZ = False  # older databases kept each flight path on the flight row
 
 
-def local_zone():
-    """The time zone of local times (LOGDB_TIME_ZONE): the agenda, and local times next to UTC times of flights."""
-    try:
-        return ZoneInfo(env("TIME_ZONE") or "Europe/Amsterdam")
-    except (ZoneInfoNotFoundError, ValueError):
-        return ZoneInfo("UTC")
-
-
 now = db.utc_now
 
 
@@ -263,30 +251,6 @@ def flight_path(paths_file, idx, days=0, path_gz=None):
     return apply_clock_to_obj(copy.deepcopy(path), days) if days else path
 
 
-EARTH_RADIUS_M = 6378137.0
-
-
-def track_origin(con, flight_id):
-    """Where a track without GPS starts on the map: the location set on the flight, else its project's default.
-    {place_id, name, source: flight | project, lat, lon, project_place: {id, name} | None}, or None when neither is
-    set."""
-    row = con.execute(
-        "SELECT f.track_origin_place_id AS flight, p.track_origin_place_id AS project FROM flights f"
-        " LEFT JOIN projects p ON p.id = f.project_id WHERE f.id=?", (flight_id,)).fetchone()
-    if row is None:
-        return None
-    found = {key: con.execute("SELECT id, name, shape FROM places WHERE id=?", (row[key],)).fetchone()
-             for key in ("flight", "project") if row[key] is not None}
-    source = next((key for key in ("flight", "project") if found.get(key) is not None), None)
-    if source is None:
-        return None
-    place = found[source]
-    lat, lon = home.place_centre(place["shape"])
-    project = found.get("project")
-    return dict(place_id=place["id"], name=place["name"], source=source, lat=lat, lon=lon,
-                project_place=dict(id=project["id"], name=project["name"]) if project is not None else None)
-
-
 def origin_places(con, *keep):
     """The locations this person may choose as a track origin (Edit flight, Edit project): administrators every one,
     others only those they may see on the Locations page (where a flight they can see took off or landed, as in
@@ -298,45 +262,6 @@ def origin_places(con, *keep):
     for f in logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False):
         seen.update({f.get("takeoff_place_id"), f.get("landing_place_id")} - {None})
     return [r for r in rows if r["id"] in seen]
-
-
-def origin_ids(con, flight_id):
-    """(the flight's own track origin, its project's) place ids."""
-    row = con.execute("SELECT f.track_origin_place_id AS flight, p.track_origin_place_id AS project FROM flights f"
-                      " LEFT JOIN projects p ON p.id = f.project_id WHERE f.id=?", (flight_id,)).fetchone()
-    return (row["flight"], row["project"]) if row else (None, None)
-
-
-def has_local_track(path):
-    """A path without any GPS position but with a local (north/east) position that has no map coordinates of its
-    own (Paparazzi logs place theirs from the logged origin), e.g. motion capture or simulation."""
-    if db.path_has_gps_position(path):
-        return False
-    return any(isinstance(((p.get("ins") or {}).get("position_ned_m") or {}).get("north"), (int, float))
-               and not valid_gps_location((p.get("ins") or {}).get("lat"), (p.get("ins") or {}).get("lon"))
-               for p in path)
-
-
-def place_local_track(path, origin):
-    """The path with the local north/east position placed at the origin's centre as `ins` lat/lon (flat earth; no
-    rotation, so only a rough location). Only for tracks without GPS; `position` (GPS) stays empty, so places,
-    distance and weather never use these coordinates. Returns a new list; the cached path is not changed."""
-    if origin is None or not has_local_track(path):
-        return path
-    lat0, lon0 = math.radians(origin["lat"]), origin["lon"]
-    out = []
-    for p in path:
-        ins = p.get("ins") or {}
-        ned = ins.get("position_ned_m") or {}
-        n, e = ned.get("north"), ned.get("east")
-        if (valid_gps_location(ins.get("lat"), ins.get("lon")) or not isinstance(n, (int, float))
-                or not isinstance(e, (int, float)) or not math.isfinite(n) or not math.isfinite(e)):
-            out.append(p)
-            continue
-        lat = origin["lat"] + math.degrees(n / EARTH_RADIUS_M)
-        lon = lon0 + math.degrees(e / (EARTH_RADIUS_M * math.cos(lat0)))
-        out.append({**p, "ins": {**ins, "lat": round(lat, 8), "lon": round(lon, 8), "placed": True}})
-    return out
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -2510,58 +2435,6 @@ def admin_accept_date_suggestions():
     return jsonify(ok=True, accepted=len(found))
 
 
-@app.put("/api/flights/<int:flight_id>/project")
-def set_flight_project(flight_id):
-    raw = (request.get_json(silent=True) or {}).get("project_id")
-    project_id = parse_project_id(raw)
-    if project_id is False:
-        return jsonify(error="no such project"), 400
-    con = conn()
-    msg, code = apply_flight_project(con, flight_id, project_id)
-    if msg == "missing":
-        abort(404)
-    if msg:
-        return jsonify(error=msg), code
-    con.commit()
-    name = con.execute("SELECT name FROM projects WHERE id=?", (project_id,)).fetchone() if project_id else None
-    return jsonify(ok=True, project_id=project_id, project_name=name["name"] if name else None)
-
-
-@app.put("/api/flights/project")
-def set_flights_project():
-    """Set the project on several flights. null clears the project."""
-    body = request.get_json(silent=True) or {}
-    ids = body.get("flight_ids") or []
-    try:
-        ids = [int(x) for x in ids]
-    except (TypeError, ValueError):
-        return jsonify(error="choose flights"), 400
-    if not ids:
-        return jsonify(error="choose flights"), 400
-    if "project_id" not in body:
-        return jsonify(error="choose a project"), 400
-    project_id = parse_project_id(body.get("project_id"))
-    if project_id is False:
-        return jsonify(error="no such project"), 400
-    con = conn()
-    for fid in ids:
-        msg, code = apply_flight_project(con, fid, project_id)
-        if msg == "missing":
-            abort(404)
-        if msg:
-            return jsonify(error=msg), code
-    con.commit()
-    return jsonify(ok=True, updated=len(ids))
-
-
-def parse_user_id(raw):
-    if raw in (None, ""):
-        return None
-    if isinstance(raw, int) or (isinstance(raw, str) and str(raw).isdigit()):
-        return int(raw)
-    return False
-
-
 def visible_editable_flight(con, flight_id):
     row = con.execute(
         "SELECT f.id, f.project_id, l.id AS log_id, l.project_id AS log_project_id, l.uploaded_by"
@@ -2578,306 +2451,6 @@ def visible_editable_flight(con, flight_id):
     if not can_edit_flight_project(con, row):
         return None, "forbidden"
     return row, None
-
-
-def apply_flight_project(con, flight_id, project_id):
-    row, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        return "missing", 404
-    if err == "forbidden":
-        return "you cannot change the project of this flight", 403
-    if project_id is not None and not live_project(con, project_id):
-        return "no such project", 404
-    if project_id is not None and not can_upload(con, project_id) and not g.user["is_admin"]:
-        return "you cannot put flights in this project", 403
-    con.execute("UPDATE flights SET project_id=?, project_source='manual' WHERE id=?", (project_id, flight_id))
-    # a log without a project follows its flights when they are all in one project, so project members see the log
-    con.execute(db.LOG_PROJECT_FROM_FLIGHTS + " AND id=?", (row["log_id"],))
-    return None, None
-
-
-def apply_flight_crew(con, flight_id, body):
-    updates, params = [], []
-    for role in ROLES:
-        key = role + "_user_id"
-        if key not in body:
-            continue
-        uid = parse_user_id(body.get(key))
-        if uid is False:
-            return "choose a person", 400
-        if uid is not None and not con.execute("SELECT 1 FROM users WHERE id=? AND is_active=1", (uid,)).fetchone():
-            return "no such user", 404
-        updates.append(f"{role}_user_id=?")
-        params.append(uid)
-    if not updates:
-        return "nothing to update", 400
-    con.execute(f"UPDATE flights SET {', '.join(updates)} WHERE id=?", (*params, flight_id))
-    return None, None
-
-
-@app.put("/api/flights/crew")
-def set_flights_crew():
-    """Set PIC/PAC/GCS on several flights. Omitted fields are left as they are; null clears an override."""
-    body = request.get_json(silent=True) or {}
-    ids = body.get("flight_ids") or []
-    try:
-        ids = [int(x) for x in ids]
-    except (TypeError, ValueError):
-        return jsonify(error="choose flights"), 400
-    if not ids:
-        return jsonify(error="choose flights"), 400
-    patch = {k: body[k] for k in ("pic_user_id", "pac_user_id", "gcs_user_id") if k in body}
-    if not patch:
-        return jsonify(error="choose a PIC, PAC or GCS"), 400
-    con = conn()
-    for fid in ids:
-        row, err = visible_editable_flight(con, fid)
-        if err == "missing":
-            abort(404)
-        if err == "forbidden":
-            return jsonify(error="you cannot edit names on one of these flights"), 403
-        msg, code = apply_flight_crew(con, fid, patch)
-        if msg:
-            return jsonify(error=msg), code
-    con.commit()
-    return jsonify(ok=True, updated=len(ids))
-
-
-def flight_pic_id(con, flight_id, resolve):
-    """The person who is PIC of a logged flight: set by hand, else matched from the name in the log (or the uploader)."""
-    r = con.execute("SELECT f.pic_user_id, a.pic, l.uploaded_by FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
-                    " JOIN logs l ON l.id=a.log_id WHERE f.id=?", (flight_id,)).fetchone()
-    if r is None:
-        return None
-    if r["pic_user_id"]:
-        return r["pic_user_id"]
-    person = resolve("pic", r["pic"], r["uploaded_by"])
-    return person["id"] if person else None
-
-
-@app.put("/api/logbook/records")
-def update_logbook_records():
-    """Atomically edit mixed logbook sources, or hide/restore them without deleting data. An admin's API key may
-    only set the operator, category and authorisation, for scripted bulk annotation."""
-    body = request.get_json(silent=True)
-    if not (g.via_key and g.user["is_admin"] and isinstance(body, dict)
-            and set(body) <= {"record_keys", "operator_id", "category", "authorisation_id"}):
-        session_required()
-    if not isinstance(body, dict):
-        return jsonify(error="Send a JSON object."), 400
-    keys = body.get("record_keys")
-    if not isinstance(keys, list) or not keys or len(keys) > 5000:
-        return jsonify(error="Select between 1 and 5000 source records."), 400
-    targets = set()
-    for key in keys:
-        if not isinstance(key, str) or not re.fullmatch(r"(log|paper):[1-9][0-9]{0,18}", key):
-            return jsonify(error="Invalid record key."), 400
-        kind, identity = key.split(":")
-        if int(identity) > 2**63 - 1:
-            return jsonify(error="Invalid record key."), 400
-        targets.add((kind, int(identity)))
-    changes = {k: body[k] for k in ("project_id", "pic_user_id", "pac_user_id", "gcs_user_id", "operator_id", "hidden",
-                                    "verdict", "preflight", "tags_add", "tags_remove") if k in body}
-    if "category" in body or "authorisation_id" in body:
-        changes["category"] = {k: body.get(k) for k in ("category", "authorisation_id")}
-    if not changes:
-        return jsonify(error="Choose fields to change."), 400
-    if ("hidden" in changes or any(kind == "paper" for kind, _ in targets)) and not g.user["is_admin"]:
-        return jsonify(error="Administrator access is required."), 403
-    if "hidden" in changes and type(changes["hidden"]) is not bool:
-        return jsonify(error="Hidden must be true or false."), 400
-    if "preflight" in changes and type(changes["preflight"]) is not bool:
-        return jsonify(error="Pre-flight inspection must be true or false."), 400
-    if "verdict" in changes and changes["verdict"] not in ("flight", "ground", None):
-        return jsonify(error="The classification must be flight, ground or null (automatic)."), 400
-    if "verdict" in changes and any(kind == "paper" for kind, _ in targets):
-        return jsonify(error="Paper records are always flights; only logged flights can be classified."), 400
-    con = conn()
-    try:
-        with db.write_lock, con:
-            con.execute("BEGIN IMMEDIATE")
-            try:  # tags: new names create tags; removed ones are ids (tags.py)
-                if "tags_add" in changes:
-                    changes["tags_add"] = tags.resolve(con, changes["tags_add"], g.user["id"], now())
-                if "tags_remove" in changes:
-                    changes["tags_remove"] = tags.known_ids(con, changes["tags_remove"])
-            except tags.TagError as exc:
-                raise historical.RecordError(str(exc), exc.status) from None
-            tag_change = {"add": changes.pop("tags_add", ()), "remove": changes.pop("tags_remove", ())}
-            for key in ("pic_user_id", "pac_user_id", "gcs_user_id"):
-                if key not in changes:
-                    continue
-                uid = parse_user_id(changes[key])
-                if uid is False or (uid is not None and not 1 <= uid <= 2**63 - 1):
-                    raise historical.RecordError("Choose an active person.")
-                if uid is not None and not con.execute(
-                        "SELECT 1 FROM users WHERE id=? AND is_active=1", (uid,)).fetchone():
-                    raise historical.RecordError("Choose an active person.")
-                changes[key] = uid
-            if "project_id" in changes:
-                pid = parse_project_id(changes["project_id"])
-                if pid is False or (pid is not None and not 1 <= pid <= 2**63 - 1):
-                    raise historical.RecordError("Choose an existing project.")
-                if pid is not None and not live_project(con, pid):
-                    raise historical.RecordError("Choose an existing project.")
-                changes["project_id"] = pid
-            if "operator_id" in changes:  # null: back to the operator of the project, place or our own
-                changes["operator_id"] = operators.parse_id(con, changes["operator_id"])
-                if changes["operator_id"] is False:
-                    raise historical.RecordError("Choose an existing operator.")
-            if "category" in changes:  # both empty: back to the category of the project, place or date
-                try:
-                    changes["category"] = categories.parse(con, changes["category"])
-                except categories.CategoryError as exc:
-                    raise historical.RecordError(str(exc)) from None
-            # who may choose this operator or category (choices.py): the person editing and each entry's PIC
-            choice = {}
-            if "operator_id" in changes:
-                choice["operator_id"] = changes["operator_id"]
-            if "category" in changes:
-                choice["category"], choice["authorisation_id"] = changes["category"]
-            resolve = person_resolver(con) if choice else None
-
-            def may_choose(pic_id):
-                try:
-                    choices.check(con, g.user, pic_id, **choice)
-                except choices.ChoiceError as exc:
-                    raise historical.RecordError(str(exc), exc.status) from None
-            log_flights = set()
-            for kind, identity in sorted(targets):
-                if kind == "paper":
-                    row = historical.visible(con, g.user, identity)
-                    values = {key: row[key] for key in historical.FIELDS}
-                    values.update({key: value for key, value in changes.items() if key not in ("hidden", "category", "preflight")})
-                    if "preflight" in changes:
-                        values["preflight"] = 1 if changes["preflight"] else None
-                    if "category" in changes:
-                        values["category"], values["authorisation_id"] = changes["category"]
-                    if values["pic_user_id"] is None or values["project_id"] is None:
-                        raise historical.RecordError("Paper records require a PIC and project; choose Keep or a person/project.")
-                    if choice:
-                        may_choose(values["pic_user_id"])
-                    if any(key != "hidden" for key in changes):
-                        historical.store(con, values, g.user["id"], now(), identity)
-                    if tag_change["add"] or tag_change["remove"]:
-                        tags.change(con, "flight_records", identity, **tag_change)
-                    if "hidden" in changes:
-                        con.execute("UPDATE flight_records SET hidden=? WHERE id=?", (int(changes["hidden"]), identity))
-                else:
-                    _, err = visible_editable_flight(con, identity)
-                    if err:
-                        raise historical.RecordError("No such editable flight.", 404 if err == "missing" else 403)
-                    if choice:
-                        may_choose(changes["pic_user_id"] if "pic_user_id" in changes else flight_pic_id(con, identity, resolve))
-                    if "project_id" in changes:
-                        msg, code = apply_flight_project(con, identity, changes["project_id"])
-                        if msg:
-                            raise historical.RecordError(msg, code)
-                    if any(key.endswith("_user_id") for key in changes):
-                        msg, code = apply_flight_crew(con, identity, changes)
-                        if msg:
-                            raise historical.RecordError(msg, code)
-                    if "operator_id" in changes:
-                        con.execute("UPDATE flights SET operator_id=? WHERE id=?", (changes["operator_id"], identity))
-                        log_flights.add(identity)
-                    if "category" in changes:
-                        con.execute("UPDATE flights SET category=?, authorisation_id=? WHERE id=?",
-                                    (*changes["category"], identity))
-                        log_flights.add(identity)
-                    if "hidden" in changes:
-                        con.execute("UPDATE flights SET hidden=? WHERE id=?", (int(changes["hidden"]), identity))
-                    if "verdict" in changes:
-                        con.execute("UPDATE flights SET verdict_override=? WHERE id=?", (changes["verdict"], identity))
-                    if tag_change["add"] or tag_change["remove"]:
-                        tags.change(con, "flights", identity, **tag_change)
-                    if "preflight" in changes:
-                        if changes["preflight"]:  # an earlier confirmation keeps who confirmed it and when
-                            con.execute("UPDATE flights SET preflight_by=?, preflight_at=? WHERE id=? AND preflight_at IS NULL",
-                                        (g.user["id"], now(), identity))
-                        else:
-                            con.execute("UPDATE flights SET preflight_by=NULL, preflight_at=NULL, preflight_special=NULL"
-                                        " WHERE id=?", (identity,))
-            if log_flights:  # the paper records linked to an entry carry its operator and category too
-                for record_id in {k["record_id"] for k in links.resolved(con) if k["same"] and k["flight_id"] in log_flights}:
-                    if "operator_id" in changes:
-                        con.execute("UPDATE flight_records SET operator_id=? WHERE id=?", (changes["operator_id"], record_id))
-                    if "category" in changes:
-                        con.execute("UPDATE flight_records SET category=?, authorisation_id=? WHERE id=?",
-                                    (*changes["category"], record_id))
-            links.auto_link(con, now())
-        return jsonify(ok=True, updated=len(targets))
-    except historical.RecordError as exc:
-        return jsonify(error=str(exc)), exc.status
-
-
-@app.put("/api/flights/<int:flight_id>/crew")
-def set_flight_crew(flight_id):
-    con = conn()
-    row, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        abort(404)
-    if err == "forbidden":
-        return jsonify(error="you cannot edit names on this flight"), 403
-    msg, code = apply_flight_crew(con, flight_id, request.get_json(silent=True) or {})
-    if msg:
-        return jsonify(error=msg), code
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.post("/api/links")
-def decide_flight_link():
-    """Mark a paper record and the telemetry flights of one logbook entry as the same flight (same=true) or as
-    different flights (same=false, which also undoes a link and keeps automatic linking from making it again).
-    Needs edit rights on the paper record and on every flight."""
-    session_required()
-    body = request.get_json(silent=True) or {}
-    record_id, flight_ids, same = body.get("record_id"), body.get("flight_ids"), body.get("same")
-    if (type(record_id) is not int or type(same) is not bool or not isinstance(flight_ids, list)
-            or not flight_ids or len(flight_ids) > 50 or any(type(f) is not int for f in flight_ids)):
-        return jsonify(error="record_id, flight_ids (list) and same (true/false) are required"), 400
-    con = conn()
-    try:
-        with db.write_lock, con:
-            con.execute("BEGIN IMMEDIATE")
-            row = historical.visible(con, g.user, record_id)
-            if not historical.can_edit(con, g.user, row["project_id"]):
-                raise historical.RecordError("Edit access to the project is required to change this record.", 403)
-            for flight_id in flight_ids:
-                _, err = visible_editable_flight(con, flight_id)
-                if err:
-                    raise historical.RecordError("No such editable flight.", 404 if err == "missing" else 403)
-            links.decide(con, record_id, flight_ids, same, "manual", g.user["id"], now())
-        return jsonify(ok=True)
-    except historical.RecordError as exc:
-        return jsonify(error=str(exc)), exc.status
-
-
-@app.delete("/api/links")
-def forget_flight_link():
-    """Undo decisions between a paper record and flights: they return to automatic matching. Same rights as deciding."""
-    session_required()
-    body = request.get_json(silent=True) or {}
-    record_id, flight_ids = body.get("record_id"), body.get("flight_ids")
-    if (type(record_id) is not int or not isinstance(flight_ids, list) or not flight_ids or len(flight_ids) > 50
-            or any(type(f) is not int for f in flight_ids)):
-        return jsonify(error="record_id and flight_ids (list) are required"), 400
-    con = conn()
-    try:
-        with db.write_lock, con:
-            con.execute("BEGIN IMMEDIATE")
-            row = historical.visible(con, g.user, record_id)
-            if not historical.can_edit(con, g.user, row["project_id"]):
-                raise historical.RecordError("Edit access to the project is required to change this record.", 403)
-            for flight_id in flight_ids:
-                _, err = visible_editable_flight(con, flight_id)
-                if err:
-                    raise historical.RecordError("No such editable flight.", 404 if err == "missing" else 403)
-            links.forget(con, record_id, flight_ids)
-            links.auto_link(con, now())
-        return jsonify(ok=True)
-    except historical.RecordError as exc:
-        return jsonify(error=str(exc)), exc.status
 
 
 @app.post("/api/sources/links")
@@ -2915,49 +2488,6 @@ def decide_source_link():
         return jsonify(error=str(exc)), exc.status
 
 
-COMMENT_MAX = 4000
-
-
-@app.put("/api/flights/<int:flight_id>/comment")
-def set_flight_comment(flight_id):
-    con = conn()
-    row, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        abort(404)
-    if err == "forbidden":
-        return jsonify(error="you cannot comment on this flight"), 403
-    comment = ((request.get_json(silent=True) or {}).get("comment") or "").strip() or None
-    if comment and len(comment) > COMMENT_MAX:
-        return jsonify(error="comment is too long (max 4000 characters)"), 400
-    con.execute("UPDATE flights SET comment=? WHERE id=?", (comment, flight_id))
-    con.commit()
-    return jsonify(ok=True, comment=comment)
-
-
-GOAL_MAX = 300
-
-
-@app.put("/api/flights/<int:flight_id>/goal")
-def set_flight_goal(flight_id):
-    """Type the flight goal when the logged one is missing or wrong; empty returns to the logged goal. Same rights
-    as the comment; kept across a re-parse."""
-    con = conn()
-    _, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        abort(404)
-    if err == "forbidden":
-        return jsonify(error="you cannot change the goal of this flight"), 403
-    raw = (request.get_json(silent=True) or {}).get("goal")
-    if raw is not None and not isinstance(raw, str):
-        return jsonify(error="goal must be text"), 400
-    goal = " ".join((raw or "").split()) or None
-    if goal and len(goal) > GOAL_MAX:
-        return jsonify(error=f"goal is too long (max {GOAL_MAX} characters)"), 400
-    con.execute("UPDATE flights SET goal_override=? WHERE id=?", (goal, flight_id))
-    con.commit()
-    return jsonify(ok=True, goal=goal)
-
-
 def parse_place_id(con, raw):
     """A location id from a request: the id, None for empty/null, or False when there is no such location."""
     if raw in (None, ""):
@@ -2967,130 +2497,6 @@ def parse_place_id(con, raw):
     except (TypeError, ValueError):
         return False
     return place_id if con.execute("SELECT 1 FROM places WHERE id=?", (place_id,)).fetchone() else False
-
-
-@app.put("/api/flights/<int:flight_id>/track-origin")
-def set_flight_track_origin(flight_id):
-    """Set the location where this flight's track without GPS starts on the map ({"place_id": id}; null = the
-    project's default). Same rights as the goal; kept across a re-parse."""
-    con = conn()
-    _, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        abort(404)
-    if err == "forbidden":
-        return jsonify(error="you cannot change the track origin of this flight"), 403
-    place_id = parse_place_id(con, (request.get_json(silent=True) or {}).get("place_id"))
-    if place_id is False or (place_id is not None and place_id not in
-                             {p["id"] for p in origin_places(con, *origin_ids(con, flight_id))}):
-        return jsonify(error="no such location"), 400  # also one this person may not see
-    con.execute("UPDATE flights SET track_origin_place_id=? WHERE id=?", (place_id, flight_id))
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.put("/api/flights/<int:flight_id>/tags")
-def set_flight_tags(flight_id):
-    """Set the tags of a logged flight ({"tags": [names]}; new names create tags, tags.py). Same rights as the goal;
-    kept across a re-parse."""
-    con = conn()
-    _, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        abort(404)
-    if err == "forbidden":
-        return jsonify(error="you cannot tag this flight"), 403
-    try:
-        with db.write_lock, con:
-            con.execute("BEGIN IMMEDIATE")
-            ids = tags.resolve(con, (request.get_json(silent=True) or {}).get("tags"), g.user["id"], now())
-            tags.change(con, "flights", flight_id, replace=ids)
-    except tags.TagError as exc:
-        return jsonify(error=str(exc)), exc.status
-    return jsonify(ok=True)
-
-
-@app.put("/api/flights/<int:flight_id>/preflight")
-def set_flight_preflight(flight_id):
-    """Confirm that the pre-flight inspection was completed for a logged flight without a checklist in its log
-    ({"completed": true}, optionally with "special": the special conditions of the location, airspace or weather and
-    their mitigation), or take the confirmation back (false). Same rights as the goal; kept across a re-parse."""
-    con = conn()
-    _, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        abort(404)
-    if err == "forbidden":
-        return jsonify(error="you cannot confirm the pre-flight inspection of this flight"), 403
-    body = request.get_json(silent=True) or {}
-    completed = body.get("completed")
-    if type(completed) is not bool:
-        return jsonify(error="completed must be true or false"), 400
-    try:
-        special = historical.special_value(body.get("special"))
-    except historical.RecordError as exc:
-        return jsonify(error=str(exc)), exc.status
-    if completed:  # an earlier confirmation keeps who confirmed it and when; its note can be changed
-        con.execute("UPDATE flights SET preflight_by=?, preflight_at=? WHERE id=? AND preflight_at IS NULL",
-                    (g.user["id"], now(), flight_id))
-        if "special" in body:
-            con.execute("UPDATE flights SET preflight_special=? WHERE id=?", (special, flight_id))
-    else:
-        con.execute("UPDATE flights SET preflight_by=NULL, preflight_at=NULL, preflight_special=NULL WHERE id=?",
-                    (flight_id,))
-    con.commit()
-    return jsonify(ok=True)
-
-
-def drone_choices(con):
-    """Fleet aircraft this user may link a recording to: all for admins, else those whose timeline or default project
-    is one where the user may upload (so a recording is not moved into someone else's project)."""
-    rows = con.execute("SELECT id, name, unique_id, status, default_project_id FROM drones ORDER BY name COLLATE NOCASE").fetchall()
-    if g.user["is_admin"]:
-        return [dict(id=r["id"], name=r["name"], unique_id=r["unique_id"], status=r["status"]) for r in rows]
-    mine = {r[0] for r in con.execute("SELECT project_id FROM project_members WHERE user_id=? AND role IN ("
-                                      + ",".join("?" * len(ADD_ROLES)) + ")", (g.user["id"], *ADD_ROLES))}
-    periods = {}
-    for r in con.execute("SELECT drone_id, project_id FROM drone_projects"):
-        periods.setdefault(r[0], set()).add(r[1])
-    return [dict(id=r["id"], name=r["name"], unique_id=r["unique_id"], status=r["status"]) for r in rows
-            if (periods.get(r["id"], set()) | {r["default_project_id"]}) & mine]
-
-
-@app.get("/api/flights/<int:flight_id>/aircraft-choices")
-def flight_aircraft_choices(flight_id):
-    con = conn()
-    _, err = visible_editable_flight(con, flight_id)
-    if err:
-        abort(404 if err == "missing" else 403)
-    return jsonify(drones=drone_choices(con))
-
-
-@app.put("/api/flights/<int:flight_id>/aircraft")
-def set_flight_aircraft(flight_id):
-    """Link the recording this flight is in (the log's aircraft) to a fleet aircraft, or clear that manual link
-    (null) so the name decides again: the same per-log assignment as Aircraft Edit mode, for people who may edit
-    the flight. It applies to every flight of that recording and survives a re-parse."""
-    session_required()
-    con = conn()
-    row, err = visible_editable_flight(con, flight_id)
-    if err == "missing":
-        abort(404)
-    if err == "forbidden":
-        return jsonify(error="you cannot change the aircraft of this flight"), 403
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict) or "drone_id" not in body:
-        return jsonify(error="send drone_id (or null to clear the manual assignment)"), 400
-    drone_id = body["drone_id"]
-    if drone_id is not None and (type(drone_id) is not int
-                                 or drone_id not in {d["id"] for d in drone_choices(con)}):
-        return jsonify(error="choose a fleet aircraft of a project you may upload to"), 400
-    ac_id = con.execute("SELECT a.ac_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id=?",
-                        (flight_id,)).fetchone()["ac_id"]
-    with con:
-        con.execute("DELETE FROM log_aircraft_links WHERE log_id=? AND ac_id=?", (row["log_id"], ac_id))
-        if drone_id is not None:
-            con.execute("INSERT INTO log_aircraft_links(log_id,ac_id,drone_id) VALUES(?,?,?)",
-                        (row["log_id"], ac_id, drone_id))
-        link_log_aircraft(con, row["log_id"], ac_id=ac_id)
-    return jsonify(ok=True)
 
 
 def notify_new_admin(con, user_id, actor):
@@ -3408,12 +2814,6 @@ def role_on(con, project_id):
     row = con.execute("SELECT role FROM project_members WHERE project_id=? AND user_id=?",
                       (project_id, g.user["id"])).fetchone()
     return row["role"] if row else None
-
-
-def can_upload(con, project_id):
-    if not con.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
-        return False
-    return role_on(con, project_id) in ADD_ROLES
 
 
 def can_upload_any(con):
@@ -3797,31 +3197,6 @@ def merge_sources(flights, decisions=None):
     return out
 
 
-@app.get("/flight/<int:flight_id>")
-def flight_page(flight_id):
-    return send_from_directory(PAGES_DIR, "flight.html")
-
-
-@app.get("/api/logbook")
-def logbook():
-    """Visible telemetry flights and paper records (including daily totals), newest first."""
-    hidden = request.args.get("hidden") == "1"
-    if hidden:
-        session_required()
-        if not g.user["is_admin"]:
-            abort(403)
-    hide_unlinked = env_bool("HIDE_UNLINKED_AIRCRAFT")
-    compact = request.args.get("compact") == "1"
-
-    def rows():
-        out = logbook_rows(hidden=hidden, hide_unlinked=hide_unlinked, copy=False)
-        return [compact_logbook_row(row) for row in out] if compact else out
-
-    response = logbook_response(logbook_key(hidden, hide_unlinked), ("body", compact), rows)
-    response.headers["Cache-Control"] = "private, no-store"
-    return response
-
-
 def logbook_response(key, options, payload):
     """A JSON response made from the logbook read model (payload() gives its data), kept as finished (and possibly
     gzipped) bytes next to the read model until the database changes: serializing and compressing thousands of rows
@@ -3895,37 +3270,6 @@ def link_warning(link):
     return ", ".join(problems) or None
 
 
-LOGBOOK_OVERVIEW_KEYS = (
-    "record_key", "source_type", "flight_id", "manual_id", "log_id", "flight_count",
-    "record_kind", "reference", "takeoff_utc", "landing_utc", "duration_s",
-    "distance_m", "from_takeoff_m", "max_from_takeoff_m", "aircraft", "aircraft_uid", "drone_id",
-    "project_id", "project_name", "takeoff_place", "takeoff_place_id", "takeoff_lat", "takeoff_lon",
-    "landing_place", "landing_place_id", "landing_lat", "landing_lon",
-    "pic", "pac", "gcs", "goal", "comment", "verdict", "verdict_auto", "verdict_override", "indoor", "optitrack", "external_positioning", "link_warning",
-    "date_ok", "date_override", "date_estimated", "hidden", "can_edit_record", "can_edit_crew",
-    "source_selection_reason",
-    "can_edit_project", "can_edit_date", "linked_records", "conflicts", "possible_duplicates",
-    "operator_id", "operator_name", "operator_registration", "operator_own", "operator_source", "operator_check",
-    "category", "category_label", "category_source", "category_check", "authorisation_id", "authorisation_name",
-    "preflight", "preflight_by", "preflight_at", "preflight_special", "tags", "tags_hidden",
-)
-
-
-def compact_logbook_row(row):
-    """Fields used by the web overview, including full-result CSV and edit operations."""
-    out = {key: row[key] for key in LOGBOOK_OVERVIEW_KEYS if key in row}
-    simulation = row.get("simulation")
-    if "simulation" in row:
-        out["simulation"] = {"detected": simulation["detected"]} if simulation is not None else None
-    for role in ROLES:
-        person = row.get(role + "_user")
-        out[role + "_user"] = ({key: person[key] for key in ("id", "display_name", "source") if key in person}
-                               if person is not None else None)
-    out["sources"] = [{key: source[key] for key in ("flight_id", "log_id", "log_type")}
-                      for source in row["sources"]]
-    return out
-
-
 def server_requests():
     """The request timings of this process for the Server tab: the routes that took the most time in all, with
     their count, average, slowest and how many were slow, and the last slow requests."""
@@ -3937,30 +3281,6 @@ def server_requests():
     for r in routes:
         del r["total"]
     return dict(since=REQUEST_STATS["since"], slow_ms=env_int("SLOW_REQUEST_MS"), routes=routes[:12], slow=slow)
-
-
-@app.get("/api/logbook/files")
-def logbook_files():
-    """The current files (no earlier versions) of the flights (linked to the flight or to its log) and paper records
-    this user may see, for the logbook's search and Files filter: {"flights": {flight id: [[name, category], ...]},
-    "paper": {record id: [...]}, "categories": [...]}. Separate from /api/logbook, whose cache ignores attachments."""
-    con = conn()
-    where, params = flight_own_clause()
-    flights, paper = {}, {}
-    for r in con.execute(
-            "SELECT DISTINCT f.id AS fid, a.id AS aid, a.filename, a.category FROM flights f"
-            " JOIN aircraft ac ON ac.id=f.aircraft_id JOIN logs l ON l.id=ac.log_id"
-            " JOIN attachment_links x ON (x.flight_id=f.id OR x.log_id=l.id) AND x.superseded_by IS NULL"
-            f" JOIN attachments a ON a.id=x.attachment_id WHERE {where} ORDER BY f.id, a.filename", params):
-        flights.setdefault(r["fid"], []).append([r["filename"], r["category"]])
-    mine, mine_params = ("1=1", ()) if g.user["is_admin"] else (
-        "r.project_id IN (SELECT project_id FROM project_members WHERE user_id=?)", (g.user["id"],))
-    for r in con.execute(
-            "SELECT DISTINCT r.id AS rid, a.id AS aid, a.filename, a.category FROM flight_records r"
-            " JOIN attachment_links x ON x.record_id=r.id AND x.superseded_by IS NULL"
-            f" JOIN attachments a ON a.id=x.attachment_id WHERE {mine} ORDER BY r.id, a.filename", mine_params):
-        paper.setdefault(r["rid"], []).append([r["filename"], r["category"]])
-    return jsonify(flights=flights, paper=paper, categories=app.config.get("ATTACHMENT_CATEGORIES", []))
 
 
 def valid_gps_location(lat, lon):
@@ -4324,19 +3644,6 @@ def queue_preflight_reminders(con, today=None):
     con.commit()
 
 
-@app.route("/api/flights/<int:flight_id>/weather", methods=["GET", "POST"])
-def flight_weather(flight_id):
-    entry = next((r for r in logbook_rows(copy=False) if any(s["flight_id"] == flight_id for s in r["sources"])), None)
-    if entry is None:
-        abort(404)
-    if entry.get("takeoff_location_inferred"):
-        return jsonify(error="Weather needs logged takeoff coordinates; the displayed location is inferred from landing."), 400
-    try:
-        return jsonify(weather=weather.lookup(conn(), entry, fetch=request.method == "POST"))
-    except weather.WeatherError as exc:
-        return jsonify(error=str(exc)), exc.status
-
-
 _GCS_RUNTIME_VERSION = re.compile(rb"logged with runtime paparazzi_version\s+(\S+)")
 _GCS_PLAIN_VERSION = re.compile(rb"logged with paparazzi_version\s+(\S+)")
 _GCS_BUILD_VERSION = re.compile(rb"logged with build paparazzi_version\s+(\S+)")
@@ -4496,310 +3803,12 @@ def combine_other_logs(con, own, path, messages, changes, flight_ids, max_gap_s=
     return path, messages, changes, added
 
 
-def flight_order_key(entry):
-    """Takeoff time (else the set date, else the log's start), then the log file name in natural order and the flight
-    number in the log: the order of the previous/next flight on the flight page, as in the logbook."""
-    when = entry.get("takeoff_utc") or (entry["date_override"] + "T00:00:00Z" if entry.get("date_override") else "") \
-        or entry.get("log_start_utc") or ""
-    name = [int(part) if part.isdigit() else part.casefold() for part in re.split(r"(\d+)", entry.get("log_name") or "")]
-    return when, [(isinstance(part, int), part) for part in name], entry.get("idx") or 0, entry["flight_id"]
-
-
-def neighbour_flights(rows, entry):
-    """(previous, next) flight id in the entry's project among the logbook rows the user may see; (None, None)
-    without a project. Paper records are not flight pages."""
-    if entry.get("project_id") is None:
-        return None, None
-    same = sorted((r for r in rows if r.get("project_id") == entry["project_id"] and not r.get("manual_id")
-                   and r.get("flight_id") is not None), key=flight_order_key)
-    at = next((i for i, r in enumerate(same) if r["flight_id"] == entry["flight_id"]), None)
-    if at is None:
-        return None, None
-    return (same[at - 1]["flight_id"] if at > 0 else None), (same[at + 1]["flight_id"] if at + 1 < len(same) else None)
-
-
-def overlapping_flights(rows, entry):
-    """Other flights in the air at the same time as this entry (takeoff to landing), among the logbook rows the user
-    may see: e.g. formation flights or docking. Paper records and flights without a trusted clock are left out."""
-    def span(r):
-        start = utc_epoch(r.get("takeoff_utc")) if r.get("date_ok") else None
-        if start is None:
-            return None
-        end = utc_epoch(r.get("landing_utc"))
-        return start, max(end if end is not None else start + (r.get("duration_s") or 0), start)
-    mine = span(entry)
-    if mine is None:
-        return []
-    out = []
-    for r in rows:
-        theirs = None if r.get("manual_id") or r.get("flight_id") is None or r is entry else span(r)
-        if theirs is None or r["flight_id"] == entry["flight_id"] or theirs[0] >= mine[1] or theirs[1] <= mine[0]:
-            continue
-        out.append({k: r.get(k) for k in ("flight_id", "aircraft", "drone_id", "takeoff_utc", "landing_utc",
-                                          "duration_s", "project_name", "simulation", "indoor")})
-    return sorted(out, key=lambda r: (r["takeoff_utc"] or "", r["flight_id"]))
-
-
-@app.get("/api/flights/<int:flight_id>/detail")
-def flight_detail(flight_id):
-    """Everything for the flight page: the logbook entry (merged sources), this log's path, flight plan,
-    setting changes and messages."""
-    rows = logbook_rows(copy=False)
-    entry = next((dict(r) for r in rows if any(s["flight_id"] == flight_id for s in r["sources"])), None)
-    if entry is None:
-        abort(404)
-    previous_flight_id, next_flight_id = neighbour_flights(rows, entry)
-    con = conn()
-    row = con.execute(
-        "SELECT f.takeoff_time_s, f.landing_time_s, f.takeoff_utc, f.path_idx, l.paths_file, a.id AS aircraft_pk, a.name, a.ac_id,"
-        " a.autopilot_versions, a.info_messages, a.info_messages_gz, a.preflight_checks, a.config_gz, l.id AS log_id, l.log_type,"
-        " l.name AS log_name, l.log_path, l.start_utc AS log_start_utc, l.start_utc, l.timing, l.date_override"
-        + (", f.path_gz" if HAVE_PATH_GZ else "") +
-        " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id WHERE f.id=?",
-        (flight_id,)).fetchone()
-    changes = [dict(r) for r in con.execute(
-        "SELECT time_s, utc, idx, var, from_value, to_value, in_flight FROM setting_changes"
-        " WHERE aircraft_id=? ORDER BY time_s", (row["aircraft_pk"],))]
-    config = db.unpack(row["config_gz"]) or {}
-    days = clock_shift_days(row["log_start_utc"], row["date_override"])
-    path = flight_path(row["paths_file"], row["path_idx"], days, row["path_gz"] if HAVE_PATH_GZ else None)
-    apply_clock_to_obj(changes, days)
-    takeoff = utc_epoch(shift_iso(row["takeoff_utc"], days))
-    own = dict(takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],
-               base=takeoff - row["takeoff_time_s"] if takeoff is not None and row["takeoff_time_s"] is not None else None)
-    path, messages, changes, from_other = combine_other_logs(
-        con, own, path, db.info_messages(row), changes,
-        [s["flight_id"] for s in entry["sources"] if s["flight_id"] != flight_id])
-    invalid_reports = config.get("invalid_setting_reports") or []
-    apply_clock_to_obj(invalid_reports, days)
-    versions, from_gcs = with_gcs_autopilot_fallback(json.loads(row["autopilot_versions"] or "[]"), row["log_path"])
-    origin = None
-    if has_local_track(path):  # no GPS, only a local position: drawn from a chosen location (Edit flight)
-        origin = track_origin(con, flight_id)
-        path = place_local_track(path, origin)
-        origin = dict(origin or {}, places=origin_places(con, *origin_ids(con, flight_id)))
-    return gzip_json(jsonify(
-        track_origin=origin,
-        entry=entry, flight_id=flight_id, log_id=row["log_id"], log_type=_type_of(dict(row)),
-        **{"operation": None, "time_zone": local_zone().key, **MODULES.extend("flight", con, entry)},
-        previous_flight_id=previous_flight_id, next_flight_id=next_flight_id,
-        overlapping_flights=overlapping_flights(rows, entry),
-        aircraft_model_3d=(con.execute("SELECT model_3d FROM drones WHERE id=?", (entry["drone_id"],)).fetchone()
-                           or [None])[0] if entry.get("drone_id") else None,
-        aircraft_pk=row["aircraft_pk"],
-        timing=log_timing(row),
-        takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],
-        path=path, flight_plan=config.get("flight_plan"),
-        setting_changes=changes, invalid_setting_reports=invalid_reports,
-        info_messages=messages, path_points_from_other_log=from_other,
-        preflight_checks=json.loads(row["preflight_checks"] or "[]"),
-        autopilot_versions=versions, autopilot_versions_from_gcs=from_gcs))
-
-
-# ---------------------------------------------------------------------------------------------------------------------
-# Overview pages for one person, aircraft, project or location
-# ---------------------------------------------------------------------------------------------------------------------
-DETAIL_KINDS = ("people", "aircraft", "projects", "locations")
-DETAIL_FLIGHT_KEYS = (
-    "flight_id", "takeoff_utc", "landing_utc", "duration_s", "distance_m", "max_from_takeoff_m", "landed",
-    "aircraft", "aircraft_uid", "drone_id", "project_id", "project_name", "takeoff_lat", "takeoff_lon",
-    "takeoff_place", "takeoff_place_id", "landing_place", "landing_place_id", "indoor", "verdict", "date_ok", "date_override", "date_estimated",
-    "pic", "pac", "gcs", "pic_user", "pac_user", "gcs_user", "goal", "comment", "simulation",
-    "takeoff_voltage_v", "landing_voltage_v", "manual_id", "source_type", "flight_count", "record_kind",
-    "operator_id", "operator_name", "operator_registration", "operator_own", "operator_source",
-    "category", "category_label", "category_source", "category_check", "authorisation_id", "authorisation_name",
-    "tags", "tags_hidden")
-
-
 @app.get("/people/<int:item_id>")
 @app.get("/aircraft/<int:item_id>")
 @app.get("/projects/<int:item_id>")
 @app.get("/locations/<int:item_id>")
 def detail_page(item_id):
     return send_from_directory(PAGES_DIR, "detail.html")
-
-
-def my_project_ids(con, user_id):
-    return {r["project_id"] for r in con.execute("SELECT project_id FROM project_members WHERE user_id=?", (user_id,))}
-
-
-def flight_matches(kind, item_id, f):
-    if kind == "people":
-        return any((f.get(role + "_user") or {}).get("id") == item_id for role in ROLES)
-    if kind == "aircraft":
-        return f.get("drone_id") == item_id
-    if kind == "projects":
-        return f.get("project_id") == item_id
-    return item_id in (f.get("takeoff_place_id"), f.get("landing_place_id"))
-
-
-def detail_person(con, uid, admin, mine):
-    u = con.execute("SELECT * FROM users WHERE id=?", (uid,)).fetchone()
-    if u is None:
-        return None
-    projects = [dict(id=r["id"], name=r["name"], role=r["role"]) for r in con.execute(
-        "SELECT p.id, p.name, m.role FROM project_members m JOIN projects p ON p.id = m.project_id"
-        " WHERE m.user_id=? ORDER BY p.name", (uid,)) if admin or r["id"] in mine]
-    default = con.execute("SELECT id, name FROM projects WHERE id=?", (u["default_project_id"],)).fetchone()
-    aliases = [r["alias"] for r in con.execute(
-        "SELECT alias FROM user_aliases WHERE user_id=? ORDER BY alias", (uid,))]
-    names, seen_names = [], set()
-    for extra in (u["display_name"], *aliases):
-        if extra and extra.casefold() not in seen_names:
-            names.append(extra)
-            seen_names.add(extra.casefold())
-    out = dict(id=uid, name=u["display_name"] or u["username"], username=u["username"], is_admin=bool(u["is_admin"]),
-               is_active=bool(u["is_active"]), provider=u["provider"] or "local",
-               has_sso=bool(u["subject"]),  # a TU Delft sign-in, also on an account made locally (as on People)
-               sign_in=sign_in_label(u),
-               pending=(u["provider"] or "") == "log", projects=projects,
-               default_project=dict(default) if default and (admin or default["id"] in mine) else None,
-               aliases=aliases, names=names)
-    if admin or uid == g.user["id"]:
-        out.update(email=u["email"], created_at=u["created_at"], last_login=u["last_login"])
-    if qualifications.can_see_quals(con, g.user, uid):
-        out["qualifications"] = qualifications.current_payload(con, g.user, uid)
-        out["names"] = names
-    out["responsible_for"] = responsible_for(con, uid, admin, mine)
-    out["can_view_as"] = view_as_target(con, g.get("real_user") or g.user, uid) is not None
-    return out
-
-
-def responsible_for(con, uid, admin, mine):
-    """The drones uid is the responsible person (manager) of, as far as the viewer may see them: all for admins
-    and for the person themself, otherwise those of the viewer's projects (default or timeline project)."""
-    rows = con.execute("SELECT id, name, unique_id, status, default_project_id FROM drones WHERE manager_id=?"
-                       " ORDER BY name COLLATE NOCASE", (uid,)).fetchall()
-    out = []
-    for d in rows:
-        if not (admin or uid == g.user["id"]):
-            pids = {r[0] for r in con.execute("SELECT project_id FROM drone_projects WHERE drone_id=?", (d["id"],))}
-            if not ({d["default_project_id"], *pids} & mine):
-                continue
-        out.append(dict(id=d["id"], name=d["name"], unique_id=d["unique_id"], status=d["status"]))
-    return out
-
-
-def detail_aircraft(con, drone_id, admin, mine):
-    d = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
-    if d is None:
-        return None
-    out = drone_payload(con, d)
-    out.pop("log_count")
-    out.pop("record_count")
-    if not admin and d["default_project_id"] not in mine:
-        out["default_project_id"] = out["default_project_name"] = None
-    out["logged_names"] = sorted({r["name"] for r in con.execute(
-        "SELECT a.name, l.name AS log_name FROM aircraft a JOIN logs l ON l.id=a.log_id"
-        " WHERE a.drone_id=? AND a.name IS NOT NULL", (drone_id,)) if not is_file_name(r["name"], r["log_name"])})
-    out["ac_ids"] = [r["ac_id"] for r in con.execute(
-        "SELECT DISTINCT ac_id FROM aircraft WHERE drone_id=? AND ac_id IS NOT NULL ORDER BY ac_id", (drone_id,))]
-    out["can_edit"] = can_edit_drone_details(con, d)  # Edit aircraft on the aircraft page
-    return out
-
-
-def detail_project(con, pid):
-    p = con.execute("SELECT * FROM projects WHERE id=?", (pid,)).fetchone()
-    if p is None:
-        return None
-    members = [dict(id=m["user_id"], name=m["display_name"] or m["username"], role=m["role"]) for m in con.execute(
-        "SELECT m.user_id, m.role, u.username, u.display_name FROM project_members m JOIN users u ON u.id = m.user_id"
-        " WHERE m.project_id=? ORDER BY COALESCE(u.display_name, u.username)", (pid,))]
-    drones = [dict(r) for r in con.execute(
-        "SELECT DISTINCT d.id, d.name, d.unique_id, d.status FROM drones d"
-        " LEFT JOIN drone_projects dp ON dp.drone_id = d.id"
-        " WHERE d.default_project_id=? OR dp.project_id=? ORDER BY d.name", (pid, pid))]
-    return dict(id=pid, name=p["name"], created_at=p["created_at"], members=members, drones=drones,
-                role=role_on(con, pid))
-
-
-def detail_location(con, place_id, admin):
-    """The location with what the Locations list shows of it (as /api/places), for its page's details and map."""
-    r = con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone()
-    if r is None:
-        return None
-    area = json.loads(r["flight_area"]) if r["flight_area"] else None
-    return dict(id=place_id, name=r["name"], indoor=bool(r["indoor"]), shape=json.loads(r["shape"]),
-                country=r["country"], country_name=countries.COUNTRIES.get(r["country"]),
-                operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
-                bookable=bool(r["bookable"]), max_height_m=r["max_height_m"], flight_area=area,
-                flight_area_inside=ground_risk.assess(area, r["max_height_m"], json.loads(r["shape"]))["inside"],
-                operations=bool(MODULES.extend("me").get("operations")),
-                **MODULES.extend("place", con, r, admin))  # e.g. the agenda's booking settings
-
-
-def detail_logs(con, kind, item_id, log_ids):
-    """Visible log files behind the flights, plus the files directly tied to this item."""
-    where, params = own_clause("l.")
-    extra = {"people": "(l.uploaded_by = ? OR l.id IN (SELECT log_id FROM log_uploaders WHERE user_id = ?))",
-             "projects": "l.project_id = ?",
-             "aircraft": "l.id IN (SELECT log_id FROM aircraft WHERE drone_id = ?)"}.get(kind)
-    ids = sorted(log_ids)
-    cond = f"l.id IN ({','.join('?' * len(ids))})" if ids else "0"
-    args = list(ids)
-    if extra:
-        cond = f"({cond} OR {extra})"
-        args.extend([item_id] * extra.count("?"))
-    rows = con.execute(
-        "SELECT l.*, p.name AS project_name,"
-        " (SELECT COALESCE(display_name, username) FROM users u WHERE u.id = l.uploaded_by) AS uploaded_by_name,"
-        " (SELECT group_concat(COALESCE(u.display_name, u.username), ', ') FROM log_uploaders x"
-        " JOIN users u ON u.id = x.user_id WHERE x.log_id = l.id) AS co_uploaders,"
-        " (SELECT group_concat(DISTINCT COALESCE(d.name, a.name, '?')) FROM aircraft a"
-        " LEFT JOIN drones d ON d.id = a.drone_id WHERE a.log_id = l.id) AS aircraft_names,"
-        " (SELECT COUNT(*) FROM flights f JOIN aircraft a ON a.id = f.aircraft_id WHERE a.log_id = l.id) AS num_flights"
-        f" FROM logs l LEFT JOIN projects p ON p.id = l.project_id WHERE ({where}) AND {cond}"
-        " ORDER BY COALESCE(l.start_utc, l.uploaded_at) DESC", (*params, *args)).fetchall()
-    keep = ("id", "name", "log_type", "status", "size_bytes", "uploaded_at", "uploaded_by_name", "co_uploaders", "project_id",
-            "project_name", "start_utc", "duration_s", "date_ok", "date_override", "date_estimated", "has_log", "aircraft_names", "num_flights")
-    out = [{k: d.get(k) for k in keep} for d in map(log_dict, rows)]
-    log_tags = tags.of_logs(con, [d["id"] for d in out])  # Flight filters hide a log without flights by its tags
-    for d in out:
-        d["tags"], d["tags_hidden"] = log_tags.get(d["id"], ([], []))
-    return out
-
-
-@app.get("/api/detail/<kind>/<int:item_id>")
-def detail(kind, item_id):
-    """Overview of one person, aircraft, project or location: its details, the flights and log files the
-    current user may see (same rules as the logbook), from which the page builds the totals.
-
-    Non-admins get 404 for items they have no access to: projects they are not in, and people, aircraft and
-    locations that do not appear on any flight they can see (people sharing a project, aircraft whose default
-    project they are in, and aircraft they are the responsible person of are also allowed)."""
-    if kind not in DETAIL_KINDS:
-        abort(404)
-    con = conn()
-    admin = bool(g.user["is_admin"])
-    mine = my_project_ids(con, g.user["id"])
-    if kind == "projects" and not admin and item_id not in mine:
-        abort(404)
-    item = {"people": lambda: detail_person(con, item_id, admin, mine),
-            "aircraft": lambda: detail_aircraft(con, item_id, admin, mine),
-            "projects": lambda: detail_project(con, item_id),
-            "locations": lambda: detail_location(con, item_id, admin)}[kind]()
-    if item is None:
-        abort(404)
-    flights = [f for f in logbook_rows(hide_unlinked=kind in ("people", "locations") and env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False)
-               if flight_matches(kind, item_id, f)]
-    log_ids = {s["log_id"] for f in flights for s in f["sources"]}
-    logs = detail_logs(con, kind, item_id, log_ids)
-    if not admin and not flights:
-        allowed = (kind == "projects" and item_id in mine) or (
-            kind == "people" and (item_id == g.user["id"] or my_project_ids(con, item_id) & mine))
-        if kind == "aircraft":
-            drone_pids = {p["project_id"] for p in item.get("projects") or []}
-            if item.get("default_project_id"):
-                drone_pids.add(item["default_project_id"])
-            allowed = bool(drone_pids & mine) or bool(logs) or item.get("manager_id") == g.user["id"]
-        if not allowed:
-            abort(404)
-    out = []
-    for f in flights:
-        d = {k: f.get(k) for k in DETAIL_FLIGHT_KEYS}
-        d["log_ids"] = sorted({s["log_id"] for s in f["sources"]})
-        out.append(d)
-    return jsonify(kind=kind, item=item, flights=out, logs=logs, all=admin)
 
 
 @app.get("/api/status")
@@ -4949,57 +3958,6 @@ def list_logs():
     return jsonify(logs=logs, total=total, limit=limit, offset=offset)
 
 
-@app.get("/api/logbook/logs-without-flights")
-def logs_without_flights():
-    """Parsed logs that produced no flight, for "Logs without flights" in the Logbook's flight filters: the logs this
-    user may see on the Logs page (and ?project=), parsed without error, with no flight. Optional from/to (YYYY-MM-DD,
-    on the log's date: the set date, else its start when that clock is plausible), unknown_dates=0 to leave out logs
-    without a usable date, and q (in the log name, aircraft names or project name)."""
-    dates = {}
-    for key in ("from", "to"):
-        value = request.args.get(key, "")
-        if value:
-            try:
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                    raise ValueError
-                datetime.strptime(value, "%Y-%m-%d")
-            except ValueError:
-                return jsonify(error=f"Invalid {key} date; use YYYY-MM-DD."), 400
-        dates[key] = value
-    unknown_dates = request.args.get("unknown_dates") != "0"
-    search = request.args.get("q", "").strip().lower()
-    where, params = list_clause("l.")
-    con = conn()
-    rows = con.execute(
-        "SELECT l.*, p.name AS project_name,"
-        " (SELECT COALESCE(u.display_name, u.username) FROM users u WHERE u.id = l.uploaded_by) AS uploaded_by_name,"
-        " (SELECT group_concat(DISTINCT COALESCE(d.name, a.name, '?')) FROM aircraft a"
-        "  LEFT JOIN drones d ON d.id = a.drone_id WHERE a.log_id = l.id) AS aircraft_names"
-        " FROM logs l LEFT JOIN projects p ON p.id = l.project_id WHERE (" + where + ") AND l.status='done'"
-        " AND NOT EXISTS (SELECT 1 FROM flights f JOIN aircraft a ON a.id = f.aircraft_id WHERE a.log_id = l.id)"
-        " ORDER BY l.id DESC", params).fetchall()
-    out = []
-    for r in rows:
-        d = log_dict(r)
-        day = ((d.get("start_utc") or d.get("date_override") or "") if d["date_ok"] else "")[:10]
-        if day:
-            if (dates["from"] and day < dates["from"]) or (dates["to"] and day > dates["to"]):
-                continue
-        elif not unknown_dates:
-            continue
-        if search and search not in " ".join(str(d.get(k) or "") for k in ("name", "aircraft_names", "project_name")).lower():
-            continue
-        out.append({k: d.get(k) for k in (
-            "id", "name", "log_type", "project_id", "project_name", "start_utc", "end_utc", "duration_s", "date_ok",
-            "date_override", "date_estimated", "uploaded_at", "uploaded_by_name", "aircraft_names", "has_log",
-            "size_bytes", "outdated", "parser_version")}
-            | {"can_edit_date": can_set_log_date(con, r), "can_edit_project": bool(g.user["is_admin"])})
-    log_tags = tags.of_logs(con, [d["id"] for d in out])  # its upload tags (it has no flights): Flight filters hide it
-    for d in out:
-        d["tags"], d["tags_hidden"] = log_tags.get(d["id"], ([], []))
-    return jsonify(logs=out)
-
-
 @app.get("/api/logs/<int:log_id>")
 def get_log(log_id):
     con = conn()
@@ -5078,23 +4036,6 @@ def get_config(ac_pk):
     if row is None:
         abort(404)
     return jsonify(db.unpack(row["config_gz"]))
-
-
-@app.get("/api/flights/<int:flight_id>/path")
-def get_path(flight_id):
-    where, params = own_clause("l.")
-    row = conn().execute(
-        "SELECT f.path_idx, l.paths_file, l.start_utc, l.date_override"
-        + (", f.path_gz" if HAVE_PATH_GZ else "") +
-        " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id"
-        f" JOIN logs l ON l.id = a.log_id WHERE f.id=? AND {where}", (flight_id, *params)).fetchone()
-    if row is None:
-        abort(404)
-    path = flight_path(row["paths_file"], row["path_idx"], clock_shift_days(row["start_utc"], row["date_override"]),
-                       row["path_gz"] if HAVE_PATH_GZ else None)
-    if has_local_track(path):
-        path = place_local_track(path, track_origin(conn(), flight_id))
-    return gzip_json(jsonify(path))
 
 
 # MATLAB export (matlab_export.py): browser users who may download the log request a .mat file, which is built in
@@ -5302,95 +4243,6 @@ def request_matlab_export(log_id):
     return jsonify(dict(matlab_job_json(job), log_id=log_id)), 200 if check else 202
 
 
-@app.post("/api/flights/<int:flight_id>/matlab")
-def request_flight_matlab_export(flight_id):
-    """Export one flight by its logbook number (``/flight/<id>``) from that recording's own log, for scripts such as
-    MATLAB's pprz_fetch. ``{"check": true}`` (or form/query ``check=1``) only reports the job id and status, so a
-    client can keep a local copy until the export would change."""
-    matlab_export = matlab_module()
-    con = conn()
-    found = con.execute("SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id=?",
-                        (flight_id,)).fetchone()
-    if found is None:
-        abort(404)
-    row = visible_log(con, found["log_id"], MATLAB_LOG_COLUMNS)
-    if problem := matlab_unsupported(row):
-        return jsonify(error=problem), 409
-    all_flights = matlab_flights(con, row["id"])
-    flights = [f for f in all_flights if f["id"] == flight_id]
-    if not flights:
-        return jsonify(error="This flight has no takeoff time to export."), 409
-    check = (request.get_json(silent=True) or {}).get("check") is True or request.values.get("check") == "1"
-    try:
-        job = submit_log_export(matlab_export, con, row, "flight", flights, all_flights, check=check)
-    except matlab_export.ExportError as error:
-        return jsonify(error=str(error)), 503
-    out = dict(matlab_job_json(job), log_id=row["id"], flight_id=flight_id)
-    return jsonify(out), 200 if check else 202
-
-
-@app.post("/api/flights/matlab")
-def request_flights_matlab_export():
-    """Export flights by their logbook numbers, one file per log, for scripts such as MATLAB's pprz_fetch.
-    ``flight_ids`` (a list, or "1,3,4" as a form field) and ``scope``: ``selected`` (default) the given flights of
-    each log, ``all`` every flight of those logs (not those judged ground, except the ones asked for), ``log`` the
-    whole log of each. ``check`` only reports the job ids and their status, as /api/flights/<id>/matlab."""
-    matlab_export = matlab_module()
-    body = request.get_json(silent=True) or request.values
-    raw = body.get("flight_ids")
-    try:
-        raw = [raw] if isinstance(raw, int) else raw.split(",") if isinstance(raw, str) else raw or []
-        ids = [int(x) for x in raw if str(x).strip()]
-    except (TypeError, ValueError):
-        return jsonify(error="flight_ids must be flight numbers"), 400
-    ids = list(dict.fromkeys(ids))
-    scope = body.get("scope") or "selected"
-    if not ids or len(ids) > 1000 or scope not in ("selected", "all", "log"):
-        return jsonify(error="send 1 to 1000 flight_ids and scope selected, all or log"), 400
-    check = body.get("check") in (True, "1", "true")
-    con = conn()
-    by_log = {}
-    for fid in ids:
-        found = con.execute("SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id=?",
-                            (fid,)).fetchone()
-        if found is None:
-            return jsonify(error=f"no flight {fid}"), 404
-        by_log.setdefault(found["log_id"], []).append(fid)
-    exports = []
-    for log_id, wanted in by_log.items():
-        row = visible_log(con, log_id, MATLAB_LOG_COLUMNS)  # 404 for a log this user may not see
-        if problem := matlab_unsupported(row):
-            return jsonify(error=f"flight {wanted[0]}: {problem}"), 409
-        all_flights = matlab_flights(con, log_id)
-        flights = [f for f in all_flights if f["id"] in wanted or scope == "all" and f["verdict"] != "ground"]
-        if scope != "log" and not flights:
-            return jsonify(error=f"flight {wanted[0]} has no takeoff time to export"), 409
-        try:
-            job = submit_log_export(matlab_export, con, row, "log" if scope == "log" else "flights", flights,
-                                    all_flights, check=check)
-        except matlab_export.ExportError as error:
-            return jsonify(error=str(error)), 503
-        exports.append(dict(matlab_job_json(job), log_id=log_id, flight_ids=wanted, scope=scope))
-    return jsonify(exports=exports), 200 if check else 202
-
-
-@app.get("/api/flights/<int:flight_id>/files")
-def flight_files(flight_id):
-    """The log a flight was recorded in and its original files (as /api/logs/<log>/download/<kind> names them),
-    for clients that keep a local copy: ``sha256`` is the hash of the data file."""
-    con = conn()
-    found = con.execute("SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id=?",
-                        (flight_id,)).fetchone()
-    if found is None:
-        abort(404)
-    row = visible_log(con, found["log_id"], "id, name, sha256, log_type, data_path, log_path, size_bytes")
-    files = [dict(kind=kind, name=safe_filename(Path(rel).name[:-3] if rel.endswith(".gz") else Path(rel).name),
-                  url=f"/api/logs/{row['id']}/download/{kind}")
-             for kind, rel in (("data", row["data_path"]), ("log", row["log_path"])) if rel]
-    return jsonify(flight_id=flight_id, log_id=row["id"], name=row["name"], sha256=row["sha256"],
-                   log_type=row["log_type"], size_bytes=row["size_bytes"], files=files)
-
-
 @app.get("/api/logs/<int:log_id>/download/<kind>")
 def download(log_id, kind):
     row = visible_log(conn(), log_id, "data_path, log_path")
@@ -5579,6 +4431,8 @@ catalogs.routes.register(app)
 records.routes.register(app)
 downloads.routes.register(app)
 overview.routes.register(app)
+flights.routes.register(app)
+logbook.routes.register(app)
 audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known
 # Modules (LOGDB_MODULES, modules/): registered after the built-in routes, so they cannot take their paths
 if config.retired()[0]:
