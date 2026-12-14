@@ -8,6 +8,7 @@ from flask import Flask, abort, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import db
+import usage
 
 
 class PasswordTests(unittest.TestCase):
@@ -151,7 +152,8 @@ class PasswordUntilTests(unittest.TestCase):
                          session_required=session_required, admin_required=session_required,
                          too_many_failures=lambda k: False, note_failure=lambda k: None,
                          now=lambda: "2026-06-15T12:00:00Z", datetime=datetime,
-                         check_password_hash=check_password_hash, generate_password_hash=generate_password_hash)
+                         check_password_hash=check_password_hash, generate_password_hash=generate_password_hash,
+                         usage=usage)
         tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
         names = {"login", "password_ended", "user_public", "admin_update_user"}
         nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]

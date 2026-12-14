@@ -359,7 +359,7 @@ To go back to an older Web UI, stop the service and undo the conversion first wi
 
 **Statistics tabs.** `/stats` has the tabs **Flights** (everyone: the totals, monthly activity and the aircraft,
 project and crew tables under the flight filters) and, for administrators, **Server**, **Emails** (Sent emails) and
-**Location bookings**. The open tab is kept in the URL (`?tab=server|emails|locations`; Flights has none, so `/stats`
+**Location bookings** and **Usage** ([Usage statistics](#usage-statistics)). The open tab is kept in the URL (`?tab=server|emails|usage|locations`; Flights has none, so `/stats`
 stays as it was), and an admin tab loads its data only when first opened. **Server** shows the activity of the last
 30 days and the background work (`GET /api/admin/server`, admins): people signed in (`users.last_login`), logs uploaded,
 API keys used, flights, flight hours and PICs who flew as the logbook counts them (its read model, all projects),
@@ -370,6 +370,32 @@ the first round after a restart), the requested future slots and the cancels sti
 [local cache](#storage-and-backup). **Requests** lists the routes that took the most server time since the process
 started (count, average, slowest, how many over `LOGDB_SLOW_REQUEST_MS`) and **Slow requests** the last 20 slow ones
 (in memory per process; the service log has each with more detail).
+
+#### Usage statistics
+
+Administrators see how much each person used the Web UI per UTC week or month: on People in the person's **Usage**
+tab (a row per count, a column per period, `GET /api/admin/users/<id>/usage`) and on Statistics in the **Usage** tab
+(everyone's total of one count per period as bars, and per person the totals of every count, sortable, each name
+opening that person's Usage tab; `GET /api/admin/usage`, which lists active accounts without any use too). Both take
+`?period=week|month` (default month) and `count=` (default 12 months or 26 weeks, at most 60 months or 104 weeks);
+API keys are refused. `usage.py` holds the counts:
+
+- **Recorded from the deploy of this feature on**, in `user_activity` (one row per person and UTC day): active days
+  (any row), sign-ins (TU Delft and password; `users.last_login` keeps only the last one), pages opened in a browser,
+  browser API requests (stored, not shown) and requests with an API key (scripts). They are counted for the person
+  signed in, also while an administrator views the site as someone else. A request does not write the database:
+  each process counts in memory and adds its counts to the day's row at most once a minute (and at once for a
+  person's first request of the day in that process), so a restart loses at most a minute of counts. The table is
+  logbook-unrelated, merging accounts adds the days up, and removing an account removes its rows.
+- **From what the database already keeps**, so as far back as the data goes: logs uploaded (`logs.uploaded_by` and
+  co-uploads in `log_uploaders`), flights and flight hours as PIC as the logbook counts them (its read model with
+  PICs linked by name, by flight date, paper records included), paper records entered (`flight_records.created_by`),
+  files (`attachments.uploaded_by`), qualifications submitted (`submitted_by`, else the person), trainings passed
+  (`training_progress.passed_at`, the latest pass only), safety reports, and approvals decided (qualifications and
+  training extensions). Modules add theirs with the `usage` hook ([Modules](#modules)): the agenda counts bookings
+  (not those of a planned flight) and flight plans.
+
+What is not kept anywhere (for example which page someone read, or sign-ins before the deploy) is not shown.
 
 **Storage on Statistics.** Admins see a Storage card on the Server tab (`GET /api/admin/storage`, `storage_usage.py`): what the
 stored logs, flight paths, attachments (with PDF previews) and qualification evidence take on disk, the original
@@ -1385,7 +1411,7 @@ sort, page and rows per page are in the URL (`search`, `external`, `unused`, `so
 Name, Flights and Last flight are shown. For non-admins a row opens the pilot page. For admins a row opens
 the person beside the table (`person=<id>`, `ptab=<tab>`; the table then keeps only Name and Role, and the panel takes most of the width) with the tabs Details (the
 account), Profile (with `LOGDB_PERSON_PROFILE`, not for external crew; `GET /api/users/<id>/profile`; `ptab=profile`),
-Qualifications, API keys and Aliases. The Edit button in the panel header follows the tab, one small dialog each:
+Qualifications, API keys, Aliases and Usage ([Usage statistics](#usage-statistics), `ptab=usage`; read-only). The Edit button in the panel header follows the tab, one small dialog each:
 **Edit account** (Details, Qualifications, API keys: `PUT /api/admin/users/<id>/profile`, `…/operator`, `…/admin`,
 `…/external`), **Edit profile** (`PUT /api/users/<id>/profile`) and **Edit aliases** (chips with ✕ and an Add field;
 `POST`/`DELETE /api/admin/aliases` for the differences). A click on a value opens the matching dialog at that field;
@@ -2628,7 +2654,9 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home
   cards: key, the card it follows, off by default, its Only mine options), `place` and
   `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
-  and category), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
+  and category), `flight` (the flight page), `server` and `activity` (Statistics, Server tab), `usage` (counts of the
+  [usage statistics](#usage-statistics): `dict(key, label, help, sql)` with `sql` selecting (user id, UTC time or day,
+  count) rows between two `?` (start, end; a `UNION` repeats them)) and
   `approval_history` (People, approval queue: decided items) and `approval_queue` (`(con, user)`: waiting items this
   administrator may see, e.g. only for holders of a scope; dicts with `key` (unique in the module), `kind` (lower-case
   letters, its filter `kind=`), `label` (its tag), `plural` (its filter, default label + s), `person`, `user_id`

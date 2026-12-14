@@ -6,6 +6,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="/theme.js"></script>
 <script src="/qualifications.js"></script>
+<script src="/usage.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --err:#cf222e; }
@@ -360,6 +361,7 @@
           <button type="button" role="tab" id="tab-qualifications" aria-controls="personContent" onclick="selectPersonTab('qualifications')">Qualifications</button>
           <button type="button" role="tab" id="tab-api" aria-controls="personContent" onclick="selectPersonTab('api')">API keys</button>
           <button type="button" role="tab" id="tab-aliases" aria-controls="personContent" onclick="selectPersonTab('aliases')">Aliases</button>
+          <button type="button" role="tab" id="tab-usage" aria-controls="personContent" onclick="selectPersonTab('usage')">Usage</button>
         </div>
         <div id="personContent" role="tabpanel"></div>
       </section>
@@ -568,7 +570,7 @@ window.fetch = async (...args) => {
 let people = {users: [], unlinked: []};
 let me = null, mailOn = false, profileOn = false, profileOptions = null, profileList = [];
 // Profile only with person profiles on, and not for external crew (they have none)
-const personTabs = user => ['details', ...(profileOn && !user?.is_external ? ['profile'] : []), 'qualifications', 'api', 'aliases'];
+const personTabs = user => ['details', ...(profileOn && !user?.is_external ? ['profile'] : []), 'qualifications', 'api', 'aliases', 'usage'];
 // Roles sort in the order of Profile options (dragged there), not alphabetically; unknown roles after, by name.
 let roleOrder = [];
 const roleRank = role => { const i = roleOrder.findIndex(r => r.toLowerCase() === String(role || '').toLowerCase()); return i < 0 ? roleOrder.length : i; };
@@ -685,7 +687,7 @@ const ACCESS_FILTERS = {
 let dirSort = 'name', dirDesc = false, dirPage = 0, dirSize = 20, dirFilter = {role: '', dept: '', status: '', qual: '', access: ''};
 function readPersonUrl(p) {
   selectedPerson = +p.get('person') || null;
-  selectedTab = ['profile', 'qualifications', 'api', 'aliases'].includes(p.get('ptab')) ? p.get('ptab') : 'details';
+  selectedTab = ['profile', 'qualifications', 'api', 'aliases', 'usage'].includes(p.get('ptab')) ? p.get('ptab') : 'details';
   $('directorySearch').value = p.get('search') || '';
   $('showExternal').checked = p.get('external') === '1';
   $('showWithoutLogs').checked = p.get('unused') === '1';
@@ -1704,6 +1706,9 @@ function renderPersonPanel() {
   } else if (selectedTab === 'aliases') {
     $('personContent').innerHTML = `<p class="mute">Aliases link PIC/PAC/GCS names in logs to this person. Unique display names match automatically; usernames match only if explicitly added as aliases. Review existing aliases if a short name is ambiguous.</p>
       <div class="edit-val" data-edit-field="aliases" title="Click to change">${(user.aliases || []).map(alias => `<span class="chip">${esc(alias)}</span>`).join('') || '<span class="mute">No aliases.</span>'}</div>`;
+  } else if (selectedTab === 'usage') {
+    $('personContent').innerHTML = '<div id="personUsage"></div>';
+    UsageView.person($('personUsage'), id);
   } else if (selectedTab === 'api') {
     $('personContent').innerHTML = `<div class="tab-head"><h3>API keys</h3>
       <details><summary>Help</summary><p>Full key secrets are shown only when created and cannot be retrieved. Only key details are listed here. Tick a key to narrow its scopes or revoke it; revoking stops scripts using it immediately. Users create keys on My account.</p></details></div>

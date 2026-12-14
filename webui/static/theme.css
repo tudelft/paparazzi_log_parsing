@@ -639,3 +639,23 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .uas-popup .uas-zone { margin:0 0 6px; max-width:300px; }
 .uas-popup .uas-lim { color:#57606a; font-size:11px; margin-left:4px; }
 .uas-popup .uas-src { color:#57606a; font-size:11px; margin-top:4px; }
+
+/* Usage statistics (usage.js): People, a person's Usage tab; Statistics, Usage tab */
+.usage-controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin:0 0 10px; font-size:12px; }
+.usage-controls select { font:inherit; color:var(--txt); background:var(--card); border:1px solid var(--line); border-radius:4px; padding:3px; }
+.usage-table { border-collapse:collapse; font-size:12px; }
+.usage-table th, .usage-table td { padding:3px 6px; border-bottom:1px solid var(--line); white-space:nowrap; }
+.usage-table th[scope="row"], .usage-table thead th { font-weight:600; text-align:left; text-transform:none; letter-spacing:normal; font-size:12px; color:var(--txt); }
+.usage-none { font-size:12px; margin:6px 0 0; }
+.usage-table .num { text-align:right; font-variant-numeric:tabular-nums; }
+.usage-cell { background:color-mix(in srgb, var(--acc) calc(var(--a) * 100%), transparent); }
+.usage-total { font-weight:600; }
+.usage-sort { font:inherit; font-weight:600; background:none; border:0; padding:0; color:var(--txt); cursor:pointer; }
+.usage-sort[aria-pressed="true"] { color:var(--acc); text-decoration:underline; }
+.usage-chart { min-width:100%; margin:0 0 12px; }
+.usage-bars, .usage-axis { display:flex; gap:2px; }
+.usage-bars { height:120px; align-items:stretch; border-bottom:1px solid var(--line); }
+.usage-bars > div { flex:1; min-width:0; display:flex; align-items:flex-end; }
+.usage-bars i { display:block; width:100%; background:var(--acc); border-radius:3px 3px 0 0; }
+.usage-axis { margin-top:6px; color:var(--mute); font-size:11px; }
+.usage-axis span { flex:1; min-width:0; white-space:nowrap; }

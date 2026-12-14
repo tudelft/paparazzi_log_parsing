@@ -43,6 +43,7 @@ def register(core):
                                              time_zone=operations.zone().key))
     core.on("server", operations.server_status)
     core.on("activity", operations.activity)
+    core.on("usage", operations.usage_metrics)
     core.on("approval_history", history.items)
 
     core.mail_kind("bookings", "Bookings", "When you book, when someone else changes or removes your booking, and "

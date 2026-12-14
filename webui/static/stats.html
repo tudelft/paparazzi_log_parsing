@@ -5,6 +5,7 @@
 <title>Statistics</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="/theme.js"></script>
+<script src="/usage.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --ok:#1a7f37; --warn:#9a6700; }
@@ -77,6 +78,7 @@
     <button type="button" role="tab" id="tab-flights" aria-controls="panel-flights" data-tab="flights" aria-selected="true">Flights</button>
     <button type="button" role="tab" id="tab-server" aria-controls="panel-server" data-tab="server" aria-selected="false" tabindex="-1" hidden>Server</button>
     <button type="button" role="tab" id="tab-emails" aria-controls="panel-emails" data-tab="emails" aria-selected="false" tabindex="-1" hidden>Emails</button>
+    <button type="button" role="tab" id="tab-usage" aria-controls="panel-usage" data-tab="usage" aria-selected="false" tabindex="-1" hidden>Usage</button>
   </div>
   <div role="tabpanel" id="panel-flights" aria-labelledby="tab-flights">
   <section class="card">
@@ -194,6 +196,12 @@
     <div class="totals" id="storageTotals"></div>
   </section>
   </div>
+  <div role="tabpanel" id="panel-usage" aria-labelledby="tab-usage" hidden>
+  <section class="card">
+    <div class="section-heading"><h2>Usage per person</h2></div>
+    <div id="usageOverview"></div>
+  </section>
+  </div>
   <div role="tabpanel" id="panel-emails" aria-labelledby="tab-emails" hidden>
   <section class="card" id="mailCard" hidden>
     <div class="section-heading"><h2>Sent emails</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
@@ -245,13 +253,13 @@ $('backgroundHelp').innerHTML = Modules.html('stats.background_help');
 fetch('/api/me').then(r => r.json()).then(d => {
   $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
   if (!d.user.is_admin) return;
-  ['server', 'emails', ...MODULE_TABS.map(t => t.name)].forEach(t => { $('tab-' + t).hidden = false; });
+  ['server', 'emails', 'usage', ...MODULE_TABS.map(t => t.name)].forEach(t => { $('tab-' + t).hidden = false; });
   showTab(tab);
 });
 
-// Tabs: Flights for everyone, Server, Emails and those of modules for administrators; the open tab is kept in the
+// Tabs: Flights for everyone, Server, Emails, Usage and those of modules for administrators; the open tab is kept in the
 // URL (?tab=) and each admin tab loads when first opened.
-const TAB_LOAD = {server: () => { loadServer(); loadStorage(); }, emails: () => loadMail(),
+const TAB_LOAD = {server: () => { loadServer(); loadStorage(); }, emails: () => loadMail(), usage: () => UsageView.overview($('usageOverview')),
   ...Object.fromEntries(MODULE_TABS.map(t => [t.name, () => t.load && t.load()]))};
 const loaded = new Set();
 let tab = new URLSearchParams(location.search).get('tab') || 'flights';

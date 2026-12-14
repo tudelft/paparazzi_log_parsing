@@ -52,6 +52,8 @@ HOOKS = {
     "flight": "dict",         # (con, entry): added to a flight's page data (/api/flights/<id>)
     "server": "dict",         # (con): added to the Server tab of Statistics (/api/admin/server)
     "activity": "dict",       # (con, since): added to the Server tab's activity counts (its "waiting" dict merges)
+    "usage": "list",          # (): metrics of the per-person usage statistics (usage.py): dict(key, label, help, sql),
+                              #   sql selecting (user id, UTC time or day, count) rows with ">=? AND <?" (start, end)
     "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
     "approval_queue": "list",    # (con, user): waiting items for the People approval queue that this administrator may
                                  #   see, each a dict (qualifications.module_queue_item); read-only unless can_approve

@@ -764,6 +764,15 @@ CREATE TABLE IF NOT EXISTS uas_zones (  -- uas_zones.py: drone (UAS) zones impor
     uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     removed_at TEXT
 );
+CREATE TABLE IF NOT EXISTS user_activity (  -- usage.py: per person and UTC day they used the Web UI (Usage statistics)
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    day TEXT NOT NULL,                     -- YYYY-MM-DD (UTC)
+    sign_ins INTEGER NOT NULL DEFAULT 0,   -- TU Delft and password sign-ins
+    pages INTEGER NOT NULL DEFAULT 0,      -- pages opened in a browser
+    requests INTEGER NOT NULL DEFAULT 0,   -- browser API requests
+    key_requests INTEGER NOT NULL DEFAULT 0,  -- requests with an API key (scripts)
+    PRIMARY KEY (user_id, day)
+);
 CREATE INDEX IF NOT EXISTS ix_training_questions ON training_questions(training_id, sort_order, id);
 CREATE INDEX IF NOT EXISTS ix_training_choices ON training_choices(question_id, sort_order, id);
 """
@@ -1269,7 +1278,7 @@ LOGBOOK_UNRELATED = {
     "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",
     "safety_settings", "safety_reports", "safety_emergency",
     "mail_outbox", "mail_prefs", "mail_sent_keys",
-    "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
+    "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version", "user_activity",
 }
 LOGBOOK_UNRELATED_COLUMNS = {"users": {"last_login", "home_cards"}}
 

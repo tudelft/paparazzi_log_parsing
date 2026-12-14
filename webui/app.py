@@ -73,6 +73,7 @@ import ground_risk
 import documents
 import safety
 import uas_zones
+import usage
 import scopes
 import mail
 import weather
@@ -1192,6 +1193,11 @@ def download_js():
     return send_from_directory(PAGES_DIR, "download.js")
 
 
+@app.get("/usage.js")
+def usage_js():
+    return send_from_directory(PAGES_DIR, "usage.js")
+
+
 @app.get("/favicon.svg")
 def favicon():
     return send_from_directory(PAGES_DIR, "favicon.svg", mimetype="image/svg+xml")
@@ -1293,6 +1299,7 @@ def require_login():
             return jsonify(error=f"this API key does not have the {needed} scope" if needed else
                            "API keys with scopes cannot do this; use a signed-in browser"), 403
         g.user, g.via_key, g.key_scopes = user, True, allowed
+        usage.note(user["id"], "key_requests", conn)
         return None
     uid = session.get("uid")
     user = conn().execute("SELECT * FROM users WHERE id=? AND is_active=1 AND is_external=0", (uid,)).fetchone() if uid else None
@@ -1307,6 +1314,10 @@ def require_login():
             return redirect("/login?" + urlencode({"next": request.full_path.rstrip("?")}))
         return redirect("/login")
     g.user = user
+    # usage statistics (usage.py): of the person signed in, also while they view the site as someone else
+    page = request.method == "GET" and not request.path.startswith("/api/") and "." not in request.path.rsplit("/", 1)[-1]
+    if page or request.path.startswith("/api/"):
+        usage.note(user["id"], "pages" if page else "requests", conn)
     if session.get("view_as"):
         target = view_as_target(conn(), user, session["view_as"])
         if target is None:  # switched off, no longer an admin, or the person can no longer sign in
@@ -1421,6 +1432,7 @@ def login_saml_identity(ident):
     con.execute("UPDATE users SET last_login=?, saml_attributes=?, saml_attributes_at=? WHERE id=?",
                 (stamp, sent if len(sent) <= SAML_ATTRIBUTES_MAX else None, stamp, row["id"]))
     con.commit()
+    usage.note(row["id"], "sign_ins", conn)
     session.clear()
     session.permanent = True
     session["uid"] = row["id"]
@@ -1566,6 +1578,7 @@ def login():
     con = conn()
     con.execute("UPDATE users SET last_login=? WHERE id=?", (now(), user["id"]))
     con.commit()
+    usage.note(user["id"], "sign_ins", conn)
     session.clear()
     session.permanent = True
     session["uid"] = user["id"]
@@ -6010,6 +6023,7 @@ def merge_accounts(con, plan):
             drop = mine if status == "pending" or longest(mine) <= longest(theirs) else theirs
             con.execute("UPDATE qualification_submissions SET status=? WHERE id=?", (loser, drop))
     con.execute("UPDATE OR IGNORE log_uploaders SET user_id=? WHERE user_id=?", (target_id, source_id))
+    usage.merge(con, source_id, target_id)  # days of use add up
     for table in ("log_uploaders", "password_setup_tokens", "bulk_reservations", "project_members"):
         con.execute(f"DELETE FROM {table} WHERE user_id=?", (source_id,))
     # one person profile per person: the kept account's profile wins, the other one is only moved when it has none
@@ -7573,9 +7587,7 @@ def activity_counts(con, since):
     one = lambda sql, *args: con.execute(sql, args).fetchone()  # noqa: E731
     # flights, hours and pilots as the logbook and Statistics count them (its read model: paired logs once, PICs
     # linked by name too), dated as there: the corrected or estimated date, else the takeoff
-    recent = [f for f in logbook_rows()
-              if (f.get("takeoff_utc") or f.get("date_override") or "" if f.get("date_ok") else f.get("date_override") or "")[:10]
-              >= since[:10]]
+    recent = [f for f in logbook_rows() if logbook_day(f) >= since[:10]]
     files = one("SELECT COUNT(*), COALESCE(SUM(size_bytes),0) FROM attachments WHERE uploaded_at>=?", since)
     extra = MODULES.extend("activity", con, since)
     return dict(
@@ -7586,6 +7598,71 @@ def activity_counts(con, since):
         files=files[0], file_bytes=files[1],
         waiting=dict({"bookings": 0, "plans": 0, **extra.get("waiting", {})},
                      qualifications=one("SELECT COUNT(*) FROM qualification_submissions WHERE status='pending'")[0]))
+
+
+def logbook_day(f):
+    """The UTC day of a logbook entry as the logbook and Statistics date it: the corrected or estimated date, else the
+    takeoff ("" when it has no valid date)."""
+    return (f.get("takeoff_utc") or f.get("date_override") or "" if f.get("date_ok") else f.get("date_override") or "")[:10]
+
+
+# --- Usage statistics per person (usage.py): People (a person's Usage tab) and Statistics (Usage tab), administrators
+def usage_data(user_id=None):
+    """Period, period keys, metrics and counts ({metric: {user id: {period: n}}}) for ?period=week|month&count=N."""
+    session_required()
+    admin_required()
+    period = request.args.get("period", "month")
+    if period not in usage.PERIODS:
+        abort(400)
+    count = request.args.get("count", default=12 if period == "month" else 26, type=int)
+    count = min(max(count, 1), usage.PERIODS[period])
+    keys, start, end = usage.periods(period, count)
+    con = conn()
+    usage.flush(con)  # what this process counted so far
+    modules_metrics = [m for m in MODULES.collect("usage")
+                       if re.fullmatch(r"[a-z0-9_]+", m.get("key") or "") and m.get("label") and m.get("sql")]
+    flights = [dict(day=logbook_day(f), pic=(f.get("pic_user") or {}).get("id"), flights=f.get("flight_count") or 1,
+                    seconds=f.get("duration_s") or 0) for f in logbook_rows()]
+    counts = usage.count(con, period, start, end, flights, modules_metrics, user_id)
+    return dict(period=period, periods=keys, start=start, end=end, metrics=usage.metrics(modules_metrics),
+                recorded_since=usage.recorded_since(con)), counts
+
+
+@app.get("/api/admin/usage")
+def admin_usage():
+    """Everyone's use of the Web UI over the chosen periods: totals per person and metric (people without any use
+    included while their account is active), and the totals of everyone per period."""
+    out, counts = usage_data()
+    con = conn()
+    last_active = dict(con.execute("SELECT user_id, MAX(day) FROM user_activity GROUP BY user_id").fetchall())
+    used = {uid for per in counts.values() for uid in per}
+    people = []
+    for u in con.execute("SELECT id, username, display_name, is_active, is_external, last_login FROM users"
+                         " ORDER BY COALESCE(display_name, username) COLLATE NOCASE"):
+        if u["id"] not in used and not (u["is_active"] and not u["is_external"]):
+            continue
+        totals = {m["key"]: round(sum(counts.get(m["key"], {}).get(u["id"], {}).values()), 1) for m in out["metrics"]}
+        people.append(dict(id=u["id"], name=u["display_name"] or u["username"], username=u["username"],
+                           is_active=bool(u["is_active"]), is_external=bool(u["is_external"]),
+                           last_login=u["last_login"], last_active=last_active.get(u["id"]), totals=totals))
+    series = {m["key"]: [round(sum(per.get(p, 0) for per in counts.get(m["key"], {}).values()), 1)
+                         for p in out["periods"]] for m in out["metrics"]}
+    return jsonify(**out, people=people, series=series)
+
+
+@app.get("/api/admin/users/<int:user_id>/usage")
+def admin_user_usage(user_id):
+    """One person's use of the Web UI per period and metric (People, the person's Usage tab)."""
+    con = conn()
+    u = con.execute("SELECT id, last_login FROM users WHERE id=?", (user_id,)).fetchone()
+    if u is None:
+        abort(404)
+    out, counts = usage_data(user_id)
+    series = {m["key"]: [counts.get(m["key"], {}).get(user_id, {}).get(p, 0) for p in out["periods"]]
+              for m in out["metrics"]}
+    last_active = con.execute("SELECT MAX(day) FROM user_activity WHERE user_id=?", (user_id,)).fetchone()[0]
+    return jsonify(**out, series=series, totals={k: round(sum(v), 1) for k, v in series.items()},
+                   last_login=u["last_login"], last_active=last_active)
 
 
 def server_requests():

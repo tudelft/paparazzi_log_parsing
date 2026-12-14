@@ -1933,6 +1933,17 @@ def activity(con, since):
                      plans=one("SELECT COUNT(*) FROM operation_teams WHERE status='pending'")))
 
 
+def usage_metrics():
+    """Bookings and flight plans per person for the usage statistics (the "usage" hook, usage.py); bookings that a
+    planned flight made count as its plan."""
+    return [dict(key="bookings", label="Bookings", help="Bookings made in the agenda (not those of a planned flight)",
+                 sql="SELECT user_id, created_at, 1 FROM bookings b WHERE created_at>=? AND created_at<?"
+                     " AND NOT EXISTS (SELECT 1 FROM operation_slots s WHERE s.booking_id=b.id)"),
+            dict(key="flight_plans", label="Flight plans", help="Outdoor flights planned",
+                 sql="SELECT created_by, created_at, 1 FROM operation_teams WHERE created_by IS NOT NULL"
+                     " AND created_at>=? AND created_at<?")]
+
+
 LOCATION_LOG_ACTIONS = {"booked": ("booked",), "cancelled": ("cancelled",), "failed": ("not_booked", "cancel_failed"),
                         "requested": ("requested",)}
 
