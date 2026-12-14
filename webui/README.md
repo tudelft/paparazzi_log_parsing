@@ -288,7 +288,8 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
 - Crew names in logs do not create user profiles. Admins can link multiple names to one person using
   aliases, or use Add user if a new profile is needed. Previously generated profiles are kept.
 - Admins manage project access on **Projects** and named takeoff areas on **Locations**. **Projects** is a table
-  (project, members, logs, and operator and category for admins, your role for others); a row opens the project page.
+  (project with its operator and category as small tags, members, managers for admins or your role for others, logs and
+  the month of the last log); a row opens the project page.
   There, **Edit project** changes the name, operator, category, track origin and members in one dialog
   (access per member: See, upload, edit, delete or Manager); **Delete…** in that dialog deletes the project. Admins can make a member
   **Manager** of a project; a manager changes its members and track origin with Edit project, but only admins appoint managers

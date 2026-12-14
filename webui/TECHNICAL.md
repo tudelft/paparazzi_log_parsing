@@ -1127,9 +1127,11 @@ longer sign in, or the administrator signs out.
 <a id="projects-page"></a>**Projects page** ([UI rule](#ui-rule)). Tabs Projects,
 Categories and Operators (`tab=projects|authorisations|operators`), the last two for admins only (the tab row heads the card, which then has no title and count of its own; others have no tab row;
 `/api/operators` and `/api/authorisations` stay readable for Plan flight and Edit flight). **Projects** is a table:
-Project, Members (the first three, "+N", all on hover), Logs, then for admins Operator and Category of its flights
-(`GET /api/projects` returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`) and
-for others **Your role** (`role`). The whole row, with a ›, opens the project page `/projects/<id>` for everyone.
+Project (its operator and category, when set, as small tags after the name, the full text on hover; `GET /api/projects`
+returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`), Members (the first three,
+"+N", all on hover), then for admins **Managers** (the members with role manager) and for others **Your role** (`role`),
+Logs and **Last log** (month and year, the date on hover, "—" without logs; `last_log_utc` in both lists: the newest
+log start, else its upload time). Every column sorts; without logs sorts as the oldest. The whole row, with a ›, opens the project page `/projects/<id>` for everyone.
 Search, sort, page and rows per page (20 by default) are in the URL (`q`, `sort`, `page`, `size`); an old
 `open=<id>` link goes to that project page. **Edit project** on the project page (admins and its managers) opens
 `/projects?edit_project=<id>`: the dialog over the list, and back to the project page when it closes. **Edit project** is one dialog: admins change the name, operator (also
