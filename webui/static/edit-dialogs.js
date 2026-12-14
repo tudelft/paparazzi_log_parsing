@@ -547,6 +547,19 @@
     PersonDialog.open(id, {people: () => people, me: () => meData.user, profileOn: !!meData.person_profile, mailOn: !!meData.email,
       page: true, reload: async () => { people = await read('/api/admin/people'); await opts.saved?.(); }, closed: opts.closed});
   }
+  // The person page's admin tabs (Account, Profile, Qualifications, API keys, Aliases): the tabs of the Edit person
+  // dialog shown in a card of the page (PersonDialog.embed). Returns {tabs(), pending(), show(tab, target)}, or null
+  // when this user may not see them; saved() runs after a change (the page reads its data again).
+  async function personPage(id, {more, notices, saved}) {
+    if (!window.QualificationManager) await script('/qualifications.js');
+    if (!window.PersonDialog) await script('/person-dialog.js');
+    const [meData, list] = await Promise.all([read('/api/me'), read('/api/admin/people')]);
+    let people = list;
+    if (!PersonDialog.attach(id, {people: () => people, me: () => meData.user, profileOn: !!meData.person_profile,
+      mailOn: !!meData.email, page: true, more, notices,
+      reload: async () => { people = await read('/api/admin/people'); }, changed: saved})) return null;
+    return {tabs: () => PersonDialog.tabs(id), pending: () => PersonDialog.pending(id), show: PersonDialog.show};
+  }
   const OPEN = {project: openProject, aircraft: openAircraft, location: openLocation, person: openPerson};
   window.EditDialogs = {
     // Who sees Edit <item> (the server checks again): projects: administrators and its managers; aircraft:
@@ -556,6 +569,7 @@
       return kind === 'project' ? admin || !!item.can_manage || item.role === 'manager'
         : kind === 'aircraft' ? admin || !!item.can_edit : kind === 'location' || kind === 'person' ? admin : false;
     },
+    personPage,
     async open(kind, id, opts = {}) {
       try { await OPEN[kind](id, opts); } catch (e) {
         actDialog('Edit', `<p style="margin:0">${esc(e.message)}</p>`, 'Close', async () => true);

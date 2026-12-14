@@ -1,10 +1,11 @@
-// The Edit person dialog (administrators), shared by People (the Edit button of a row, ?person=<id>&ptab=<tab>) and
-// the person page (detail.html: Edit person, through EditDialogs.open('person', id)). Tabs Details (account), Profile,
+// The Edit person dialog (administrators) of People (the Edit button of a row, ?person=<id>&ptab=<tab>); on the person
+// page (detail.html, through EditDialogs.personPage) its tabs are page tabs instead (attach and show below). Tabs Details (account), Profile,
 // Qualifications, API keys and Aliases; the Edit button follows the tab (Edit account, Edit profile, Edit aliases; a
 // click on a value opens it at that field); ⋯ has the rare account actions. The server checks every change.
 //   PersonDialog.open(id, ctx)   ctx: {tab, people(), me(), profileOn, mailOn, reload() (after a change: the page reads
 //     its data again; people() then has the new state), tabChanged(tab), select(id) (the dialog shows another person, or none),
 //     closed(), profileSaved(), page (true on the person's own page: no Pilot page link; Remove user and Merge leave it)}
+//   PersonDialog.attach(id, ctx) (ctx as for open, plus more, notices and changed()), .show(tab, target), .tabs(id), .pending(id)
 //   PersonDialog.close(), .current() ({id, tab} while open), .showSetup(...) (Add user), .noAutofill(form)
 (function () {
   const $ = id => document.getElementById(id);
@@ -23,7 +24,8 @@
     await ctx.reload?.();
     people = ctx.people?.() || people;
     me = ctx.me?.() || me;
-    if ($('personDialog').open) renderPersonPanel();
+    if ($('personDialog').open || ctx.target) renderPersonPanel();
+    await ctx.changed?.();  // the person page: its header and tab labels follow
   }
   function goTo(id) { selectedPerson = id; selectedTab = 'details'; ctx.select?.(id); }
   async function adminApi(url, options) {
@@ -101,7 +103,11 @@
     #personContent { padding-top:16px; }
     .panel-row { display:flex; gap:8px; flex-wrap:wrap; align-items:end; margin:12px 0; }
     #personDialog button.sec { background:var(--sec); color:var(--txt); }
-    #personDialog .menu-wrap { position:relative; }`;
+    #personDialog .menu-wrap, #pdMoreWrap { position:relative; }
+    .pd-embedded .kv { grid-template-columns:minmax(0,11em) minmax(0,1fr); }
+    .pd-embedded .tab-head h2 { margin:0; }
+    .pd-embedded .tab-head h2 + button { margin-left:auto; }
+    .pd-embedded [data-review="approve"], .pd-embedded [data-open-upload] { background:var(--btn); color:#fff; }  /* as on People */`;
   document.head.append(style);
   const holder = document.createElement('div');
   holder.innerHTML = `
@@ -212,11 +218,12 @@
   // Read views; clicking a value the administrator may change opens its Edit dialog (account, profile or aliases) at that field.
   const editRow = (key, label, value) => `<span class="mute edit-key" data-edit-field="${key}" title="Click to change">${label}</span><span class="edit-val" data-edit-field="${key}" title="Click to change">${value || '<span class="mute">—</span>'}</span>`;
   const plainRow = (label, value) => `<span class="mute">${label}</span><span>${value || '<span class="mute">—</span>'}</span>`;
-  $('personDialog').addEventListener('click', e => {
-    const value = e.target.closest('#personContent [data-edit-field]');
-    if (!value || e.target.closest('a, button')) return;
+  function clickToEdit(e) {
+    const value = e.target.closest('[data-edit-field]');
+    if (!value || !value.closest('#personContent, .pd-embedded') || e.target.closest('a, button')) return;
     openEditPerson(value.dataset.editField);
-  });
+  }
+  $('personDialog').addEventListener('click', clickToEdit);
   // The person's profile (GET /api/users/<id>/profile), loaded for the Profile tab and Edit profile.
   let personProfile = null;
   async function loadPersonProfile(id) {
@@ -241,10 +248,23 @@
       ${plainRow('Last confirmed', `<span class="mute">${esc(Times.date(p?.updated_at)) || '—'}</span>`)}
       </div>`;
   }
+  // On the person page (PersonDialog.embed) the tab renders into a pane of the page, under a heading with its Edit
+  // button; ⋯ sits in the page header. Otherwise into the dialog.
+  const content = () => ctx.target || $('personContent');
+  const TAB_TITLES = {details: 'Account', profile: 'Profile', aliases: 'Aliases'};
   function renderPersonPanel() {
     const generation = ++panelGeneration;
     const admin = !!me?.is_admin;
     const user = admin ? people.users.find(u => u.id === selectedPerson) : null;  // only administrators get the dialog
+    if (ctx.target) {
+      if (!user) { ctx.target.textContent = ''; return; }
+      paintPersonMore(user);
+      if (!personTabs(user).includes(selectedTab)) selectedTab = 'details';
+      renderTab(user, generation);
+      if (TAB_TITLES[selectedTab]) ctx.target.insertAdjacentHTML('afterbegin', `<div class="tab-head"><h2>${TAB_TITLES[selectedTab]}</h2>
+        <button type="button" class="sec" onclick="PD.openEditPerson()">${EDIT_LABELS[editPart()]}</button></div>`);
+      return;
+    }
     if (!user) { if ($('personDialog').open) $('personDialog').close(); return; }
     if (!$('personDialog').open) { $('personDialog').showModal(); $('pdErr').textContent = ''; }
     const id = user.id, name = user.display_name || user.username;
@@ -260,8 +280,12 @@
       $('tab-' + tab).tabIndex = selectedTab === tab ? 0 : -1;
     }
     $('personContent').setAttribute('aria-labelledby', 'tab-' + selectedTab);
+    renderTab(user, generation);
+  }
+  function renderTab(user, generation) {
+    const id = user.id, name = user.display_name || user.username;
     if (selectedTab === 'qualifications') {
-      $('personContent').innerHTML = '<div id="personQualifications">Loading qualifications...</div>';
+      content().innerHTML = '<div id="personQualifications">Loading qualifications...</div>';
       qualificationManager = new QualificationManager($('personQualifications'), id, true, () => {
         if (generation === panelGeneration) return load();
       });
@@ -269,16 +293,16 @@
       qualificationManager.name = name;  // the add dialog says for whom
       qualificationManager.load();
     } else if (selectedTab === 'profile') {
-      $('personContent').innerHTML = `<div id="personProfile" role="status">Loading profile...</div>
+      content().innerHTML = `<div id="personProfile" role="status">Loading profile...</div>
         <details class="account-help"><summary>Help</summary><p>The profile is what the person fills in after signing in. What an administrator fills in for them (Edit profile, or a click on a value), the person checks at their next sign-in.</p></details>`;
       loadPersonProfile(id).then(d => {
         if (generation === panelGeneration) $('personProfile').innerHTML = profileDetailsHTML(d);
       }).catch(error => { if (generation === panelGeneration) $('personProfile').textContent = error.message; });
     } else if (selectedTab === 'aliases') {
-      $('personContent').innerHTML = `<p class="mute">Aliases link PIC/PAC/GCS names in logs to this person. Unique display names match automatically; usernames match only if explicitly added as aliases. Review existing aliases if a short name is ambiguous.</p>
+      content().innerHTML = `<p class="mute">Aliases link PIC/PAC/GCS names in logs to this person. Unique display names match automatically; usernames match only if explicitly added as aliases. Review existing aliases if a short name is ambiguous.</p>
         <div class="edit-val" data-edit-field="aliases" title="Click to change">${(user.aliases || []).map(alias => `<span class="chip">${esc(alias)}</span>`).join('') || '<span class="mute">No aliases.</span>'}</div>`;
     } else if (selectedTab === 'api') {
-      $('personContent').innerHTML = `<div class="tab-head"><h3>API keys</h3>
+      content().innerHTML = `<div class="tab-head"><h3>API keys</h3>
         <details><summary>Help</summary><p>Full key secrets are shown only when created and cannot be retrieved. Only key details are listed here. Tick a key to narrow its scopes or revoke it; revoking stops scripts using it immediately. Users create keys on My account.</p></details></div>
         <div id="personApiKeys" role="status">Loading API keys...</div>
         <div id="keyBar" class="sel-bar" hidden role="region" aria-label="Ticked keys"><strong id="keySelCount"></strong>
@@ -288,7 +312,7 @@
     } else {
       const project = people.projects.find(p => p.id === user.default_project_id);
       const signIn = activeAccountLabel(user) || (user.is_external ? 'External, no sign-in' : !user.is_active ? 'Account disabled' : user.provider === 'saml' ? 'TU Delft SSO' : user.password_ended ? 'Password sign-in ended' : 'No local password set');
-      $('personContent').innerHTML = `<div class="kv">
+      content().innerHTML = `<div class="kv">
         ${editRow('handle', 'Username', esc(user.username))}
         ${editRow('display_name', 'Display name', esc(user.display_name || ''))}
         ${editRow('email', 'Email', esc(user.email || ''))}
@@ -772,6 +796,34 @@
       selectedTab = options.tab || 'details';
       renderPersonPanel();
     },
+    // The person page (administrators): attach(id, ctx) once, with ctx as for open() plus more (the page header: ⋯
+    // moves there) and notices (the setup link and errors go there); then show(tab, target) renders a tab into a card
+    // of the page, under a heading with its Edit button.
+    attach(id, options = {}) {
+      ctx = options;
+      people = ctx.people?.() || people;
+      me = ctx.me?.() || me;
+      profileOn = !!ctx.profileOn;
+      mailOn = !!ctx.mailOn;
+      selectedPerson = id;
+      ctx.more?.append($('pdMoreWrap'));
+      ctx.notices?.append($('pdErr'), $('setupBox'));
+      document.addEventListener('keydown', e => {
+        if (e.key === 'Escape' && !$('pdMoreMenu').hidden) { closeMenus(); $('pdMoreBtn').focus(); }
+      });
+      const user = me?.is_admin && people.users.find(u => u.id === id);
+      if (user) paintPersonMore(user);
+      return !!user;
+    },
+    show(tab, target) {
+      if (ctx.target !== target) { target.classList.add('pd-embedded'); target.addEventListener('click', clickToEdit); }
+      ctx.target = target;
+      selectedTab = tab;
+      renderPersonPanel();
+    },
+    // The tabs this person has (details, profile, qualifications, api, aliases) and their pending qualifications.
+    tabs(id) { return personTabs(people.users.find(u => u.id === id)); },
+    pending(id) { return (people.users.find(u => u.id === id)?.qualifications?.items || []).filter(q => q.status === 'pending').length; },
     close() { if ($('personDialog').open) $('personDialog').close(); },
     current: () => $('personDialog').open ? {id: selectedPerson, tab: selectedTab} : null,
     showSetup,

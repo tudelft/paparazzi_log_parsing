@@ -40,6 +40,10 @@
   .crumb a { color:var(--mute); }
   .crumb a:hover { color:var(--txt); }
   .detail-header .page-tabs { flex-basis:100%; margin:4px 0 -16px; border-bottom:0; }
+  #personNotices { flex-basis:100%; } #personNotices:not(:has(:not([hidden]):not(:empty))) { display:none; }
+  #personMore:empty { display:none; }
+  .detail-header:has(#pdMoreWrap) { overflow:visible; }  /* the ⋯ menu drops below the header */
+  .page-tabs .tab-pending { color:var(--warn); font-weight:600; }
   /* phones: Help in the top right corner instead of a line of its own; opened, its text runs below the header */
   @media (max-width:640px) {
     .detail-header { position:relative; padding-right:72px; }
@@ -144,10 +148,12 @@
     <section class="card detail-header">
       <div class="hero"><span class="crumb"><a id="crumb"></a> ›</span><h2 id="name"></h2><span id="chips"></span></div>
       <button type="button" class="sec" id="editItemBtn" hidden></button>
+      <span id="personMore"></span>
       <button type="button" class="sec" id="viewAsBtn" hidden title="See and use the site as this person until you stop (administrators)">View as</button>
         <details class="page-help"><summary>Help</summary><p id="scope"></p>
         <p>Statistics, map, charts and tables follow the shared flight filters. Qualification dates appear on hover; qualifications with evidence open the file when you have access. Past qualifications and account details can be expanded.</p></details>
       <div class="profile-line" id="profileLine" hidden></div>
+      <div id="personNotices"></div>
       <div class="page-tabs" id="pageTabs" aria-label="Page sections" hidden></div>
     </section>
     <div class="profile-pop" id="profilePop" role="dialog" aria-label="Profile" hidden></div>
@@ -351,14 +357,14 @@ async function loadItem() {
   await namesLoaded;
   $('page').hidden = false;
   renderHead();
-  if (first) { moduleCards(); loadProfile(); }
+  if (first) { moduleCards(); loadProfile(); personAdminTabs(); }
   render();
 }
 loadItem();
 // Modules add cards to a detail page (hook detail.cards(ctx) -> [{key, open(el, ctx)}], ctx = {kind, id, item}; e.g.
 // the github module's GitHub card on a project): each gets its own card and tab, filled by open() once. The tab
 // shows while the card is not hidden and has content; its label is c.label, else the card's first heading.
-const RESERVED_TABS = ['overview', 'flights', 'logs'];
+const RESERVED_TABS = ['overview', 'flights', 'logs', 'account', 'profile', 'qualifications', 'api', 'aliases'];
 const modulePanes = [];
 function moduleCards() {
   const ctx = {kind: KIND, id: ITEM_ID, item: D.item};
@@ -373,6 +379,38 @@ function moduleCards() {
   }
 }
 
+// People, for administrators: the tabs of the Edit person dialog as tabs of the page (edit-dialogs.js →
+// person-dialog.js): Account, Profile, Qualifications (pending submissions, evidence and their actions), API keys and
+// Aliases, each in one card with its own Edit button; ⋯ in the header has the rare account actions. Nobody else gets
+// them (/api/admin/people is for administrators; the server checks every change).
+const PERSON_TABS = {account: ['details', 'Account'], profile: ['profile', 'Profile'],
+  qualifications: ['qualifications', 'Qualifications'], api: ['api', 'API keys'], aliases: ['aliases', 'Aliases']};
+let personAdmin = null, personShown = '';
+async function personAdminTabs() {
+  if (KIND !== 'people' || !D.all) return;
+  personAdmin = await EditDialogs.personPage(ITEM_ID, {more: $('personMore'), notices: $('personNotices'), saved: loadItem})
+    .catch(e => { console.error('person tabs', e); return null; });
+  if (!personAdmin) return;
+  const el = document.createElement('section');
+  el.className = 'card off-tab'; el.id = 'personPane';
+  $('moduleCards').before(el);
+  renderInfo();  // the Overview's Account details are now the Account tab
+  renderTabs();
+}
+function personTabList() {
+  if (!personAdmin) return [];
+  const have = personAdmin.tabs(), pending = personAdmin.pending();
+  return Object.entries(PERSON_TABS).filter(([, [key]]) => have.includes(key)).map(([tab, [, label]]) =>
+    [tab, tab === 'qualifications' && pending ? `${label} <span class="tab-pending">· ${pending} pending</span>` : label]);
+}
+function showPersonTab(cur) {
+  const pane = $('personPane');
+  if (!pane) return;
+  if (!PERSON_TABS[cur]) { personShown = ''; return; }
+  pane.dataset.pane = cur;
+  if (personShown !== cur) { personShown = cur; personAdmin.show(PERSON_TABS[cur][0], pane); }
+}
+
 // Tabs: Overview, then Flights and Log files when the item has any (counts follow the flight filters), then module
 // cards. Empty tabs are left out; with only Overview there is no tab row. The tab is kept in the URL (?tab=).
 let tab = 'overview';
@@ -383,7 +421,7 @@ function tabList() {
   for (const m of modulePanes) {
     if (!m.el.hidden && m.el.childElementCount) tabs.push([m.key, esc(m.label || m.el.querySelector('h2')?.textContent || m.key)]);
   }
-  return tabs;
+  return [...tabs, ...personTabList()];
 }
 function renderTabs() {
   if (!D) return;
@@ -395,6 +433,7 @@ function renderTabs() {
     window.viewState.save(true);
     renderTabs();
   });
+  showPersonTab(cur);
   const wasOff = document.querySelector('[data-pane="overview"]').classList.contains('off-tab');
   document.querySelectorAll('#page [data-pane]').forEach(el => el.classList.toggle('off-tab', el.dataset.pane !== cur));
   if (cur === 'overview' && wasOff && map) renderMap(shown());  // the map was laid out while hidden
@@ -436,8 +475,8 @@ function renderHead() {
   $('scope').textContent = D.all ? '' : 'Only flights and log files you have access to are counted.';
   $('viewAsBtn').hidden = !(KIND === 'people' && it.can_view_as);
   // Edit <item> for who may change it: its Edit dialog here (edit-dialogs.js); Save reloads the item, Delete goes to
-  // the list (People: Edit person, with tabs; Remove user goes to People).
-  const admin = !!D.all, edit = {people: admin && 'person', projects: (admin || it.role === 'manager') && 'project',
+  // the list. People: each admin tab has its own Edit button instead (personAdminTabs).
+  const admin = !!D.all, edit = {people: false, projects: (admin || it.role === 'manager') && 'project',
     aircraft: (admin || it.can_edit) && 'aircraft', locations: admin && 'location'}[KIND];
   $('editItemBtn').hidden = !edit;
   if (edit) {
@@ -504,7 +543,7 @@ function renderInfo() {
         <details><summary>Past qualifications <span class="detail-count">· ${past.length}</span></summary>
         ${past.length ? chipList(past) : '<div class="detail-chips"><span class="mute">None</span></div>'}</details>`;
     }
-    html += `<details><summary>Account details</summary><div class="kv account-info">${
+    if (!personAdmin) html += `<details><summary>Account details</summary><div class="kv account-info">${
       kv('Username', esc(it.username)) + kv('Email', it.email ? `<a href="mailto:${esc(it.email)}">${esc(it.email)}</a>` : '')
       + kv('Other names / aliases', esc(names.join(', ')))
       + kv('Default project', it.default_project ? link('projects', it.default_project.id, it.default_project.name) : '')
