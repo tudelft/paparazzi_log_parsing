@@ -336,12 +336,6 @@ function askConfirm(title, text, okLabel, danger = true) {
   $('confirmOk').focus();
   return new Promise(resolve => $('confirmDialog').addEventListener('close', () => resolve($('confirmDialog').returnValue === 'yes'), {once: true}));
 }
-async function api(url, opt) {
-  const r = await fetch(url, opt);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText);
-  return d;
-}
 function onSearch() {
   query = $('search').value;
   window.viewState.save();
@@ -568,9 +562,6 @@ function bindMore() {
   if (!b) return;
   b.onclick = e => { e.stopPropagation(); const open = pop.hidden; closeMenus(); pop.hidden = !open; b.setAttribute('aria-expanded', String(open)); if (open) pop.querySelector('a, button')?.focus(); };
   pop.onclick = e => { if (e.target.closest('.ext-item')) closeMenus(); };
-}
-function closeMenus() {
-  for (const [b, p] of [['manageBtn', 'manageMenu'], ['moreBtn', 'moreMenu']]) if ($(p)) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
 }
 $('manageBtn').onclick = e => { e.stopPropagation(); const open = $('manageMenu').hidden; closeMenus(); $('manageMenu').hidden = !open; $('manageBtn').setAttribute('aria-expanded', String(open)); };
 $('manageMenu').onclick = e => { if (e.target.closest('.ext-item')) closeMenus(); };

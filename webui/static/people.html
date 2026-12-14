@@ -457,14 +457,6 @@
       <div class="row"><button type="submit" class="primary">Add user</button> <button type="button" class="sec" onclick="$('addUserDialog').close()">Cancel</button></div>
     </form>
     </dialog>
-    <dialog class="entry-dialog" id="actDialog" aria-labelledby="actTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
-    <div class="dialog-header"><h2 id="actTitle"></h2><button type="button" onclick="$('actDialog').close()">Close</button></div>
-    <form id="actForm" class="dialog-fields">
-      <div id="actBody"></div>
-      <p class="dialog-error" id="actError" role="alert"></p>
-      <div class="row"><button type="submit" class="primary" id="actOk">OK</button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
-    </form>
-    </dialog>
 </main>
 <script src="/person-dialog.js"></script>
 <script src="/edit-dialogs.js"></script>
@@ -722,19 +714,6 @@ function openAddExternal() {
 }
 async function finishTicks(ok) { if (ok) unlinkedTicks.clear(); await load(); return ok; }
 // One small dialog for the ⋯ actions and the selection bar; OK runs the action (true closes it).
-function actDialog(title, body, okLabel, run) {
-  $('actTitle').textContent = title;
-  $('actBody').innerHTML = body;
-  $('actError').textContent = '';
-  $('actOk').textContent = okLabel;
-  $('actForm').onsubmit = async event => {
-    event.preventDefault();
-    $('actOk').disabled = true;
-    try { if (await run($('actError'))) $('actDialog').close(); } finally { $('actOk').disabled = false; }
-  };
-  $('actDialog').showModal();
-  $('actBody').querySelector('input, select')?.focus();
-}
 // A change through the API: the error goes to out; true when it worked (the caller reloads).
 async function call(method, url, body, out) {
   try {
@@ -744,9 +723,6 @@ async function call(method, url, body, out) {
   } catch (error) { out.textContent = error.message; return false; }
 }
 // Manage ▾ and ⋯: small menus that close on a click elsewhere or Escape.
-function closeMenus() {
-  for (const [b, p] of [['manageBtn', 'manageMenu']]) { $(p).hidden = true; $(b).setAttribute('aria-expanded', 'false'); }
-}
 for (const [b, p] of [['manageBtn', 'manageMenu']]) {
   $(b).onclick = e => {
     e.stopPropagation();
@@ -1543,7 +1519,7 @@ $('directoryPeople').addEventListener('click', e => {
 });
 // The dialog follows selectedPerson and selectedTab (also after Back); it re-reads the list after each change.
 // Password managers fill in the administrator's own login: People's dialogs are told to leave their fields alone.
-['addUser', 'actForm'].forEach(id => PersonDialog.noAutofill($(id)));
+PersonDialog.noAutofill($('addUser'));
 document.querySelectorAll('dialog form.dialog-fields').forEach(PersonDialog.noAutofill);
 function syncPersonDialog() {
   const now = PersonDialog.current();

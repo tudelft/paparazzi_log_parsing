@@ -79,7 +79,7 @@
   .grp h3 .grp-tools + a, .grp h3 .grp-tools ~ a { margin-left:6px; }
   .edit-val { cursor:pointer; border-radius:4px; }
   .edit-val:hover { background:var(--hover); box-shadow:0 0 0 3px var(--hover); }
-  #actError:empty, #docError:empty, #groupError:empty, #introError:empty { display:none; }
+  #docError:empty, #groupError:empty, #introError:empty { display:none; }
   .actions { display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px; }
   fieldset { border:1px solid var(--line); border-radius:6px; margin:8px 0; padding:6px 10px 8px; }
   fieldset legend { font-size:13px; color:var(--mute); padding:0 4px; }
@@ -193,14 +193,6 @@
     <p class="dialog-error" id="docError" role="alert"></p>
     <div class="row"><button type="submit" class="primary" id="docSave">Save</button> <button type="button" class="sec" onclick="$('docDialog').close()">Cancel</button>
       <button type="button" class="sec" id="docDelete" style="margin-left:auto" hidden>Delete…</button></div>
-  </form>
-</dialog>
-<dialog class="entry-dialog" id="actDialog" aria-labelledby="actTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
-  <div class="dialog-header"><h2 id="actTitle"></h2><button type="button" class="sec" onclick="$('actDialog').close()">Close</button></div>
-  <form id="actForm">
-    <div id="actBody"></div>
-    <p class="dialog-error" id="actError" role="alert"></p>
-    <div class="row"><button type="submit" class="primary" id="actOk">OK</button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
   </form>
 </dialog>
 <dialog class="entry-dialog" id="importDialog" aria-labelledby="importTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
@@ -375,25 +367,7 @@ async function call(url, method, body, out) {
   return true;
 }
 // One small confirmation dialog for rare and destructive actions; run returns true to close it.
-function actDialog(title, body, okLabel, run) {
-  $('actTitle').textContent = title;
-  $('actBody').innerHTML = body;
-  $('actError').textContent = '';
-  $('actOk').textContent = okLabel || '';
-  $('actOk').hidden = !okLabel;  // without an OK label the dialog only explains (Cancel closes it)
-  $('actForm').onsubmit = async event => {
-    event.preventDefault();
-    $('actOk').disabled = true;
-    try { if (await run($('actError'))) $('actDialog').close(); } finally { $('actOk').disabled = false; }
-  };
-  $('actDialog').showModal();
-  $('actBody').querySelector('input, select')?.focus();
-}
 // Manage ▾ and a group's ⋯: small menus that close on a click elsewhere or Escape.
-function closeMenus() {
-  for (const pop of document.querySelectorAll('.menu-pop')) pop.hidden = true;
-  for (const b of document.querySelectorAll('[aria-haspopup="menu"]')) b.setAttribute('aria-expanded', 'false');
-}
 document.addEventListener('click', e => {
   const button = e.target.closest('#manageBtn, [data-group-more]');
   if (button) {

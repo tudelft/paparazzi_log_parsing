@@ -143,12 +143,6 @@
 const $ = id => document.getElementById(id);
 let data = null;
 
-async function api(url, opt) {
-  const r = await fetch(url, opt);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText);
-  return d;
-}
 function show() {
   const msg = data.message;
   $('title').textContent = msg ? (msg.title || 'Welcome') : 'Welcome message';

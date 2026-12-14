@@ -217,10 +217,6 @@ function syncEditUi() {
   $('manageWrap').hidden = !admin;
   if (admin) countDateSuggestions();
 }
-function closeMenus() {
-  document.querySelectorAll('.menu-pop').forEach(p => { p.hidden = true; });
-  document.querySelectorAll('[aria-haspopup=menu]').forEach(b => b.setAttribute('aria-expanded', 'false'));
-}
 document.addEventListener('click', e => {
   // only this page's menus (button + .menu-pop); the header's Directory menu is handled by theme.js
   const b = e.target.closest('[aria-haspopup=menu]');

@@ -24,6 +24,7 @@ import sqlite3
 from flask import Response, abort, g, jsonify, request
 
 import db
+from db import utc_now
 import mail
 from qualifications import has_qualification
 
@@ -47,10 +48,6 @@ class BookingError(ValueError):
 def enabled():
     """The agenda is on while its module is loaded (this code only runs then)."""
     return True
-
-
-def utc_now():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def granting_training(con, type_id):

@@ -67,12 +67,6 @@ const next = new URLSearchParams(location.search).get('next');
 let opts = null, sups = [], adminEnd = null;  // adminEnd: an end date an administrator set (may be outside the limits)
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;'}[c]));
 
-async function api(url, opt) {
-  const r = await fetch(url, opt);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText);
-  return d;
-}
 function role() { return opts.roles.find(r => r.id === +$('role').value); }
 function renderSups() {
   $('chips').innerHTML = sups.map((s, i) => `<span class="chip" title="${esc(s.name)}${s.id ? '' : ' (external)'}">`

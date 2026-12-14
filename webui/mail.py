@@ -19,7 +19,7 @@ from email.message import EmailMessage
 from email.utils import formataddr, make_msgid
 
 import branding
-import db
+from db import utc_now
 from config import env, env_bool, env_int
 
 # kind: (label, help, modes offered, default mode, administrators only)
@@ -58,8 +58,7 @@ def enabled():
     return bool(env("SMTP_HOST"))
 
 
-def now():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+now = utc_now
 
 
 def link(path):

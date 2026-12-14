@@ -28,6 +28,7 @@ from flask import Response, abort, g, jsonify, request, send_from_directory
 from werkzeug.http import dump_options_header
 
 import db
+from db import utc_now
 import mail
 import storage
 from config import env_bool
@@ -59,10 +60,6 @@ class SafetyError(ValueError):
 
 def enabled():
     return env_bool("SAFETY")
-
-
-def utc_now():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 LINE_BREAKS = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]")  # control characters, also line and paragraph breaks

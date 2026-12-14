@@ -1,5 +1,6 @@
 """SQLite storage for parsed Paparazzi logs."""
 import countries
+import datetime
 import gzip
 import json
 import logging
@@ -859,6 +860,11 @@ def retry_locked(fn, con=None, attempts=8, wait=0.5):
                 raise
             time.sleep(delay)
             delay = min(delay * 2, 16)
+
+
+def utc_now():
+    """The current time as the database stores it: UTC, whole seconds, ISO 8601 with Z."""
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def connect(path):

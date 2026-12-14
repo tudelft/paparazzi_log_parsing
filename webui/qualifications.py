@@ -20,6 +20,7 @@ from flask import Response, g, jsonify, request, send_from_directory
 from werkzeug.utils import secure_filename
 
 import db
+from db import utc_now
 import licence_qr
 import mail
 import qualification_import
@@ -47,10 +48,6 @@ READ_CACHE_SECONDS = 30 * 60  # a dialog read is reused when the same file is su
 READ_CACHE_MAX = 200
 OCR_TOO_LONG = "OCR took too long; fill in the fields."
 QR_TOO_LONG = "Reading the QR code took too long; fill in the fields."
-
-
-def _utc_now():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def user_keys(con, user_id=None):
@@ -150,7 +147,7 @@ class QualificationError(ValueError):
 def audit(con, subject_id, actor_id, action, details):
     con.execute(
         "INSERT INTO qualification_audit(subject_id,actor_id,action,details_json,created_at) VALUES (?,?,?,?,?)",
-        (subject_id, actor_id, action, json.dumps(details), _utc_now()))
+        (subject_id, actor_id, action, json.dumps(details), utc_now()))
 
 
 def expiry(raw, label="Valid until"):
@@ -451,7 +448,7 @@ def read_qr(con, row, root, actor_id=None):
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
         con.execute("UPDATE qualification_submissions SET qr_json=? WHERE id=? AND evidence_path=?",
-                    (json.dumps({"codes": codes, "checked_at": _utc_now()}), row["id"], row["evidence_path"]))
+                    (json.dumps({"codes": codes, "checked_at": utc_now()}), row["id"], row["evidence_path"]))
         wants_number = con.execute("SELECT requires_number FROM qualification_types WHERE id=?",
                                    (row["type_id"],)).fetchone()
         filled = None
@@ -1248,12 +1245,12 @@ def register(app, connection, root, require_session, history_items=None, queue_i
                         "INSERT INTO qualification_submissions(user_id,type_id,valid_from,valid_until,number,status,"
                         " submitted_by,submitted_at,evidence_path,filename,mime,compressed,size_bytes)"
                         " VALUES (?,?,?,?,?,'pending',?,?,?,?,?,?,?)",
-                        (user_id, kind["id"], start, until, number, g.user["id"], _utc_now(),
+                        (user_id, kind["id"], start, until, number, g.user["id"], utc_now(),
                          path.name if path else None, filename, mime, int(compressed), size)).lastrowid
                     sids.append(one)
                     if read and read["codes"] is not None:
                         con.execute("UPDATE qualification_submissions SET qr_json=? WHERE id=?",
-                                    (json.dumps({"codes": read["codes"], "checked_at": _utc_now()}), one))
+                                    (json.dumps({"codes": read["codes"], "checked_at": utc_now()}), one))
                     details = dict(id=one, category=kind["name"], valid_from=start, valid_until=until, number=number,
                                    has_evidence=bool(path))
                     if len(kinds) > 1:
@@ -1382,7 +1379,7 @@ def register(app, connection, root, require_session, history_items=None, queue_i
                             " WHERE user_id=? AND type_id=? AND status='approved'", (row["user_id"], row["type_id"]))
             state = {"approve": "approved", "reject": "rejected", "withdraw": "withdrawn"}[action]
             con.execute("UPDATE qualification_submissions SET status=?,reviewed_by=?,reviewed_at=?,review_note=? WHERE id=?",
-                        (state, g.user["id"], _utc_now(), reason or None, sid))
+                        (state, g.user["id"], utc_now(), reason or None, sid))
             if action == "approve" and row["user_id"] != g.user["id"]:
                 mail.notify(con, row["user_id"], "reviews", f"Approved: {row['category']}",
                             f"An administrator approved your {row['category']}.", "/account")
@@ -1476,7 +1473,7 @@ def register(app, connection, root, require_session, history_items=None, queue_i
                 (evidence_root() / row["evidence_path"]).unlink(missing_ok=True)
             if evidence_only:
                 con.execute("UPDATE qualification_submissions SET evidence_path=NULL,filename=NULL,mime=NULL,"
-                            " qr_json=NULL,evidence_deleted_at=? WHERE id=?", (_utc_now(), sid))
+                            " qr_json=NULL,evidence_deleted_at=? WHERE id=?", (utc_now(), sid))
             else:
                 con.execute("DELETE FROM qualification_submissions WHERE id=?", (sid,))
             audit(con, row["user_id"], g.user["id"], "evidence-deleted" if evidence_only else "deleted",
@@ -1557,7 +1554,7 @@ def register(app, connection, root, require_session, history_items=None, queue_i
             except Exception:  # noqa: BLE001 - one unreadable file must not stop the others
                 logging.getLogger(__name__).exception("reading the QR code of submission %s failed", row["id"])
                 con.execute("UPDATE qualification_submissions SET qr_json=? WHERE id=?",
-                            (json.dumps({"codes": [], "checked_at": _utc_now(), "error": True}), row["id"]))
+                            (json.dumps({"codes": [], "checked_at": utc_now(), "error": True}), row["id"]))
                 con.commit()
                 result = dict(status="none", number=None, issues=["could not be read"], authority=None, filled=None)
             results.append(dict(id=row["id"], user_id=row["user_id"], person=row["person"], category=row["category"],
