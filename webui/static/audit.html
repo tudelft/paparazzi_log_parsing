@@ -28,12 +28,20 @@
   .chips { display:flex; gap:4px; flex-wrap:wrap; }
   .chips button { border:1px solid var(--line); border-radius:12px; padding:2px 10px; background:transparent; color:var(--txt); cursor:pointer; font:inherit; font-size:12px; }
   .chips button[aria-pressed="true"] { background:var(--sec); border-color:var(--acc); }
-  table.audit th:nth-child(1) { width:10em; } table.audit th:nth-child(2) { width:12em; } table.audit th:nth-child(3) { width:16em; }
+  table.audit th:nth-child(1) { width:11em; } table.audit th:nth-child(2) { width:14em; } table.audit th:nth-child(3) { width:20em; }
   .audit .deleted { color:var(--err); }
   .changes { font-size:12px; margin:0; padding:0; list-style:none; }
   .changes .old { color:var(--err); text-decoration:line-through; } .changes .new { color:var(--ok); }
   .audit pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:4px 0 0; max-height:320px; overflow:auto; }
   .audit details summary { cursor:pointer; color:var(--mute); font-size:12px; }
+  /* one line per entry: When, Who and What do not wrap; the change and its details follow on the same line */
+  table.audit td:nth-child(-n+3) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:0; }
+  table.audit { table-layout:fixed; width:100%; }
+  .changes li { display:inline; } .changes li + li::before { content:' · '; color:var(--mute); }
+  .changes { display:inline; }
+  .audit td details { display:inline; margin-left:8px; } .audit td details[open] { display:block; margin-left:0; }
+  .audit td details summary { display:inline; } .audit td details summary::before { content:'▸ '; }
+  .audit td details[open] summary::before { content:'▾ '; }
   table.mail-log { table-layout:fixed; width:100%; }
   table.mail-log th:nth-child(1) { width:11em; } table.mail-log th:nth-child(2) { width:30%; }
   table.mail-log th:nth-child(3) { width:12em; } table.mail-log th:nth-child(5) { width:5.5em; }
@@ -182,8 +190,8 @@ function auditRow(e) {
     change += fold(e.source === 'qualification' ? 'details' : 'fields sent', e.fields);
   }
   return `<tr><td>${esc(Times.dateTime(e.at, {label: true}))}</td>
-    <td>${esc(e.who)}${e.as_user ? `<br><span class="mute">viewing as ${esc(e.as_user)}</span>` : ''}</td>
-    <td${e.method === 'DELETE' ? ' class="deleted"' : ''}>${esc(e.action)}${target ? '<br>' + target : ''}</td><td>${change || '<span class="mute">—</span>'}</td></tr>`;
+    <td title="${esc(e.who + (e.as_user ? ' viewing as ' + e.as_user : ''))}">${esc(e.who)}${e.as_user ? ` <span class="mute">as ${esc(e.as_user)}</span>` : ''}</td>
+    <td${e.method === 'DELETE' ? ' class="deleted"' : ''} title="${esc(e.action + (e.target ? ' · ' + e.target : ''))}">${esc(e.action)}${target ? ' <span class="mute">·</span> ' + target : ''}</td><td>${change || '<span class="mute">—</span>'}</td></tr>`;
 }
 let peopleFilled = false;
 async function loadAudit() {
