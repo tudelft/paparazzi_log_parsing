@@ -16,7 +16,7 @@
   `web.now()`, access checks, `web.Routes`, which keeps plain endpoint names) and `web.app_py.<name>` for helpers
   still in `app.py`. Parts: `accounts.py` (sign-in, SSO, view-as, Account page, API keys, CLI login), `admin.py`
   (Statistics' Server/Storage/Mail tabs, Audit log, deleted records, module admin roles), `people.py` (People page,
-  account administration).
+  account administration), `projects.py` (Projects page, members, CSV import), `places.py` (Locations).
 - `webui/db.py`: SQLite schema and migrations; `config.py`: `LOGDB_*` configuration.
 - `webui/historical.py`: paper records; `mav_parse.py`: other telemetry formats.
 - `webui/modules/`: modules loaded with `LOGDB_MODULES` (the loader and its hooks in `__init__.py`; built-in
