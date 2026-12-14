@@ -494,7 +494,7 @@
     ];
     editDialog({
       title: isNew ? 'New location' : `Edit location ${p.name}`,
-      fields: `<div style="display:grid;gap:10px">
+      fields: `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px">
         <label class="field">Name<input id="placeName" maxlength="80" required value="${esc(p.name || '')}"></label>
         <label class="field">Country<select id="placeCountrySet"><option value="">—</option>${(data.countries || []).map(([code, name]) =>
           `<option value="${code}"${code === country ? ' selected' : ''}>${esc(code)} · ${esc(name)}</option>`).join('')}</select></label>
