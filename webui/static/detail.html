@@ -457,9 +457,8 @@ function renderHead() {
   if (KIND === 'people') {
     if (it.is_admin) chips.push('Admin');
     if (!it.is_active) chips.push('Deactivated');
-    if (it.pending || it.provider === 'log') chips.push({t: 'Not active yet', cls: 'pending'});
-    // a local account that later signed in with TU Delft has the TU Delft sign-in too (provider stays local)
-    else chips.push(it.has_sso || it.provider === 'saml' ? 'TU Delft sign-in' : 'Local account');
+    // how the person signs in (sign_in_label in app.py), not how the account was made; a deactivated one cannot
+    else if (it.sign_in) chips.push(it.sign_in === 'Not active yet' || it.sign_in === 'No sign-in yet' ? {t: it.sign_in, cls: 'pending'} : it.sign_in);
   } else if (KIND === 'aircraft') {
     if (it.unique_id) chips.push(it.unique_id);
     if (it.status) chips.push(it.status);

@@ -68,6 +68,18 @@ class PeopleDirectoryTests(AppTests):
         item = self.client.get("/api/detail/people/2").json["item"]
         self.assertEqual((item["provider"], item["has_sso"]), ("local", True))
 
+    def test_person_page_badge_says_how_the_person_signs_in(self):
+        self.sign_in(1)
+        sign_in = lambda: self.client.get("/api/detail/people/2").json["item"]["sign_in"]
+        cases = [("subject=NULL, password_hash=NULL", "No sign-in yet"), ("password_hash='x'", "Password"),
+                 ("subject='sso-2'", "TU Delft + password"), ("password_hash=NULL", "TU Delft sign-in"),
+                 ("subject=NULL, password_hash='x', password_until='2000-01-01'", "No sign-in yet"),
+                 ("is_external=1", "External crew"), ("is_external=0, provider='log'", "Not active yet")]
+        for change, label in cases:
+            self.con.execute(f"UPDATE users SET {change} WHERE id=2")
+            self.con.commit()
+            self.assertEqual(sign_in(), label, change)
+
     def test_admin_people_has_last_sign_in_but_the_directory_does_not(self):
         self.con.execute("UPDATE users SET last_login='2026-11-20T08:00:00Z' WHERE id=2")
         self.con.commit()
