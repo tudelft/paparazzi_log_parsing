@@ -32,8 +32,14 @@
   a:hover { text-decoration:underline; }
   .bar { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
   .hero { display:flex; gap:8px 16px; align-items:center; flex-wrap:wrap; margin:0; }
+  /* one card: list link, title, chips, actions and Help, with the page tabs along its bottom edge */
   .detail-header { display:flex; align-items:center; flex-wrap:wrap; gap:8px 16px; }
-  .detail-header .page-help { margin-left:auto; }
+  .detail-header .hero { margin-right:auto; }
+  .detail-header .page-help { margin-left:0; }
+  .crumb { color:var(--mute); font-size:14px; white-space:nowrap; }
+  .crumb a { color:var(--mute); }
+  .crumb a:hover { color:var(--txt); }
+  .detail-header .page-tabs { flex-basis:100%; margin:4px 0 -16px; border-bottom:0; }
   /* phones: Help in the top right corner instead of a line of its own; opened, its text runs below the header */
   @media (max-width:640px) {
     .detail-header { position:relative; padding-right:72px; }
@@ -41,6 +47,7 @@
     .detail-header .page-help { order:10; flex:1 0 100%; margin:0; }
     .detail-header .page-help:not([open]) { height:0; margin-top:-8px; }
     .detail-header .page-help > summary { position:absolute; top:14px; right:12px; }
+    .detail-header .page-tabs { order:11; }
   }
   .hero h2 { font-size:22px; margin:0; }
   .chip { display:inline-block; padding:1px 9px; border-radius:10px; font-size:12px; background:var(--chip); color:var(--txt); }
@@ -135,15 +142,15 @@
   <section class="card" id="missing"><h2>Not found</h2><p class="mute">This page does not exist, or you do not have access to it.</p></section>
   <div id="page" hidden>
     <section class="card detail-header">
-      <div class="hero"><h2 id="name"></h2><span id="chips"></span></div>
+      <div class="hero"><span class="crumb"><a id="crumb"></a> ›</span><h2 id="name"></h2><span id="chips"></span></div>
       <button type="button" class="sec" id="editItemBtn" hidden></button>
       <button type="button" class="sec" id="viewAsBtn" hidden title="See and use the site as this person until you stop (administrators)">View as</button>
         <details class="page-help"><summary>Help</summary><p id="scope"></p>
         <p>Statistics, map, charts and tables follow the shared flight filters. Qualification dates appear on hover; qualifications with evidence open the file when you have access. Past qualifications and account details can be expanded.</p></details>
       <div class="profile-line" id="profileLine" hidden></div>
+      <div class="page-tabs" id="pageTabs" aria-label="Page sections" hidden></div>
     </section>
     <div class="profile-pop" id="profilePop" role="dialog" aria-label="Profile" hidden></div>
-    <div class="page-tabs" id="pageTabs" aria-label="Page sections" hidden></div>
 
     <div data-pane="overview">
     <div class="cols">
@@ -395,6 +402,8 @@ function renderHead() {
   document.title = `${it.name} · ${k.label}`;
   $('title').textContent = k.label;
   $('name').textContent = it.name;
+  $('crumb').textContent = k.listLabel;
+  $('crumb').href = k.list;
   const chips = [];
   if (KIND === 'people') {
     if (it.is_admin) chips.push('Admin');
@@ -418,7 +427,7 @@ function renderHead() {
   $('viewAsBtn').hidden = !(KIND === 'people' && it.can_view_as);
   // Edit <item> for who may change it: the list page opens the item with its Edit dialog (theme.js, ?edit=1).
   const admin = !!D.all, edit = {people: admin && ['person', `/people?person=${ID}&edit=1`],
-    projects: (admin || it.role === 'manager') && ['project', `/projects?open=${ID}&edit=1`],
+    projects: (admin || it.role === 'manager') && ['project', `/projects?edit_project=${ID}`],
     aircraft: (admin || it.can_edit) && ['aircraft', `/aircraft?open=${ID}&edit=1`],
     locations: admin && ['location', `/locations?place=${ID}&edit=1`]}[KIND];
   $('editItemBtn').hidden = !edit;

@@ -1125,21 +1125,24 @@ API key, and ends when the setting is switched off, the administrator loses admi
 longer sign in, or the administrator signs out.
 
 <a id="projects-page"></a>**Projects page** ([UI rule](#ui-rule)). Tabs Projects,
-Categories and Operators (`tab=projects|authorisations|operators`). **Projects** is a table like Aircraft: Project (a link to the project page),
-Members (the first three, "+N", all on hover), Logs, Operator and Category of its flights (`GET /api/projects` returns
-`operator_id`, `category` and `authorisation_id` for this; admins read `/api/admin/projects`). Search, sort, page and
-rows per page (20 by default) are in the URL (`q`, `sort`, `page`, `size`). Admins, and managers for their projects, open a project
-beside the table (`open=<id>`, `ptab=members`; Operator and Category are hidden then) with the tabs Details and
-Members; other rows open the project page. **Edit project** is one dialog: admins change the name, operator (also
+Categories and Operators (`tab=projects|authorisations|operators`), the last two for admins only (others have no tab row;
+`/api/operators` and `/api/authorisations` stay readable for Plan flight and Edit flight). **Projects** is a table:
+Project, Members (the first three, "+N", all on hover), Logs, then for admins Operator and Category of its flights
+(`GET /api/projects` returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`) and
+for others **Your role** (`role`). The whole row, with a ›, opens the project page `/projects/<id>` for everyone.
+Search, sort, page and rows per page (20 by default) are in the URL (`q`, `sort`, `page`, `size`); an old
+`open=<id>` link goes to that project page. **Edit project** on the project page (admins and its managers) opens
+`/projects?edit_project=<id>`: the dialog over the list, and back to the project page when it closes. **Edit project** is one dialog: admins change the name, operator (also
 **New operator…**), category and [track origin](#track-origin) (`PUT /api/admin/projects/<id>` with only what changed;
 `/api/admin/projects` lists the locations for it) and the members; a manager the track origin
 (`GET`/`PUT /api/projects/<id>/track-origin`: `{place_id, places}` / `{"place_id": id or null}`, from the locations
 they may see) and the members. Each member has one access select (See / See, upload / … edit / … delete / Manager) and × to remove
 (↺ undoes); a search adds an enabled, non-external person with See. Save sends one `PUT /api/projects/<id>/members` per
-changed member (`role: ""` removes). ⋯ (admins): **Delete project…** (logs stay). **Add project** and **Manage ▾**
+changed member (`role: ""` removes). **Delete…** in the dialog (admins) deletes the project (logs stay) and stays on
+the list. **Add project** then opens Edit project of the new project at its members. **Add project** and **Manage ▾**
 (Import CSV…, Download CSV template) are admins only; dialogs replace `confirm()`.
-**Categories** (the categories with who may choose each, then the authorisations) and **Operators** are read-only
-tables for everyone, without tick boxes; both show **Who may choose** ([rules](#who-may-choose-an-operator-or-category)). Admins click a row to
+**Categories** (the categories with who may choose each, then the authorisations) and **Operators** are
+read-only tables, without tick boxes; both show **Who may choose** ([rules](#who-may-choose-an-operator-or-category)). Admins click a row to
 change it in a dialog (nothing is sent when unchanged); **Delete…** at the end of that dialog asks for confirmation (the
 server refuses to delete one still in use and says where). **Add operator** is for everyone (only admins tick *Our own operator*), **Add
 authorisation** for admins. Under Operators, admins click an external person to set the operator they fly for
@@ -3312,8 +3315,10 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
 5. Page-level tools: the primary **Add …** button and **Manage ▾** (imports, templates, review queues, rarely used
    settings) at the end of the toolbar, only for who can use them. Admin-only sections and tabs are always shown to
    admins and never to others.
-6. Pages with a list (Aircraft, People, Projects, Locations) open the selected item beside the list, with its tabs
-   and Edit button; the layout does not switch.
+6. Pages with a list (Aircraft, People, Locations) open the selected item beside the list, with its tabs
+   and Edit button; the layout does not switch. Projects is the exception: a row opens the project page.
+   An item's page (`detail.html`) has one header card: the list link (**Projects ›**), the name, its chips, Edit and
+   Help, with the page tabs along the bottom of the card.
 
 Permissions and APIs stay as they are; the server checks every change. There is no global Edit switch any more (the
 header's former Edit button and its `logdbEdit` browser setting are gone; `theme.js` clears the old setting). Admins see

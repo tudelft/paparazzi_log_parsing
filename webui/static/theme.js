@@ -938,12 +938,13 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
 
 // "Edit <item>" on a detail page (/people/<id>, ...) opens the list page with the item and ?edit=1: once its Edit
 // button shows (data loaded, panel open), it is clicked once. The parameter is removed so Back does not repeat it.
+// (Projects has no panel: /projects?edit_project=<id> opens the dialog itself and returns to the project page.)
 (function () {
   const url = new URL(location.href);
   if (url.searchParams.get('edit') !== '1') return;
   url.searchParams.delete('edit');
   history.replaceState(history.state, '', url);
-  const id = {'/people': 'editPerson', '/projects': 'editProject', '/aircraft': 'editAircraft', '/locations': 'editPlace'}[location.pathname];
+  const id = {'/people': 'editPerson', '/aircraft': 'editAircraft', '/locations': 'editPlace'}[location.pathname];
   let tries = 0;
   const timer = id && setInterval(() => {
     const button = document.getElementById(id);
