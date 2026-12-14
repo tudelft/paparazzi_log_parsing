@@ -814,3 +814,32 @@ def admin_set_external(user_id):
             con.execute("UPDATE password_setup_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
                         (web.now(), user_id))
     return jsonify(ok=True)
+
+
+@routes.post("/api/admin/aliases")
+def admin_add_alias():
+    web.admin_required()
+    body = request.get_json(silent=True) or {}
+    alias = (body.get("alias") or "").strip()
+    if not alias or len(alias) > 80:
+        return jsonify(error="alias must be 1-80 characters"), 400
+    con = web.conn()
+    if not con.execute("SELECT 1 FROM users WHERE id=?", (body.get("user_id"),)).fetchone():
+        return jsonify(error="no such user"), 404
+    try:
+        con.execute("INSERT INTO user_aliases (user_id, alias) VALUES (?,?)", (body["user_id"], alias))
+        web.app_py.assign_open_flights(con)
+        con.commit()
+    except sqlite3.IntegrityError:
+        return jsonify(error="alias is already linked to a user"), 409
+    return jsonify(ok=True)
+
+
+@routes.delete("/api/admin/aliases")
+def admin_delete_alias():
+    web.admin_required()
+    alias = ((request.get_json(silent=True) or {}).get("alias") or "").strip()
+    con = web.conn()
+    con.execute("DELETE FROM user_aliases WHERE alias=?", (alias,))
+    con.commit()
+    return jsonify(ok=True)
