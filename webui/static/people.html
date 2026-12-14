@@ -69,22 +69,19 @@
   #profileImportPreview td { white-space:normal; max-width:none; overflow-wrap:anywhere; }
   .profiles-table th[aria-sort=ascending] button, .profiles-table th[aria-sort=descending] button { color:var(--txt); }
   .profiles-table td { padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:240px; }
-  /* cards flow down columns (masonry), so a short card leaves no gap under it; still in alphabetical order per column */
-  .supervision-grid { columns:520px; column-gap:12px; }
-  .supervision-group { break-inside:avoid; display:inline-block; width:100%; margin:0 0 12px; box-sizing:border-box;
-    border:1px solid var(--fieldline); border-left:4px solid var(--acc); border-radius:8px; padding:10px 12px; background:var(--detail); min-width:0; }
-  .supervision-group.external { border-left-color:var(--mute); }
-  .supervision-group h3 { margin:0; font-size:14px; }
-  .supervision-group a { text-decoration:none; }
-  .supervision-group a:hover { text-decoration:underline; }
-  .supervision-group .small { font-size:12px; margin-bottom:6px; }
-  .supervision-group table { width:100%; border-collapse:collapse; table-layout:fixed; }
-  .supervision-group td { padding:4px 6px 4px 0; border-top:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:13px; }
-  .supervision-group td.end-ended { color:var(--err); }
-  .supervision-group td.end-soon { color:var(--warn); }
-  .supervision-group td.projects { text-overflow:clip; }
-  .supervision-group td.projects .chip { display:inline-block; max-width:calc(100% - 28px); overflow:hidden; text-overflow:ellipsis;
-    vertical-align:middle; margin:0 3px 0 0; }
+  /* one table, a header row per supervisor (click folds it): full width, so names, roles and projects are not cut */
+  .supervision-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  .supervision-table th { text-align:left; font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; padding:4px 8px; }
+  .supervision-table td { padding:4px 8px; border-top:1px solid var(--line); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .supervision-table a { text-decoration:none; }
+  .supervision-table a:hover { text-decoration:underline; }
+  .supervision-table tr.sup td { background:var(--detail); padding-top:7px; cursor:pointer; }
+  .supervision-table tr.sup .sup-name { font-size:14px; font-weight:600; }
+  .supervision-table tr.sup .fold { float:right; color:var(--mute); }
+  .supervision-table td.end-ended { color:var(--err); }
+  .supervision-table td.end-soon { color:var(--warn); }
+  .supervision-table td.projects { white-space:normal; }
+  .supervision-table td.projects .chip { display:inline-block; margin:1px 3px 1px 0; }
   .kv { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; }
   .profile-options { display:flex; flex-wrap:wrap; gap:8px 24px; }
   .profile-options > div { flex:2 1 300px; min-width:0; }
@@ -437,8 +434,9 @@
     <div class="people-title-row"><h2>Supervision</h2><span class="mute" id="supervisionCount" role="status"></span>
       <label class="directory-search"><input type="search" id="supervisionSearch" aria-label="Search supervision" placeholder="Search supervisor, person or project" oninput="profileState('sq', this.value)"></label>
       <label><input type="checkbox" id="supervisionEnded" onchange="profileState('ended', this.checked ? '1' : '')"> Include ended</label>
-      <details><summary>Help</summary><p>Who supervises whom, from the profiles. Each card lists the people a supervisor supervises, with their role, expected end and projects (those you can open). External supervisors have no account and are grouped by name.</p></details></div>
-    <div class="supervision-grid" id="supervisionGroups"></div>
+      <details><summary>Help</summary><p>Who supervises whom, from the profiles. One table with a row per supervisor (click it to fold) and under it the people they supervise: role, expected end (orange: within 3 months; red: ended) and every project you can open. Hover a name for their research / work. External supervisors have no account and are grouped by name.</p></details></div>
+    <div class="scroll"><table class="supervision-table"><colgroup><col style="width:26%"><col style="width:16%"><col style="width:12%"><col></colgroup>
+      <thead><tr><th>Person</th><th>Role</th><th>Ends</th><th>Projects</th></tr></thead><tbody id="supervisionGroups"></tbody></table></div>
   </section>
   <dialog class="entry-dialog" id="fillNumbersDialog" aria-labelledby="fillNumbersTitle">
     <div class="dialog-header"><h2 id="fillNumbersTitle">Fill numbers from PDFs</h2>
@@ -2096,17 +2094,26 @@ function renderSupervision() {
     .filter(g => g.people.length);
   const people = new Set(groups.flatMap(g => g.people.map(x => x.id)));
   $('supervisionCount').textContent = `${groups.length} ${groups.length === 1 ? 'supervisor' : 'supervisors'} · ${people.size} ${people.size === 1 ? 'person' : 'people'}`;
+  const folded = new Set(profileParam('fold').split(',').filter(Boolean));
+  const month = d => { const t = new Date(d + 'T00:00:00Z'); return isNaN(t) ? d : t.toLocaleDateString('en-GB', {month: 'short', year: 'numeric', timeZone: 'UTC'}); };
   $('supervisionGroups').innerHTML = groups.map(g => {
-    const own = g.id && byId.get(g.id)?.profile;
+    const own = g.id && byId.get(g.id)?.profile, key = g.id ? 'u' + g.id : 'x' + g.name.toLowerCase(), shut = folded.has(key);
     const sub = g.id ? [own?.role, own?.department].filter(Boolean).map(esc).join(' · ') : 'External supervisor';
-    return `<div class="supervision-group${g.id ? '' : ' external'}"><h3>${g.id ? `<a href="/people/${g.id}">${esc(g.name)}</a>` : esc(g.name)}</h3>
-      <div class="mute small">${sub ? sub + ' · ' : ''}${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}</div>
-      <table><colgroup><col style="width:20%"><col style="width:15%"><col style="width:13%"><col style="width:30%"><col style="width:22%"></colgroup>${g.people.map(x => `<tr><td><a href="/people/${x.id}">${esc(x.name)}</a></td><td class="mute">${esc(x.profile?.role || '')}</td>
-        <td class="${x.status === 'ended' || x.status === 'soon' ? 'end-' + x.status : ''}" title="${x.status === 'ended' ? 'Ended' : x.status === 'soon' ? 'Ends within 3 months' : ''}">${x.profile?.indefinite ? 'Indefinite' : esc(x.profile?.end_date || '')}</td>
-        <td class="mute" title="${esc(x.profile?.work || '')}">${esc(x.profile?.work || '')}</td>
-        <td class="projects" title="${esc(x.projects.map(p => p.name).join(', '))}">${x.projects.length ? `<a class="chip" href="/projects/${x.projects[0].id}">${esc(x.projects[0].name)}</a>${x.projects.length > 1 ? `<span class="mute"> +${x.projects.length - 1}</span>` : ''}` : ''}</td>
-</tr>`).join('')}</table></div>`;
-  }).join('') || '<p class="mute">No matching people.</p>';
+    return `<tr class="sup" data-fold="${esc(key)}" aria-expanded="${!shut}" title="Click to ${shut ? 'show' : 'fold'} the people of ${esc(g.name)}"><td colspan="4">
+        <span class="sup-name">${g.id ? `<a href="/people/${g.id}">${esc(g.name)}</a>` : esc(g.name)}</span>
+        <span class="mute"> · ${sub ? sub + ' · ' : ''}${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}</span><span class="fold">${shut ? '▸' : '▾'}</span></td></tr>`
+      + (shut ? '' : g.people.map(x => `<tr><td title="${esc([x.name, x.profile?.work].filter(Boolean).join(': '))}"><a href="/people/${x.id}">${esc(x.name)}</a></td>
+        <td title="${esc(x.profile?.role || '')}">${esc(x.profile?.role || '')}</td>
+        <td class="${x.status === 'ended' || x.status === 'soon' ? 'end-' + x.status : ''}" title="${esc(x.profile?.end_date || '')}${x.status === 'ended' ? ' (ended)' : x.status === 'soon' ? ' (within 3 months)' : ''}">${x.profile?.indefinite ? 'Indefinite' : esc(month(x.profile?.end_date || ''))}</td>
+        <td class="projects">${x.projects.map(p => `<a class="chip" href="/projects/${p.id}">${esc(p.name)}</a>`).join('') || '<span class="mute">—</span>'}</td></tr>`).join(''));
+  }).join('') || '<tr><td colspan="4" class="mute">No matching people.</td></tr>';
+  $('supervisionGroups').onclick = e => {
+    const row = e.target.closest('tr.sup');
+    if (!row || e.target.closest('a')) return;
+    const set = new Set(profileParam('fold').split(',').filter(Boolean)), k = row.dataset.fold;
+    if (set.has(k)) set.delete(k); else set.add(k);
+    profileState('fold', [...set].join(','));
+  };
 }
 
 // The form of Edit profile (administrators), saved with the person's own rules.
