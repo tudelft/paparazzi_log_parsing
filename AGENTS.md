@@ -14,7 +14,8 @@
 - `webui/app.py`: Flask routes, ingestion/parsing coordination and shared logbook read model. It is being split into
   parts that add their routes with `register(app)`: `web.py` holds what they share (paths, `web.conn()`, `web.now()`,
   access checks, `web.Routes`, which keeps plain endpoint names); `accounts.py`: sign-in, SSO, view-as, Account
-  page, API keys, CLI login.
+  page, API keys, CLI login; `admin.py`: Statistics' Server/Storage/Mail tabs, Audit log, deleted records, module
+  admin roles.
 - `webui/db.py`: SQLite schema and migrations; `config.py`: `LOGDB_*` configuration.
 - `webui/historical.py`: paper records; `mav_parse.py`: other telemetry formats.
 - `webui/modules/`: modules loaded with `LOGDB_MODULES` (the loader and its hooks in `__init__.py`; built-in

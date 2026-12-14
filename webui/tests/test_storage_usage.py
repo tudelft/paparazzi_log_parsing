@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 import storage_usage
+import web
 
 from .test_historical import AppTests
 
@@ -26,7 +27,7 @@ class StorageUsageTests(AppTests):
     def test_route_is_for_admins_and_scans_in_the_background(self):
         self.assertEqual(self.client.get("/api/admin/storage").status_code, 403)
         self.sign_in(1)
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(self.ns, STORAGE_DIR=Path(tmp)), \
+        with tempfile.TemporaryDirectory() as tmp, patch.object(web, "STORAGE_DIR", Path(tmp)), \
                 patch.dict(storage_usage._state, {"result": None, "measured_at": None, "running": False, "error": None}):
             (Path(tmp) / "ab" / "abcd").mkdir(parents=True)
             (Path(tmp) / "ab" / "abcd" / "f.data.gz").write_bytes(b"x" * 50)

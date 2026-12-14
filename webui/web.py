@@ -17,13 +17,15 @@ HERE = Path(__file__).resolve().parent
 PAGES_DIR = HERE / "static"
 DATA_DIR = None     # LOGDB_WEB_DATA: database, staged uploads, caches
 STORAGE_DIR = None  # logs and attachments (config.log_dir(), may be on a share)
+DB_PATH = None      # the SQLite database (in DATA_DIR)
+MODULES = None      # the loaded modules (modules.Registry); app.py sets it once they are loaded
 now = db.utc_now
 _connect = None
 
 
-def init(connect, data_dir, storage_dir):
-    global _connect, DATA_DIR, STORAGE_DIR
-    _connect, DATA_DIR, STORAGE_DIR = connect, data_dir, storage_dir
+def init(connect, data_dir, storage_dir, db_path):
+    global _connect, DATA_DIR, STORAGE_DIR, DB_PATH
+    _connect, DATA_DIR, STORAGE_DIR, DB_PATH = connect, data_dir, storage_dir, db_path
 
 
 def conn():
