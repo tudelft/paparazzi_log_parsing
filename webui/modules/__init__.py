@@ -167,6 +167,7 @@ class Core:
         self.require_session()
         if not self.has_scope(scope):
             abort(403)
+        g.audit_admin = True  # a change in this request is recorded in the Audit log (audit.py)
 
     # --- routes, pages, menu and tables
     def blueprint(self, api_keys=False):

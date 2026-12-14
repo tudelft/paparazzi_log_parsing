@@ -186,10 +186,7 @@ window.QualificationManager = class {
           <button type="submit">Save</button>
         </form>
       </dialog>` : ''}
-      ${this.admin ? `<details class="help-text"><summary>Qualification history (admins only)</summary>
-        <p class="mute">An audit of submission, review, date correction and deletion actions, separate from the records and files above.</p>
-        <button type="button" data-history>Show latest 100 events</button>
-        <pre data-events style="white-space:pre-wrap;overflow-wrap:anywhere"></pre></details>` : ''}`;
+      ${this.admin ? `<p class="mute">Qualification history (submissions, reviews, date corrections, deletions): <a href="/audit?area=qualifications&amp;period=all&amp;person=${this.userId}">Audit log</a>.</p>` : ''}`;
     const olderButton = this.element.querySelector('[data-older]');
     if (olderButton) olderButton.onclick = () => { this.showOlder(!this.showOlder()); this.render(); };
     this.element.querySelectorAll('[data-qr]').forEach(button => {
@@ -296,31 +293,6 @@ window.QualificationManager = class {
           .finally(() => { if (button && button.isConnected) button.textContent = label; });
       };
     }
-    const history = this.element.querySelector('[data-history]');
-    if (history) history.onclick = async () => {
-      try {
-        const d = await this.request(`/api/users/${this.userId}/qualification-audit`);
-        this.element.querySelector('[data-events]').textContent = d.events.map(e => {
-          const detail = JSON.parse(e.details_json);
-          const dates = [];
-          if (detail.valid_from) dates.push(`Valid from ${detail.valid_from}`);
-          if (detail.valid_until) dates.push(`Valid until ${detail.valid_until}`);
-          if (detail.number) dates.push(`Number ${detail.number}`);
-          const sources = {qr: 'QR code', text: 'PDF text', ocr: 'OCR'};
-          if (detail.read_from) dates.push('read from the evidence: ' + Object.entries(detail.read_from)
-            .map(([field, source]) => `${field.replace('_', ' ')} (${sources[source] || source})`).join(', '));
-          if (detail.read_unchecked) dates.push('the upload dialog reports it read: ' + Object.entries(detail.read_unchecked)
-            .map(([field, source]) => `${field.replace('_', ' ')} (${sources[source] || source})`).join(', ')
-            + ', not confirmed on submit');
-          if (detail.differs) dates.push('differs from the evidence: ' + detail.differs.join('; '));
-          return `${Times.dateTime(e.created_at, {seconds: true, label: true})} · ${e.actor || 'former user'} · ${e.action.replaceAll('-', ' ')}`
-            + `\n${detail.category || 'Qualification'}${dates.length ? ' · ' + dates.join(' · ') : ''}`
-            + (typeof detail.has_evidence === 'boolean' ? ` · ${detail.has_evidence ? 'evidence attached' : 'no evidence attached'}` : '')
-            + (detail.status ? ` · previously ${detail.status}` : '')
-            + ('old_valid_until' in detail ? ` · was ${detail.old_valid_from || '…'} to ${detail.old_valid_until || '…'}` : '');
-        }).join('\n\n') || 'No events.';
-      } catch (error) { this.error(error.message); }
-    };
   }
   // {field: source} of the values this dialog filled from the evidence that the person has not changed since.
   readClaims(form) {

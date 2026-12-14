@@ -67,6 +67,7 @@ import saml
 import config
 import qualifications
 import training
+import audit
 import retention
 import tags
 import ground_risk
@@ -3611,6 +3612,7 @@ def places_csv_template():
 def admin_required():
     if not g.user["is_admin"]:
         abort(403)
+    g.audit_admin = True  # a change in this request is recorded in the Audit log (audit.py)
 
 
 # --- Admin roles of modules (LOGDB_SCOPES, modules/__init__.py), granted per person by an administrator in People (Edit
@@ -4600,7 +4602,7 @@ def aircraft_csv_template():
 def admin_delete_drone(drone_id):
     """Delete an aircraft that never flew: no log, flight or paper record links to it (else 409: discard it, status
     Discard, which keeps it and its flights). A copy of it with its aliases, boards and projects is kept in
-    deleted_records (Deleted records), with who deleted it and when."""
+    deleted_records (Audit log), with who deleted it and when."""
     admin_required()
     con = conn()
     row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
@@ -9524,6 +9526,38 @@ def delete_log(log_id):
     return jsonify(deleted=log_id)
 
 
+@app.get("/audit")
+def audit_page():
+    """Audit log (administrators): admin changes, deletions and qualification events; emails; module logs."""
+    return send_from_directory(PAGES_DIR, "audit.html")
+
+
+@app.get("/api/admin/audit")
+def admin_audit_list():
+    admin_required()
+    a = request.args
+    area = a.get("area", "")
+    if area and area not in audit.AREAS:
+        return jsonify(error="unknown area"), 400
+    period = a.get("period", "90d")
+    if period not in audit.PERIOD_DAYS:
+        return jsonify(error="period must be 30d, 90d, year or all"), 400
+    try:
+        person = int(a["person"]) if a.get("person") else None
+        offset = max(0, int(a.get("offset", 0)))
+        limit = min(audit.PAGE_MAX, max(1, int(a.get("limit", 50))))
+    except ValueError:
+        return jsonify(error="person, offset and limit are numbers"), 400
+    con = conn()
+    result = audit.entries(con, area=area, person=person, query=(a.get("q") or "").strip()[:100], period=period,
+                           offset=offset, limit=limit)
+    people = [dict(r) for r in con.execute(
+        "SELECT DISTINCT u.id, COALESCE(u.display_name,u.username) AS name FROM users u WHERE u.id IN"
+        " (SELECT actor_id FROM admin_audit UNION SELECT deleted_by FROM deleted_records"
+        " UNION SELECT actor_id FROM qualification_audit) ORDER BY name COLLATE NOCASE")]
+    return jsonify(**result, people=people, areas=[dict(key=k, label=audit.AREA_LABEL[k]) for k in audit.AREAS])
+
+
 @app.get("/api/admin/deleted-records")
 def admin_deleted_records():
     """Logs and paper records an administrator deleted within the retention period: reason, who, when, snapshot."""
@@ -9546,6 +9580,7 @@ welcome.register(app, lambda: conn(), session_required, now, PAGES_DIR)
 documents.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR)
 safety.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR, session_required)
 uas_zones.register(app, lambda: conn(), admin_required)
+audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known
 # Modules (LOGDB_MODULES, modules/): registered after the built-in routes, so they cannot take their paths
 if config.retired()[0]:
     sys.exit("; ".join(config.retired()[0]))

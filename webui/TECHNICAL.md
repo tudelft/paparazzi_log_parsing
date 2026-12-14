@@ -1163,7 +1163,7 @@ for at least 3 years, so `LOGDB_RETENTION_YEARS` (default 3, 0 = off) limits del
 - Within it, `DELETE /api/logs/<id>` and `DELETE /api/historical/<id>` answer 409 (with `kept_until`) to everyone but
   administrators. An administrator sends `{"reason": "..."}` (5–1000 characters; 400 without). The reason, who, when
   and a JSON snapshot (a log with its flights) go to `deleted_records`, whose triggers refuse every change and delete.
-  `GET /api/admin/deleted-records` and **Logs → Manage ▾ → Deleted records** list them.
+  `GET /api/admin/deleted-records` and the **Audit log** (`/audit`, `GET /api/admin/audit`) list them.
 - Hiding (the selection bar) keeps a record out of the logbook and totals without deleting it.
 Admins choose **Manager** in Edit project (or use `manager` in the project CSV). A manager gets Edit project for the
 projects they manage, with only the members (no rename, operator, category or delete): they add and remove
@@ -2103,8 +2103,22 @@ a disabled account or external crew get nothing. Daily summaries and the reminde
 attempts or at once when the relay refuses the address. Once-only mails (reminders, overlap and parse-error notices)
 are recorded in `mail_sent_keys`, so a reminder comes once per qualification, end date and step. Rows older than 90
 days are deleted, and the body of a sent account mail is cleared because it holds a one-time link. Admins see the
-last 90 days on **Statistics**, **Sent emails** (`GET /api/admin/mail`, `?status=sent|waiting|failed`; 10 per page with the pager below; a row opens
+last 90 days in the **Audit log**, tab **Emails** (`GET /api/admin/mail`, `?status=sent|waiting|failed`; 10 per page with the pager below; a row opens
 the mail). The tables are in `db.LOGBOOK_UNRELATED`.
+
+### Audit log
+
+`/audit` (Directory ▾ → Audit log, administrators) is the one place for admin work. `audit.py` records in `admin_audit`
+every successful POST/PUT/PATCH/DELETE that called `admin_required` (also through a module's `require_admin` or
+`require_scope`), that is in `audit.ADMIN_POWER` (actions where administrators may do more) and made by an
+administrator, or that was made while viewing as someone. A row keeps the administrator (and whom they viewed as),
+time, method, path, action, area, the fields sent (`audit.redact`: names with pass, secret, token, hash or key are
+replaced) and, for a target in the URL (`drone_id`, `project_id`, `user_id`, `place_id`, `operator_id`,
+`authorisation_id`) or a new one whose `id` comes back, `{field: [before, after]}` from `audit.snapshot`. Triggers
+refuse every change and delete. `GET /api/admin/audit` (`area`, `person`, `period` 30d|90d|year|all, `q`, `offset`,
+`limit`) merges it with `deleted_records` and `qualification_audit`. Modules add tabs with the page hook `audit.tabs`
+(`{name, label, html, load}`); the agenda adds Location bookings. Writing the row never fails the change (it is
+logged instead).
 
 ### Private licences and qualifications
 
