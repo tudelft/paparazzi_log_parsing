@@ -661,7 +661,10 @@ class QualificationTests(AppTests):
         with self.client.get("/people/2") as response:
             pilot = response.get_data(as_text=True)
         self.assertIn('id="directorySearch"', people)  # the People table's search
-        self.assertIn('id="personTabs"', people)
+        self.assertIn('src="/person-dialog.js"', people)  # the Edit person dialog, shared with the person page
+        with self.client.get("/person-dialog.js") as response:
+            self.assertEqual(response.headers["Cache-Control"], "no-cache")
+            self.assertIn('id="personTabs"', response.get_data(as_text=True))
         self.assertIn('id="typeSettings"', people)
         self.assertIn('id="typeDialog"', people)  # one type is edited in a dialog; the order is saved after a drag
         self.assertIn('saveTypeOrder', people)

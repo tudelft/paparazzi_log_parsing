@@ -436,14 +436,13 @@ function renderHead() {
   $('scope').textContent = D.all ? '' : 'Only flights and log files you have access to are counted.';
   $('viewAsBtn').hidden = !(KIND === 'people' && it.can_view_as);
   // Edit <item> for who may change it: its Edit dialog here (edit-dialogs.js); Save reloads the item, Delete goes to
-  // the list. People: the People page opens the Edit person dialog and comes back here when it closes.
+  // the list (People: Edit person, with tabs; Remove user goes to People).
   const admin = !!D.all, edit = {people: admin && 'person', projects: (admin || it.role === 'manager') && 'project',
     aircraft: (admin || it.can_edit) && 'aircraft', locations: admin && 'location'}[KIND];
   $('editItemBtn').hidden = !edit;
   if (edit) {
     $('editItemBtn').textContent = `Edit ${edit}`;
-    $('editItemBtn').onclick = () => KIND === 'people' ? location.href = `/people?edit_person=${ID}`
-      : EditDialogs.open(edit, ITEM_ID, {saved: loadItem, deleted: () => location.replace(KINDS[KIND].list)});
+    $('editItemBtn').onclick = () => EditDialogs.open(edit, ITEM_ID, {saved: loadItem, deleted: () => location.replace(KINDS[KIND].list)});
   }
   $('mapTitle').textContent = KIND === 'locations' ? 'Area and takeoff points' : 'Takeoff locations';
   renderInfo();

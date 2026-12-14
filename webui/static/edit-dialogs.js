@@ -1,7 +1,8 @@
 // Edit <item> dialogs, shared by the list pages (Projects, Aircraft, Locations: the Edit button of a row) and the item
 // page (detail.html: Edit <item>). One dialog per kind with the fields this user may change and its rare actions
 // (Delete…, ⋯); the server checks every change. Usage:
-//   EditDialogs.open(kind, id, {saved(), deleted(), focus})   kind: 'project', 'aircraft' or 'location'
+//   EditDialogs.open(kind, id, {saved(), deleted(), focus})   kind: 'project', 'aircraft', 'location' or 'person'
+// ('person': the Edit person dialog of person-dialog.js, for the person page)
 // saved() runs after a change was saved (also after a partial failure: the dialog then stays open with what was
 // typed), deleted() after the item was deleted (the list reloads; the item page goes to the list), closed() when the
 // dialog closes. EditDialogs.open('location', null, {shape, saved(id), closed()}) names a new location drawn on the map.
@@ -536,14 +537,24 @@
     });
   }
 
-  const OPEN = {project: openProject, aircraft: openAircraft, location: openLocation};
+  // Edit person (administrators): the tabbed dialog of person-dialog.js, loaded when first needed (People loads it
+  // itself). On the person page: Save reloads the page, Remove user goes to People, Merge to the account kept.
+  async function openPerson(id, opts) {
+    if (!window.QualificationManager) await script('/qualifications.js');
+    if (!window.PersonDialog) await script('/person-dialog.js');
+    const [meData, list] = await Promise.all([read('/api/me'), read('/api/admin/people')]);
+    let people = list;
+    PersonDialog.open(id, {people: () => people, me: () => meData.user, profileOn: !!meData.person_profile, mailOn: !!meData.email,
+      page: true, reload: async () => { people = await read('/api/admin/people'); await opts.saved?.(); }, closed: opts.closed});
+  }
+  const OPEN = {project: openProject, aircraft: openAircraft, location: openLocation, person: openPerson};
   window.EditDialogs = {
     // Who sees Edit <item> (the server checks again): projects: administrators and its managers; aircraft:
     // administrators and who may edit its details; locations: administrators.
     may(kind, item, user) {
       const admin = !!user?.is_admin;
       return kind === 'project' ? admin || !!item.can_manage || item.role === 'manager'
-        : kind === 'aircraft' ? admin || !!item.can_edit : kind === 'location' ? admin : false;
+        : kind === 'aircraft' ? admin || !!item.can_edit : kind === 'location' || kind === 'person' ? admin : false;
     },
     async open(kind, id, opts = {}) {
       try { await OPEN[kind](id, opts); } catch (e) {
