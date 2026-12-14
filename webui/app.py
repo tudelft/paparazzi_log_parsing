@@ -1030,6 +1030,18 @@ def password_ended(u):
     return bool(u["password_until"]) and u["password_until"] < now()[:10]
 
 
+def sign_in_label(u):
+    """How a person signs in, for the badge on their page (not how the account was made: users.provider stays
+    "local" when a TU Delft sign-in is linked later)."""
+    if (u["provider"] or "") == "log":
+        return "Not active yet"  # made from a crew name in logs
+    if u["is_external"]:
+        return "External crew"
+    sso = bool(u["subject"]) or u["provider"] == "saml"
+    password = bool(u["password_hash"]) and not password_ended(u)
+    return ("TU Delft + password" if password else "TU Delft sign-in") if sso else "Password" if password else "No sign-in yet"
+
+
 def user_public(u):
     return {"id": u["id"], "username": u["username"], "display_name": u["display_name"] or u["username"],
             "is_admin": bool(u["is_admin"]), "provider": u["provider"],
@@ -8434,6 +8446,7 @@ def detail_person(con, uid, admin, mine):
     out = dict(id=uid, name=u["display_name"] or u["username"], username=u["username"], is_admin=bool(u["is_admin"]),
                is_active=bool(u["is_active"]), provider=u["provider"] or "local",
                has_sso=bool(u["subject"]),  # a TU Delft sign-in, also on an account made locally (as on People)
+               sign_in=sign_in_label(u),
                pending=(u["provider"] or "") == "log", projects=projects,
                default_project=dict(default) if default and (admin or default["id"] in mine) else None,
                aliases=aliases, names=names)
