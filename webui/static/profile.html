@@ -16,6 +16,7 @@
   a:hover { text-decoration:underline; }
   label.f { display:block; margin-top:12px; font-size:12px; color:var(--mute); }
   label.f > input, label.f > select, label.f > .row { margin-top:4px; }
+  textarea { box-sizing:border-box; width:100%; margin-top:4px; padding:7px 8px; font:inherit; border:1px solid var(--fieldline); border-radius:6px; background:var(--field); color:var(--txt); resize:vertical; }
   input, select { box-sizing:border-box; width:100%; padding:7px 8px; font:inherit; border:1px solid var(--fieldline); border-radius:6px; background:var(--field); color:var(--txt); }
   .row { display:flex; gap:8px; align-items:center; }
   .row > input, .row > select { flex:1; min-width:0; }
@@ -42,6 +43,8 @@
   <label class="f">I am<select id="role" required></select></label>
   <label class="f">Department / section<select id="dept"></select></label>
   <label class="f" id="deptTextBox" hidden>Your department or section<input id="deptText" maxlength="120"></label>
+  <label class="f">What do you work on?<textarea id="work" rows="4" maxlength="1000"
+    placeholder="Which projects or research you work on, what for, and the drones and flights involved (a few sentences)"></textarea></label>
   <div id="supBox">
     <label class="f" for="supInput">Supervisors <span id="supNeed"></span></label>
     <div class="chips" id="chips"></div>
@@ -125,6 +128,7 @@ $('f').onsubmit = async e => {
     indefinite: $('indefinite').checked,
     end_date: $('indefinite').checked ? null : $('end').value,
     number: $('number').value,
+    work: $('work').value,
     supervisors: sups.map(s => s.id ? {id: s.id} : {name: s.name}),
   };
   $('save').disabled = true;
@@ -176,6 +180,7 @@ function safeNext() {
   $('end').value = p.end_date || '';
   $('end').min = new Date().toISOString().slice(0, 10);
   $('number').value = p.number || '';
+  $('work').value = p.work || '';
   sups = (p.supervisors || []).map(s => ({id: s.id, name: s.name}));
   renderSups(); syncRole(); syncDept(); syncEnd();
   // Modules add their own sections below the profile fields (e.g. the github module's account link): profile.sections
