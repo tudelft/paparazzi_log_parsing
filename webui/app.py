@@ -185,8 +185,7 @@ def local_zone():
         return ZoneInfo("UTC")
 
 
-def now():
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+now = db.utc_now
 
 
 def conn():
@@ -414,11 +413,13 @@ def parse_log(log_id):
             new_paths.unlink(missing_ok=True)
             local_cache.drop_paths(paths_rel)
 
+        msg = str(e)
+
         def mark_error():
-            con.execute("UPDATE logs SET status='error', error=? WHERE id=?", (str(e)[:2000], log_id))
+            con.execute("UPDATE logs SET status='error', error=? WHERE id=?", (msg[:2000], log_id))
             name = (con.execute("SELECT name FROM logs WHERE id=?", (log_id,)).fetchone() or ["?"])[0]
-            mail.notify_admins(con, f"Log {log_id} failed to parse", f"{name} could not be parsed:\n{str(e)[:500]}",
-                               f"/logs#log{log_id}", key=f"parse-error:{log_id}:{hashlib.sha256(str(e).encode()).hexdigest()[:12]}")
+            mail.notify_admins(con, f"Log {log_id} failed to parse", f"{name} could not be parsed:\n{msg[:500]}",
+                               f"/logs#log{log_id}", key=f"parse-error:{log_id}:{hashlib.sha256(msg.encode()).hexdigest()[:12]}")
             con.commit()
 
         db.retry_locked(mark_error, con)
@@ -729,10 +730,6 @@ def ingest_pair(con, row):
     sha = sha256_file(str(data_src))
     existing = con.execute("SELECT id, data_path, log_path, uploaded_by FROM logs WHERE sha256=?", (sha,)).fetchone()
     user_id = row["uploaded_by"]
-    is_admin = False
-    if user_id:
-        u = con.execute("SELECT is_admin FROM users WHERE id=?", (user_id,)).fetchone()
-        is_admin = bool(u and u["is_admin"])
     co_uploaded = False
     if existing is not None and user_id and existing["uploaded_by"] != user_id:
         # Having the file is evidence enough to see the log: keep one copy, add this person as co-uploader.
@@ -3019,28 +3016,28 @@ def paired_flight_project(con, f):
         return None
     end = _ts(shift_iso(f["landing_utc"], days)) or start + (f["duration_s"] or 0)
     best = None
-    for g in con.execute(
+    for other in con.execute(
             "SELECT f.id, f.idx, a.ac_id, a.log_id, f.project_id, f.takeoff_utc, f.landing_utc, f.duration_s,"
             " l.start_utc, l.date_override"
             " FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
             " WHERE a.drone_id IS NOT NULL AND f.project_id IS NOT NULL AND a.log_id!=? AND l.log_type!=?"
             " AND f.takeoff_utc BETWEEN ? AND ?",
             (f["log_id"], f["log_type"], shift_iso(f["takeoff_utc"], days - 1), shift_iso(f["takeoff_utc"], days + 1))):
-        g_days = clock_shift_days(g["start_utc"], g["date_override"])
-        g_start = _ts(shift_iso(g["takeoff_utc"], g_days))
+        g_days = clock_shift_days(other["start_utc"], other["date_override"])
+        g_start = _ts(shift_iso(other["takeoff_utc"], g_days))
         if g_start is None:
             continue
-        g_end = _ts(shift_iso(g["landing_utc"], g_days)) or g_start + (g["duration_s"] or 0)
+        g_end = _ts(shift_iso(other["landing_utc"], g_days)) or g_start + (other["duration_s"] or 0)
         if g_start > end + SAME_FLIGHT_SLACK_S or g_end < start - SAME_FLIGHT_SLACK_S:
             continue
-        mine, theirs = (f["log_id"], f["ac_id"], f["idx"]), (g["log_id"], g["ac_id"], g["idx"])
+        mine, theirs = (f["log_id"], f["ac_id"], f["idx"]), (other["log_id"], other["ac_id"], other["idx"])
         if con.execute("SELECT 1 FROM source_links WHERE same=0 AND ((a_log_id=? AND a_ac_id=? AND a_idx=?"
                        " AND b_log_id=? AND b_ac_id=? AND b_idx=?) OR (a_log_id=? AND a_ac_id=? AND a_idx=?"
                        " AND b_log_id=? AND b_ac_id=? AND b_idx=?))", (*mine, *theirs, *theirs, *mine)).fetchone():
             continue  # a person split these recordings
         score = abs(g_start - start) + abs(g_end - end)
         if best is None or score < best[0]:
-            best = (score, g["project_id"])
+            best = (score, other["project_id"])
     return live_project(con, best[1]) if best else None
 
 
@@ -7192,9 +7189,9 @@ def merge_sources(flights, decisions=None):
                            "spans": [(f["log_type"], start, end)] if start is not None else []})
 
     out = []
-    for g in groups:
+    for group in groups:
         # Prefer the longest onboard recording unless GCS has a clearly better, complete track.
-        fl = sorted(sorted(g["flights"], key=lambda r: r["takeoff_utc"] or ""),
+        fl = sorted(sorted(group["flights"], key=lambda r: r["takeoff_utc"] or ""),
                     key=lambda r: (TYPE_ORDER[r["log_type"]], -(r["duration_s"] or 0)))
         original_order = fl
         selected = None

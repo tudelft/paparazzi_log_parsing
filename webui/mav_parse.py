@@ -1432,12 +1432,11 @@ def _parse_ardupilot(path, digest, size, path_rate):
     _mark_external_positioning(flights, vision_times, AP_EXTNAV_LABEL)
     if any(_int_or_none(ap_params.get(p)) == AP_EK3_SRC_EXTNAV for p in AP_EXTNAV_PARAMS):
         _mark_external_positioning(flights, True, AP_EXTNAV_LABEL)
-    mavtype = getattr(df, "mav_type", None)
     name = f"ArduPilot-{sysid}"
     if vehicle:
         name = f"{vehicle}-{sysid}"
     _push_msg(info_messages, 0, epoch(0),
-              f"[topics] ArduPilot DataFlash types seen: " + ", ".join(sorted(per_type)[:80]),
+              "[topics] ArduPilot DataFlash types seen: " + ", ".join(sorted(per_type)[:80]),
               cap=MAX_INFO_MESSAGES + 1)
     info_messages.sort(key=lambda m: m["time_s"])
     return _document(path, digest, size, LOG_AP, "DataFlash", path_rate, t0_epoch, t_first, t_last,

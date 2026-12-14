@@ -21,6 +21,7 @@ from flask import abort, g, jsonify, request, send_file, send_from_directory
 from werkzeug.utils import secure_filename
 
 import db
+from db import utc_now
 import mail
 import qualifications
 from config import env_bool
@@ -42,10 +43,6 @@ class TrainingError(ValueError):
 
 def enabled():
     return env_bool("TRAINING")
-
-
-def utc_now():
-    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def utc_date():

@@ -26,6 +26,7 @@ from pathlib import Path
 from flask import Response, abort, g, jsonify, request, send_from_directory
 
 import db
+from db import utc_now
 import profiles
 import qualification_import
 import storage
@@ -342,9 +343,6 @@ def register(app, connection, root, pages_dir):
         stored = uuid.uuid4().hex + (".gz" if compressed else "")
         os.replace(staged, folder() / stored)
         return filename, stored, int(compressed), size, sha256
-
-    def utc_now():
-        return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
     @app.post("/api/admin/documents")
     def add_document():

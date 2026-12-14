@@ -283,7 +283,7 @@ def add_people(con, rows):
                     name = f"{base[:38]}{suffix}"
                     suffix += 1
                 uid = con.execute("INSERT INTO users(username,display_name,created_at) VALUES (?,?,?)",
-                                  (name, row["person"], qualifications._utc_now())).lastrowid
+                                  (name, row["person"], db.utc_now())).lastrowid
             created[key] = uid
         row["user_id"] = created[key]
     return len([key for key in created if key not in people])
@@ -453,7 +453,7 @@ def commit(app, con, token):
                     con.execute("UPDATE qualification_submissions SET status='superseded'"
                                 " WHERE user_id=? AND type_id=? AND status='approved'",
                                 (row["user_id"], row["type_id"]))
-                stamp = qualifications._utc_now()
+                stamp = db.utc_now()
                 sid = con.execute(
                     "INSERT INTO qualification_submissions(user_id,type_id,valid_from,valid_until,number,status,submitted_by,"
                     "submitted_at,reviewed_by,reviewed_at,evidence_path,filename,mime,compressed,size_bytes)"
