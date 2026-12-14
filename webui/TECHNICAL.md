@@ -1157,7 +1157,7 @@ authorisation** for admins. Under Operators, admins click an external person to 
 unchanged.
 
 **Project roles and managers.** `project_members.role` is `view` < `add` < `edit` < `full` < `manager`
-(`ACCESS_ROLES`, `PROJECT_ROLE_RANK` in `app.py`; ticks See, Upload, Edit, Delete, Manager); each includes the ones
+(`ACCESS_ROLES` in `projects.py`, `PROJECT_ROLE_RANK` in `people.py`; ticks See, Upload, Edit, Delete, Manager); each includes the ones
 before it and a manager has everything `full` has. There is no global manager role. `add` (Upload) adds logs and
 files; `edit` also changes the project's flights, logs and paper records like `full` does (comments, crew, hidden
 flights, log dates, flight projects, links between records, file category and description; `EDIT_ROLES`,
@@ -1304,7 +1304,7 @@ endpoints; `theme.js` starts `/api/trainings` next to `/api/home` (when training
 browser), and `/api/documents` is asked for only when Your qualifications or Documents is on; each once. Empty cards are hidden.
 
 **Cards and Customize.** The messages and Needs your attention are always at the top. The other cards (`HOME_CARDS` in
-`app.py`) come in the user's order: **Customize** (next to the greeting, for everyone) ticks and drags them and saves
+`overview.py`) come in the user's order: **Customize** (next to the greeting, for everyone) ticks and drags them and saves
 `{order, off}` in `users.home_cards` (`PUT /api/home/cards`; `{"default": true}` clears it; `/api/home` returns
 `cards`, with cards added in a later release appended, off when off by default). By default only Flying, Coming up,
 Today, Recent flights and Latest media are on; the other cards are added with Customize. The **Only mine** tick boxes of

@@ -1,5 +1,7 @@
 from datetime import datetime, timedelta
 
+import logs
+
 from .test_historical import AppTests
 
 
@@ -25,7 +27,7 @@ class DateSuggestionTests(AppTests):
         self.con.commit()
 
     def suggestions(self):
-        return self.ns["date_suggestions"](self.con)
+        return logs.date_suggestions(self.con)
 
     def test_unique_gcs_match_suggests_the_date_and_accepting_sets_it(self):
         self.flight(718, "onboard_sd", "1980-01-06T10:00:12", 300)
@@ -147,7 +149,7 @@ class NameDateSuggestionTests(AppTests):
         self.con.commit()
 
     def suggestions(self):
-        return self.ns["date_suggestions"](self.con)
+        return logs.date_suggestions(self.con)
 
     def test_dates_in_file_and_folder_names(self):
         self.log(1, "DarkO 1/2026-04-29/LOG00317.BFL")
