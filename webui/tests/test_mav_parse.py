@@ -7,6 +7,7 @@ import zipfile
 from datetime import datetime
 from pathlib import Path
 
+import fleet
 import mav_parse
 from .test_historical import AppTests
 
@@ -648,7 +649,7 @@ class FleetLinkTests(AppTests):
         from flask import g
         with self.app.test_request_context():
             g.user = self.con.execute("SELECT * FROM users WHERE is_admin=1 ORDER BY id").fetchone()
-            return self.ns["fleet_payload"](self.con, include_unlinked=True)
+            return fleet.fleet_payload(self.con, include_unlinked=True)
 
     def test_unique_folder_links_and_later_logs_use_board_id(self):
         self.con.execute(

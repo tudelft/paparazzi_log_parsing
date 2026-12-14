@@ -2,6 +2,7 @@ import os
 from unittest.mock import patch
 
 import db
+import fleet
 from .test_historical import AppTests
 from .test_merge_identity import MergeIdentityTests
 
@@ -45,13 +46,14 @@ class AmbiguousAircraftTests(AppTests):
         self.assertEqual(self.con.execute("SELECT drone_id FROM aircraft WHERE id=1").fetchone()[0], 2)
 
     def test_detail_save_relinks_only_after_a_rename_and_builds_the_name_map_once(self):
-        def counting(name):
-            original, calls = self.ns[name], []
+        def counting(name):  # a function of fleet.py, or one still in app.py
+            moved = hasattr(fleet, name)
+            original, calls = getattr(fleet, name) if moved else self.ns[name], []
 
             def wrapper(*args, **kwargs):
                 calls.append(1)
                 return original(*args, **kwargs)
-            return calls, patch.dict(self.ns, {name: wrapper})
+            return calls, patch.object(fleet, name, wrapper) if moved else patch.dict(self.ns, {name: wrapper})
 
         relinks, relink_patch = counting("relink_all_aircraft")
         with relink_patch:
@@ -252,7 +254,7 @@ class AmbiguousAircraftTests(AppTests):
         route = "/api/admin/logs/1/aircraft/7"
         self.assertEqual(self.client.put(route, json={"drone_id": 2}).status_code, 200)
         self.mark()
-        self.ns["relink_all_aircraft"](self.con)
+        fleet.relink_all_aircraft(self.con)
         self.assertEqual(self.con.execute("SELECT drone_id FROM aircraft WHERE id=1").fetchone()[0], 2)
         self.assertEqual(len(self.client.get("/api/logbook").json), 2)
         doc = {"aircraft": [{"ac_id": 7, "name": "Airframe", "flights": []}]}
