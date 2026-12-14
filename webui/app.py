@@ -82,6 +82,8 @@ import web
 import accounts
 import admin
 import people
+import places
+import projects
 from accounts import SSO_CHECKED, sign_in_label, user_for_key, user_public, view_as_target
 from web import admin_required, session_required
 from config import env, env_bool, env_float, env_int, env_path, parse_categories
@@ -2421,22 +2423,6 @@ def fill_drone_defaults(con, drone_id):
     assign_open_flights(con)
 
 
-# ---------------------------------------------------------------------------------------------------------------------
-# Named places (shapes drawn on a map) for takeoff/landing locations
-# ---------------------------------------------------------------------------------------------------------------------
-def _valid_shape(sh):
-    try:
-        if sh["type"] == "circle":
-            lat, lon = map(float, sh["center"])
-            return {"type": "circle", "center": [lat, lon], "radius_m": float(sh["radius_m"])} if float(sh["radius_m"]) > 0 else None
-        if sh["type"] == "polygon":
-            pts = [[float(p[0]), float(p[1])] for p in sh["points"]]
-            return {"type": "polygon", "points": pts} if len(pts) >= 3 else None
-    except (KeyError, TypeError, ValueError, IndexError):
-        pass
-    return None
-
-
 def _in_shape(sh, lat, lon):
     if sh["type"] == "circle":
         c = sh["center"]
@@ -2483,185 +2469,6 @@ def place_resolver(con):
                      if s <= lat <= n and w <= lon <= e and _in_shape(sh, lat, lon)), (None, False, None))
 
     return place
-
-
-@app.get("/api/places")
-def list_places():
-    """Named places with the (real) flights the current user can see in them, plus the takeoff/landing positions
-    of those flights rounded to ~100 m as a hint where to draw. Admins get every place; others only the places
-    that appear on a flight they can see."""
-    con = conn()
-    admin = bool(g.user["is_admin"])
-    dates = {}
-    for key in ("from", "to"):
-        value = request.args.get(key, "")
-        if value:
-            try:
-                if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                    raise ValueError
-                datetime.strptime(value, "%Y-%m-%d")
-            except ValueError:
-                return jsonify(error=f"Invalid {key} date; use YYYY-MM-DD."), 400
-        dates[key] = value
-    if dates["from"] and dates["to"] and dates["from"] > dates["to"]:
-        return jsonify(error="The end date must be on or after the start date."), 400
-    stats, pts, visible_places = {}, {}, set()
-    include_nonflights = request.args.get("nonflights") == "1"
-    include_unknown_dates = request.args.get("unknown_dates") == "1"
-    include_indoor = request.args.get("indoor") != "0"
-    operator = request.args.get("operator", "all")  # all | own | other, as the flight filters
-    if operator not in ("all", "own", "other"):
-        return jsonify(error="operator must be all, own or other."), 400
-    category = request.args.get("category", "all")  # all | a category | unknown | check, as the flight filters
-    if category not in ("all", "unknown", "check", *categories.CATEGORIES):
-        return jsonify(error="unknown category filter."), 400
-    # tags as the flight filters: only with any of `tags`, none of `not_tags`; hidden ones only when asked for
-    only = {t.casefold() for t in request.args.get("tags", "").split(",") if t}
-    leave_out = {t.casefold() for t in request.args.get("not_tags", "").split(",") if t}
-    for f in logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT")):
-        place_ids = {f.get("takeoff_place_id"), f.get("landing_place_id")} - {None}
-        visible_places.update(place_ids)
-        entry_tags = {t.casefold() for t in f.get("tags") or []}
-        if ((only and not only & entry_tags) or leave_out & entry_tags
-                or {t.casefold() for t in f.get("tags_hidden") or []} - only):
-            continue
-        if not include_indoor and f.get("indoor"):
-            continue
-        if (operator == "own" and not f["operator_own"]) or (operator == "other" and f["operator_own"]):
-            continue
-        if category != "all" and not (f["category_check"] if category == "check"
-                                      else not f["category"] if category == "unknown" else f["category"] == category):
-            continue
-        real = f.get("verdict") not in ("ground", "uncertain")
-        day = ((f.get("takeoff_utc") or f.get("date_override") or "") if f.get("date_ok")
-               else (f.get("date_override") or ""))[:10]
-        if not include_nonflights and (not real or (f.get("simulation") or {}).get("detected")):
-            continue
-        if not day:
-            if not include_unknown_dates:
-                continue
-        elif (dates["from"] and day < dates["from"]) or (dates["to"] and day > dates["to"]):
-            continue
-        for pid in place_ids:
-            s = stats.setdefault(pid, {"flights": 0, "seconds": 0.0, "last": None})
-            s["flights"] += f.get("flight_count", 1)
-            s["seconds"] += f.get("duration_s") or 0
-            s["last"] = max(s["last"] or "", f.get("takeoff_utc") or "") or None
-        for end in ("takeoff", "landing"):
-            lat, lon = f.get(end + "_lat"), f.get(end + "_lon")
-            if lat is not None and lon is not None:
-                k = (round(lat, 3), round(lon, 3))
-                point = pts.setdefault(k, {"count": 0, "unnamed_count": 0})
-                point["count"] += 1
-                if f.get(end + "_place_id") is None:
-                    point["unnamed_count"] += 1
-    places = [dict(id=r["id"], name=r["name"], indoor=bool(r["indoor"]), bookable=bool(r["bookable"]),
-                   max_height_m=r["max_height_m"], flight_area=json.loads(r["flight_area"]) if r["flight_area"] else None,
-                   flight_area_inside=ground_risk.assess(json.loads(r["flight_area"]) if r["flight_area"] else None,
-                                                         r["max_height_m"], json.loads(r["shape"]))["inside"],
-                   **MODULES.extend("place", con, r, admin),  # e.g. the agenda's booking settings
-                   shape=json.loads(r["shape"]),
-                   country=r["country"], operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
-                   **stats.get(r["id"], {"flights": 0, "seconds": 0.0, "last": None}))
-              for r in con.execute("SELECT * FROM places ORDER BY name") if admin or r["id"] in visible_places]
-    return jsonify(places=places, points=[{"lat": k[0], "lon": k[1], **n} for k, n in pts.items()],
-                   admin=admin, countries=countries.choices(), operations=bool(MODULES.extend("me").get("operations")))
-
-
-@app.post("/api/admin/places")
-def admin_add_place():
-    admin_required()
-    body = request.get_json(silent=True) or {}
-    name, shape = (body.get("name") or "").strip(), _valid_shape(body.get("shape"))
-    if not name or len(name) > 80 or shape is None:
-        return jsonify(error="a name (max 80 characters) and a valid shape are required"), 400
-    con = conn()
-    operator_id = operators.parse_id(con, body.get("operator_id"))
-    if operator_id is False:
-        return jsonify(error="no such operator"), 400
-    try:
-        category, authorisation_id = categories.parse(con, body)
-    except categories.CategoryError as exc:
-        return jsonify(error=str(exc)), exc.status
-    try:
-        country = countries.parse(body.get("country"))
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    if type(body.get("bookable", False)) is not bool:
-        return jsonify(error="bookable must be true or false"), 400
-    cur = con.execute("INSERT INTO places (name, indoor, shape, operator_id, category, authorisation_id, country, bookable)"
-                      " VALUES (?,?,?,?,?,?,?,?)", (name, int(bool(body.get("indoor"))), json.dumps(shape), operator_id,
-                                                    category, authorisation_id, country,
-                                                    int(body.get("bookable", False) and not body.get("indoor"))))
-    con.commit()
-    return jsonify(id=cur.lastrowid)
-
-
-@app.put("/api/admin/places/<int:place_id>")
-def admin_update_place(place_id):
-    admin_required()
-    body = request.get_json(silent=True) or {}
-    con = conn()
-    row = con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone()
-    if row is None:
-        abort(404)
-    name = (body.get("name") or row["name"]).strip()
-    shape = _valid_shape(body["shape"]) if "shape" in body else json.loads(row["shape"])
-    if not name or len(name) > 80 or shape is None:
-        return jsonify(error="invalid name or shape"), 400
-    indoor = int(bool(body["indoor"])) if "indoor" in body else row["indoor"]
-    if "bookable" in body and type(body["bookable"]) is not bool:
-        return jsonify(error="bookable must be true or false"), 400
-    bookable = int(body["bookable"]) if "bookable" in body else row["bookable"]
-    height = body["max_height_m"] if "max_height_m" in body else row["max_height_m"]
-    if height is not None and (type(height) is not int or not 1 <= height <= 1000):
-        return jsonify(error="the maximum height is a whole number of metres (1 to 1000)"), 400
-    try:  # outdoor operations: the default flight area (null removes it)
-        area = ground_risk.parse_area(body["flight_area"]) if "flight_area" in body else (
-            json.loads(row["flight_area"]) if row["flight_area"] else None)
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    operator_id = operators.parse_id(con, body["operator_id"]) if "operator_id" in body else row["operator_id"]
-    if operator_id is False:
-        return jsonify(error="no such operator"), 400
-    category, authorisation_id = row["category"], row["authorisation_id"]
-    if "category" in body or "authorisation_id" in body:
-        try:
-            category, authorisation_id = categories.parse(con, body)
-        except categories.CategoryError as exc:
-            return jsonify(error=str(exc)), exc.status
-    try:
-        country = countries.parse(body["country"]) if "country" in body else row["country"]
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    try:  # settings of modules (the agenda: how the location is booked); they may write their own settings here
-        extra = MODULES.extend("place_save", con, body, place_id, row)
-    except ValueError as exc:
-        con.rollback()
-        return jsonify(error=str(exc)), 400
-    unknown = set(extra) - {c[1] for c in con.execute("PRAGMA table_info(places)")}
-    if unknown:
-        raise ValueError(f"a module saves unknown location columns: {sorted(unknown)}")
-    fields = dict(name=name, indoor=indoor, shape=json.dumps(shape), operator_id=operator_id, category=category,
-                  authorisation_id=authorisation_id, country=country, bookable=bookable, max_height_m=height,
-                  flight_area=json.dumps(area) if area else None, **extra)
-    con.execute(f"UPDATE places SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), place_id))
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.delete("/api/admin/places/<int:place_id>")
-def admin_delete_place(place_id):
-    admin_required()
-    con = conn()
-    if con.execute("SELECT 1 FROM flight_records WHERE place_id=?", (place_id,)).fetchone():
-        return jsonify(error="This location has historical records. Reassign or remove those records first."), 409
-    con.execute("UPDATE users SET home_place_id=NULL WHERE home_place_id=?", (place_id,))  # also for older databases
-    for table in ("flights", "projects"):
-        con.execute(f"UPDATE {table} SET track_origin_place_id=NULL WHERE track_origin_place_id=?", (place_id,))
-    con.execute("DELETE FROM places WHERE id=?", (place_id,))
-    con.commit()
-    return jsonify(ok=True)
 
 
 @app.get("/api/operators")
@@ -2815,175 +2622,15 @@ def admin_delete_authorisation(authorisation_id):
     return jsonify(ok=True)
 
 
-PLACE_CSV_COLUMNS = ("place", "lat", "lon", "radius_m", "indoor", "country")
-# Columns of logbooks/places.csv that the database does not keep; they are accepted and ignored.
-PLACE_CSV_IGNORED = ("timezone", "log_names", "source", "confirmed")
-
-
-@app.post("/api/admin/places/import")
-def admin_import_places():
-    """Create or update circular places by name from a CSV (place, lat, lon, radius_m, indoor).
-    With the form field preview=1 nothing is written. One bad row imports nothing."""
-    admin_required()
-    con = conn()
-    preview = request.form.get("preview") == "1"
-    try:
-        headers, rows = read_catalog_csv()
-        missing = [c for c in PLACE_CSV_COLUMNS[:4] if c not in headers]
-        unknown = set(headers) - set(PLACE_CSV_COLUMNS) - set(PLACE_CSV_IGNORED)
-        if missing or unknown:
-            raise historical.RecordError("CSV columns are place, lat, lon, radius_m and optionally indoor and country"
-                                         + (f"; missing {', '.join(missing)}" if missing else "")
-                                         + (f"; unknown {', '.join(sorted(unknown))}" if unknown else "") + ".")
-        existing = {}
-        for r in con.execute("SELECT * FROM places"):
-            existing.setdefault(r["name"].casefold(), []).append(r)
-        result, seen = [], {}
-        for line, rec in rows:
-            name = rec["place"]
-            if not name or len(name) > 80:
-                raise historical.RecordError(f"Row {line}: place name is required (max 80 characters).")
-            if name.casefold() in seen:
-                raise historical.RecordError(f"Row {line}: place '{name}' is already on row {seen[name.casefold()]}.")
-            seen[name.casefold()] = line
-            try:
-                lat, lon, radius = float(rec["lat"]), float(rec["lon"]), float(rec["radius_m"])
-            except ValueError:
-                raise historical.RecordError(f"Row {line}: lat, lon and radius_m must be numbers.") from None
-            if not (-90 <= lat <= 90 and -180 <= lon <= 180 and 0 < radius <= 100_000):
-                raise historical.RecordError(f"Row {line}: lat/lon out of range or radius_m not between 0 and 100000.")
-            indoor_text = rec.get("indoor", "").casefold()
-            if indoor_text not in ("", "yes", "no", "1", "0", "true", "false"):
-                raise historical.RecordError(f"Row {line}: indoor must be yes or no.")
-            indoor = int(indoor_text in ("yes", "1", "true"))
-            try:  # an empty or missing country keeps the one already set
-                country = countries.parse(rec.get("country"))
-            except ValueError as exc:
-                raise historical.RecordError(f"Row {line}: {exc}.") from None
-            shape = {"type": "circle", "center": [lat, lon], "radius_m": radius}
-            matches = existing.get(name.casefold(), [])
-            if len(matches) > 1:
-                raise historical.RecordError(f"Row {line}: more than one place is called '{name}'. Rename or delete one first.")
-            item = dict(line=line, name=name, indoor=bool(indoor), shape=shape, country=country, warning=None)
-            if not matches:
-                item["action"] = "create"
-            else:
-                old = matches[0]
-                item["id"] = old["id"]
-                old_shape = json.loads(old["shape"])
-                if country is None:
-                    item["country"] = old["country"]
-                if old_shape == shape and old["indoor"] == indoor and old["name"] == name and old["country"] == item["country"]:
-                    item["action"] = "unchanged"
-                else:
-                    item["action"] = "update"
-                    if old_shape["type"] == "polygon":
-                        item["warning"] = "replaces a polygon drawn on the map with a circle"
-            result.append(item)
-        if not preview:
-            with db.write_lock, con:
-                con.execute("BEGIN IMMEDIATE")
-                for item in result:
-                    values = (item["name"], int(item["indoor"]), json.dumps(item["shape"]), item["country"])
-                    if item["action"] == "create":
-                        item["id"] = con.execute("INSERT INTO places (name, indoor, shape, country) VALUES (?,?,?,?)",
-                                                 values).lastrowid
-                    elif item["action"] == "update":
-                        con.execute("UPDATE places SET name=?, indoor=?, shape=?, country=? WHERE id=?",
-                                    (*values, item["id"]))
-        counts = {a: sum(i["action"] == a for i in result) for a in ("create", "update", "unchanged")}
-        return jsonify(preview=preview, rows=result, created=counts["create"], updated=counts["update"],
-                       unchanged=counts["unchanged"])
-    except (historical.RecordError, csv.Error) as exc:
-        return jsonify(error=str(exc)), 400
-
-
-@app.get("/api/admin/places/template")
-def places_csv_template():
-    admin_required()
-    return Response(",".join(PLACE_CSV_COLUMNS + PLACE_CSV_IGNORED) + "\n"
-                    'Example field,52.0,4.4,500,no,NL,Europe/Amsterdam,Field;Example,"survey, 2026",yes\n',
-                    mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="places.csv"'})
-
-
-@app.get("/locations")
-def locations_page():
-    return send_from_directory(PAGES_DIR, "locations.html")
-
-
-@app.get("/projects")
-def projects_page():
-    return send_from_directory(PAGES_DIR, "projects.html")
-
-
 @app.get("/aircraft")
 def aircraft_page():
     return send_from_directory(PAGES_DIR, "aircraft.html")
 
 
-ACCESS_ROLES = {"view": "See logs", "add": "Add logs", "edit": "See, add and edit", "full": "See, add, edit and delete",
-                "manager": "Full, plus members and aircraft requests"}
 MEMBER_ROLES = ("view", "add", "edit", "full")  # what a project manager may give; only admins appoint managers
 ADD_ROLES = ("add", "edit", "full", "manager")
 EDIT_ROLES = ("edit", "full", "manager")  # change flights, logs and paper records of the project, but not delete them
 FULL_ROLES = ("full", "manager")
-
-
-def project_log_summary(con, project_id):
-    """The number of logs of a project and its newest log time (start, else upload time; None without logs)."""
-    r = con.execute("SELECT COUNT(*) AS n, MAX(COALESCE(start_utc, uploaded_at)) AS last FROM logs WHERE project_id=?",
-                    (project_id,)).fetchone()
-    return r["n"], r["last"]
-
-
-@app.get("/api/projects")
-def list_projects():
-    """Projects this user can open. Admins get every project."""
-    con = conn()
-    if g.user["is_admin"]:
-        rows = con.execute("SELECT id, name, operator_id, category, authorisation_id, track_origin_place_id, 'full' AS role"
-                           " FROM projects"
-                           " ORDER BY name").fetchall()
-    else:
-        rows = con.execute(
-            "SELECT p.id, p.name, p.operator_id, p.category, p.authorisation_id, p.track_origin_place_id, m.role"
-            " FROM projects p"
-            " JOIN project_members m ON m.project_id = p.id"
-            " WHERE m.user_id=? ORDER BY p.name", (g.user["id"],)).fetchall()
-    out = []
-    for r in rows:
-        n, last_log = project_log_summary(con, r["id"])
-        members = [dict(user_id=m["user_id"], username=m["username"],
-                        display_name=m["display_name"] or m["username"], role=m["role"])
-                   for m in con.execute(
-                       "SELECT m.user_id, m.role, u.username, u.display_name FROM project_members m"
-                       " JOIN users u ON u.id = m.user_id WHERE m.project_id=? ORDER BY u.username", (r["id"],))]
-        out.append({"id": r["id"], "name": r["name"], "role": r["role"], "log_count": n, "last_log_utc": last_log,
-                    "can_add": r["role"] in ADD_ROLES,
-                    "can_edit": r["role"] in EDIT_ROLES or bool(g.user["is_admin"]), "can_delete": r["role"] in FULL_ROLES or bool(g.user["is_admin"]),
-                    "can_manage": bool(g.user["is_admin"]) or r["role"] == "manager", "members": members,
-                    # the operator and category its flights fall under (shown on the Projects page)
-                    "operator_id": r["operator_id"], "category": r["category"],
-                    "authorisation_id": r["authorisation_id"],
-                    # where its tracks without GPS (local position only) start on the map
-                    "track_origin_place_id": r["track_origin_place_id"],
-                    "track_origin_name": place_name(con, r["track_origin_place_id"])})
-    return jsonify(out)
-
-
-@app.post("/api/admin/projects")
-def admin_add_project():
-    admin_required()
-    name = ((request.get_json(silent=True) or {}).get("name") or "").strip()
-    if not name or len(name) > 80:
-        return jsonify(error="a project name is required (max 80 characters)"), 400
-    con = conn()
-    try:
-        cur = con.execute("INSERT INTO projects (name, created_at) VALUES (?,?)", (name, now()))
-        con.commit()
-    except sqlite3.IntegrityError:
-        return jsonify(error="a project with that name already exists"), 409
-    return jsonify(id=cur.lastrowid)
 
 
 def read_catalog_csv():
@@ -3021,213 +2668,9 @@ def read_catalog_csv():
     return headers, rows
 
 
-@app.get("/api/admin/projects/template")
-def project_csv_template():
-    admin_required()
-    return Response("project,person,role\nExample project,Example Pilot,add\n", mimetype="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="projects.csv"'})
-
-
-@app.post("/api/admin/projects/import")
-def admin_import_projects():
-    admin_required()
-    con = conn()
-    try:
-        headers, rows = read_catalog_csv()
-        if "project" not in headers or "person" not in headers or set(headers) - {"project", "person", "role"}:
-            raise historical.RecordError("CSV columns must be project,person,role (role is optional).")
-        names = qualifications.crew_keys(con)
-        active = {r["id"] for r in con.execute("SELECT id FROM users WHERE is_active=1")}
-        external = {r["id"] for r in con.execute("SELECT id FROM users WHERE is_external=1")}
-        projects = {}
-        for line, row in rows:
-            name, person = row["project"], row["person"]
-            if not name or len(name) > 80:
-                raise historical.RecordError(f"Row {line}: project name is required (max 80 characters).")
-            project = projects.setdefault(name.casefold(), {"name": name, "members": {}})
-            role = row.get("role") or "add"
-            if role not in ACCESS_ROLES:
-                raise historical.RecordError(f"Row {line}: role must be view, add, full or manager.")
-            if not person:
-                if row.get("role"):
-                    raise historical.RecordError(f"Row {line}: a role needs a person.")
-                continue
-            uid = names.get(person.casefold())
-            if uid is None or uid not in active:
-                raise historical.RecordError(f"Row {line}: unknown or ambiguous person '{person}'. Use a unique display name or alias.")
-            if uid in external:
-                raise historical.RecordError(f"Row {line}: '{person}' is external and cannot be a project member.")
-            if uid in project["members"] and project["members"][uid] != role:
-                raise historical.RecordError(f"Row {line}: conflicting roles for '{person}'.")
-            project["members"][uid] = role
-        created = updated = 0
-        with db.write_lock, con:
-            con.execute("BEGIN IMMEDIATE")
-            for project in projects.values():
-                existing = con.execute("SELECT id FROM projects WHERE name=?", (project["name"],)).fetchone()
-                if existing:
-                    pid = existing["id"]
-                    updated += 1
-                else:
-                    pid = con.execute("INSERT INTO projects(name,created_at) VALUES(?,?)",
-                                      (project["name"], now())).lastrowid
-                    created += 1
-                con.execute("DELETE FROM project_members WHERE project_id=?", (pid,))
-                con.executemany("INSERT INTO project_members(project_id,user_id,role) VALUES(?,?,?)",
-                                [(pid, uid, role) for uid, role in project["members"].items()])
-        return jsonify(created=created, updated=updated)
-    except (historical.RecordError, csv.Error) as exc:
-        return jsonify(error=str(exc)), 400
-
-
-@app.put("/api/admin/projects/<int:project_id>")
-def admin_update_project(project_id):
-    """Rename a project, or set the operator its flights are flown under (operator_id; null = none), their
-    default category (category and/or authorisation_id; both empty = none) or the location where its tracks without
-    GPS start on the map (track_origin_place_id; null = none)."""
-    admin_required()
-    body = request.get_json(silent=True) or {}
-    con = conn()
-    row = con.execute("SELECT name FROM projects WHERE id=?", (project_id,)).fetchone()
-    if row is None:
-        return jsonify(error="no such project"), 404
-    name = (body["name"] if "name" in body else row["name"]) or ""
-    name = name.strip() if isinstance(name, str) else ""
-    if not name or len(name) > 80:
-        return jsonify(error="a project name is required (max 80 characters)"), 400
-    operator_id = None
-    if "operator_id" in body:
-        operator_id = operators.parse_id(con, body["operator_id"])
-        if operator_id is False:
-            return jsonify(error="no such operator"), 400
-    if "track_origin_place_id" in body:
-        origin = parse_place_id(con, body["track_origin_place_id"])
-        if origin is False:
-            return jsonify(error="no such location"), 400
-    if "category" in body or "authorisation_id" in body:
-        try:
-            category = categories.parse(con, body)
-        except categories.CategoryError as exc:
-            return jsonify(error=str(exc)), exc.status
-    try:
-        if name != row["name"]:
-            con.execute("UPDATE projects SET name=? WHERE id=?", (name, project_id))
-        if "operator_id" in body:
-            con.execute("UPDATE projects SET operator_id=? WHERE id=?", (operator_id, project_id))
-        if "category" in body or "authorisation_id" in body:
-            con.execute("UPDATE projects SET category=?, authorisation_id=? WHERE id=?", (*category, project_id))
-        if "track_origin_place_id" in body:
-            con.execute("UPDATE projects SET track_origin_place_id=? WHERE id=?", (origin, project_id))
-        con.commit()
-    except sqlite3.IntegrityError:
-        con.rollback()
-        return jsonify(error="a project with that name already exists"), 409
-    return jsonify(ok=True)
-
-
-@app.delete("/api/admin/projects/<int:project_id>")
-def admin_delete_project(project_id):
-    admin_required()
-    con = conn()
-    if not con.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
-        return jsonify(error="no such project"), 404
-    if con.execute("SELECT 1 FROM flight_records WHERE project_id=?", (project_id,)).fetchone():
-        return jsonify(error="This project has historical records. Reassign or remove those records first."), 409
-    con.execute("UPDATE logs SET project_id=NULL WHERE project_id=?", (project_id,))
-    con.execute("UPDATE flights SET project_id=NULL WHERE project_id=?", (project_id,))
-    con.execute("UPDATE drones SET default_project_id=NULL WHERE default_project_id=?", (project_id,))
-    con.execute("UPDATE users SET default_project_id=NULL WHERE default_project_id=?", (project_id,))
-    con.execute("DELETE FROM drone_projects WHERE project_id=?", (project_id,))
-    con.execute("DELETE FROM drone_requests WHERE project_id=?", (project_id,))
-    con.execute("DELETE FROM project_members WHERE project_id=?", (project_id,))
-    con.execute("DELETE FROM projects WHERE id=?", (project_id,))
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.get("/api/admin/projects")
-def admin_project_detail():
-    admin_required()
-    con = conn()
-    projects = []
-    for p in con.execute("SELECT * FROM projects ORDER BY name"):
-        members = [dict(user_id=m["user_id"], username=m["username"], display_name=m["display_name"] or m["username"],
-                        role=m["role"]) for m in con.execute(
-            "SELECT m.user_id, m.role, u.username, u.display_name FROM project_members m"
-            " JOIN users u ON u.id = m.user_id WHERE m.project_id=? ORDER BY u.username", (p["id"],))]
-        n, last_log = project_log_summary(con, p["id"])
-        projects.append({"id": p["id"], "name": p["name"], "log_count": n, "last_log_utc": last_log, "members": members,
-                         "operator_id": p["operator_id"], "category": p["category"],
-                         "authorisation_id": p["authorisation_id"], "track_origin_place_id": p["track_origin_place_id"],
-                         "track_origin_name": place_name(con, p["track_origin_place_id"])})
-    # the locations a project's tracks without GPS can start from (Edit project)
-    places = [dict(r) for r in con.execute("SELECT id, name, indoor FROM places ORDER BY name COLLATE NOCASE")]
-    return jsonify(projects=projects, roles=ACCESS_ROLES, places=places)
-
-
 def manages_project(con, project_id):
     """Admins, and managers of this project: they handle its members and its aircraft requests."""
     return bool(g.user["is_admin"]) or (project_id is not None and role_on(con, project_id) == "manager")
-
-
-@app.route("/api/projects/<int:project_id>/track-origin", methods=["GET", "PUT"])
-def project_track_origin(project_id):
-    """The location where the project's tracks without GPS start on the map, for its managers (and admins): GET
-    {place_id, places} (the locations they may choose: those they may see), PUT {"place_id": id or null}."""
-    con = conn()
-    row = con.execute("SELECT track_origin_place_id FROM projects WHERE id=?", (project_id,)).fetchone()
-    if row is None:
-        abort(404)
-    if not manages_project(con, project_id):
-        abort(403)
-    current = row["track_origin_place_id"]
-    if request.method in ("GET", "HEAD"):  # HEAD runs the view like GET: it reads
-        return jsonify(place_id=current, places=origin_places(con, current))
-    session_required()
-    place_id = parse_place_id(con, (request.get_json(silent=True) or {}).get("place_id"))
-    if place_id is False or (place_id is not None and place_id not in {p["id"] for p in origin_places(con, current)}):
-        return jsonify(error="no such location"), 400
-    con.execute("UPDATE projects SET track_origin_place_id=? WHERE id=?", (place_id, project_id))
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.put("/api/admin/projects/<int:project_id>/members")
-@app.put("/api/projects/<int:project_id>/members")
-def admin_set_member(project_id):
-    """Add, change or remove (empty role) a member. A project manager may give view, add or full; only admins appoint
-    managers or change a manager's access (also a manager's own)."""
-    body = request.get_json(silent=True) or {}
-    role = body.get("role")
-    try:
-        user_id = int(body.get("user_id"))
-    except (TypeError, ValueError):
-        return jsonify(error="choose a user"), 400
-    con = conn()
-    if not con.execute("SELECT 1 FROM projects WHERE id=?", (project_id,)).fetchone():
-        return jsonify(error="no such project"), 404
-    if not manages_project(con, project_id):
-        abort(403)
-    if not g.user["is_admin"]:
-        current = con.execute("SELECT role FROM project_members WHERE project_id=? AND user_id=?",
-                              (project_id, user_id)).fetchone()
-        if (current and current["role"] == "manager") or role == "manager":
-            return jsonify(error="only administrators appoint or change project managers"), 403
-    member = con.execute("SELECT is_external FROM users WHERE id=? AND is_active=1", (user_id,)).fetchone()
-    if member is None:
-        return jsonify(error="no such user"), 404
-    if member["is_external"] and role in ACCESS_ROLES:
-        return jsonify(error="external people cannot be project members"), 400
-    if role in ACCESS_ROLES:
-        con.execute("INSERT INTO project_members (project_id, user_id, role) VALUES (?,?,?)"
-                    " ON CONFLICT(project_id, user_id) DO UPDATE SET role=excluded.role",
-                    (project_id, user_id, role))
-    elif role in (None, ""):
-        con.execute("DELETE FROM project_members WHERE project_id=? AND user_id=?", (project_id, user_id))
-    else:
-        return jsonify(error="choose an access level"), 400
-    con.commit()
-    return jsonify(ok=True)
 
 
 def _group_unlinked_by_board(entries):
@@ -4673,11 +4116,6 @@ def set_flight_goal(flight_id):
     con.execute("UPDATE flights SET goal_override=? WHERE id=?", (goal, flight_id))
     con.commit()
     return jsonify(ok=True, goal=goal)
-
-
-def place_name(con, place_id):
-    row = con.execute("SELECT name FROM places WHERE id=?", (place_id,)).fetchone() if place_id is not None else None
-    return row["name"] if row else None
 
 
 def parse_place_id(con, raw):
@@ -7931,6 +7369,8 @@ uas_zones.register(app, lambda: conn(), admin_required)
 accounts.routes.register(app)
 admin.routes.register(app)
 people.routes.register(app)
+projects.routes.register(app)
+places.routes.register(app)
 audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known
 # Modules (LOGDB_MODULES, modules/): registered after the built-in routes, so they cannot take their paths
 if config.retired()[0]:
