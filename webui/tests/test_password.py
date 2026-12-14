@@ -1,27 +1,30 @@
-import ast
 import sqlite3
 import unittest
-from datetime import datetime
-from pathlib import Path
 from unittest.mock import patch
 
-from flask import Flask, abort, g, jsonify, request, session
+from flask import Flask, abort, g
 from werkzeug.security import check_password_hash, generate_password_hash
 
 import accounts
 import db
+import people
 import web
 
 
-def use_accounts(test, app, now):
-    """The routes of accounts.py on a test app, with the test's database, time and failed sign-ins (test.failures)."""
+def use_parts(test, app, now, admin_required):
+    """The routes of accounts.py and people.py on a test app, with the test's database, time, admin check and failed
+    sign-ins (test.failures); no app.py helpers (web.app_py) are needed."""
     failures = lambda: getattr(test, "failures", [])  # noqa: E731 - read when called: tests replace the list
-    for patcher in (patch.multiple(web, _connect=lambda: test.con, now=lambda: now),
+    for patcher in (patch.multiple(web, _connect=lambda: test.con, now=lambda: now, admin_required=admin_required,
+                                   app_py=web.AppNames({})),
                     patch.multiple(accounts, too_many_failures=lambda key: len(failures()) >= 8,
-                                   note_failure=lambda key: failures().append(key))):
+                                   note_failure=lambda key: failures().append(key)),
+                    patch.multiple(people, issue_setup_token=lambda con, uid: ("new-token", "later"),
+                                   setup_url=lambda token: "/setup/" + token)):
         patcher.start()
         test.addCleanup(patcher.stop)
     accounts.routes.register(app)
+    people.routes.register(app)
 
 
 class PasswordTests(unittest.TestCase):
@@ -54,16 +57,7 @@ class PasswordTests(unittest.TestCase):
             if not self.admin:
                 abort(403)
 
-        namespace = dict(app=self.app, request=request, jsonify=jsonify, g=g, conn=lambda: self.con,
-                         session_required=session_required, admin_required=admin_required, now=lambda: "now",
-                         issue_setup_token=lambda con, uid: ("new-token", "later"),
-                         setup_url=lambda token: "/setup/" + token, db=db)
-        use_accounts(self, self.app, "now")
-        tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
-        names = {"admin_new_setup_link", "admin_remove_password"}
-        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
-        self.assertEqual(len(nodes), len(names))
-        exec(compile(ast.Module(body=nodes, type_ignores=[]), "app.py", "exec"), namespace)
+        use_parts(self, self.app, "now", admin_required)
         self.client = self.app.test_client()
 
     def tearDown(self):
@@ -161,17 +155,7 @@ class PasswordUntilTests(unittest.TestCase):
             if self.key:
                 abort(403)
 
-        namespace = dict(app=self.app, request=request, jsonify=jsonify, g=g, session=session, conn=lambda: self.con,
-                         session_required=session_required, admin_required=session_required,
-                         now=lambda: "2026-06-15T12:00:00Z", datetime=datetime,
-                         password_ended=accounts.password_ended, user_public=accounts.user_public,
-                         generate_password_hash=generate_password_hash)
-        use_accounts(self, self.app, "2026-06-15T12:00:00Z")
-        tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
-        names = {"admin_update_user"}
-        nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
-        self.assertEqual(len(nodes), len(names))
-        exec(compile(ast.Module(body=nodes, type_ignores=[]), "app.py", "exec"), namespace)
+        use_parts(self, self.app, "2026-06-15T12:00:00Z", session_required)
         self.client = self.app.test_client()
 
     def tearDown(self):

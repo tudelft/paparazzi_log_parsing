@@ -2,7 +2,7 @@
 login (the CLI login of MATLAB and the Python client) and first-password setup links.
 
 Local passwords plus TU Delft NetID SAML 2.0 (IdP metadata: https://login.tudelft.nl/sso/saml2/idp/metadata.php).
-Routes are added by register(app) (web.Routes); the request checks that use these (require_login) stay in app.py.
+app.py adds the routes (web.Routes); the request checks that use these (require_login) stay in app.py.
 """
 import hashlib
 import json
@@ -25,7 +25,6 @@ import web
 from config import env_bool
 
 routes = web.Routes()
-_assign_open_flights = None  # app.py's: give the flights of a new person's names their projects (register)
 
 SETUP_HOURS = 48
 MAX_FAILURES, FAILURE_WINDOW_S = 8, 300
@@ -247,7 +246,7 @@ def sync_saml_display_name(con, row, name):
             and not con.execute("SELECT 1 FROM user_aliases WHERE alias=?", (old,)).fetchone():
         con.execute("INSERT INTO user_aliases(user_id,alias) VALUES (?,?)", (row["id"], old))
     con.execute("UPDATE users SET display_name=? WHERE id=?", (name, row["id"]))
-    _assign_open_flights(con)
+    web.app_py.assign_open_flights(con)
 
 
 @routes.get("/login/tudelft")
@@ -730,9 +729,3 @@ def setup_password(token):
     con.execute("UPDATE password_setup_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL", (web.now(), row["user_id"]))
     con.commit()
     return jsonify(ok=True, username=row["username"])
-
-
-def register(app, assign_open_flights):
-    global _assign_open_flights
-    _assign_open_flights = assign_open_flights
-    routes.register(app)
