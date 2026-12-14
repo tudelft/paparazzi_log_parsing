@@ -165,7 +165,7 @@
       <select id="statusFilter" aria-label="Status"><option value="">All statuses</option><option>Ready</option><option>Maintenance</option><option>Development</option><option>Discard</option></select>
       <label id="mineLabel" hidden title="Only the aircraft you are the responsible person (manager) of, also those without logs"><input type="checkbox" id="mineOnly"> My aircraft</label>
       <label title="Aircraft marked Discard stay hidden until this is ticked"><input type="checkbox" id="showDiscarded"> Discarded</label>
-      <label title="Aircraft without uploaded logs or paper records stay hidden until this is ticked"><input type="checkbox" id="showWithoutLogs"> Without logs</label>
+      <label title="Hide aircraft without uploaded logs or paper records"><input type="checkbox" id="onlyWithLogs"> Only with logs</label>
       <span class="col-menu" id="colMenu"><button type="button" class="sec" id="colButton" aria-expanded="false" aria-controls="colForm">Columns</button>
         <form id="colForm" hidden aria-label="Shown columns"></form></span>
       <span class="toolbar-end">
@@ -317,7 +317,7 @@ function matches(d, q, status) {
   if (d.id === selectedAircraft) return true;  // the open aircraft stays in the list
   if (mine && !(me && d.manager_id === me.id)) return false;
   if ((d.status || '') === 'Discard' && !$('showDiscarded').checked && status !== 'Discard') return false;
-  if (!mine && !d.log_count && !d.record_count && !$('showWithoutLogs').checked) return false;
+  if (!mine && !d.log_count && !d.record_count && $('onlyWithLogs').checked) return false;
   if (status && (d.status || '') !== status) return false;
   if (!q) return true;
   const blob = [d.name, d.unique_id, d.manager, d.current_user, d.status,
@@ -999,7 +999,7 @@ function allowBoard(board) { send('POST', '/api/admin/drone-boards/allow', {mcu_
 
 $('q').oninput = () => { page = 0; window.viewState.save(); render(); };
 $('unlinkedQ').oninput = () => { window.viewState.save(); render(); };
-$('statusFilter').onchange = $('mineOnly').onchange = $('showDiscarded').onchange = $('showWithoutLogs').onchange = () => { page = 0; window.viewState.save(true); render(); };
+$('statusFilter').onchange = $('mineOnly').onchange = $('showDiscarded').onchange = $('onlyWithLogs').onchange = () => { page = 0; window.viewState.save(true); render(); };
 $('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
 // Search, filters, sort, page tab and the open aircraft (with its tab) live in the URL, so Back returns to the same view.
 window.viewState.setup(p => {
@@ -1007,7 +1007,7 @@ window.viewState.setup(p => {
   $('statusFilter').value = p.get('status') || '';
   $('mineOnly').checked = p.get('mine') === '1';
   $('showDiscarded').checked = p.get('discarded') === '1';
-  $('showWithoutLogs').checked = p.get('without_logs') === '1';
+  $('onlyWithLogs').checked = p.get('with_logs') === '1';
   const [key, dir] = (p.get('sort') || 'serial-desc').split('-');
   sortKey = ['serial', ...FLEET_COLUMNS.map(c => c.sort).filter(Boolean)].includes(key) ? key : 'serial';
   sortDesc = key === sortKey ? dir === 'desc' : true;
@@ -1023,7 +1023,7 @@ window.viewState.setup(p => {
   const set = window.viewState.set;
   set(p, 'q', $('q').value); set(p, 'status', $('statusFilter').value);
   set(p, 'mine', $('mineOnly').checked ? '1' : '');
-  set(p, 'discarded', $('showDiscarded').checked ? '1' : ''); set(p, 'without_logs', $('showWithoutLogs').checked ? '1' : '');
+  set(p, 'discarded', $('showDiscarded').checked ? '1' : ''); set(p, 'with_logs', $('onlyWithLogs').checked ? '1' : '');
   set(p, 'sort', `${sortKey}-${sortDesc ? 'desc' : 'asc'}`, 'serial-desc');
   set(p, 'page', page + 1, 1); set(p, 'size', pageSize, 20);
   set(p, 'tab', pageTab, 'fleet'); set(p, 'uq', $('unlinkedQ').value);
