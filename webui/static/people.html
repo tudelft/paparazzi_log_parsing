@@ -75,13 +75,15 @@
   .supervision-table a { text-decoration:none; }
   .supervision-table a:hover { text-decoration:underline; }
   /* a supervisor heads a group: accent bar, more space above; the people below are indented under a guide line */
-  .supervision-table tr.sup td { background:var(--detail); padding:9px 8px 7px; cursor:pointer; border-top:2px solid var(--line);
+  .supervision-table tr.sup td { background:var(--detail); padding:7px 8px 5px; cursor:pointer; border-top:16px solid var(--card);
     box-shadow:inset 3px 0 0 var(--acc); }
+  .supervision-table tbody tr.sup:first-child td { border-top-width:0; }
+  .supervision-table tr.sup + tr.member td { border-top:0; }  /* the supervisor sits on its people: a gap above, none below */
   .supervision-table tr.sup .sup-name { font-size:15px; font-weight:600; }
   .supervision-table tr.sup .fold { display:inline-block; width:16px; color:var(--mute); }
-  .supervision-table tr.member td:first-child { padding-left:36px; position:relative; }
-  .supervision-table tr.member td:first-child::before { content:''; position:absolute; left:15px; top:0; bottom:0; width:2px;
-    background:color-mix(in srgb, var(--acc) 50%, transparent); }
+  .supervision-table tr.member td:first-child { padding-left:30px; position:relative; }
+  .supervision-table tr.member td:first-child::before { content:''; position:absolute; left:0; top:0; bottom:0; width:3px;
+    background:color-mix(in srgb, var(--acc) 45%, transparent); }  /* the supervisor's bar runs down along their people */
   .supervision-table td.end-ended { color:var(--err); }
   .supervision-table td.end-soon { color:var(--warn); }
   .supervision-table td.projects { white-space:normal; }
