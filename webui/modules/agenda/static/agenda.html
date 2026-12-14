@@ -862,10 +862,12 @@ function openBooking(start, id, end, moved) {
   editing = b;
   const f = $('bookingForm');
   const canEdit = b ? b.can_edit : true;
-  const choices = b ? [item(b.thing_id)] : data.things.filter(t => canBookItem(t) && !isOps(t) && (tab === 'all' || t.id === +tab));
+  // every item the person may book, the one of the open tab first chosen (not only that one: a locked list reads as broken)
+  const choices = b ? [item(b.thing_id)] : data.things.filter(t => canBookItem(t) && !isOps(t));
   if (!choices.length && !b && data.things.some(t => isOps(t) && canBookItem(t))) return openPlan(start, end);
   if (!choices.length) return;
   f.thing_id.innerHTML = choices.map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join('');
+  if (!b && choices.some(t => t.id === +tab)) f.thing_id.value = String(+tab);
   f.thing_id.disabled = !!b || choices.length < 2;
   $('bookingTitle').textContent = moved ? 'Move booking' : b ? (canEdit ? 'Edit booking' : 'Booking') : 'New booking';
   const owner = me.is_admin && canEdit && data.people;  // administrators book for (or hand over to) someone else
