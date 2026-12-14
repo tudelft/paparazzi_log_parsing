@@ -18,7 +18,7 @@
   (Statistics' Server/Storage/Mail tabs, Audit log, deleted records, module admin roles), `people.py` (People page, name aliases,
   account administration), `projects.py` (Projects page, members, CSV import), `places.py` (Locations),
   `fleet.py` (Aircraft page, fleet aircraft, requests, aliases and boards), `catalogs.py` (operators,
-  authorisations, category rules).
+  authorisations, category rules), `records.py` (paper records), `downloads.py` (ZIP and MATLAB downloads).
 - `webui/db.py`: SQLite schema and migrations; `config.py`: `LOGDB_*` configuration.
 - `webui/historical.py`: paper records; `mav_parse.py`: other telemetry formats.
 - `webui/modules/`: modules loaded with `LOGDB_MODULES` (the loader and its hooks in `__init__.py`; built-in

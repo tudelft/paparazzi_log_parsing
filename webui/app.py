@@ -37,7 +37,7 @@ from urllib.parse import urlencode
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pathlib import Path
 
-from flask import (Flask, Response, abort, g, jsonify, make_response, redirect, request, send_file, send_from_directory,
+from flask import (Flask, Response, abort, g, jsonify, make_response, redirect, request, send_from_directory,
                    session, stream_with_context)
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash
@@ -82,10 +82,12 @@ import web
 import accounts
 import admin
 import catalogs
+import downloads
 import fleet
 import people
 import places
 import projects
+import records
 from accounts import SSO_CHECKED, sign_in_label, user_for_key, user_public, view_as_target
 from web import admin_required, session_required
 from config import env, env_bool, env_float, env_int, env_path, parse_categories
@@ -1306,11 +1308,6 @@ def require_login():
 VIEW_AS_BLOCKED = {"change_password", "create_key", "narrow_key", "revoke_all_keys", "delete_key", "cli_login_decide",
                    "dismiss_home_message",  # dismissing a Home message is the person's own step
                    "module_scopes_list", "grant_module_scope", "revoke_module_scope"}
-
-
-@app.get("/download/upload_logs.py")
-def download_upload_script():
-    return send_from_directory(HERE, "upload_logs.py", as_attachment=True, mimetype="text/x-python")
 
 
 @app.post("/api/logs/check")
@@ -4189,195 +4186,6 @@ def compact_logbook_row(row):
     return out
 
 
-@app.get("/historical/new")
-@app.get("/historical/<int:record_id>")
-def historical_page(record_id=None):
-    return send_from_directory(PAGES_DIR, "historical.html")
-
-
-@app.get("/api/historical/options")
-def historical_options():
-    con = conn()
-    projects = [dict(r) for r in con.execute("SELECT id,name FROM projects ORDER BY name")
-                if historical.can_edit(con, g.user, r["id"])]
-    # These are reference catalogs, like the existing crew menus; no flight details are exposed.
-    return jsonify(projects=projects,
-                   aircraft=[dict(r) for r in con.execute("SELECT id,name,unique_id,status FROM drones ORDER BY name")],
-                   people=[dict(r) for r in con.execute(
-                       "SELECT id,username,COALESCE(display_name,username) AS name FROM users ORDER BY username")],
-                   places=[dict(r) for r in con.execute("SELECT id,name,indoor FROM places ORDER BY name")],
-                   operators=operators.catalog(con), authorisations=categories.catalog(con),
-                   categories=categories.CATEGORIES)
-
-
-@app.get("/api/historical/template")
-def historical_template():
-    admin_required()
-    return Response(",".join(historical.COLUMNS) + "\n", mimetype="text/csv",
-                    headers={"Content-Disposition": 'attachment; filename="historical-flights.csv"'})
-
-
-def set_record_tags(con, record_id, body):
-    """The tags of a paper record from its form ({"tags": [names]}), when sent (tags.py)."""
-    if isinstance(body, dict) and "tags" in body:
-        try:
-            tags.change(con, "flight_records", record_id, replace=tags.resolve(con, body["tags"], g.user["id"], now()))
-        except tags.TagError as exc:
-            raise historical.RecordError(str(exc), exc.status) from None
-
-
-def check_record_choice(con, values, row=None):
-    """A paper record's operator or category, when new or changed, must be one the editor and its PIC may choose."""
-    choice = {}
-    if row is None or values.get("operator_id") != row["operator_id"]:
-        choice["operator_id"] = values.get("operator_id")
-    if row is None or (values.get("category"), values.get("authorisation_id")) != (row["category"], row["authorisation_id"]):
-        choice.update(category=values.get("category"), authorisation_id=values.get("authorisation_id"))
-    try:
-        choices.check(con, g.user, values.get("pic_user_id"), **choice)
-    except choices.ChoiceError as exc:
-        raise historical.RecordError(str(exc), exc.status) from None
-
-
-@app.post("/api/historical")
-def create_historical():
-    # API keys may add paper records (scripted transcription of old logbooks); changing and deleting
-    # them stays browser-only, like key and account management
-    con = conn()
-    try:
-        with db.write_lock, con:
-            con.execute("BEGIN IMMEDIATE")
-            values = historical.validate(con, g.user, request.get_json(silent=True))
-            historical.require_preflight(con, values)
-            check_record_choice(con, values)
-            record_id = historical.store(con, values, g.user["id"], now())
-            set_record_tags(con, record_id, request.get_json(silent=True))
-            links.auto_link(con, now())
-        return jsonify(id=record_id), 201
-    except historical.RecordError as exc:
-        return jsonify(error=str(exc)), exc.status
-
-
-@app.route("/api/historical/<int:record_id>", methods=["GET", "PUT", "DELETE"])
-def historical_record(record_id):
-    con = conn()
-    try:
-        row = historical.visible(con, g.user, record_id)
-        editable = historical.can_edit(con, g.user, row["project_id"])
-        if request.method in ("GET", "HEAD"):
-            record = dict(row)
-            record["project_name"] = con.execute("SELECT name FROM projects WHERE id=?", (row["project_id"],)).fetchone()["name"]
-            names = tags.names(con)
-            record["tags"] = sorted((names[i][0] for i in tags.ids_of(row["tags"]) if i in names), key=str.casefold)
-            record["kept_until"] = retention.while_kept(retention.kept_until(row["date"], env_int("RETENTION_YEARS")))
-            return jsonify(record=record, can_edit=editable, can_delete=historical.can_delete(con, g.user, row["project_id"]),
-                           is_admin=bool(g.user["is_admin"]))
-        session_required()
-        with db.write_lock:
-            with con:
-                con.execute("BEGIN IMMEDIATE")
-                row = historical.visible(con, g.user, record_id)
-                if not historical.can_edit(con, g.user, row["project_id"]):
-                    raise historical.RecordError("Edit access to the project is required to change this record.", 403)
-                if request.method == "DELETE" and not historical.can_delete(con, g.user, row["project_id"]):
-                    raise historical.RecordError("Full project access is required to delete this record.", 403)
-                values = historical.validate(con, g.user, request.get_json(silent=True)) if request.method == "PUT" else None
-                if request.method == "DELETE":
-                    try:  # flight records are kept for RETENTION_YEARS (retention.py)
-                        reason = retention.check_delete(retention.kept_until(row["date"], env_int("RETENTION_YEARS")),
-                                                        g.user, request.get_json(silent=True))
-                    except retention.RetentionError as exc:
-                        return jsonify(error=str(exc), kept_until=exc.kept_until), exc.status
-                    if reason:
-                        retention.record_deletion(con, "paper", record_id, f"Paper record {record_id} ({row['date']})",
-                                                  dict(row), reason, g.user, now())
-                    con.execute("DELETE FROM flight_records WHERE id=?", (record_id,))
-                else:
-                    check_record_choice(con, values, row)
-                    historical.store(con, values, g.user["id"], now(), record_id)
-                    set_record_tags(con, record_id, request.get_json(silent=True))
-                    links.auto_link(con, now())
-            if request.method == "DELETE":
-                attachments.prune(con, STORAGE_DIR)
-        return jsonify(ok=True)
-    except historical.RecordError as exc:
-        return jsonify(error=str(exc)), exc.status
-
-
-@app.post("/api/historical/import")
-def import_historical():
-    admin_required()  # also with an admin's API key, for scripted imports of old logbooks
-    upload = request.files.get("file")
-    if upload is None:
-        return jsonify(error="Choose a CSV file."), 400
-    raw = upload.stream.read(1_000_001)
-    if len(raw) > 1_000_000:
-        return jsonify(error="CSV must be at most 1 MB."), 400
-    filename = (upload.filename or "paper-records.csv").replace("\\", "/").split("/")[-1]
-    if not filename or len(filename) > 255 or any(ord(c) < 32 or ord(c) == 127 for c in filename):
-        return jsonify(error="Supply a CSV filename of at most 255 characters without control characters."), 400
-    con = conn()
-    staged = final = None
-    committed = False
-    try:
-        if request.form.get("preview") == "1":
-            # What an import would do: run it, including the automatic linking to logs, then roll it all back.
-            with db.write_lock:
-                con.execute("BEGIN IMMEDIATE")
-                try:
-                    records = historical.parse_csv(con, g.user, raw.decode("utf-8-sig"))
-                    existing = {r["line"]: r["record_id"] for r in records}
-                    historical.save_import(con, records, g.user["id"], now())
-                    links.auto_link(con, now())
-                    rows = [dict({k: r[k] for k in ("line", "action", "hidden", "changes", "label")},
-                                 record_id=existing[r["line"]],
-                                 logs=links.record_matches(con, r["record_id"]) if r["record_id"] else None)
-                            for r in records]
-                finally:
-                    con.rollback()
-            return jsonify(preview=True, rows=rows)
-        attachment_id = None
-        with db.write_lock, con:
-            con.execute("BEGIN IMMEDIATE")
-            records = historical.parse_csv(con, g.user, raw.decode("utf-8-sig"))
-            written = historical.save_import(con, records, g.user["id"], now())
-            links.auto_link(con, now())
-            if written:  # the source CSV is linked to every record it created or changed
-                staged, compressed, size, stored, sha = storage.save_attachment(
-                    io.BytesIO(raw), STORAGE_DIR / ".incoming-attachments", 1_000_000)
-                relative = f"attachments/{uuid.uuid4().hex}" + (".gz" if compressed else ".bin")
-                final = STORAGE_DIR / relative
-                final.parent.mkdir(parents=True, exist_ok=True)
-                os.replace(staged, final)
-                attachment_id = con.execute(
-                    "INSERT INTO attachments(filename,description,path,compressed,size_bytes,stored_bytes,sha256,"
-                    " uploaded_by,uploaded_at) VALUES (?,?,?,?,?,?,?,?,?)",
-                    (filename, "Original paper-record CSV import", relative, int(compressed), size, stored, sha,
-                     g.user["id"], now())).lastrowid
-                attachments.add_links(con, attachment_id, [dict(kind="paper", id=identity) for identity in written])
-        committed = True
-        by_action = {a: [r for r in records if r["action"] == a] for a in ("create", "update", "unchanged")}
-        return jsonify(imported=len(by_action["create"]), updated=len(by_action["update"]),
-                       unchanged=len(by_action["unchanged"]),
-                       flights=sum(r["values"]["flight_count"] for r in by_action["create"]),
-                       ids=[r["record_id"] for r in by_action["create"]],
-                       updated_ids=[r["record_id"] for r in by_action["update"]],
-                       unchanged_ids=[r["record_id"] for r in by_action["unchanged"]],
-                       attachment_id=attachment_id), 201 if by_action["create"] else 200
-    except historical.RecordError as exc:
-        return jsonify(error=str(exc)), exc.status
-    except (UnicodeError, csv.Error) as exc:
-        return jsonify(error=f"Invalid UTF-8 CSV: {exc}"), 400
-    except OSError:
-        app.logger.exception("Could not store the original paper-record import CSV")
-        return jsonify(error="Could not store the source CSV. No records were imported; retry or contact an administrator."), 503
-    finally:
-        if staged:
-            staged.unlink(missing_ok=True)
-        if final and not committed:
-            final.unlink(missing_ok=True)
-
-
 def server_requests():
     """The request timings of this process for the Server tab: the routes that took the most time in all, with
     their count, average, slowest and how many were slow, and the last slow requests."""
@@ -5617,9 +5425,6 @@ MATLAB_LOG_COLUMNS = ("id, name, sha256, size_bytes, log_type, data_path, log_pa
 MATLAB_SUMMARY_KEYS = ("duration_s", "distance_m", "max_from_takeoff_m", "from_takeoff_m", "landed", "takeoff_lat",
                        "takeoff_lon", "takeoff_alt_m", "landing_lat", "landing_lon", "landing_alt_m",
                        "takeoff_voltage_v", "landing_voltage_v")
-MATLAB_BULK_MAX_LOGS = 200
-
-
 def matlab_unsupported(row):
     """Why this log cannot be exported for MATLAB, or None."""
     if row["log_type"] not in ("gcs", "onboard_sd") or not row["log_path"]:
@@ -5865,118 +5670,6 @@ def request_flights_matlab_export():
     return jsonify(exports=exports), 200 if check else 202
 
 
-@app.post("/api/matlab-bulk")
-def request_matlab_bulk():
-    """A .zip with one .mat per log for logbook entries selected in the browser. ``entries`` lists, per logbook
-    entry, the flight ids of its recordings; the SD recording is exported when there is one, else the GCS one.
-    Each log is an ordinary export (reused when the same flights were exported before)."""
-    session_required()
-    matlab_export = matlab_module()
-    entries = (request.get_json(silent=True) or {}).get("entries")
-    if not isinstance(entries, list) or not entries or not all(
-            isinstance(e, list) and all(isinstance(i, int) for i in e) for e in entries):
-        return jsonify(error="entries must be a non-empty list of flight id lists"), 400
-    ids = sorted({i for e in entries for i in e})
-    if len(ids) > 20 * MATLAB_BULK_MAX_LOGS:
-        return jsonify(error="Too many flights selected."), 400
-    con = conn()
-    where, params = own_clause("l.")
-    found = {}
-    for start in range(0, len(ids), 500):
-        chunk = ids[start:start + 500]
-        for r in con.execute(
-                "SELECT f.id, l.id AS log_id, l.log_type FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
-                f" JOIN logs l ON l.id=a.log_id WHERE f.id IN ({','.join('?' * len(chunk))}) AND l.status='done'"
-                f" AND f.takeoff_time_s IS NOT NULL AND {where}", (*chunk, *params)):
-            found[r["id"]] = dict(r)
-    picks, skipped, logs = [], 0, {}
-    for entry in entries:
-        options = [found[i] for i in entry if i in found]
-        best = next((o for kind in ("onboard_sd", "gcs") for o in options if o["log_type"] == kind), None)
-        if best is None:
-            skipped += 1
-            continue
-        if best["log_id"] not in logs:
-            row = con.execute(f"SELECT {MATLAB_LOG_COLUMNS} FROM logs WHERE id=?", (best["log_id"],)).fetchone()
-            logs[best["log_id"]] = row if not matlab_unsupported(row) else None
-        if logs[best["log_id"]] is None:
-            skipped += 1
-            continue
-        picks.append(best)
-    logs = {k: v for k, v in logs.items() if v is not None}
-    if not picks:
-        return jsonify(error="None of the selected flights has an SD or GCS log that can be exported."), 409
-    if len(logs) > MATLAB_BULK_MAX_LOGS:
-        return jsonify(error=f"The selection spans {len(logs)} logs; export at most {MATLAB_BULK_MAX_LOGS} at once."), 400
-    chosen = {p["id"] for p in picks}
-    parts, names = [], set()
-    try:
-        for log_id in sorted(logs, key=lambda i: (logs[i]["start_utc"] or "", i)):
-            all_flights = matlab_flights(con, log_id)
-            job = submit_log_export(matlab_export, con, logs[log_id], "flights",
-                                    [f for f in all_flights if f["id"] in chosen], all_flights,
-                                    limit=matlab_export.MAX_PENDING + MATLAB_BULK_MAX_LOGS)
-            name = job["filename"]
-            if name in names:  # two logs with the same file name
-                name = f"{posixpath.splitext(name)[0]}_{log_id}.mat"
-            names.add(name)
-            parts.append([job["id"], name])
-    except matlab_export.ExportError as error:
-        return jsonify(error=str(error)), 503
-    bundle_id = hashlib.sha256(json.dumps(["bundle", parts]).encode()).hexdigest()[:32]
-    job = export_jobs().bundle(bundle_id, sorted(logs), safe_filename(f"logbook_{len(picks)}_flights.zip"), parts)
-    return jsonify(dict(matlab_job_json(job), flights=len(picks), logs=len(logs), skipped=skipped)), 202
-
-
-def visible_export(job_id):
-    """The export job, after re-checking that the user may still see its log (404 otherwise)."""
-    if not re.fullmatch(r"[0-9a-f]{32}", job_id):
-        abort(404)
-    job = export_jobs().status(job_id) or export_jobs().bundle_status(job_id)  # an export or a .zip of several
-    if job is None:
-        abort(404)
-    log_ids = job["log_id"] if isinstance(job["log_id"], list) else [job["log_id"]]
-    con = conn()
-    for log_id in log_ids:
-        visible_log(con, log_id, "id")
-    return job
-
-
-@app.get("/api/matlab-exports/<job_id>")
-def matlab_export_status(job_id):
-    return jsonify(matlab_job_json(visible_export(job_id)))
-
-
-@app.get("/api/matlab-exports/<job_id>/download")
-def matlab_export_download(job_id):
-    job = visible_export(job_id)
-    if job["status"] != "ready":
-        return jsonify(error="The export is not ready yet."), 409
-    if request.args.get("attachments") == "1":  # the .mat files with the attachments of ?logs=&flights=&records=
-        _, files, links = download_selection(conn())
-        unique = unique_names()
-        parts = export_jobs().bundle_files(job_id) if job.get("bundle") else \
-            [(export_jobs().path(job_id), job["filename"])]
-        entries = [(unique(name), path, False, 0) for path, name in parts]
-        try:
-            entries += attachment_entries(files, links, unique)
-        except UnavailableFile as error:
-            return jsonify(error=str(error)), 503
-        name = posixpath.splitext(job["filename"])[0] + "_attachments.zip"
-        headers = {"Content-Disposition": f'attachment; filename="{safe_filename(name)}"',
-                   "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
-        return Response(stream_with_context(zip_stream(entries)), mimetype="application/zip", headers=headers)
-    if job.get("bundle"):
-        import matlab_export
-        files = export_jobs().bundle_files(job_id)
-        headers = {"Content-Disposition": f'attachment; filename="{job["filename"]}"', "Cache-Control": "no-store",
-                   "X-Content-Type-Options": "nosniff"}
-        return Response(stream_with_context(matlab_export.zip_stream(files)), mimetype="application/zip",
-                        headers=headers)
-    return send_file(export_jobs().path(job_id), mimetype="application/octet-stream", as_attachment=True,
-                     download_name=job["filename"], conditional=True, max_age=0)
-
-
 @app.get("/api/flights/<int:flight_id>/files")
 def flight_files(flight_id):
     """The log a flight was recorded in and its original files (as /api/logs/<log>/download/<kind> names them),
@@ -6040,133 +5733,6 @@ def zip_stream(files):
                     dst.write(chunk)
                     yield sink.take()
     yield sink.take()
-
-
-DOWNLOAD_MAX_ITEMS = 1000  # logs + flights + paper records in one ZIP download
-
-
-def download_ids(name):
-    values = request.args.get(name, "")
-    try:
-        return sorted({int(v) for v in values.split(",") if v.strip()})
-    except ValueError:
-        abort(400)
-
-
-def download_selection(con):
-    """What a ZIP download of ?logs=..&flights=..&records=.. (comma-separated IDs) holds, checked like the single
-    downloads (404 for anything the user may not see): the whole logs (those named and those of the flights) and the
-    current attachments linked to them, to their visible flights (all of a named log, only the named flights of
-    another log) and to the paper records."""
-    logs, flights, records = download_ids("logs"), download_ids("flights"), download_ids("records")
-    if not logs and not flights and not records or len(logs) + len(flights) + len(records) > DOWNLOAD_MAX_ITEMS:
-        abort(400)
-    where, params = flight_own_clause()
-    flight_rows = []
-    for flight_id in flights:
-        row = con.execute("SELECT f.id, a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
-                          f" JOIN logs l ON l.id=a.log_id WHERE f.id=? AND {where}", (flight_id, *params)).fetchone()
-        if row is None:
-            abort(404)
-        flight_rows.append(row)
-    log_rows = [visible_log(con, log_id, "id, name, size_bytes, data_path, log_path")
-                for log_id in sorted(set(logs) | {r["log_id"] for r in flight_rows})]
-    for record_id in records:
-        try:
-            historical.visible(con, g.user, record_id)
-        except historical.RecordError:
-            abort(404)
-    flight_ids = {r["id"] for r in flight_rows}
-    for log_id in logs:  # every flight of a whole log, as far as the user may see it
-        flight_ids |= {r["id"] for r in con.execute(
-            "SELECT f.id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
-            f" WHERE l.id=? AND {where}", (log_id, *params))}
-    links = collections.defaultdict(list)  # attachment id -> the selected items it is linked to
-    for column, kind, ids in (("log_id", "log", [r["id"] for r in log_rows]), ("flight_id", "flight", flight_ids),
-                              ("record_id", "paper record", records)):
-        ids = sorted(ids)
-        for i in range(0, len(ids), 500):
-            chunk = ids[i:i + 500]
-            for row in con.execute(f"SELECT attachment_id, {column} AS target FROM attachment_links"
-                                   f" WHERE superseded_by IS NULL AND {column} IN ({','.join('?' * len(chunk))})",
-                                   chunk):
-                links[row["attachment_id"]].append(f"{kind} {row['target']}")
-    files = [con.execute("SELECT id, filename, description, category, path, compressed, size_bytes"
-                         " FROM attachments WHERE id=?", (identity,)).fetchone() for identity in sorted(links)]
-    return log_rows, [f for f in files if f is not None], links
-
-
-class UnavailableFile(Exception):
-    """A stored file that cannot be read just now (503)."""
-
-
-def unique_names():
-    """A function that returns a name not given before (case-insensitive), as "name (2).ext" when it was."""
-    names = set()
-
-    def unique(name):
-        stem, ext = posixpath.splitext(name)
-        n = 1
-        while name.lower() in names:
-            n += 1
-            name = f"{stem} ({n}){ext}"
-        names.add(name.lower())
-        return name
-    return unique
-
-
-def attachment_entries(files, links, unique):
-    """zip_stream entries for the attachments of download_selection: attachments/<file> and attachments.csv."""
-    entries, index = [], io.StringIO()
-    out = csv.writer(index)
-    out.writerow(["file", "bytes", "category", "description", "linked to"])
-    for f in files:
-        name = unique("attachments/" + (f["filename"].replace("/", "_").replace("\\", "_").lstrip(".") or "file"))
-        path = local_cache.file_path(f["path"], STORAGE_DIR, copy=False)
-        if problem := storage.stored_file_problem(path):
-            app.logger.error("Missing attachment %s (%s): %s", f["id"], path, problem)
-            raise UnavailableFile(f"{f['filename']}: {storage.UNAVAILABLE}")
-        entries.append((name, path, bool(f["compressed"]), 0))
-        out.writerow([name[len("attachments/"):], f["size_bytes"], f["category"] or "", f["description"],
-                      "; ".join(links[f["id"]])])
-    entries.append((unique("attachments/attachments.csv"), index.getvalue().encode(), False, 6))
-    return entries
-
-
-@app.get("/api/downloads")
-def download_size():
-    """Sizes of a ZIP download (see download_selection), for its buttons."""
-    log_rows, files, _ = download_selection(conn())
-    return jsonify(logs=len(log_rows), log_bytes=sum(r["size_bytes"] or 0 for r in log_rows),
-                   attachments=len(files), attachment_bytes=sum(f["size_bytes"] for f in files))
-
-
-@app.get("/api/downloads/zip")
-def download_zip():
-    """One ZIP with whole logs, and with ?attachments=1 also their attachments in attachments/ (with an index,
-    attachments.csv), streamed from storage. One log keeps its files at the top, several get a folder each."""
-    con = conn()
-    log_rows, files, links = download_selection(con)
-    if any(not rel.endswith(".gz") for r in log_rows for rel in (r["data_path"], r["log_path"]) if rel):
-        return jsonify(error="Uncompressed legacy storage is unsupported; delete and re-upload this test log."), 409
-    entries, unique = [], unique_names()
-    for r in log_rows:
-        stem = safe_filename(posixpath.splitext(posixpath.basename(r["name"]))[0])
-        folder = "" if len(log_rows) == 1 else f"{r['id']}_{stem}/"
-        entries += [(unique(folder + posixpath.basename(rel)[:-3]), STORAGE_DIR / rel, True, 1)
-                    for rel in (r["data_path"], r["log_path"]) if rel]
-    if request.args.get("attachments") == "1" and files:
-        try:
-            entries += attachment_entries(files, links, unique)
-        except UnavailableFile as error:
-            return jsonify(error=str(error)), 503
-    if len(log_rows) == 1:
-        stem = safe_filename(posixpath.splitext(posixpath.basename(log_rows[0]["name"]))[0])
-    else:
-        stem = f"logs-{len(log_rows)}" if log_rows else "attachments"
-    headers = {"Content-Disposition": f'attachment; filename="{stem}.zip"', "Cache-Control": "private, no-store",
-               "X-Content-Type-Options": "nosniff"}
-    return Response(stream_with_context(zip_stream(entries)), mimetype="application/zip", headers=headers)
 
 
 @app.get("/api/logs/<int:log_id>/download")
@@ -6306,6 +5872,8 @@ projects.routes.register(app)
 places.routes.register(app)
 fleet.routes.register(app)
 catalogs.routes.register(app)
+records.routes.register(app)
+downloads.routes.register(app)
 audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known
 # Modules (LOGDB_MODULES, modules/): registered after the built-in routes, so they cannot take their paths
 if config.retired()[0]:

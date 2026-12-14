@@ -585,8 +585,10 @@ class MatlabBulkRouteTests(MatlabRouteFixture):
         self.assertEqual(self.bulk([["10"]]).status_code, 400)
         self.assertEqual(self.bulk([[99]]).status_code, 409)
         job = self.bulk([[10], [30]]).json["id"]
-        self.ns["MATLAB_BULK_MAX_LOGS"] = 1
-        self.addCleanup(self.ns.__setitem__, "MATLAB_BULK_MAX_LOGS", 200)
+        import downloads
+        limit = patch.object(downloads, "MATLAB_BULK_MAX_LOGS", 1)
+        limit.start()
+        self.addCleanup(limit.stop)
         self.assertEqual(self.bulk([[10], [30]]).status_code, 400)
         self.sign_in(4)  # sees neither log
         self.assertEqual(self.bulk([[10], [30]]).status_code, 409)
