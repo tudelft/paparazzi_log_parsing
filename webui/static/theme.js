@@ -19,7 +19,8 @@
     '/projects': admin ? ['/api/admin/projects', '/api/admin/people'] : ['/api/projects'],
     '/people': admin ? ['/api/admin/people', '/api/admin/qualification-types', '/api/admin/qualification-pending']
       : ['/api/people-directory'],
-    // the logbook and the item and flight pages load Leaflet before their script: their data need not wait for it
+    // the item and flight pages load Leaflet before their script (the logbook only when a mini-map is shown): their
+    // data need not wait for it
     '/': ['/api/logbook?compact=1'], '/logbook': ['/api/logbook?compact=1'],
   }[path] || (/^\/flight\/\d+$/.test(path) ? ['/api/projects', '/api/people', `/api/flights/${+path.split('/').pop()}/detail`]
     : /^\/(people|aircraft|projects|locations)\/\d+$/.test(path) ? [`/api/detail${path.replace(/\/0*(\d+)$/, '/$1')}`] : []);

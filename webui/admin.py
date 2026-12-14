@@ -148,7 +148,7 @@ def activity_counts(con, since):
     one = lambda sql, *args: con.execute(sql, args).fetchone()  # noqa: E731
     # flights, hours and pilots as the logbook and Statistics count them (its read model: paired logs once, PICs
     # linked by name too), dated as there: the corrected or estimated date, else the takeoff
-    recent = [f for f in web.app_py.logbook_rows()
+    recent = [f for f in web.app_py.logbook_rows(copy=False)
               if (f.get("takeoff_utc") or f.get("date_override") or "" if f.get("date_ok") else f.get("date_override") or "")[:10]
               >= since[:10]]
     files = one("SELECT COUNT(*), COALESCE(SUM(size_bytes),0) FROM attachments WHERE uploaded_at>=?", since)

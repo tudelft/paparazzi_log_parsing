@@ -90,13 +90,36 @@ def directory_user_ids(con, viewer):
 def qualifications_payload(con, viewer, user_id):
     if not can_see_quals(con, viewer, user_id):
         return None
-    items = []
+    return dict(qualifications_payloads(con, viewer, [user_id])[user_id], types=qualification_types(con))
+
+
+def qualification_types(con):
+    return [dict(r) for r in con.execute("SELECT * FROM qualification_types ORDER BY sort_order, name")]
+
+
+def qualifications_payloads(con, viewer, user_ids):
+    """The qualifications of several people for qualifications_payload, in three queries (the People lists send the
+    types once, not with each person): user id -> dict(items, can_manage, max_evidence_bytes)."""
+    wanted = set(user_ids)
+    out = {uid: dict(items=[], can_manage=bool(viewer["is_admin"]), max_evidence_bytes=MAX_EVIDENCE_BYTES)
+           for uid in wanted}
+    if not wanted:
+        return out
+    links = {}
+    for r in con.execute("SELECT submission_id, training_id, user_id FROM training_progress"
+                         " WHERE submission_id IS NOT NULL ORDER BY submission_id, rowid"):
+        links.setdefault(r["submission_id"], r)
+    today = datetime.date.today().isoformat()
+    few = len(wanted) <= 50
     for row in con.execute(
             "SELECT q.*,t.name AS category,t.grp,t.requires_evidence,t.requires_start,t.requires_expiry,t.internal,"
             " t.requires_number,t.description AS type_description,"
             " COALESCE(u.display_name,u.username) AS reviewer FROM qualification_submissions q"
             " JOIN qualification_types t ON t.id=q.type_id LEFT JOIN users u ON u.id=q.reviewed_by"
-            " WHERE q.user_id=? ORDER BY t.sort_order, t.name, q.id DESC", (user_id,)):
+            + (f" WHERE q.user_id IN ({','.join('?' * len(wanted))})" if few else "")
+            + " ORDER BY t.sort_order, t.name, q.id DESC", tuple(wanted) if few else ()):
+        if row["user_id"] not in wanted:
+            continue
         item = {key: row[key] for key in (
             "id", "type_id", "category", "grp", "status", "valid_from", "valid_until", "submitted_at",
             "reviewed_at", "reviewer", "evidence_deleted_at", "filename", "note", "requires_evidence",
@@ -104,10 +127,8 @@ def qualifications_payload(con, viewer, user_id):
         item["internal"] = bool(row["internal"])
         item["has_evidence"] = bool(row["evidence_path"])
         item["viewable"] = item["has_evidence"] and storage.view_type(row["filename"] or "") is not None
-        item["expired"] = bool(row["valid_until"] and row["valid_until"] < datetime.date.today().isoformat())
-        link = con.execute(
-            "SELECT training_id, user_id FROM training_progress WHERE submission_id=?",
-            (row["id"],)).fetchone()
+        item["expired"] = bool(row["valid_until"] and row["valid_until"] < today)
+        link = links.get(row["id"])
         if viewer["is_admin"] and row["evidence_path"] and not row["qr_json"]:
             item["qr"] = {"status": "pending"}
         if viewer["is_admin"] and row["qr_json"]:
@@ -116,10 +137,8 @@ def qualifications_payload(con, viewer, user_id):
                               checked_at=stored.get("checked_at"))
         item["training_id"] = link["training_id"] if link else None
         item["training_user_id"] = link["user_id"] if link else None
-        items.append(item)
-    return dict(items=items, types=[dict(r) for r in con.execute(
-        "SELECT * FROM qualification_types ORDER BY sort_order, name")], can_manage=bool(viewer["is_admin"]),
-        max_evidence_bytes=MAX_EVIDENCE_BYTES)
+        out[row["user_id"]]["items"].append(item)
+    return out
 
 
 def current_payload(con, viewer, user_id):

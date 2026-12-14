@@ -70,7 +70,7 @@ def list_places():
     # tags as the flight filters: only with any of `tags`, none of `not_tags`; hidden ones only when asked for
     only = {t.casefold() for t in request.args.get("tags", "").split(",") if t}
     leave_out = {t.casefold() for t in request.args.get("not_tags", "").split(",") if t}
-    for f in web.app_py.logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT")):
+    for f in web.app_py.logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False):
         place_ids = {f.get("takeoff_place_id"), f.get("landing_place_id")} - {None}
         visible_places.update(place_ids)
         entry_tags = {t.casefold() for t in f.get("tags") or []}

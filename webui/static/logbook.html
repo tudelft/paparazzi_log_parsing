@@ -10,7 +10,6 @@
 <script src="/attachments.js"></script>
 <script src="/preflight.js"></script>
 <link rel="stylesheet" href="/theme.css">
-<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --ok:#1a7f37; --warn:#9a6700; --warnbg:#fff8c5; }
   * { box-sizing: border-box; }
@@ -250,7 +249,6 @@
     <div class="row"><button type="submit" class="primary" id="actSave">Save</button> <button type="button" class="sec" id="actExtra" hidden></button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
   </form>
 </dialog>
-<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -842,6 +840,20 @@ function loadFiles(el) {
 }
 
 const pathCache = new Map(), miniMaps = [];
+// Leaflet is loaded the first time a row with a mini-map is expanded, so the logbook does not wait for it.
+let leafletLoad = null;
+function loadLeaflet() {
+  if (window.L) return Promise.resolve();
+  if (!document.querySelector('link[href$="/leaflet.css"]'))
+    document.head.insertAdjacentHTML('beforeend', '<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">');
+  return leafletLoad = leafletLoad || new Promise((ok, fail) => {
+    const tag = document.createElement('script');
+    tag.src = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.js';
+    tag.onload = ok;
+    tag.onerror = () => { leafletLoad = null; tag.remove(); fail(new Error('Could not load the map library.')); };
+    document.head.appendChild(tag);
+  });
+}
 function initMiniMaps() {
   miniMaps.splice(0).forEach(m => m.remove());
   document.querySelectorAll('.minimap').forEach(loadMiniMap);
@@ -879,7 +891,7 @@ function loadMiniMap(el) {
     return ins.length ? ins : segmentsOf('position');
   }));
   const pending = pathCache.get(id);
-  pending.then(segments => {
+  Promise.all([pending, loadLeaflet()]).then(([segments]) => {
     if (!el.isConnected) return;
     if (!segments.length) { el.textContent = 'No valid geographic positions in the stored path'; el.className = 'minimap no-path mute'; return; }
     el.textContent = '';
