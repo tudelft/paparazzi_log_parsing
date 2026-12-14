@@ -87,16 +87,22 @@ window.Times = (() => {
     const d = new Date(s);
     return isNaN(d) ? null : d;
   }
-  // The parts of a moment in the zone in use: {y, mo, d, h, mi, s} as zero-padded strings.
+  // The parts of a moment in the zone in use: {y, mo, d, h, mi, s} as zero-padded strings. One formatter for the
+  // page (making an Intl.DateTimeFormat is slow, and lists format thousands of times while filtering).
+  let formatter = null;
   function parts(d) {
-    const o = {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-      hourCycle: 'h23'};
-    if (utc || browserZone !== 'local') o.timeZone = zone();
+    if (!formatter) {
+      const o = {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+        hourCycle: 'h23'};
+      if (utc || browserZone !== 'local') o.timeZone = zone();
+      formatter = new Intl.DateTimeFormat('en-GB', o);
+    }
     const p = {};
-    for (const x of new Intl.DateTimeFormat('en-GB', o).formatToParts(d)) p[x.type] = x.value;
+    for (const x of formatter.formatToParts(d)) p[x.type] = x.value;
     return {y: p.year, mo: p.month, d: p.day, h: p.hour === '24' ? '00' : p.hour, mi: p.minute, s: p.second};
   }
   const tag = opt => opt && opt.label && utc ? ' UTC' : '';
+  let todayCache = null;
   const Times = {
     KEY,
     utc: () => utc,
@@ -135,7 +141,11 @@ window.Times = (() => {
       delete o.label;
       return d.toLocaleString(arguments.length > 2 ? locale : 'en-GB', o) + (calendar ? '' : tag(options));
     },
-    today() { return Times.date(new Date()); },
+    today() {  // read once a second at most: filters ask for it per row
+      const now = Date.now();
+      if (!todayCache || now - todayCache.at > 1000) todayCache = {at: now, day: Times.date(new Date(now))};
+      return todayCache.day;
+    },
     // Switch between local and UTC; the page reloads so everything shows the new zone.
     set(toUtc) {
       try { localStorage.setItem(KEY, toUtc ? 'utc' : 'local'); } catch (e) {}
@@ -713,6 +723,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     }
   }
   let state = read();
+  let boundsCache = null;
   const api = window.flightFilters = {
     get state() { return {...state}; },
     restore(value) {
@@ -741,9 +752,11 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     }
     return start.toISOString().slice(0, 10);
   },
-  bounds() {
-    return state.period === 'custom' ? {from: state.from, to: state.to}
-      : {from: this.periodStart(state.period) || '', to: ''};
+  bounds() {  // asked per flight while filtering: kept while the filters and today stay the same
+    const today = Times.today();
+    if (boundsCache?.state !== state || boundsCache.today !== today) boundsCache = {state, today,
+      value: state.period === 'custom' ? {from: state.from, to: state.to} : {from: this.periodStart(state.period) || '', to: ''}};
+    return {...boundsCache.value};
   },
   day(f) {
     return f.date_ok && f.takeoff_utc ? Times.date(f.takeoff_utc) : (f.date_override || '').slice(0, 10);

@@ -298,7 +298,7 @@
   <section class="card" id="peopleCard">
     <div class="people-title-row"><h2 class="tab-title">People</h2>
     <span class="mute" id="directoryCount" role="status"></span>
-    <label class="directory-search" id="directorySearchLabel"><input type="search" id="directorySearch" aria-label="Search people" placeholder="Search name, username, alias…" oninput="dirPage = 0; dirUrl(false); renderDirectory()"></label>
+    <label class="directory-search" id="directorySearchLabel"><input type="search" id="directorySearch" aria-label="Search people" placeholder="Search name, username, alias…" oninput="clearTimeout(dirTimer); dirTimer = setTimeout(() => { dirPage = 0; dirUrl(false); renderDirectory(); }, 150)"></label>
     <span class="col-menu" id="filterMenu"><button type="button" class="sec" id="filterButton" aria-expanded="false" aria-controls="filterForm">Filters</button>
       <form id="filterForm" class="filter-pop" hidden aria-label="Filters" onsubmit="event.preventDefault()">
         <div id="peopleFilters" hidden>
@@ -581,6 +581,7 @@ let qualificationTypes = [], pendingQualifications = [];
 let panelGeneration = 0;
 let qualImportToken = null;
 let picFlights = null, picError = '';
+let dirTimer = 0;  // the search redraws once typing pauses
 // The table columns. Profile columns only for viewers who see profiles (admins: everyone; a supervisor: the people
 // they supervise), Number only for admins, Current licences and Sign-in only for admins (who check who may fly; others
 // see licences on the pilot page). `on`: shown by default; `phone`: kept on a narrow screen. `w`: relative width.
@@ -948,7 +949,11 @@ function paintDirFilters() {
 }
 
 // PIC totals per person within the shared flight filters: count, seconds and the last day.
+// Kept while the PIC flights, the flight filters and today stay the same (the search redraws per keystroke).
+let picTotalsCache = null;
 function picTotals() {
+  const key = JSON.stringify(window.flightFilters.state) + Times.today();
+  if (picTotalsCache?.flights === picFlights && picTotalsCache.key === key) return picTotalsCache.totals;
   const totals = new Map();
   for (const f of picFlights || []) {
     if (!window.flightFilters.includes(f)) continue;
@@ -959,6 +964,7 @@ function picTotals() {
     if (day > t.last) t.last = day;
     totals.set(f.user_id, t);
   }
+  picTotalsCache = {flights: picFlights, key, totals};
   return totals;
 }
 // "Admin · TU Delft SSO", "External", "No password" …: how the person signs in (administrators only).
@@ -968,7 +974,11 @@ function signInText(u) {
   const ways = [u.has_sso || u.provider === 'saml' ? 'TU Delft SSO' : '', u.has_password && !u.password_ended ? 'Local' : ''].filter(Boolean);
   return [u.is_admin ? 'Admin' : '', ways.join(' + ') || (u.password_ended ? 'Password ended' : 'No password')].filter(Boolean).join(' · ');
 }
-const profileOf = u => profileList.find(p => p.id === u.id);
+let profileIndex = {list: null, byId: null};  // profileList by person, rebuilt when the list is loaded again
+const profileOf = u => {
+  if (profileIndex.list !== profileList) profileIndex = {list: profileList, byId: new Map(profileList.map(p => [p.id, p]))};
+  return profileIndex.byId.get(u.id);
+};
 // The value a profile column sorts and exports by ('' without a profile).
 function profileValue(key, u) {
   const p = profileOf(u)?.profile;
@@ -1273,10 +1283,9 @@ function aqUrl(push) {
 }
 function aqSetKind(k) { aqKind = k; ahPage = 0; ahOpen = ''; aqUrl(true); renderQueue(); }
 function aqSearch(v) {
-  aqQuery = v; ahPage = 0; aqUrl(false);
-  if (aqView !== 'decided') return renderQueue();
-  clearTimeout(ahTimer);  // the history is searched on the server: wait for a pause in typing
-  ahTimer = setTimeout(renderQueue, 300);
+  aqQuery = v; ahPage = 0;
+  clearTimeout(ahTimer);  // wait for a pause in typing (the history is searched on the server; an open item reloads its evidence)
+  ahTimer = setTimeout(() => { aqUrl(false); renderQueue(); }, aqView === 'decided' ? 300 : 150);
 }
 function aqSetView(v) {
   if (v === 'decided' && AQ_SERVED.has(aqKind)) aqKind = '';  // no history for these kinds
@@ -2021,7 +2030,8 @@ function profileState(key, value) {
   if (value) url.searchParams.set('p_' + key, value); else url.searchParams.delete('p_' + key);
   if (key !== 'page' && key !== 'sort') url.searchParams.delete('p_page');
   history.replaceState(history.state, '', url);
-  render();
+  // the search and folding change only the Supervision table: redraw just that (a full render per keystroke is slow)
+  if (key === 'sq' || key === 'fold') renderSupervision(); else render();
 }
 const profileParam = key => new URLSearchParams(location.search).get('p_' + key) || '';
 // By the end date alone: 'ended', 'soon' (within 3 months) or ''; also for profiles that miss other fields.
