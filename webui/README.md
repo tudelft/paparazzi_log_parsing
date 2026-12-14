@@ -184,7 +184,9 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   It does not change stored flights. Tick it and use **Change…** to change the project or crew of all its flights.
 - Hover over an aircraft name in the logbook for its TUD/serial number; it is also on the aircraft detail page.
 - There is no Edit switch: what you may change is offered where it applies (**Edit flight**, **Edit aircraft**,
-  **Edit account**, …, rare actions under **⋯**, imports under **Manage ▾**). Longer explanations are under **Help**.
+  **Edit account**, …, rare actions under **⋯**, imports under **Manage ▾**). In the Projects, Aircraft and Locations
+  lists a row opens the item's page; the small **Edit** at the end of a row you may change opens its dialog right there.
+  Longer explanations are under **Help**.
 - Flight pages include the path, charts, weather, settings, messages, the pre-flight checklist and software version.
   The Overview shows a small path map.
   In Path & charts, hover over a chart for exact values; use **+ Add** and **+ Add chart** to choose what is plotted.
@@ -217,8 +219,8 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   map opens on where most of the flying happens. Nearby places are grouped into numbered markers when
   zoomed out; click a group to zoom in.
 - On **Locations**, admins have **Add location**: choose polygon, rectangle or circle in the bar on the map, draw it
-  and name it. A selected location has **Edit location** (name, country, indoors, operator and category in one
-  dialog; click a value to open it there) and **⋯** → *Edit boundary…* (*Edit boundary and flight area…* at a location
+  and name it. A location's row opens its page; **Edit location** (in its row, or on its page: name, country, indoors,
+  operator and category in one dialog) has **⋯** → *Edit boundary…* (*Edit boundary and flight area…* at a location
   bookable for outdoor operations: a map over the whole window with the corners, or a circle's centre and radius, beside
   it to drag, draw, type or paste; Save keeps the name and linked records) and *Delete location…*. **Only unnamed dots** (admins) hides named endpoint dots: select a coordinate or
   use **Previous / Next** to visit each remaining dot, then Add location around it; covered positions leave the
@@ -272,8 +274,8 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   Until then it is listed as **Pending** and reserves nothing.
   Project managers also edit the status, current user, comments and manager of their project's aircraft, and the
   linked manager of an aircraft can do the same.
-  On Aircraft, click a row to open the aircraft beside the list; **Edit aircraft** changes what you may change, ⋯ has
-  the rare actions. Admins retire an aircraft with ⋯ → *Discard aircraft…* (status Discard: hidden from the list until
+  On Aircraft, click a row to open the aircraft page; **Edit aircraft** (in the row, or on that page) changes what you
+  may change, and ⋯ in that dialog has the rare actions. Admins retire an aircraft with ⋯ → *Discard aircraft…* (status Discard: hidden from the list until
   **Discarded** is ticked and not offered for new links; its flights stay; *Restore aircraft…* undoes it). *Delete
   aircraft…* works only for an aircraft without logs or paper records; a copy is kept in the Audit log. Admins link unrecognised log names under the **Unlinked names** tab (tick names, then **Link to
   aircraft…**) and shared names under **Shared names**. Admins link unrecognised crew names under People → **Unlinked crew names** (tick names, then
@@ -290,7 +292,7 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
 - Admins manage project access on **Projects** and named takeoff areas on **Locations**. **Projects** is a table
   (project with its operator and category as small tags, members, managers for admins or your role for others, logs and
   the month of the last log); a row opens the project page.
-  There, **Edit project** changes the name, operator, category, track origin and members in one dialog
+  **Edit project** (in the row, or on that page) changes the name, operator, category, track origin and members in one dialog
   (access per member: See, upload, edit, delete or Manager); **Delete…** in that dialog deletes the project. Admins can make a member
   **Manager** of a project; a manager changes its members and track origin with Edit project, but only admins appoint managers
   ([details](TECHNICAL.md#accounts-and-tu-delft-login)).

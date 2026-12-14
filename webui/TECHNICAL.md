@@ -1131,17 +1131,20 @@ Project (its operator and category, when set, as small tags after the name, the 
 returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`), Members (the first three,
 "+N", all on hover), then for admins **Managers** (the members with role manager) and for others **Your role** (`role`),
 Logs and **Last log** (month and year, the date on hover, "—" without logs; `last_log_utc` in both lists: the newest
-log start, else its upload time). Every column sorts; without logs sorts as the oldest. The whole row, with a ›, opens the project page `/projects/<id>` for everyone.
-Search, sort, page and rows per page (20 by default) are in the URL (`q`, `sort`, `page`, `size`); an old
-`open=<id>` link goes to that project page. **Edit project** on the project page (admins and its managers) opens
-`/projects?edit_project=<id>`: the dialog over the list, and back to the project page when it closes. **Edit project** is one dialog: admins change the name, operator (also
+log start, else its upload time). Every column sorts; without logs sorts as the oldest. Last comes a small **Edit**
+button on the rows of projects the user may edit (admins: every row; others: the projects they manage; an empty cell
+otherwise). The rest of the row opens the project page `/projects/<id>` for everyone. Search, sort, page and rows per
+page (20 by default) are in the URL (`q`, `sort`, `page`, `size`); an old `open=<id>` or `edit_project=<id>` link goes
+to that project page. **Edit project** (the row's Edit over the list, Save reloads the list; or **Edit project** on the
+project page, Save reloads the page) is one dialog of `static/edit-dialogs.js`: admins change the name, operator (also
 **New operator…**), category and [track origin](#track-origin) (`PUT /api/admin/projects/<id>` with only what changed;
 `/api/admin/projects` lists the locations for it) and the members; a manager the track origin
 (`GET`/`PUT /api/projects/<id>/track-origin`: `{place_id, places}` / `{"place_id": id or null}`, from the locations
 they may see) and the members. Each member has one access select (See / See, upload / … edit / … delete / Manager) and × to remove
 (↺ undoes); a search adds an enabled, non-external person with See. Save sends one `PUT /api/projects/<id>/members` per
-changed member (`role: ""` removes). **Delete…** in the dialog (admins) deletes the project (logs stay) and stays on
-the list. **Add project** then opens Edit project of the new project at its members. **Add project** and **Manage ▾**
+changed member (`role: ""` removes). **Delete…** in the dialog (admins) deletes the project (logs stay): the list
+reloads, and on the project page it goes to the list. **Add project** then opens Edit project of the new project at
+its members. **Add project** and **Manage ▾**
 (Import CSV…, Download CSV template) are admins only; dialogs replace `confirm()`.
 **Categories** (the categories with who may choose each, then the authorisations) and **Operators** are
 read-only tables, without tick boxes; both show **Who may choose** ([rules](#who-may-choose-an-operator-or-category)). Admins click a row to
@@ -1351,17 +1354,18 @@ available through expandable **Help** disclosures; field requirements, errors an
 remain visible alongside the relevant controls.
 
 <a id="aircraft-page"></a>**Aircraft page** ([UI rule](#ui-rule)). The overview table is
-the same for everyone; clicking a row (not the name, which links to the aircraft's overview page) opens the
-aircraft beside the table (`open=<id>` and its tab `atab` in the URL; ✕ or the row again closes it; while it is
-open the table leaves out Comments and Aliases, which the panel shows; on a phone the table shows only Aircraft,
-Status and Flights), with
-**Details**, **Project history** and **Aliases** (autopilot boards for admins). **Edit aircraft** is shown to admins
-and to whom `can_edit` allows the details (project managers of its current project and its manager): one dialog
-with name and serial (admins), status, manager, current user and comments, and for admins its aliases (one per line;
-removed and added ones go through `DELETE`/`POST /api/admin/drone-aliases`) and project periods
+the same for everyone (on a phone it shows only Aircraft, Status, Flights and Edit); a row opens the aircraft page
+`/aircraft/<id>` (an old `open=<id>` link goes there too), which shows its details, project periods, names in logs, 3D
+model and, for admins, its autopilot boards. The last column has a small **Edit** button on the rows of aircraft the
+user may edit (admins and to whom `can_edit` allows the details: project managers of its current project and its
+manager; an empty cell otherwise). It opens **Edit aircraft** over the list (Save reloads the list); **Edit aircraft**
+on the aircraft page opens the same dialog of `static/edit-dialogs.js` (Save reloads the page, Delete goes to the
+list): name and serial (admins), status, manager, current user, comments and 3D model, and for admins its aliases (one
+per line; removed and added ones go through `DELETE`/`POST /api/admin/drone-aliases`) and project periods
 (`PUT /api/admin/drones/<id>/projects`); the details are one `PUT /api/drones/<id>` with only the changed fields.
-A failed part shows its error at the field and the dialog stays open. Clicking an editable value or its label opens
-the dialog at that field. ⋯ (admins): *Mark an alias as shared…*, *Stop matching a board…*, *Remove aircraft…*.
+A failed part shows its error at the field and the dialog stays open with what was typed. **⋯** in the dialog
+(admins): *Mark an alias as shared…*, *Stop matching a board…*, *Discard aircraft…* / *Restore aircraft…*,
+*Delete aircraft…*.
 Admins have **Add aircraft** and **Manage ▾** (Import CSV…, Download CSV template, Mark a name as shared…), and the
 tabs **Unlinked names** (when there are any, also with `HIDE_UNLINKED_AIRCRAFT`) and **Shared names** (one row per name with its recordings, boards and aircraft; a click opens its
 boards below it, `sname=` in the URL, with *Remove ambiguous status…* at the bottom): tick names,
@@ -2157,7 +2161,9 @@ The breakdown cards are Aircraft, Projects and Locations; there are no separate 
 Entity detail pages use a single wrapping title bar for the name, badges and Help (the active flight filters are on
 the Flight filters button, with the full summary as its tooltip). For who may change the item, the title bar has
 **Edit <item>** (person, location: admins; project: admins and its managers; aircraft: who may change its details):
-it opens the list page with the item and `edit=1`, and `theme.js` opens that page's Edit dialog once. Breakdown cards show name, flights and hours, with the top five entries by flight time
+projects, aircraft and locations open their Edit dialog (`static/edit-dialogs.js`) on the page itself, reload the item
+after Save and go to the list after Delete; a person opens the People page's dialog (`/people?edit_person=<id>`),
+which returns to the person page. Breakdown cards show name, flights and hours, with the top five entries by flight time
 visible initially and Show all / Show fewer controls. Cards share a 320px minimum height for
 short lists; expanded cards grow independently. Use the main navigation or browser Back to leave a detail page.
 Below the title bar, detail pages have tabs: **Overview** (totals, details, map, chart, breakdowns), **Flights** and
@@ -2666,8 +2672,10 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `Modules.on(hook, fn)`; the page calls its hooks where it offers them (`Modules.call`, `.html`, `.first`; a failing
   hook is logged and skipped). The page hooks are named `<page>.<what>` and described where the page calls them:
   `home.attention`, `home.cards`, `home.today`; `stats.tabs`, `stats.activity`, `stats.waiting`, `stats.background`,
-  `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.details`,
-  `.panel`, `.area`; `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
+  `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.area`,
+  `.more(place, ctx)` (the Edit location dialog of `edit-dialogs.js`: its fields, and ⋯ items
+  `[[label, run, danger]]` with `ctx = {confirm, reload, place}`), `.details(place, row, admin)`, `.map(place, layer)`
+  (the location page); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
   `account.tabs(me)` (tabs of My account: `[{key, label, open(el, me)}]`, each tab gets its own card `el`, filled by
   `open` once, placed before API keys; `me` is `/api/me`); `detail.cards(ctx)` (cards of a detail page such as
@@ -2895,8 +2903,8 @@ upload supplies a `.log` the log lacked).
 **Logbook.** The parser tells onboard SD logs from ground station logs. The logbook (`/logbook`) has one row per
 flight and merges the SD and GCS recordings of the same flight: flight data from the SD log, PIC/PAC/GCS operator and
 goal from whichever log has them. Named takeoff areas are listed on the Locations page; everyone sees the ones their
-flights used, and admins add, change or delete them there ([UI rule](#ui-rule): Add location, Edit location and ⋯ in
-the selected location's panel; an area can be marked indoors; indoor flights are hidden by default). Logs without a valid date (missing or 1980 clock) are flagged so the
+flights used, and admins add, change or delete them there ([UI rule](#ui-rule): Add location, and Edit (in a row or
+on the location page) with ⋯ in that dialog; an area can be marked indoors; indoor flights are hidden by default). Logs without a valid date (missing or 1980 clock) are flagged so the
 real day can be entered.
 
 `GET /api/places` groups endpoint dots at three decimal places (about 100 m).
@@ -2907,15 +2915,19 @@ country and, for admins, **Only unnamed dots**, **Add location** and **Manage �
 list has Name, Flights and Time columns (no flights: "—"); the headers sort (`sort=name|flights|time-asc|desc`). It is
 as tall as the map, with the pager at its bottom: the rows per page are what fits (measured; 12 on a phone). The map
 first fits the most-flown places that together hold 90% of the flights (all places and dots when nothing was flown),
-so a few far-away places do not zoom it out to the whole world. The
-selected location (`place=<id>` in the URL) opens as a card on the map, top left (under the map on a phone; hidden
-while a boundary is drawn or changed): Country, Indoors, Operator, Category,
-Boundary and flights; admins get **Edit location** (one dialog; a click on a value opens it there; Save sends only what
-changed with `PUT /api/admin/places/<id>`) and **⋯** → *Edit boundary…* (the window-filling editor in `static/area_editor.js`: polygon corners or a
-circle's centre and radius, dragged on the map or typed; `PUT` with `shape`, and `flight_area` at a bookable location) and *Delete location…* (a small confirmation). **Add location** shows a bar on the map to
-pick polygon, rectangle or circle and draws one; after drawing, the same dialog names it (`POST /api/admin/places`) and
-the new location is selected. Leaflet's own edit/delete toolbar is not used. While drawing or changing a boundary, all
-boundaries are shown.
+so a few far-away places do not zoom it out to the whole world. A row, a boundary or a single marker opens the
+location page `/locations/<id>` (an old `place=<id>` link goes there too), which shows Country, Indoors, Operator,
+Category, modules' rows (the agenda's outdoor operations, maximum height, booking and flight area) and the boundary
+with its flight area on its map (`GET /api/detail/locations/<id>` returns these fields, as `/api/places` does).
+Admins have a small **Edit** button at the end of each row, which opens **Edit location** over the list (Save
+reloads the list); **Edit location** on the location page opens the same dialog of `static/edit-dialogs.js` (Save
+reloads the page, Delete goes to the list). It sends only what changed with `PUT /api/admin/places/<id>`; its **⋯**
+has *Edit boundary…* (the window-filling editor in `static/area_editor.js`, loaded with Leaflet.draw when first
+used: polygon corners or a circle's centre and radius, dragged on the map or typed; `PUT` with `shape`, and
+`flight_area` at a bookable location), modules' items (*Remove flight area…*) and *Delete location…* (a small
+confirmation). **Add location** shows a bar on the map to pick polygon, rectangle or circle and draws one; after
+drawing, the same dialog (**New location**) names it (`POST /api/admin/places`) and the map zooms to it. Leaflet's
+own edit/delete toolbar is not used. While drawing, all boundaries are shown.
 The Locations unnamed-dot review is available only to admins. It filters on `unnamed_count`, orders by that count, and
 keeps named boundaries visible as context. It uses the same accessible flights and
 non-flight toggle as the normal map. Saving a place refreshes the review without changing
@@ -3315,15 +3327,18 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
    dialog at that field; links in values stay links.
 3. Rare or destructive actions of the item (re-parse, delete, discard, merge, reset, …) are in one small **⋯** next
    to the Edit button, shown only when the user may do one of them, each with a small confirmation dialog.
-4. Lists and tables: tick rows for the **selection bar** (as on the Logbook) for changes to one or more rows; no
-   per-row menus or inline dropdowns.
+4. Lists and tables: tick rows for the **selection bar** (as on the Logbook) for changes to one or more rows. A row may
+   end with one small secondary **Edit** button (last column, an empty cell where the user may not edit the row) that
+   opens the item's Edit dialog over the list; no other per-row buttons, menus or inline dropdowns.
 5. Page-level tools: the primary **Add …** button and **Manage ▾** (imports, templates, review queues, rarely used
    settings) at the end of the toolbar, only for who can use them. Admin-only sections and tabs are always shown to
    admins and never to others.
-6. On Projects and People a row opens the item's page (`/projects/<id>`, `/people/<id>`; the whole
-   row, with hover and a pointer cursor, no › marker). Its **Edit project** / **Edit person** opens the dialog over the list (`?edit_project=<id>`,
-   `?edit_person=<id>`) and Close returns to the page. Aircraft and Locations still open the selected item beside the
-   list, with its tabs and Edit button; the layout does not switch. An item's page (`detail.html`) has one header
+6. On Projects, People, Aircraft and Locations a row opens the item's page (`/projects/<id>`, `/people/<id>`,
+   `/aircraft/<id>`, `/locations/<id>`; the whole row except its Edit button, with hover and a pointer cursor, no ›
+   marker); nothing opens beside the list. Editing happens where the user is: the row's **Edit** opens the dialog
+   over the list, and **Edit <item>** on the item's page opens the same dialog there (`static/edit-dialogs.js`, with
+   its ⋯ and Delete…; Save reloads the list or the page, Delete on the page goes to the list). People still uses its
+   own dialog on the list page (`?edit_person=<id>`, Close returns to the person page). An item's page (`detail.html`) has one header
    card: the list link (**Projects ›**), the name, its chips, Edit and Help, with the page tabs along the bottom of
    the card. Page tabs over a list head the card they show (`window.tabsHead` moves the row into that card): the
    card's own title and total count (class `tab-title`) are hidden while the tabs show, so there is no second

@@ -202,6 +202,7 @@
   </div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/edit-dialogs.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -336,15 +337,24 @@ function toggleProfilePop(open = $('profilePop').hidden) {
 document.addEventListener('click', e => { if (!$('profilePop').hidden && !$('profilePop').contains(e.target)) toggleProfilePop(false); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('profilePop').hidden) { toggleProfilePop(false); $('profileMore').focus(); } });
 window.addEventListener('resize', () => { if (!$('profilePop').hidden) toggleProfilePop(true); });
-fetch(`/api/detail/${KIND}/${ITEM_ID}`).then(async r => {
-  if (!r.ok) { $('missing').style.display = 'block'; document.title = 'Not found'; return; }
+// Locations: the names of operators and authorisations for its details
+let operators = [], authorisations = [];
+const namesLoaded = KIND !== 'locations' ? Promise.resolve() : Promise.all([
+  fetch('/api/operators').then(r => r.ok ? r.json() : {}).then(d => { operators = d.operators || []; }),
+  fetch('/api/authorisations').then(r => r.ok ? r.json() : {}).then(d => { authorisations = d.authorisations || []; })]).catch(() => {});
+// The item (again after Edit <item> saved a change: its details, chips and map follow).
+async function loadItem() {
+  const r = await fetch(`/api/detail/${KIND}/${ITEM_ID}`);
+  if (!r.ok) { $('page').hidden = true; $('missing').style.display = 'block'; document.title = 'Not found'; return; }
+  const first = !D;
   D = await r.json();
+  await namesLoaded;
   $('page').hidden = false;
   renderHead();
-  moduleCards();
+  if (first) { moduleCards(); loadProfile(); }
   render();
-  loadProfile();
-});
+}
+loadItem();
 // Modules add cards to a detail page (hook detail.cards(ctx) -> [{key, open(el, ctx)}], ctx = {kind, id, item}; e.g.
 // the github module's GitHub card on a project): each gets its own card and tab, filled by open() once. The tab
 // shows while the card is not hidden and has content; its label is c.label, else the card's first heading.
@@ -425,14 +435,16 @@ function renderHead() {
   }).join(' ');
   $('scope').textContent = D.all ? '' : 'Only flights and log files you have access to are counted.';
   $('viewAsBtn').hidden = !(KIND === 'people' && it.can_view_as);
-  // Edit <item> for who may change it: the list page opens its Edit dialog (People, Projects: back here on close;
-  // Aircraft, Locations: the item beside the list, theme.js ?edit=1).
-  const admin = !!D.all, edit = {people: admin && ['person', `/people?edit_person=${ID}`],
-    projects: (admin || it.role === 'manager') && ['project', `/projects?edit_project=${ID}`],
-    aircraft: (admin || it.can_edit) && ['aircraft', `/aircraft?open=${ID}&edit=1`],
-    locations: admin && ['location', `/locations?place=${ID}&edit=1`]}[KIND];
+  // Edit <item> for who may change it: its Edit dialog here (edit-dialogs.js); Save reloads the item, Delete goes to
+  // the list. People: the People page opens the Edit person dialog and comes back here when it closes.
+  const admin = !!D.all, edit = {people: admin && 'person', projects: (admin || it.role === 'manager') && 'project',
+    aircraft: (admin || it.can_edit) && 'aircraft', locations: admin && 'location'}[KIND];
   $('editItemBtn').hidden = !edit;
-  if (edit) { $('editItemBtn').textContent = `Edit ${edit[0]}`; $('editItemBtn').onclick = () => { location.href = edit[1]; }; }
+  if (edit) {
+    $('editItemBtn').textContent = `Edit ${edit}`;
+    $('editItemBtn').onclick = () => KIND === 'people' ? location.href = `/people?edit_person=${ID}`
+      : EditDialogs.open(edit, ITEM_ID, {saved: loadItem, deleted: () => location.replace(KINDS[KIND].list)});
+  }
   $('mapTitle').textContent = KIND === 'locations' ? 'Area and takeoff points' : 'Takeoff locations';
   renderInfo();
 }
@@ -508,14 +520,26 @@ function renderInfo() {
       + kv('Aircraft IDs (ac_id)', esc(it.ac_ids.join(', ')))
       + kv('Manager', esc(it.manager)) + kv('Current user', esc(it.current_user))
       + kv('Bought on', esc(it.bought_on)) + kv('Inventory project', esc(it.inventory_project))
-      + kv('Comments', esc(it.comments));
+      + kv('3D model', esc({quad: 'Multirotor (quad)', plane: 'Fixed-wing (plane)'}[it.model_3d] || it.model_3d))
+      + kv('Comments', esc(it.comments))
+      // administrators: the autopilot boards learned from logs whose name clearly matched this aircraft
+      + (D.all && (it.boards || []).length ? kv('Autopilot boards', it.boards.map(b => `<span class="chip" title="${b.source === 'manual' ? 'From a hand assignment' : 'Learned automatically'} · ${b.log_count} log${b.log_count === 1 ? '' : 's'}${b.other_count ? ` · ${b.other_count} linked to another aircraft by name` : ''}"><span class="mono">${esc(b.mcu_uid)}</span>${b.other_count ? ' <span class="mute">also on another aircraft</span>' : ''}</span>`).join(' ')) : '');
   } else if (KIND === 'projects') {
     html = chipSection('Members', it.members.map(m => `<a class="project-chip" href="/people/${m.id}">${esc(m.name)}</a>`))
       + (it.drones.length ? chipSection('Default aircraft', it.drones.map(d => `<a class="project-chip" href="/aircraft/${d.id}">${esc(d.name)}</a>`)) : '')
       + `<details><summary>Project details</summary><div class="kv account-info">${kv('Created', esc(fmtDate(it.created_at)))}</div></details>`;
   } else if (KIND === 'locations') {
     const sh = it.shape;
-    html = `<details><summary>Area details</summary><div class="kv account-info">${
+    const operator = operators.find(o => o.id === it.operator_id), auth = authorisations.find(a => a.id === it.authorisation_id);
+    const category = it.authorisation_id ? (auth ? `${CATEGORY_LABELS[auth.category] || auth.category} · ${auth.name}` : 'Authorisation')
+      : it.category ? CATEGORY_LABELS[it.category] || it.category : '';
+    const row = (k, v) => kv(k, v);
+    html = `<div class="kv account-info">${
+      kv('Country', it.country ? esc(`${it.country} · ${it.country_name || it.country}`) : '')
+      + kv('Operator', operator ? esc(operatorLabel(operator)) : '<span class="mute">No preference: the project\'s, else our own</span>')
+      + kv('Category', category ? esc(category) : '<span class="mute">No preference: the project\'s, else OPEN</span>')
+      + Modules.html('locations.details', it, row, !!D.all)
+    }</div><details><summary>Area details</summary><div class="kv account-info">${
       kv('Shape', sh.type === 'circle' ? `Circle, ${fmtDist(sh.radius_m)} radius` : `Area with ${sh.points.length} corners`)
     }</div></details>`;
   }
@@ -734,6 +758,7 @@ function renderMap(list) {
     const sh = D.item.shape, style = {color: '#1f6feb', weight: 2, fillOpacity: .12};
     if (sh.type === 'circle') L.circle(sh.center, {...style, radius: sh.radius_m}).addTo(mapLayer);
     else L.polygon(sh.points, style).addTo(mapLayer);
+    Modules.call('locations.map', D.item, mapLayer);  // e.g. the agenda's flight area
   }
   const spots = new Map();
   for (const f of list) {
