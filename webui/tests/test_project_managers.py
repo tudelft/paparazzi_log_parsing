@@ -47,6 +47,19 @@ class ProjectManagerTests(AppTests):
         project = next(p for p in self.client.get("/api/projects").json if p["id"] == 1)
         self.assertEqual((project["category"], project["operator_id"], project["authorisation_id"]), ("specific", None, None))
 
+    def test_project_lists_have_the_newest_log(self):
+        self.con.executemany("INSERT INTO logs(name,sha256,data_path,status,uploaded_at,uploaded_by,project_id,start_utc)"
+                             " VALUES (?,?,'d','done',?,1,1,?)",
+                             [("a", "s1", "2026-03-05T10:00:00Z", "2025-01-02T09:00:00Z"),
+                              ("b", "s2", "2026-04-01T10:00:00Z", None)])  # no start time: its upload time counts
+        self.con.commit()
+        self.sign_in(4)
+        mine = {p["id"]: p["last_log_utc"] for p in self.client.get("/api/projects").json}
+        self.assertEqual(mine, {1: "2026-04-01T10:00:00Z"})  # only their own projects
+        self.sign_in(1)
+        listed = {p["id"]: p["last_log_utc"] for p in self.client.get("/api/admin/projects").json["projects"]}
+        self.assertEqual((listed[1], listed[2]), ("2026-04-01T10:00:00Z", None))
+
     def test_manager_manages_members_but_not_managers(self):
         self.sign_in(4)
         self.assertEqual(self.member(6, "add").status_code, 200)
