@@ -6444,6 +6444,11 @@ def parse_iso_utc(iso):
     """Parse an API/parser UTC string to a timezone-aware datetime, or None."""
     if not iso or not isinstance(iso, str):
         return None
+    return _parse_iso_utc(iso)
+
+
+@functools.lru_cache(maxsize=1 << 16)  # the logbook parses the same few thousand times on every rebuild
+def _parse_iso_utc(iso):
     s = iso.strip()
     if s.endswith("Z"):
         s = s[:-1]
@@ -7784,7 +7789,10 @@ def endpoint_location_fallback(row):
 _LOGBOOK_CACHE = {}  # (database version, user, request options) -> rows; also (..., "body", options) -> bytes
 _LOGBOOK_LOCK = threading.Lock()
 _LOGBOOK_WATCH = {}  # DB_PATH -> connection that only reads the logbook version
-LOGBOOK_CACHE_SIZE = 8  # read models kept (about 25 MB each for 5000 flights), plus as many logbook responses
+# read models kept, plus as many logbook responses. All administrators share one (about 25 MB for 5000 flights);
+# another user's holds only their projects, so it is much smaller. 8 meant that with a dozen people browsing,
+# nearly every page rebuilt the logbook (about a second).
+LOGBOOK_CACHE_SIZE = 32
 
 
 def _database_version():
@@ -7804,7 +7812,9 @@ def logbook_key(hidden=False, hide_unlinked=False):
     version = _database_version()
     if version is None:
         return None
-    return (version, datetime.now(timezone.utc).date(), g.user["id"], bool(g.user["is_admin"]), bool(g.get("via_key")),
+    # administrators all see the same logbook: one read model for them, not one per administrator
+    who = "admin" if g.user["is_admin"] else g.user["id"]
+    return (version, datetime.now(timezone.utc).date(), who, bool(g.user["is_admin"]), bool(g.get("via_key")),
             hidden, hide_unlinked, request.args.get("project"))
 
 

@@ -404,7 +404,7 @@ class HistoricalTests(AppTests):
             self.assertEqual(logbook(), (2, "built"))  # a commit the logbook may show invalidates
             file_con = self.ns["_file_conn"]()
             file_con.execute("INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at) VALUES (2,'k','h','p','n')")
-            file_con.execute("UPDATE users SET last_login='now' WHERE id=2")
+            file_con.execute("UPDATE users SET last_login='now', saml_attributes='{}', password_hash='x' WHERE id=2")  # a sign-in
             file_con.commit()
             self.assertEqual(logbook(), (2, "response cached"))  # unrelated writes keep the cache
             file_con.execute("UPDATE users SET display_name='Pilot Two' WHERE id=2")
