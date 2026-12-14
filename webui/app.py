@@ -40,7 +40,7 @@ from pathlib import Path
 from flask import (Flask, Response, abort, g, jsonify, make_response, redirect, request, send_file, send_from_directory,
                    session, stream_with_context)
 from werkzeug.middleware.proxy_fix import ProxyFix
-from werkzeug.security import check_password_hash, generate_password_hash
+from werkzeug.security import generate_password_hash
 
 if __name__ == "__main__" and sys.argv[1:2] == ["check-config"]:
     import config
@@ -63,7 +63,6 @@ import welcome
 import storage
 import storage_usage
 import local_cache
-import saml
 import config
 import qualifications
 import training
@@ -80,6 +79,12 @@ import weather
 import mav_parse
 import firmware
 import modules
+import web
+import accounts
+from accounts import (SETUP_HOURS, SSO_CHECKED, SSO_EMAIL_LOCKED, key_json, password_ended, set_key_scopes,
+                      sign_in_label, sso_email_locked, sso_synced, unique_username, user_for_key, user_public,
+                      view_as_target)
+from web import admin_required, session_required
 from config import env, env_bool, env_float, env_int, env_path, parse_categories
 
 HERE = Path(__file__).resolve().parent
@@ -193,6 +198,7 @@ def conn():
 
 
 _file_conn = conn
+web.init(lambda: conn(), DATA_DIR, STORAGE_DIR)  # late binding: tests replace conn
 
 
 def parser_version():
@@ -999,52 +1005,10 @@ def upload():
 # ---------------------------------------------------------------------------------------------------------------------
 # Accounts and login
 # ---------------------------------------------------------------------------------------------------------------------
-# Local passwords plus TU Delft NetID SAML 2.0. IdP metadata:
-#   https://login.tudelft.nl/sso/saml2/idp/metadata.php
+# Signing in, the Account page and API keys are in accounts.py; the checks of each request are here.
 PUBLIC_ENDPOINTS = {"login_page", "login", "login_options", "setup_page", "setup_info", "setup_password",
                     "theme_css", "theme_js", "favicon", "logo", "saml_login", "saml_acs", "saml_metadata", "saml_sls",
                     "cli_login_start", "cli_login_token"}  # modules add theirs (the agenda: agenda.calendar_feed)
-SETUP_HOURS = 48
-MAX_FAILURES, FAILURE_WINDOW_S = 8, 300
-_failures: dict = {}
-_failures_lock = threading.Lock()
-
-
-def too_many_failures(key):
-    with _failures_lock:
-        recent = [t for t in _failures.get(key, []) if time.time() - t < FAILURE_WINDOW_S]
-        _failures[key] = recent
-        return len(recent) >= MAX_FAILURES
-
-
-def note_failure(key):
-    with _failures_lock:
-        _failures.setdefault(key, []).append(time.time())
-
-
-def password_ended(u):
-    """True when the person's local password sign-in has passed its end date (users.password_until, inclusive, UTC)."""
-    return bool(u["password_until"]) and u["password_until"] < now()[:10]
-
-
-def sign_in_label(u):
-    """How a person signs in, for the badge on their page (not how the account was made: users.provider stays
-    "local" when a TU Delft sign-in is linked later)."""
-    if (u["provider"] or "") == "log":
-        return "Not active yet"  # made from a crew name in logs
-    if u["is_external"]:
-        return "External crew"
-    sso = bool(u["subject"]) or u["provider"] == "saml"
-    password = bool(u["password_hash"]) and not password_ended(u)
-    return ("TU Delft + password" if password else "TU Delft sign-in") if sso else "Password" if password else "No sign-in yet"
-
-
-def user_public(u):
-    return {"id": u["id"], "username": u["username"], "display_name": u["display_name"] or u["username"],
-            "is_admin": bool(u["is_admin"]), "provider": u["provider"],
-            "has_password": bool(u["password_hash"])}
-
-
 # Slow requests (LOGDB_SLOW_REQUEST_MS): a warning in the service log (journalctl -u flight-logs) with the time, the
 # status, the upload size and how many of the gunicorn threads were busy, so a page that hung can be traced. A streamed
 # download is timed until its response starts, not until it is sent.
@@ -1238,37 +1202,6 @@ def logo(name):
     return send_from_directory(os.path.join(PAGES_DIR, "logos"), name + ".svg", mimetype="image/svg+xml")
 
 
-API_KEY_PREFIX = "logdb_"
-
-
-def user_for_key(key):
-    if not key.startswith(API_KEY_PREFIX):
-        return None
-    con = conn()
-    h = hashlib.sha256(key.encode()).hexdigest()
-    row = con.execute("SELECT k.id AS key_id, k.last_used_at AS key_used, k.read_only AS key_read_only,"
-                      " k.scopes AS key_scopes, u.*"
-                      " FROM api_keys k JOIN users u ON u.id = k.user_id"
-                      " WHERE k.key_hash=? AND u.is_active=1 AND u.is_external=0"
-                      " AND (k.expires_at IS NULL OR k.expires_at > ?)", (h, now())).fetchone()
-    if row is None:
-        return None
-    stamp = now()
-    if (row["key_used"] or "")[:16] != stamp[:16]:
-        try:
-            con.execute("UPDATE api_keys SET last_used_at=? WHERE id=?", (stamp, row["key_id"]))
-            con.commit()
-        except sqlite3.OperationalError:
-            con.rollback()
-    return row
-
-
-def session_required():
-    """Keys can upload and read, but cannot manage keys or the account."""
-    if g.via_key:
-        abort(403)
-
-
 # POST routes that only read: a key with the read scope (or an old read-only key) may use them (MATLAB export).
 KEY_READ_POSTS = scopes.READ_POSTS
 
@@ -1361,260 +1294,6 @@ def require_login():
     return None
 
 
-def safe_next(target):
-    """A page of this site to return to after signing in; nothing or anything else (other sites, //host) goes to
-    the Home page (/home)."""
-    target = target or ""
-    if not target.startswith("/") or target.startswith("//") or "\\" in target or any(ord(c) < 32 for c in target):
-        return "/home"
-    return target
-
-
-# Silent TU Delft check (SAML IsPassive): the first visit to /login in a browser session goes to TU Delft without
-# showing anything. With a TU Delft session the person is signed in without a click; without one TU Delft answers
-# NoPassive at once and the normal login page shows (?sso=none). The session flag keeps it to one try, and signing
-# out sets it so a sign-out is not undone by the next visit to /login.
-SSO_CHECKED = "sso_checked"
-PASSIVE_RELAY = "passive:"  # RelayState prefix: the session cookie (SameSite=Lax) is not sent with TU Delft's POST
-
-
-def passive_fallback(target):
-    """The login page after a silent check that did not sign anyone in."""
-    return "/login?" + urlencode({"sso": "none", **({"next": target} if target != "/home" else {})})
-
-
-@app.get("/login")
-def login_page():
-    if (saml.passive_enabled() and not session.get("uid") and not session.get(SSO_CHECKED)
-            and not any(k in request.args for k in ("local", "ready", "error", "sso"))):
-        session[SSO_CHECKED] = True
-        return redirect("/login/tudelft?" + urlencode({"passive": "1", "next": safe_next(request.args.get("next"))}))
-    return send_from_directory(PAGES_DIR, "login.html")
-
-
-@app.get("/api/login-options")
-def login_options():
-    return jsonify(saml=saml.saml_enabled(),
-                   idp_metadata_url=saml.metadata_url() if saml.saml_enabled() else None)
-
-
-def unique_username(con, base):
-    name = base
-    n = 2
-    while con.execute("SELECT 1 FROM users WHERE username=?", (name,)).fetchone():
-        suffix = str(n)
-        name = (base[:40 - len(suffix)] + suffix)
-        n += 1
-    return name
-
-
-def login_saml_identity(ident):
-    """Find or create a user for a finished TU Delft SAML login, then open a session."""
-    subject, email = ident.get("subject"), ident.get("email")
-    if not subject:
-        return None, "TU Delft did not send a user id"
-    con = conn()
-    row = con.execute("SELECT * FROM users WHERE subject=?", (subject,)).fetchone()
-    if row is None and email:
-        row = con.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE AND is_active=1", (email,)).fetchone()
-    if row is None:
-        names = qualifications.user_keys(con)
-        for key in (ident.get("display_name"), ident.get("username")):
-            uid = names.get((key or "").casefold()) if key else None
-            if uid:
-                row = con.execute("SELECT * FROM users WHERE id=? AND is_active=1 AND is_external=0", (uid,)).fetchone()
-                if row:
-                    break
-    if row is None:
-        username = unique_username(con, ident.get("netid") or ident.get("username") or "user")
-        cur = con.execute(
-            "INSERT INTO users (username, display_name, email, password_hash, is_admin, provider, subject, created_at)"
-            " VALUES (?,?,?,?,0,'saml',?,?)",
-            (username, ident.get("display_name"), email, None, subject, now()))
-        row = con.execute("SELECT * FROM users WHERE id=?", (cur.lastrowid,)).fetchone()
-    elif not row["is_active"]:
-        return None, "this account is disabled"
-    elif row["is_external"]:
-        return None, "external people cannot sign in"
-    else:
-        sync_saml_display_name(con, row, ident.get("display_name"))
-        # the email follows TU Delft's too, unless another account already has that address
-        if email and email.casefold() != (row["email"] or "").casefold():
-            if con.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE AND id!=?", (email, row["id"])).fetchone():
-                app.logger.warning("TU Delft email of user %s not taken: another account has it", row["id"])
-            else:
-                con.execute("UPDATE users SET email=? WHERE id=?", (email, row["id"]))
-        # a stored transient NameID (SimpleSAMLphp: "_" + hex) never comes back: replace it with the stable id
-        if not row["subject"] or (row["subject"].startswith("_") and row["subject"] != subject):
-            prov = row["provider"] or ""
-            if prov in ("", "log", "saml"):
-                prov = "saml"
-            con.execute("UPDATE users SET subject=?, provider=? WHERE id=?", (subject, prov, row["id"]))
-        sync_saml_username(con, row, ident.get("netid"))
-        row = con.execute("SELECT * FROM users WHERE id=?", (row["id"],)).fetchone()
-    stamp = now()
-    sent = json.dumps(ident.get("attributes") or {}, ensure_ascii=False, sort_keys=True)
-    con.execute("UPDATE users SET last_login=?, saml_attributes=?, saml_attributes_at=? WHERE id=?",
-                (stamp, sent if len(sent) <= SAML_ATTRIBUTES_MAX else None, stamp, row["id"]))
-    con.commit()
-    session.clear()
-    session.permanent = True
-    session["uid"] = row["id"]
-    return row, None
-
-
-def sync_saml_username(con, row, netid):
-    """The username follows the NetID TU Delft sends (lowercase), unless another account already has that username
-    (ignoring case), or the account still has a working local password: that password sign-in asks for the username,
-    so another name would silently lock the person out of it (an administrator can still rename it in Edit account;
-    a change of case only is fine, as the password sign-in ignores case)."""
-    if not netid or netid == row["username"]:
-        return
-    if (netid != row["username"].casefold() and row["provider"] == "local" and row["password_hash"]
-            and not password_ended(row)):
-        app.logger.info("username of user %s kept: the account still signs in with a password", row["id"])
-        return
-    if con.execute("SELECT 1 FROM users WHERE username=? COLLATE NOCASE AND id!=?", (netid, row["id"])).fetchone():
-        app.logger.warning("NetID of user %s not taken as username: another account has it", row["id"])
-        return
-    app.logger.info("username of user %s follows the TU Delft NetID", row["id"])
-    con.execute("UPDATE users SET username=? WHERE id=?", (netid, row["id"]))
-
-
-SSO_EMAIL_LOCKED = "The email comes from TU Delft (it follows their address at every sign-in)."
-
-
-def sso_synced(user):
-    """The name and email came from TU Delft: the account has signed in since they follow TU Delft's. Before that
-    (an old or mistyped value) administrators can still correct them."""
-    return bool(user["subject"] and user["saml_attributes_at"])
-
-
-def sso_email_locked(user, email):
-    """With a TU Delft sign-in the email follows TU Delft's, so Edit account only fills it in while there is none."""
-    return bool(sso_synced(user) and user["email"] and email.casefold() != user["email"].casefold())
-
-
-SAML_ATTRIBUTES_MAX = 64 * 1024  # a normal sign-in sends about 1 kB; more is not kept
-
-
-def sync_saml_display_name(con, row, name):
-    """The display name follows TU Delft's at every sign-in. As with Edit account, the old name stays a log alias
-    (unless another person has it as display name), and nothing changes while the new name is another person's
-    log alias."""
-    name = (name or "").strip()[:80]
-    old = row["display_name"]
-    if not name or name == old:
-        return
-    alias = con.execute("SELECT user_id FROM user_aliases WHERE alias=?", (name,)).fetchone()
-    if alias and alias["user_id"] != row["id"]:
-        app.logger.warning("TU Delft name %r of user %s not taken: it is another person's log alias", name, row["id"])
-        return
-    if old and not con.execute("SELECT 1 FROM users WHERE id!=? AND display_name=? COLLATE NOCASE",
-                               (row["id"], old.strip())).fetchone() \
-            and not con.execute("SELECT 1 FROM user_aliases WHERE alias=?", (old,)).fetchone():
-        con.execute("INSERT INTO user_aliases(user_id,alias) VALUES (?,?)", (row["id"], old))
-    con.execute("UPDATE users SET display_name=? WHERE id=?", (name, row["id"]))
-    assign_open_flights(con)
-
-
-@app.get("/login/tudelft")
-def saml_login():
-    if not saml.saml_enabled():
-        return redirect("/login")
-    passive = request.args.get("passive") == "1"
-    target = safe_next(request.args.get("next"))
-    try:
-        auth = saml.auth_for(request, DATA_DIR)
-        url = auth.login(return_to=PASSIVE_RELAY + target if passive else target, is_passive=passive)
-    except Exception:
-        app.logger.exception("SAML login start failed (metadata %s)", saml.metadata_url())
-        return redirect(passive_fallback(target) if passive else "/login?error=sso")
-    return redirect(url)
-
-
-@app.post("/saml/acs")
-def saml_acs():
-    if not saml.saml_enabled():
-        return redirect("/login")
-    relay = request.form.get("RelayState") or ""
-    passive = relay.startswith(PASSIVE_RELAY)
-    target = safe_next(relay[len(PASSIVE_RELAY):] if passive else relay)
-    # a silent check that does not sign anyone in shows the login page without an error
-    fail = passive_fallback(target) if passive else "/login?error=sso"
-    try:
-        auth = saml.auth_for(request, DATA_DIR)
-        auth.process_response()
-        errors = auth.get_errors()
-        if errors or not auth.is_authenticated():
-            # NoPassive (no TU Delft session) is the normal answer to a silent check, so not a warning
-            (app.logger.info if passive else app.logger.warning)(
-                "SAML response rejected%s: errors=%s reason=%s url=%s secure=%s host=%s",
-                " (silent check)" if passive else "", errors, auth.get_last_error_reason(), request.url,
-                request.is_secure, request.host)
-            return redirect(fail)
-        ident = saml.identity_from_auth(auth)
-        user, err = login_saml_identity(ident)
-    except Exception:
-        app.logger.exception("SAML response handling failed")
-        return redirect(fail)
-    if err or user is None:
-        app.logger.warning("SAML login refused for subject=%r email=%r: %s",
-                           ident.get("subject"), ident.get("email"), err)
-        return redirect(fail)
-    return redirect(target)
-
-
-@app.get("/saml/metadata")
-def saml_metadata():
-    auth = saml.auth_for(request, DATA_DIR)
-    xml = auth.get_settings().get_sp_metadata()
-    errors = auth.get_settings().validate_metadata(xml)
-    if errors:
-        return jsonify(error="; ".join(errors)), 500
-    return Response(xml, mimetype="application/samlmetadata+xml")
-
-
-@app.get("/saml/sls")
-def saml_sls():
-    session.clear()
-    session[SSO_CHECKED] = True  # signed out: no silent sign-in on the next visit to /login
-    return redirect("/login")
-
-
-@app.post("/login")
-def login():
-    body = request.get_json(silent=True) or request.form
-    username = (body.get("username") or "").strip()
-    password = body.get("password") or ""
-    key = f"{request.remote_addr}|{username.lower()}"
-    if too_many_failures(key):
-        return jsonify(error="too many failed attempts, try again in a few minutes"), 429
-    user = conn().execute("SELECT * FROM users WHERE username=? AND is_active=1 AND is_external=0 AND provider='local'",
-                          (username,)).fetchone()
-    # check against a dummy hash for unknown users so timing does not reveal which usernames exist
-    pw_hash = (user and user["password_hash"]) or generate_password_hash("x")
-    if not check_password_hash(pw_hash, password) or user is None or not user["password_hash"]:
-        note_failure(key)
-        return jsonify(error="wrong username or password"), 401
-    if password_ended(user):  # only this password sign-in ends: TU Delft SSO keeps working
-        return jsonify(error=f"Your password sign-in ended on {user['password_until']}. Ask an administrator to extend it."), 403
-    con = conn()
-    con.execute("UPDATE users SET last_login=? WHERE id=?", (now(), user["id"]))
-    con.commit()
-    session.clear()
-    session.permanent = True
-    session["uid"] = user["id"]
-    return jsonify(user=user_public(user))
-
-
-@app.post("/logout")
-def logout():
-    session.clear()
-    session[SSO_CHECKED] = True  # signed out: no silent sign-in on the next visit to /login
-    return jsonify(ok=True)
-
-
 # ---------------------------------------------------------------------------------------------------------------------
 # View as another user (LOGDB_VIEW_AS)
 # ---------------------------------------------------------------------------------------------------------------------
@@ -1626,321 +1305,9 @@ VIEW_AS_BLOCKED = {"change_password", "create_key", "narrow_key", "revoke_all_ke
                    "module_scopes_list", "grant_module_scope", "revoke_module_scope"}
 
 
-def view_as_target(con, admin, uid):
-    """The account `admin` may view the site as, or None (feature off, not an admin, themself, or no active account)."""
-    if not env_bool("VIEW_AS") or not admin or not admin["is_admin"] or uid == admin["id"]:
-        return None
-    return con.execute("SELECT * FROM users WHERE id=? AND is_active=1 AND is_external=0 AND provider!='log'",
-                       (uid,)).fetchone()
-
-
-@app.post("/api/view-as/<int:uid>")
-def start_view_as(uid):
-    session_required()
-    admin = g.real_user or g.user
-    target = view_as_target(conn(), admin, uid)
-    if target is None:
-        abort(404)
-    session["view_as"] = uid
-    app.logger.warning("view as: admin %s (%s) started viewing as user %s (%s)",
-                       admin["id"], admin["username"], target["id"], target["username"])
-    return jsonify(user=user_public(target))
-
-
-@app.post("/api/view-as/stop")
-def stop_view_as():
-    session_required()
-    if session.pop("view_as", None) is not None and g.real_user:
-        app.logger.warning("view as: admin %s (%s) stopped viewing as user %s (%s)",
-                           g.real_user["id"], g.real_user["username"], g.user["id"], g.user["username"])
-    return jsonify(ok=True)
-
-
-@app.get("/account")
-def account_page():
-    return send_from_directory(PAGES_DIR, "account.html")
-
-
 @app.get("/download/upload_logs.py")
 def download_upload_script():
     return send_from_directory(HERE, "upload_logs.py", as_attachment=True, mimetype="text/x-python")
-
-
-@app.post("/api/account/password")
-def change_password():
-    session_required()
-    if g.user["provider"] != "local" or not g.user["password_hash"]:
-        return jsonify(error="Passwords for this account are managed by its identity provider."), 403
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict):
-        return jsonify(error="send a JSON object"), 400
-    current, password = body.get("current_password"), body.get("password")
-    if not isinstance(current, str) or not isinstance(password, str) or not 10 <= len(password) <= 1024:
-        return jsonify(error="new password must be 10–1024 characters"), 400
-    key = ("password-change", g.user["id"])
-    if too_many_failures(key):
-        return jsonify(error="Too many attempts. Try again in five minutes."), 429
-    if len(current) > 1024 or not check_password_hash(g.user["password_hash"], current):
-        note_failure(key)
-        return jsonify(error="Current password is incorrect."), 403
-    con = conn()
-    con.execute("UPDATE users SET password_hash=? WHERE id=?",
-                (generate_password_hash(password), g.user["id"]))
-    con.execute("UPDATE password_setup_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
-                (now(), g.user["id"]))
-    con.commit()
-    return jsonify(ok=True)
-
-
-@app.get("/api/keys")
-def list_keys():
-    session_required()
-    con = conn()
-    drop_expired_keys(con, g.user["id"])
-    con.commit()
-    rows = con.execute("SELECT id, name, prefix, created_at, last_used_at, read_only, expires_at, scopes FROM api_keys"
-                       " WHERE user_id=? ORDER BY id DESC", (g.user["id"],))
-    return jsonify([key_json(r) for r in rows])
-
-
-def key_json(row):
-    """A key for the lists: scopes is a list, or null for an old full key (shown as full (old))."""
-    return dict(row, read_only=bool(row["read_only"]), scopes=scopes.of_key(row["scopes"], row["read_only"]))
-
-
-def set_key_scopes(con, key_id, user_id, body, is_admin):
-    """Narrow a key to the scopes in body; a key never gets a scope it did not have."""
-    row = con.execute("SELECT * FROM api_keys WHERE id=? AND user_id=?", (key_id, user_id)).fetchone()
-    if row is None:
-        return jsonify(error="no such key"), 404
-    try:
-        new = scopes.parse(body.get("scopes"), is_admin)
-    except ValueError as exc:
-        return jsonify(error=str(exc)), 400
-    if not scopes.narrower(new, scopes.of_key(row["scopes"], row["read_only"]), is_admin):
-        return jsonify(error="a key can only be narrowed; create a new key for more scopes"), 400
-    con.execute("UPDATE api_keys SET scopes=?, read_only=? WHERE id=?", (" ".join(new), int(new == ["read"]), key_id))
-    con.commit()
-    return jsonify(ok=True, scopes=new)
-
-
-@app.post("/api/keys")
-def create_key():
-    session_required()
-    body = request.get_json(silent=True) or {}
-    name = (body.get("name") or "").strip()
-    if not name or len(name) > 60:
-        return jsonify(error="give the key a name (max 60 characters)"), 400
-    read_only = body.get("read_only", False)
-    if type(read_only) is not bool:
-        return jsonify(error="read_only must be true or false"), 400
-    is_admin = bool(g.user["is_admin"])
-    if "scopes" in body:
-        try:
-            chosen = scopes.parse(body["scopes"], is_admin)
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
-    else:  # without scopes only read (read_only is accepted for older scripts; it makes no difference now)
-        chosen = ["read"]
-    read_only = chosen == ["read"]
-    con = conn()
-    drop_expired_keys(con, g.user["id"])
-    if con.execute("SELECT COUNT(*) FROM api_keys WHERE user_id=?", (g.user["id"],)).fetchone()[0] >= MAX_KEYS:
-        con.commit()
-        return jsonify(error=f"at most {MAX_KEYS} keys per user"), 400
-    key = API_KEY_PREFIX + secrets.token_urlsafe(32)
-    cur = con.execute("INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at, read_only, scopes)"
-                      " VALUES (?,?,?,?,?,?,?)", (g.user["id"], name, hashlib.sha256(key.encode()).hexdigest(),
-                                                  key[:10], now(), int(read_only), " ".join(chosen)))
-    con.commit()
-    return jsonify(id=cur.lastrowid, name=name, key=key, read_only=read_only, scopes=chosen)
-
-
-@app.put("/api/keys/<int:key_id>")
-def narrow_key(key_id):
-    """Narrow one of your keys: {"scopes": [...]}, a subset of what it has (an old full key: scopes.old_full)."""
-    session_required()
-    return set_key_scopes(conn(), key_id, g.user["id"], request.get_json(silent=True) or {}, bool(g.user["is_admin"]))
-
-
-@app.post("/api/keys/revoke-all")
-def revoke_all_keys():
-    """Revoke the user's keys from script (browser) logins, or with include_manual also those made on the account
-    page. The former also with an API key, so the Python and MATLAB clients can do it; include_manual needs a
-    browser session, so a leaked one-week key cannot delete the long-lived keys."""
-    include_manual = (request.get_json(silent=True) or {}).get("include_manual", False)
-    if type(include_manual) is not bool:
-        return jsonify(error="include_manual must be true or false"), 400
-    if include_manual and g.via_key:
-        return jsonify(error="revoking the keys made on the account page needs a signed-in browser"), 403
-    con = conn()
-    cur = con.execute("DELETE FROM api_keys WHERE user_id=?" + ("" if include_manual else " AND expires_at IS NOT NULL"),
-                      (g.user["id"],))
-    con.commit()
-    return jsonify(revoked=cur.rowcount)
-
-
-MAX_KEYS = 20
-
-
-def drop_expired_keys(con, user_id):
-    con.execute("DELETE FROM api_keys WHERE user_id=? AND expires_at IS NOT NULL AND expires_at <= ?", (user_id, now()))
-
-
-# Browser login for scripts (RFC 8628 device authorization): the client gets a secret device code it polls with and
-# a short user code it shows; the user opens /cli-login?code=<user code> in a signed-in browser, compares the code
-# and approves. The next poll then receives a new full-access API key that expires after CLI_KEY_DAYS. The device
-# code never appears in a URL, so browser history and server logs cannot be used to collect the key.
-CLI_LOGIN_SECONDS, CLI_POLL_SECONDS, CLI_KEY_DAYS = 600, 5, 7
-CLI_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"  # no vowels (no words), no look-alike digits
-
-
-def iso_in(seconds):
-    return (datetime.now(timezone.utc) + timedelta(seconds=seconds)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def normal_user_code(code):
-    code = "".join(c for c in (code or "").upper() if c.isalnum())
-    return f"{code[:4]}-{code[4:]}" if len(code) == 8 else None
-
-
-def cli_error(code, description, status=400):
-    return jsonify(error=code, error_description=description), status
-
-
-@app.post("/api/cli-login")
-def cli_login_start():
-    """Start a browser login for a script; the client shows user_code and opens verification_uri_complete."""
-    if too_many_failures(f"cli|{request.remote_addr}"):
-        return cli_error("slow_down", "too many logins from this address, try again in a few minutes", 429)
-    note_failure(f"cli|{request.remote_addr}")  # counts every start: at most MAX_FAILURES per window and address
-    body = request.get_json(silent=True) or request.form
-    client = " ".join(str(body.get("client") or "script").split())[:80] or "script"
-    con = conn()
-    con.execute("DELETE FROM cli_logins WHERE expires_at <= ?", (now(),))
-    device_code = secrets.token_urlsafe(32)
-    for _ in range(5):
-        user_code = normal_user_code("".join(secrets.choice(CLI_CODE_ALPHABET) for _ in range(8)))
-        try:
-            con.execute("INSERT INTO cli_logins (device_hash, user_code, client, address, created_at, expires_at)"
-                        " VALUES (?,?,?,?,?,?)", (hashlib.sha256(device_code.encode()).hexdigest(), user_code,
-                                                  client, request.remote_addr, now(), iso_in(CLI_LOGIN_SECONDS)))
-            break
-        except sqlite3.IntegrityError:
-            continue
-    else:
-        return cli_error("server_error", "could not create a login code", 503)
-    con.commit()
-    base = request.host_url.rstrip("/")
-    return jsonify(device_code=device_code, user_code=user_code, verification_uri=f"{base}/cli-login",
-                   verification_uri_complete=f"{base}/cli-login?{urlencode({'code': user_code})}",
-                   expires_in=CLI_LOGIN_SECONDS, interval=CLI_POLL_SECONDS)
-
-
-@app.post("/api/cli-login/token")
-def cli_login_token():
-    """Poll for the key of a browser login; RFC 8628 errors until the user has approved it, then the key once."""
-    body = request.get_json(silent=True) or request.form
-    device_code = body.get("device_code")
-    if not isinstance(device_code, str) or not device_code:
-        return cli_error("invalid_request", "device_code is required")
-    con = conn()
-    row = con.execute("SELECT * FROM cli_logins WHERE device_hash=?",
-                      (hashlib.sha256(device_code.encode()).hexdigest(),)).fetchone()
-    if row is None or row["status"] == "used":
-        return cli_error("invalid_grant", "unknown or already used login")
-    if row["expires_at"] <= now():
-        return cli_error("expired_token", "the login expired; start a new one")
-    if row["status"] == "denied":
-        return cli_error("access_denied", "the login was denied in the browser")
-    stamp = now()
-    too_fast = row["polled_at"] and (datetime.fromisoformat(stamp[:-1]) - datetime.fromisoformat(
-        row["polled_at"][:-1])).total_seconds() < CLI_POLL_SECONDS - 1
-    con.execute("UPDATE cli_logins SET polled_at=? WHERE id=?", (stamp, row["id"]))
-    con.commit()
-    if too_fast:
-        return cli_error("slow_down", f"poll at most every {CLI_POLL_SECONDS} s")
-    if row["status"] == "pending":
-        return cli_error("authorization_pending", "waiting for approval in the browser")
-    user = con.execute("SELECT * FROM users WHERE id=? AND is_active=1 AND is_external=0",
-                       (row["user_id"],)).fetchone()
-    if user is None:
-        return cli_error("access_denied", "the approving account is disabled")
-    # claim the approved login first, so two polls at the same moment cannot both receive a key
-    if con.execute("UPDATE cli_logins SET status='used' WHERE id=? AND status='approved'",
-                   (row["id"],)).rowcount != 1:
-        con.rollback()
-        return cli_error("invalid_grant", "unknown or already used login")
-    name = f"Login: {row['client']}"[:60]
-    drop_expired_keys(con, user["id"])
-    # a new login of the same program on the same computer replaces its previous key
-    con.execute("DELETE FROM api_keys WHERE user_id=? AND name=? AND expires_at IS NOT NULL", (user["id"], name))
-    if con.execute("SELECT COUNT(*) FROM api_keys WHERE user_id=?", (user["id"],)).fetchone()[0] >= MAX_KEYS:
-        con.rollback()
-        return cli_error("access_denied", f"at most {MAX_KEYS} API keys per user; revoke one on the account page")
-    key = API_KEY_PREFIX + secrets.token_urlsafe(32)
-    expires = iso_in(CLI_KEY_DAYS * 86400)
-    con.execute("INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at, read_only, expires_at, scopes)"
-                " VALUES (?,?,?,?,?,0,?,?)", (user["id"], name, hashlib.sha256(key.encode()).hexdigest(), key[:10],
-                                              now(), expires, " ".join(scopes.LOGIN_SCOPES)))
-    con.commit()
-    return jsonify(access_token=key, token_type="Bearer", expires_in=CLI_KEY_DAYS * 86400, expires_at=expires,
-                   user=user_public(user))
-
-
-@app.get("/cli-login")
-def cli_login_page():
-    return send_from_directory(PAGES_DIR, "cli-login.html")
-
-
-def pending_cli_login(con, user_code):
-    """The pending login with this user code, or 404 (with a failure count against guessing codes)."""
-    limit = f"cli-code|{g.user['id']}"
-    if too_many_failures(limit):
-        abort(429)
-    row = con.execute("SELECT * FROM cli_logins WHERE user_code=? AND status='pending' AND expires_at > ?",
-                      (normal_user_code(user_code) or "", now())).fetchone()
-    if row is None:
-        note_failure(limit)
-        abort(404)
-    return row
-
-
-@app.get("/api/cli-login/<user_code>")
-def cli_login_info(user_code):
-    session_required()
-    row = pending_cli_login(conn(), user_code)
-    age = datetime.now(timezone.utc) - datetime.fromisoformat(row["created_at"][:-1]).replace(tzinfo=timezone.utc)
-    return jsonify(user_code=row["user_code"], client=row["client"], address=row["address"],
-                   created_at=row["created_at"], age_s=max(0, int(age.total_seconds())),
-                   expires_at=row["expires_at"], key_days=CLI_KEY_DAYS)
-
-
-@app.post("/api/cli-login/<user_code>")
-def cli_login_decide(user_code):
-    """Approve or deny a pending login in the signed-in browser: ``{"approve": true}``. JSON only, so another site
-    cannot submit it as a form."""
-    session_required()
-    body = request.get_json(silent=True)
-    if not isinstance(body, dict) or type(body.get("approve")) is not bool:
-        return jsonify(error="approve must be true or false"), 400
-    con = conn()
-    row = pending_cli_login(con, user_code)
-    con.execute("UPDATE cli_logins SET status=?, user_id=? WHERE id=? AND status='pending'",
-                ("approved" if body["approve"] else "denied", g.user["id"], row["id"]))
-    con.commit()
-    return jsonify(ok=True, approved=body["approve"])
-
-
-@app.delete("/api/keys/<int:key_id>")
-def delete_key(key_id):
-    session_required()
-    con = conn()
-    cur = con.execute("DELETE FROM api_keys WHERE id=? AND user_id=?", (key_id, g.user["id"]))
-    con.commit()
-    if cur.rowcount == 0:
-        return jsonify(error="no such key"), 404
-    return jsonify(ok=True)
 
 
 @app.post("/api/logs/check")
@@ -1975,38 +1342,6 @@ def check_logs():
                     " ORDER BY a.log_id, f.takeoff_time_s IS NULL, f.takeoff_time_s, a.ac_id, f.idx", list(done)):
                 done[f["log_id"]]["flights"].append({k: f[k] for k in f.keys() if k != "log_id"})
     return jsonify(known=known)
-
-
-@app.route("/api/account/email", methods=["GET", "PUT"])
-def account_email():
-    """Which email notifications this person gets (see mail.py)."""
-    con = conn()
-    if request.method == "PUT":
-        choices = (request.get_json(silent=True) or {}).get("modes")
-        if not isinstance(choices, dict):
-            return jsonify(error="send modes as {kind: mode}"), 400
-        try:
-            with db.write_lock, con:
-                con.execute("BEGIN IMMEDIATE")
-                mail.set_preferences(con, g.user, choices)
-        except ValueError as exc:
-            return jsonify(error=str(exc)), 400
-    return jsonify(enabled=mail.enabled(), email=g.user["email"], kinds=mail.preferences(con, g.user),
-                   modes=mail.MODE_LABELS, groups=mail.GROUPS)
-
-
-@app.post("/api/account/email/test")
-def account_email_test():
-    admin_required()
-    if not mail.enabled():
-        return jsonify(error="Email is not set up on this server (LOGDB_SMTP_HOST)."), 400
-    if not g.user["email"]:
-        return jsonify(error="Your account has no email address."), 400
-    try:
-        mail.send_test(g.user)
-    except Exception as exc:  # noqa: BLE001 - show the relay's answer to the admin
-        return jsonify(error=f"Sending failed: {exc}"), 502
-    return jsonify(ok=True, email=g.user["email"])
 
 
 @app.get("/api/me")
@@ -3642,12 +2977,6 @@ def places_csv_template():
     return Response(",".join(PLACE_CSV_COLUMNS + PLACE_CSV_IGNORED) + "\n"
                     'Example field,52.0,4.4,500,no,NL,Europe/Amsterdam,Field;Example,"survey, 2026",yes\n',
                     mimetype="text/csv", headers={"Content-Disposition": 'attachment; filename="places.csv"'})
-
-
-def admin_required():
-    if not g.user["is_admin"]:
-        abort(403)
-    g.audit_admin = True  # a change in this request is recorded in the Audit log (audit.py)
 
 
 # --- Admin roles of modules (LOGDB_SCOPES, modules/__init__.py), granted per person by an administrator in People (Edit
@@ -5685,17 +5014,6 @@ def mail_setup_link(con, user_id, url, expires_at, new):
     return con.execute("SELECT email FROM users WHERE id=?", (user_id,)).fetchone()["email"]
 
 
-def lookup_setup(token):
-    row = conn().execute(
-        "SELECT t.id AS token_id, t.expires_at, t.used_at, u.id AS user_id, u.username, u.display_name, u.is_active, u.provider "
-        "FROM password_setup_tokens t JOIN users u ON u.id = t.user_id WHERE t.token_hash=?",
-        (hashlib.sha256(token.encode()).hexdigest(),)).fetchone()
-    if (row is None or row["used_at"] or not row["is_active"] or row["expires_at"] <= now()
-            or row["provider"] not in ("local", "log")):
-        return None
-    return row
-
-
 @app.post("/api/admin/users")
 def admin_add_user():
     admin_required()
@@ -5933,36 +5251,6 @@ def admin_update_user(user_id):
         return jsonify(error="nothing to update"), 400
     con.commit()
     return jsonify(ok=True)
-
-
-@app.get("/setup/<token>")
-def setup_page(token):
-    return send_from_directory(PAGES_DIR, "setup.html")
-
-
-@app.get("/api/setup/<token>")
-def setup_info(token):
-    row = lookup_setup(token)
-    if row is None:
-        return jsonify(error="This link is no longer valid. Ask an admin for a new one."), 400
-    return jsonify(username=row["username"], display_name=row["display_name"] or row["username"])
-
-
-@app.post("/api/setup/<token>")
-def setup_password(token):
-    row = lookup_setup(token)
-    if row is None:
-        return jsonify(error="This link is no longer valid. Ask an admin for a new one."), 400
-    password = (request.get_json(silent=True) or {}).get("password") or ""
-    if not isinstance(password, str) or not 10 <= len(password) <= 1024:
-        return jsonify(error="password must be 10–1024 characters"), 400
-    con = conn()
-    con.execute(
-        "UPDATE users SET password_hash=?, provider=CASE WHEN provider='log' THEN 'local' ELSE provider END WHERE id=?",
-        (generate_password_hash(password), row["user_id"]))
-    con.execute("UPDATE password_setup_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL", (now(), row["user_id"]))
-    con.commit()
-    return jsonify(ok=True, username=row["username"])
 
 
 @app.delete("/api/admin/users/<int:user_id>")
@@ -9642,6 +8930,7 @@ welcome.register(app, lambda: conn(), session_required, now, PAGES_DIR)
 documents.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR)
 safety.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR, session_required)
 uas_zones.register(app, lambda: conn(), admin_required)
+accounts.register(app, assign_open_flights=lambda con: assign_open_flights(con))
 audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known
 # Modules (LOGDB_MODULES, modules/): registered after the built-in routes, so they cannot take their paths
 if config.retired()[0]:

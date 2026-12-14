@@ -1,0 +1,72 @@
+"""What app.py and the parts split off from it share: paths, the database connection, the time and the access checks.
+
+app.py calls init() once it knows its settings. The parts use these through this module (web.conn(), web.PAGES_DIR),
+not with `from web import conn`, so they always reach what init() set: tests point conn at their own database.
+
+A part lists its routes with a Routes object and app.py adds them with part.register(app). Unlike a Flask Blueprint,
+the endpoints keep their plain names (login, create_key): the public pages, API key scopes, view-as limits and the
+Audit log go by those names.
+"""
+from pathlib import Path
+
+from flask import abort, g
+
+import db
+
+HERE = Path(__file__).resolve().parent
+PAGES_DIR = HERE / "static"
+DATA_DIR = None     # LOGDB_WEB_DATA: database, staged uploads, caches
+STORAGE_DIR = None  # logs and attachments (config.log_dir(), may be on a share)
+now = db.utc_now
+_connect = None
+
+
+def init(connect, data_dir, storage_dir):
+    global _connect, DATA_DIR, STORAGE_DIR
+    _connect, DATA_DIR, STORAGE_DIR = connect, data_dir, storage_dir
+
+
+def conn():
+    """The database connection of this thread (db.connect)."""
+    return _connect()
+
+
+def session_required():
+    """Keys can upload and read, but cannot manage keys or the account."""
+    if g.via_key:
+        abort(403)
+
+
+def admin_required():
+    if not g.user["is_admin"]:
+        abort(403)
+    g.audit_admin = True  # a change in this request is recorded in the Audit log (audit.py)
+
+
+class Routes:
+    """The routes of one part: @routes.get("/path") like @app.get; register(app) adds them to the app."""
+
+    def __init__(self):
+        self.rules = []
+
+    def route(self, rule, **options):
+        def add(view):
+            self.rules.append((rule, view, options))
+            return view
+        return add
+
+    def get(self, rule, **options):
+        return self.route(rule, methods=["GET"], **options)
+
+    def post(self, rule, **options):
+        return self.route(rule, methods=["POST"], **options)
+
+    def put(self, rule, **options):
+        return self.route(rule, methods=["PUT"], **options)
+
+    def delete(self, rule, **options):
+        return self.route(rule, methods=["DELETE"], **options)
+
+    def register(self, app):
+        for rule, view, options in self.rules:
+            app.add_url_rule(rule, view.__name__, view, **options)

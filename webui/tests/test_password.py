@@ -3,11 +3,25 @@ import sqlite3
 import unittest
 from datetime import datetime
 from pathlib import Path
+from unittest.mock import patch
 
 from flask import Flask, abort, g, jsonify, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
+import accounts
 import db
+import web
+
+
+def use_accounts(test, app, now):
+    """The routes of accounts.py on a test app, with the test's database, time and failed sign-ins (test.failures)."""
+    failures = lambda: getattr(test, "failures", [])  # noqa: E731 - read when called: tests replace the list
+    for patcher in (patch.multiple(web, _connect=lambda: test.con, now=lambda: now),
+                    patch.multiple(accounts, too_many_failures=lambda key: len(failures()) >= 8,
+                                   note_failure=lambda key: failures().append(key))):
+        patcher.start()
+        test.addCleanup(patcher.stop)
+    accounts.routes.register(app)
 
 
 class PasswordTests(unittest.TestCase):
@@ -29,6 +43,7 @@ class PasswordTests(unittest.TestCase):
         @self.app.before_request
         def user():
             g.user = self.con.execute("SELECT * FROM users WHERE id=?", (self.uid,)).fetchone()
+            g.via_key = self.key
 
         def session_required():
             if self.key:
@@ -40,14 +55,12 @@ class PasswordTests(unittest.TestCase):
                 abort(403)
 
         namespace = dict(app=self.app, request=request, jsonify=jsonify, g=g, conn=lambda: self.con,
-                         session_required=session_required, admin_required=admin_required,
-                         too_many_failures=lambda k: len(self.failures) >= 8,
-                         note_failure=self.failures.append, now=lambda: "now",
-                         check_password_hash=check_password_hash, generate_password_hash=generate_password_hash,
+                         session_required=session_required, admin_required=admin_required, now=lambda: "now",
                          issue_setup_token=lambda con, uid: ("new-token", "later"),
                          setup_url=lambda token: "/setup/" + token, db=db)
+        use_accounts(self, self.app, "now")
         tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
-        names = {"change_password", "admin_new_setup_link", "admin_remove_password"}
+        names = {"admin_new_setup_link", "admin_remove_password"}
         nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
         self.assertEqual(len(nodes), len(names))
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "app.py", "exec"), namespace)
@@ -142,6 +155,7 @@ class PasswordUntilTests(unittest.TestCase):
         @self.app.before_request
         def user():
             g.user = self.con.execute("SELECT * FROM users WHERE id=1").fetchone()
+            g.via_key = self.key
 
         def session_required():
             if self.key:
@@ -149,11 +163,12 @@ class PasswordUntilTests(unittest.TestCase):
 
         namespace = dict(app=self.app, request=request, jsonify=jsonify, g=g, session=session, conn=lambda: self.con,
                          session_required=session_required, admin_required=session_required,
-                         too_many_failures=lambda k: False, note_failure=lambda k: None,
                          now=lambda: "2026-06-15T12:00:00Z", datetime=datetime,
-                         check_password_hash=check_password_hash, generate_password_hash=generate_password_hash)
+                         password_ended=accounts.password_ended, user_public=accounts.user_public,
+                         generate_password_hash=generate_password_hash)
+        use_accounts(self, self.app, "2026-06-15T12:00:00Z")
         tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
-        names = {"login", "password_ended", "user_public", "admin_update_user"}
+        names = {"admin_update_user"}
         nodes = [n for n in tree.body if isinstance(n, ast.FunctionDef) and n.name in names]
         self.assertEqual(len(nodes), len(names))
         exec(compile(ast.Module(body=nodes, type_ignores=[]), "app.py", "exec"), namespace)
