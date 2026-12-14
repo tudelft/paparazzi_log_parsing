@@ -8433,6 +8433,7 @@ def detail_person(con, uid, admin, mine):
             seen_names.add(extra.casefold())
     out = dict(id=uid, name=u["display_name"] or u["username"], username=u["username"], is_admin=bool(u["is_admin"]),
                is_active=bool(u["is_active"]), provider=u["provider"] or "local",
+               has_sso=bool(u["subject"]),  # a TU Delft sign-in, also on an account made locally (as on People)
                pending=(u["provider"] or "") == "log", projects=projects,
                default_project=dict(default) if default and (admin or default["id"] in mine) else None,
                aliases=aliases, names=names)

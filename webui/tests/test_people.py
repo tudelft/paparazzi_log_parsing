@@ -60,6 +60,14 @@ class PeopleDirectoryTests(AppTests):
         self.assertFalse(users[2]["has_password"])
         self.assertEqual(users[2]["provider"], "local")
 
+    def test_person_page_knows_a_local_account_signed_in_with_tu_delft(self):
+        self.sign_in(1)
+        self.assertFalse(self.client.get("/api/detail/people/2").json["item"]["has_sso"])
+        self.con.execute("UPDATE users SET subject='sso-subject-2' WHERE id=2")  # provider stays local
+        self.con.commit()
+        item = self.client.get("/api/detail/people/2").json["item"]
+        self.assertEqual((item["provider"], item["has_sso"]), ("local", True))
+
     def test_admin_people_has_last_sign_in_but_the_directory_does_not(self):
         self.con.execute("UPDATE users SET last_login='2026-11-20T08:00:00Z' WHERE id=2")
         self.con.commit()
