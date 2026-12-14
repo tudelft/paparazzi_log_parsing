@@ -1376,12 +1376,12 @@ ended / to confirm), Number (admins) and Confirmed. One **Filters** pop-up next 
 how many are active) holds Role, Department and profile status (Incomplete, Ending soon: within 3 months, Ended) for
 viewers who see profiles, for admins Sign-in (Administrators, TU Delft SSO, Local password, Never signed in, Account
 disabled; `access`) and Qualification (a current approved qualification of that type), Show external
-and Without flights; the profile, sign-in and qualification filters also show people without flights. Manage ▾ → **Download profiles (CSV)**
+and Only with flights (everyone is shown by default; ticked, people without logs, paper records or approved qualifications are hidden). Manage ▾ → **Download profiles (CSV)**
 exports the profiles of the rows shown (supervisors get Manage ▾ with only this). This replaces the former Profiles
 tab (`?tab=profiles` now opens People). Headers sort (Last sign-in: never counts as oldest; Role in the order of Profile options, then the furthest expected
 end first); the Columns choice is per browser (`people.columns`); 20 rows
-per page with the pager at the bottom. Search, filters (`role`, `dept`, `status`, `access`, `qual`), Show external, Without flights,
-sort, page and rows per page are in the URL (`search`, `external`, `unused`, `sort`, `pg`, `size`). On a phone only
+per page with the pager at the bottom. Search, filters (`role`, `dept`, `status`, `access`, `qual`), Show external, Only with flights,
+sort, page and rows per page are in the URL (`search`, `external`, `flown`, `sort`, `pg`, `size`). On a phone only
 Name, Flights and Last flight are shown. For non-admins a row opens the pilot page. For admins a row opens
 the person beside the table (`person=<id>`, `ptab=<tab>`; the table then keeps only Name and Role, and the panel takes most of the width) with the tabs Details (the
 account), Profile (with `LOGDB_PERSON_PROFILE`, not for external crew; `GET /api/users/<id>/profile`; `ptab=profile`),

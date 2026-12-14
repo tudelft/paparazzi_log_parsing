@@ -311,7 +311,7 @@
         <label class="field" id="dirAccessLabel" hidden>Sign-in<select id="dirAccess" data-filter="access" onchange="setDirFilter(this)"></select></label>
         <label class="field" id="dirQualLabel" hidden>Qualification<select id="dirQual" data-filter="qual" onchange="setDirFilter(this)"></select></label>
         <label id="showExternalLabel" title="External people stay hidden until this is ticked" hidden><input type="checkbox" id="showExternal" onchange="dirPage = 0; dirUrl(true); render()"> Show external</label>
-        <label title="Include people without logs, paper records or approved qualifications"><input type="checkbox" id="showWithoutLogs" onchange="dirPage = 0; dirUrl(true); render()"> Without flights</label>
+        <label title="Hide people without logs, paper records or approved qualifications"><input type="checkbox" id="onlyWithFlights" onchange="dirPage = 0; dirUrl(true); render()"> Only with flights</label>
         <div class="col-actions"><button type="button" class="sec" id="filterClear">Clear</button><button type="button" class="sec" id="filterClose">Close</button></div>
       </form></span>
     <span class="col-menu" id="colMenu"><button type="button" class="sec" id="colButton" aria-expanded="false" aria-controls="colForm">Columns</button>
@@ -645,11 +645,9 @@ function directoryUsers() {
   return [...people.users, ...profileList.filter(x => !x.self && !ids.has(x.id))
     .map(x => ({id: x.id, username: x.username, display_name: x.name, has_logs: true, aliases: []}))];
 }
-const profileFiltered = () => !!(dirFilter.role || dirFilter.dept || dirFilter.status || dirFilter.qual || dirFilter.access);  // also shows people without flights
 const currentQuals = u => ((u.qualifications && u.qualifications.items) || []).filter(q => q.status === 'approved' && !q.expired);
 const shownPeople = () => directoryUsers().filter(u => (!u.is_external || $('showExternal').checked)
-  && (u.has_logs || hasLicence(u) || $('showWithoutLogs').checked || profileFiltered() || u.id === selectedPerson
-    || (!me?.is_admin && profileList.some(x => x.id === u.id && !x.self))));
+  && (!$('onlyWithFlights').checked || u.has_logs || hasLicence(u) || u.id === selectedPerson));
 // "Active" when the account can sign in: TU Delft SSO linked (also a local account that later signed in with SSO)
 // and/or a local password.
 function activeAccountLabel(u) {
@@ -689,7 +687,7 @@ function readPersonUrl(p) {
   selectedTab = ['profile', 'qualifications', 'api', 'aliases'].includes(p.get('ptab')) ? p.get('ptab') : 'details';
   $('directorySearch').value = p.get('search') || '';
   $('showExternal').checked = p.get('external') === '1';
-  $('showWithoutLogs').checked = p.get('unused') === '1';
+  $('onlyWithFlights').checked = p.get('flown') === '1';
   dirFilter = {role: p.get('role') || '', dept: p.get('dept') || '', status: ['missing', 'soon', 'ended'].includes(p.get('status')) ? p.get('status') : '',
     qual: p.get('qual') || '', access: ACCESS_FILTERS[p.get('access')] ? p.get('access') : ''};
   $('dirStatus').value = dirFilter.status;
@@ -704,7 +702,7 @@ function setDirFilter(select) { dirFilter[select.dataset.filter] = select.value;
 function dirUrl(push) {
   const url = new URL(location.href);
   for (const [k, v] of [['search', $('directorySearch').value.trim()], ['external', $('showExternal').checked ? '1' : ''],
-    ['unused', $('showWithoutLogs').checked ? '1' : ''], ['role', dirFilter.role], ['dept', dirFilter.dept],
+    ['flown', $('onlyWithFlights').checked ? '1' : ''], ['role', dirFilter.role], ['dept', dirFilter.dept],
     ['status', dirFilter.status], ['qual', dirFilter.qual], ['access', dirFilter.access], ['sort', dirSort === 'name' && !dirDesc ? '' : `${dirSort}-${dirDesc ? 'desc' : 'asc'}`],
     ['pg', dirPage ? dirPage + 1 : ''], ['size', dirSize === 20 ? '' : dirSize]]) {
     if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
@@ -760,7 +758,7 @@ function render() {
   $('showExternalLabel').hidden = !people.users.some(u => u.is_external);
   paintPageTabs(open);
   $('peopleHint').textContent = admin
-    ? 'Click a row to open the person beside the list: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (research / work, supervisors, expected end, number, last confirmed); the profile filters also show unused profiles. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
+    ? 'Click a row to open the person beside the list: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (research / work, supervisors, expected end, number, last confirmed); Everyone is listed; Filters → Only with flights hides people without logs, paper records or qualifications. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
     : showsRoles() ? 'Flights, hours and last flight are as PIC within the shared flight filters. You see the profiles of the people you supervise (Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). Click a person for their pilot page.'
     : 'Flights, hours and last flight are as PIC within the shared flight filters. Click a person for their pilot page.';
   if (admin) {
@@ -905,7 +903,7 @@ $('filterButton').onclick = () => {
 $('filterClose').onclick = () => $('filterButton').click();
 $('filterClear').onclick = () => {
   dirFilter = {role: '', dept: '', status: '', qual: '', access: ''};
-  $('showExternal').checked = $('showWithoutLogs').checked = false;
+  $('showExternal').checked = $('onlyWithFlights').checked = false;
   dirPage = 0; dirUrl(true); render();
 };
 document.addEventListener('click', e => { if (!$('filterForm').hidden && !e.target.closest('#filterMenu')) $('filterButton').click(); });
@@ -914,10 +912,10 @@ document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('filter
 function paintDirFilters() {
   $('peopleFilters').hidden = !showsRoles();
   const active = [dirFilter.access && ACCESS_FILTERS[dirFilter.access][0], dirFilter.qual, dirFilter.role, dirFilter.dept, dirFilter.status && $('dirStatus').querySelector(`[value="${dirFilter.status}"]`)?.textContent,
-    $('showExternal').checked && 'Show external', $('showWithoutLogs').checked && 'Without flights'].filter(Boolean);
+    $('showExternal').checked && 'Show external', $('onlyWithFlights').checked && 'Only with flights'].filter(Boolean);
   $('filterButton').textContent = active.length ? `Filters · ${active.length}` : 'Filters';
   $('filterButton').classList.toggle('active', !!active.length);
-  $('filterButton').title = active.join(' · ') || 'Role, department, profile status, sign-in, qualification, external people and people without flights';
+  $('filterButton').title = active.join(' · ') || 'Role, department, profile status, sign-in, qualification, external people and only people with flights';
   const opts = (sel, label, key, values, order) => {
     sel.innerHTML = `<option value="">${label}</option>` + [...new Set([...values.filter(Boolean), dirFilter[key]].filter(Boolean))].sort(order)
       .map(v => `<option>${esc(v)}</option>`).join('');
