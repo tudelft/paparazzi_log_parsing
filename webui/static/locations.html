@@ -38,7 +38,8 @@
   .place-head + .place-row { border-top:0; }
   .place-row:first-child { border-top:0; }
   .place-row[aria-selected="true"] { background:color-mix(in srgb, var(--acc) 12%, transparent); }
-  .place-list.with-edit :is(.place-row, .place-head) { grid-template-columns:minmax(0,1fr) 64px 76px 44px; }
+  .place-list.with-edit :is(.place-row, .place-head) { grid-template-columns:minmax(0,1fr) 64px 76px 76px; }
+  .row-edit [data-row-more] { padding:1px 6px; }
   .place-row .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .place-row:hover { background:var(--hover); }
   .place-list .empty { padding:10px; }
@@ -186,6 +187,9 @@ function boundaryBounds(layer) {
 
 let pendingLayer = null;
 const editPlace = id => EditDialogs.open('location', id, {saved: loadPlaces, deleted: loadPlaces});
+// a row's ⋯: Edit boundary… and the rare actions of Edit location's ⋯ (a second click closes it)
+const moreOfPlace = (id, button) => button.getAttribute('aria-expanded') === 'true' ? EditDialogs.closeMore()
+  : EditDialogs.more('location', id, button, {saved: loadPlaces, deleted: loadPlaces});
 // Add location: draw one shape on the map (the bar on the map picks its kind), then name it (New location, the same
 // dialog as Edit location).
 function startAdd() {
@@ -363,11 +367,14 @@ function renderTable() {
     <div class="place-row" data-id="${p.id}" title="Open the location page of ${esc(p.name)}">
       <span class="name">${esc(p.name)}${p.country ? ` <span class="mute" title="${esc(countryName(p.country))}">· ${esc(p.country)}</span>` : ''}${p.indoor ? ' <span class="mute">· indoors</span>' : ''}</span>
       <span class="num mute">${p.flights || '—'}</span><span class="num mute">${p.flights ? time(p.seconds) : ''}</span>
-      ${admin ? `<span class="row-edit"><button type="button" class="sec" data-row-edit title="Edit location ${esc(p.name)}">Edit</button></span>` : ''}</div>`).join('')
+      ${admin ? `<span class="row-edit"><button type="button" class="sec" data-row-edit title="Edit location ${esc(p.name)}">Edit</button>
+        <button type="button" class="sec" data-row-more aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(p.name)}" title="Edit boundary, delete">⋯</button></span>` : ''}</div>`).join('')
     || `<div class="empty mute">${query || $('placeCountry').value ? 'No matching locations.' : placeData.admin ? 'No places yet.' : 'No named places on your flights yet.'}</div>`;
-  // a row opens the location page; its Edit button opens Edit location over the list
+  // a row opens the location page; its Edit button opens Edit location over the list, its ⋯ the rare actions
   for (const row of $('placeList').querySelectorAll('.place-row')) row.onclick = e => {
-    if (e.target.closest('[data-row-edit]')) editPlace(+row.dataset.id); else openPlace(+row.dataset.id, e);
+    const more = e.target.closest('[data-row-more]');
+    if (more) moreOfPlace(+row.dataset.id, more);
+    else if (e.target.closest('[data-row-edit]')) editPlace(+row.dataset.id); else openPlace(+row.dataset.id, e);
   };
   window.viewState.pager($('placePages'), placePage, PLACE_PAGE, list.length, n => { placePage = n; saveState(true); renderTable(); });
   $('placePages').hidden = list.length <= PLACE_PAGE;

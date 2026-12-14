@@ -2684,7 +2684,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   hook is logged and skipped). The page hooks are named `<page>.<what>` and described where the page calls them:
   `home.attention`, `home.cards`, `home.today`; `stats.tabs`, `stats.activity`, `stats.waiting`, `stats.background`,
   `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.area`,
-  `.more(place, ctx)` (the Edit location dialog of `edit-dialogs.js`: its fields, and ⋯ items
+  `.more(place, ctx)` (the Edit location dialog of `edit-dialogs.js`: its fields, and ⋯ items, also in the ⋯ of a Locations row
   `[[label, run, danger]]` with `ctx = {confirm, reload, place}`), `.details(place, row, admin)`, `.map(place, layer)`
   (the location page); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
@@ -2930,13 +2930,15 @@ so a few far-away places do not zoom it out to the whole world. A row, a boundar
 location page `/locations/<id>` (an old `place=<id>` link goes there too), which shows Country, Indoors, Operator,
 Category, modules' rows (the agenda's outdoor operations, maximum height, booking and flight area) and the boundary
 with its flight area on its map (`GET /api/detail/locations/<id>` returns these fields, as `/api/places` does).
-Admins have a small **Edit** button at the end of each row, which opens **Edit location** over the list (Save
-reloads the list); **Edit location** on the location page opens the same dialog of `static/edit-dialogs.js` (Save
-reloads the page, Delete goes to the list). It sends only what changed with `PUT /api/admin/places/<id>`; its **⋯**
-has *Edit boundary…* (the window-filling editor in `static/area_editor.js`, loaded with Leaflet.draw when first
-used: polygon corners or a circle's centre and radius, dragged on the map or typed; `PUT` with `shape`, and
-`flight_area` at a bookable location), modules' items (*Remove flight area…*) and *Delete location…* (a small
-confirmation). **Add location** shows a bar on the map to pick polygon, rectangle or circle and draws one; after
+Admins have a small **Edit** button and a **⋯** at the end of each row; Edit opens **Edit location** over the list
+(Save reloads the list); **Edit location** on the location page opens the same dialog of `static/edit-dialogs.js`
+(Save reloads the page, Delete goes to the list). It sends only what changed with `PUT /api/admin/places/<id>`. Its
+**Boundary** field shows the shape (circle radius or number of corners) with *Edit boundary…* (*Edit boundary and
+flight area…* at a bookable location), which closes the dialog (unsaved changes are not kept) and opens the
+window-filling editor in `static/area_editor.js`, loaded with Leaflet.draw when first used: polygon corners or a
+circle's centre and radius, dragged on the map or typed; `PUT` with `shape`, and `flight_area` at a bookable
+location. The dialog's **⋯** has modules' items (*Remove flight area…*) and *Delete location…* (a small
+confirmation); a row's **⋯** (`EditDialogs.more`) has *Edit boundary…* and the same items. **Add location** shows a bar on the map to pick polygon, rectangle or circle and draws one; after
 drawing, the same dialog (**New location**) names it (`POST /api/admin/places`) and the map zooms to it. Leaflet's
 own edit/delete toolbar is not used. While drawing, all boundaries are shown.
 The Locations unnamed-dot review is available only to admins. It filters on `unnamed_count`, orders by that count, and
@@ -3340,7 +3342,8 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
    to the Edit button, shown only when the user may do one of them, each with a small confirmation dialog.
 4. Lists and tables: tick rows for the **selection bar** (as on the Logbook) for changes to one or more rows. A row may
    end with one small secondary **Edit** button (last column, an empty cell where the user may not edit the row) that
-   opens the item's Edit dialog over the list; no other per-row buttons, menus or inline dropdowns.
+   opens the item's Edit dialog over the list, optionally followed by a small **⋯** with that item's rare actions
+   (Locations: Edit boundary… and the dialog's ⋯ items); no other per-row buttons, menus or inline dropdowns.
 5. Page-level tools: the primary **Add …** button and **Manage ▾** (imports, templates, review queues, rarely used
    settings) at the end of the toolbar, only for who can use them. Admin-only sections and tabs are always shown to
    admins and never to others.

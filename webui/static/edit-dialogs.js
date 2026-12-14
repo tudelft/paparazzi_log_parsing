@@ -25,6 +25,8 @@
   #edDialog .edit-grid.two { grid-template-columns:repeat(auto-fit, minmax(min(100%,240px), 1fr)); }
   #edDialog .edit-grid .wide { grid-column:1 / -1; }
   #edDialog div.field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
+  #edDialog .boundary-row { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--txt); }
+  #edDialog .boundary-row button { margin-left:auto; }
   #edDialog label.field textarea { font-size:14px; color:var(--txt); }
   #edDialog textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; color:var(--txt); background:var(--field, var(--card)); }
   #edDialog h4 { margin:12px 0 4px; }
@@ -436,7 +438,8 @@
   }
 
   // ---- Edit location (administrators): name, country, operator, category, indoors and modules' fields (e.g. the
-  // agenda's booking settings); ⋯: Edit boundary (and with a module its flight area), modules' items, Delete location ----
+  // agenda's booking settings) and its boundary (Edit boundary…, with a module also its flight area); ⋯: modules' items and
+  // Delete location. A row on Locations has its own ⋯ with Edit boundary… and the same items (EditDialogs.more) ----
   let areaEditorLoad = null;
   const script = src => new Promise((ok, fail) => {
     const s = document.createElement('script');
@@ -458,6 +461,38 @@
   // What modules' location hooks read: whether Outdoor operations are on, and the location in the dialog.
   const placeContext = {operations: false, place: null};
   window.syncFields = () => Modules.call('locations.sync');  // modules' fields call it when they change
+  // A location's boundary editor (with a module also its flight area) and its rare actions: the dialog's ⋯ and the ⋯
+  // of a row on Locations (EditDialogs.more). Both need what Edit location reads (placeContext for modules' hooks).
+  const hasArea = p => !!Modules.first('locations.area', p);
+  const boundaryLabel = p => hasArea(p) ? 'Edit boundary and flight area…' : 'Edit boundary…';
+  async function editBoundary(p, opts) {
+    const withArea = hasArea(p);
+    try { await areaEditor(); } catch (e) { actDialog('Edit boundary', `<p style="margin:0">${esc(e.message)}</p>`, 'Close', async () => true); return; }
+    openAreaEditor({title: (withArea ? 'Boundary and flight area · ' : 'Boundary · ') + p.name, boundary: p.shape,
+      points: p.flight_area, editBoundary: true, editArea: withArea, areaRequired: false,
+      onSave: async (area, shape) => {
+        const ok = await call('PUT', '/api/admin/places/' + p.id, withArea ? {shape, flight_area: area} : {shape}, null);
+        if (!ok) actDialog('Edit boundary', '<p style="margin:0">Could not save the boundary.</p>', 'Close', async () => true);
+        else done(opts, 'saved');
+      }});
+  }
+  // [[label, run, danger]]; withBoundary: also Edit boundary… (the dialog shows it as a field instead)
+  function locationMore(p, opts, withBoundary) {
+    const ctx = {reload: () => done(opts, 'saved'), confirm: actDialog, place: p};
+    return [
+      ...(withBoundary ? [[boundaryLabel(p), () => editBoundary(p, opts)]] : []),
+      ...Modules.call('locations.more', p, ctx).flat().filter(Boolean),
+      ['Delete location…', () => actDialog('Delete location', `<p style="margin:0">Delete <b>${esc(p.name)}</b>? Takeoffs and landings inside it no longer show its name; the flights stay.</p>`,
+        'Delete location', async out => {
+          if (!await call('DELETE', '/api/admin/places/' + p.id, null, out)) return false;
+          done(opts, 'deleted');
+          return true;
+        }, true), true],
+    ];
+  }
+  const km = m => m >= 1000 ? `${+(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
+  const shapeText = sh => !sh ? '' : sh.type === 'circle' ? `Circle · ${km(sh.radius_m)} radius`
+    : sh.type === 'polygon' ? `Polygon · ${sh.points.length} corners` : '';
   async function openLocation(id, opts) {
     const [user, data, ops, auths] = await Promise.all([me(), read('/api/places'), read('/api/operators'), read('/api/authorisations')]);
     if (!user.is_admin) throw new Error('Only administrators edit locations.');
@@ -471,36 +506,19 @@
     const values = () => ({name: $('placeName').value.trim(), indoor: $('placeIndoor').checked,
       operator_id: $('placeOperator').value ? +$('placeOperator').value : null, country: $('placeCountrySet').value || null,
       category: $('placeCategory').value, ...Object.assign({}, ...Modules.call('locations.values'))});
-    const ctx = {reload: () => done(opts, 'saved'), confirm: actDialog, place: p};
-    const withArea = !!Modules.first('locations.area', p);
-    const more = isNew ? [] : [
-      [withArea ? 'Edit boundary and flight area…' : 'Edit boundary…', async () => {
-        try { await areaEditor(); } catch (e) { actDialog('Edit boundary', `<p style="margin:0">${esc(e.message)}</p>`, 'Close', async () => true); return; }
-        openAreaEditor({title: (withArea ? 'Boundary and flight area · ' : 'Boundary · ') + p.name, boundary: p.shape,
-          points: p.flight_area, editBoundary: true, editArea: withArea, areaRequired: false,
-          onSave: async (area, shape) => {
-            const ok = await call('PUT', '/api/admin/places/' + id, withArea ? {shape, flight_area: area} : {shape}, null);
-            if (!ok) actDialog('Edit boundary', '<p style="margin:0">Could not save the boundary.</p>', 'Close', async () => true);
-            else done(opts, 'saved');
-          }});
-      }],
-      ...Modules.call('locations.more', p, ctx).flat().filter(Boolean),
-      ['Delete location…', () => actDialog('Delete location', `<p style="margin:0">Delete <b>${esc(p.name)}</b>? Takeoffs and landings inside it no longer show its name; the flights stay.</p>`,
-        'Delete location', async out => {
-          if (!await call('DELETE', '/api/admin/places/' + id, null, out)) return false;
-          done(opts, 'deleted');
-          return true;
-        }, true), true],
-    ];
+    const more = isNew ? [] : locationMore(p, opts, false);
+    window.edBoundary = () => { $('edDialog').close(); editBoundary(p, opts); };
     editDialog({
       title: isNew ? 'New location' : `Edit location ${p.name}`,
-      fields: `<div style="display:grid;gap:10px">
+      fields: `<div style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px">
         <label class="field">Name<input id="placeName" maxlength="80" required value="${esc(p.name || '')}"></label>
         <label class="field">Country<select id="placeCountrySet"><option value="">—</option>${(data.countries || []).map(([code, name]) =>
           `<option value="${code}"${code === country ? ' selected' : ''}>${esc(code)} · ${esc(name)}</option>`).join('')}</select></label>
         <label class="field" title="A site that runs its own operation, such as a test centre: flights here are under that operator unless set otherwise">Operator<select id="placeOperator"><option value="">No preference: the project's, else our own</option>${operators.map(o =>
           `<option value="${o.id}"${o.id === p.operator_id ? ' selected' : ''}>${esc(operatorLabel(o))}</option>`).join('')}</select></label>
         <label class="field" title="The rules flights here are flown under, e.g. SPECIFIC with the authorisation a site needs, unless the flight or its project says otherwise">Category<select id="placeCategory"><option value="">No preference: the project's, else OPEN</option>${categoryOptions(authorisations, category)}</select></label>
+        ${isNew ? '' : `<div class="field">Boundary<span class="boundary-row"><span>${esc(shapeText(p.shape))}</span>
+          <button type="button" class="sec" onclick="edBoundary()" title="Unsaved changes in this dialog are not kept">${esc(boundaryLabel(p))}</button></span></div>`}
         <label><input type="checkbox" id="placeIndoor"${p.indoor ? ' checked' : ''} onchange="syncFields()"> Indoors <span class="mute">(flights here count as indoor)</span></label>
         ${Modules.html('locations.fields')}
       </div>`,
@@ -561,6 +579,15 @@
     return {tabs: () => PersonDialog.tabs(id), pending: () => PersonDialog.pending(id), show: PersonDialog.show};
   }
   const OPEN = {project: openProject, aircraft: openAircraft, location: openLocation, person: openPerson};
+  let rowMenuButton = null;
+  function closeRowMenu() {
+    $('edRowMenu')?.remove();
+    rowMenuButton?.setAttribute('aria-expanded', 'false');
+    rowMenuButton = null;
+  }
+  document.addEventListener('click', e => { if (rowMenuButton && !e.target.closest('#edRowMenu') && e.target !== rowMenuButton) closeRowMenu(); });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && rowMenuButton) { rowMenuButton.focus(); closeRowMenu(); } });
+  window.addEventListener('scroll', closeRowMenu, true);
   window.EditDialogs = {
     // Who sees Edit <item> (the server checks again): projects: administrators and its managers; aircraft:
     // administrators and who may edit its details; locations: administrators.
@@ -576,6 +603,25 @@
       }
     },
     place: placeContext,
+    closeMore: closeRowMenu,
+    // The ⋯ of a list row (Locations): the item's rare actions in a small menu under the button; opts as for open().
+    async more(kind, id, button, opts = {}) {
+      closeRowMenu();
+      try {
+        const data = await read('/api/places');
+        const p = data.places.find(x => x.id === id);
+        if (!p) throw new Error('No such location.');
+        Object.assign(placeContext, {operations: !!data.operations, place: p});
+        const items = locationMore(p, opts, true), r = button.getBoundingClientRect();
+        document.body.insertAdjacentHTML('beforeend', `<div class="menu-pop" id="edRowMenu" role="menu" style="position:fixed;top:${r.bottom + 4}px;right:${document.documentElement.clientWidth - r.right}px">
+          ${items.map(([label, , danger], i) => `<button type="button" class="ext-item${danger ? ' danger-item' : ''}" role="menuitem" data-more="${i}">${esc(label)}</button>`).join('')}</div>`);
+        button.setAttribute('aria-expanded', 'true');
+        const menu = $('edRowMenu');
+        menu.onclick = e => { const b = e.target.closest('[data-more]'); if (b) { closeRowMenu(); items[+b.dataset.more][1](); } };
+        menu.querySelector('button')?.focus();
+        rowMenuButton = button;
+      } catch (e) { actDialog('Edit', `<p style="margin:0">${esc(e.message)}</p>`, 'Close', async () => true); }
+    },
     // The small Edit button of a list row (last column): a cell, empty without edit rights.
     rowButton: (may, label) => `<td class="row-edit">${may ? `<button type="button" class="sec small" data-row-edit title="${esc(label)}">Edit</button>` : ''}</td>`,
   };

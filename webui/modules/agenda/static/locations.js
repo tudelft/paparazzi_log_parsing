@@ -1,7 +1,7 @@
 // The agenda at locations (modules/agenda, page hooks of the Edit location dialog in edit-dialogs.js and of the location
 // page, detail.html), with Outdoor operations (LOGDB_OPERATIONS): in Edit location Bookable for outdoor operations, the
 // maximum height and External booking (by mail or SuperSaaS); their rows in the location page's details; the default
-// flight area with its 1:1 ground risk buffer on its map, drawn with Edit location → ⋯ → Edit boundary and flight
+// flight area with its 1:1 ground risk buffer on its map, drawn with Edit location → Edit boundary and flight
 // area and removed with ⋯ → Remove flight area.
 (function () {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
@@ -47,7 +47,7 @@
             <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px"><span class="mute" title="Mailed when the logbook cannot book a planned flight there, and see Book there (SuperSaaS logged in). Administrators always.">Bookers</span>
               <span id="ssBookers" class="op-chips"></span><select id="ssAddBooker" style="font-size:12px;padding:1px 4px" onchange="AgendaPlaces.addBooker(this)"></select></div>
           </div></fieldset>
-        <label class="field" id="placeHeightField" hidden title="The highest a flight here may go. Plan flight starts from it; the ground risk buffer (1:1) is as wide as the planned height. The default flight area is drawn with ⋯ → Edit boundary and flight area.">Maximum height for outdoor operations (m)<input type="number" id="placeMaxHeight" min="1" max="1000" placeholder="not set" style="width:10em"></label>
+        <label class="field" id="placeHeightField" hidden title="The highest a flight here may go. Plan flight starts from it; the ground risk buffer (1:1) is as wide as the planned height. The default flight area is drawn with Edit boundary and flight area (above).">Maximum height for outdoor operations (m)<input type="number" id="placeMaxHeight" min="1" max="1000" placeholder="not set" style="width:10em"></label>
 `);
   Modules.on('locations.open', (place, mode) => {
     placeId = mode.id;
@@ -166,7 +166,7 @@
   }
 
   // Outdoor operations: the location page's map shows its default flight area with its 1:1 ground risk buffer (Turf
-  // draws the buffer outline; the server says whether it stays inside). Admins draw it in Edit location (⋯).
+  // draws the buffer outline; the server says whether it stays inside). Admins draw it with Edit location → Edit boundary and flight area.
   let turfLoad = null;
   Modules.on('locations.map', (p, layer) => {
     if (!p || !p.flight_area || !p.operations) return;
@@ -184,7 +184,7 @@
   });
 
   Modules.on('locations.area', p => operations() && p.bookable);
-  // Edit location → ⋯: Remove flight area (ctx: confirm(title, body, ok, run, danger), reload())
+  // Edit location → ⋯ (and a Locations row's ⋯): Remove flight area (ctx: confirm(title, body, ok, run, danger), reload())
   Modules.on('locations.more', (p, ctx) => operations() && p.flight_area ? [['Remove flight area…', () => ctx.confirm('Remove flight area',
     `<p style="margin:0">Remove the default flight area of <b>${esc(p.name)}</b>? Plans keep the area they were made with.</p>`, 'Remove', async out => {
       const r = await fetch('/api/admin/places/' + p.id, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({flight_area: null})});
@@ -201,7 +201,7 @@
       : p.booking_mode === 'mail'
       ? esc(`By mail${p.booking_provider ? ' · at ' + p.booking_provider : ''}${p.booking_lead_hours != null ? ` · ${p.booking_lead_hours} h ahead` : ''}${p.booking_mail_to ? ' · to ' + p.booking_mail_to : ''}`)
       : 'Only in our agenda') : ''}
-    ${p.bookable ? row('Flight area', !p.flight_area ? (admin ? '<span class="mute">None: Edit location → ⋯ → Edit boundary and flight area</span>' : '')
+    ${p.bookable ? row('Flight area', !p.flight_area ? (admin ? '<span class="mute">None: Edit location → Edit boundary and flight area</span>' : '')
       : 'Drawn' + (p.max_height_m ? ` · ground risk buffer 1:1: ${p.max_height_m} m ${p.flight_area_inside ? '<span style="color:var(--ok);font-weight:600">✓ inside the location</span>' : '<span style="color:var(--err);font-weight:600">! crosses the boundary</span>'}` : ' · set the maximum height for the buffer')) : ''}
 `);
 
