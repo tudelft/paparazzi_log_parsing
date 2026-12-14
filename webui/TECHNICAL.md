@@ -2135,12 +2135,17 @@ the Flight filters button, with the full summary as its tooltip). For who may ch
 it opens the list page with the item and `edit=1`, and `theme.js` opens that page's Edit dialog once. Breakdown cards show name, flights and hours, with the top five entries by flight time
 visible initially and Show all / Show fewer controls. Cards share a 320px minimum height for
 short lists; expanded cards grow independently. Use the main navigation or browser Back to leave a detail page.
+Below the title bar, detail pages have tabs: **Overview** (totals, details, map, chart, breakdowns), **Flights** and
+**Log files** (each only when the item has any; the count follows the flight filters) and one tab per module card
+(`detail.cards`). Empty tabs are left out, and with only Overview there is no tab row. An item without any flights or
+log files (such as a project used only for GitHub) shows "No flights or log files yet." instead of the totals; a
+project without default aircraft leaves that section out.
 
 **List navigation.** Logbook and Logs use query parameters `page`, `size` and `q`;
 Logbook also stores `group=none` (the default is Group by day) and
 `hidden=1`, while Logs stores `status` and `log`. Legacy Logs `#log123` links
 still open that log. Entity detail pages use independent `flights_page` / `flights_size`
-and `logs_page` / `logs_size`, plus the chart's `step`. Defaults are omitted.
+and `logs_page` / `logs_size`, plus the chart's `step` and the open `tab`. Defaults are omitted.
 The shared flight-filter snapshot uses `period` (always explicit), custom `from` / `to`
 and enabled `indoor`, `nonflights`, `unknown_dates` flags. This prevents later changes to
 browser-wide preferences from altering an older history entry; restoring an entry does
@@ -2641,8 +2646,9 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
   `account.tabs(me)` (tabs of My account: `[{key, label, open(el, me)}]`, each tab gets its own card `el`, filled by
   `open` once, placed before API keys; `me` is `/api/me`); `detail.cards(ctx)` (cards of a detail page such as
-  `/projects/<id>`: `[{key, open(el, ctx)}]` with `ctx = {kind, id, item}`, `kind` one of `people`, `aircraft`,
-  `projects`, `locations`; each card is placed after Details and filled by `open` once; the page is shown only to
+  `/projects/<id>`: `[{key, label?, open(el, ctx)}]` with `ctx = {kind, id, item}`, `kind` one of `people`, `aircraft`,
+  `projects`, `locations`; each card gets its own tab (`label`, else the card's first heading) while it is not
+  hidden and has content, and is filled by `open` once; the page is shown only to
   people who may see the item, but the module's own routes check access again).
 
 `webui/tests/fixtures/modules/example_module` is a small working module (page, routes, table, menu entries) and the
