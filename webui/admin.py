@@ -1,7 +1,7 @@
 """Administrator tools: the Server, Storage and Mail tabs of Statistics, the Audit log, deleted records and the admin
 roles of modules (Module admins in People).
 
-Routes are added by register(app) (web.Routes).
+app.py adds the routes (web.Routes).
 """
 from datetime import datetime, timedelta, timezone
 
@@ -17,8 +17,6 @@ import web
 from config import env_int
 
 routes = web.Routes()
-_logbook_rows = None     # app.py's logbook read model, for the Server tab's flights and hours (register)
-_server_requests = None  # app.py's request timings of this process (register)
 
 
 # --- Admin roles of modules (LOGDB_SCOPES, modules/__init__.py), granted per person by an administrator in People (Edit
@@ -140,7 +138,7 @@ def admin_server():
         cache=dict(local_cache.usage(), swept_at=local_cache.STATE["swept_at"], sweeping=local_cache.STATE["sweeping"],
                    sweep_seconds=local_cache.STATE["sweep_seconds"], error=local_cache.STATE["error"])
         if local_cache.STATE["on"] else None,
-        requests=_server_requests())
+        requests=web.app_py.server_requests())
 
 
 def activity_counts(con, since):
@@ -150,7 +148,7 @@ def activity_counts(con, since):
     one = lambda sql, *args: con.execute(sql, args).fetchone()  # noqa: E731
     # flights, hours and pilots as the logbook and Statistics count them (its read model: paired logs once, PICs
     # linked by name too), dated as there: the corrected or estimated date, else the takeoff
-    recent = [f for f in _logbook_rows()
+    recent = [f for f in web.app_py.logbook_rows()
               if (f.get("takeoff_utc") or f.get("date_override") or "" if f.get("date_ok") else f.get("date_override") or "")[:10]
               >= since[:10]]
     files = one("SELECT COUNT(*), COALESCE(SUM(size_bytes),0) FROM attachments WHERE uploaded_at>=?", since)
@@ -237,9 +235,3 @@ def admin_deleted_records():
     """Logs and paper records an administrator deleted within the retention period: reason, who, when, snapshot."""
     web.admin_required()
     return jsonify(records=retention.deleted(web.conn()), retention_years=env_int("RETENTION_YEARS"))
-
-
-def register(app, logbook_rows, server_requests):
-    global _logbook_rows, _server_requests
-    _logbook_rows, _server_requests = logbook_rows, server_requests
-    routes.register(app)
