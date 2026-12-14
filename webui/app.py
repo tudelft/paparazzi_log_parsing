@@ -4598,15 +4598,34 @@ def aircraft_csv_template():
 
 @app.delete("/api/admin/drones/<int:drone_id>")
 def admin_delete_drone(drone_id):
+    """Delete an aircraft that never flew: no log, flight or paper record links to it (else 409: discard it, status
+    Discard, which keeps it and its flights). A copy of it with its aliases, boards and projects is kept in
+    deleted_records (Deleted records), with who deleted it and when."""
     admin_required()
     con = conn()
-    if not con.execute("SELECT 1 FROM drones WHERE id=?", (drone_id,)).fetchone():
+    row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None:
         return jsonify(error="no such aircraft"), 404
-    if con.execute("SELECT 1 FROM flight_records WHERE drone_id=?", (drone_id,)).fetchone():
-        return jsonify(error="This aircraft has historical records. Reassign or remove those records first."), 409
-    con.execute("UPDATE aircraft SET drone_id=NULL WHERE drone_id=?", (drone_id,))
-    con.execute("DELETE FROM drones WHERE id=?", (drone_id,))
-    con.commit()
+    logs = con.execute("SELECT COUNT(DISTINCT log_id) FROM aircraft WHERE drone_id=?", (drone_id,)).fetchone()[0]
+    records = con.execute("SELECT COUNT(*) FROM flight_records WHERE drone_id=?", (drone_id,)).fetchone()[0]
+    if logs or records:
+        return jsonify(error=f"{row['name']} has " + " and ".join(filter(None, (
+            f"{logs} linked log{'s' * (logs != 1)}" if logs else "",
+            f"{records} paper record{'s' * (records != 1)}" if records else ""))) +
+            ": discard it instead (status Discard), which keeps it and its flights.", logs=logs, records=records), 409
+    body = request.get_json(silent=True)
+    reason = body.get("reason") if isinstance(body, dict) else None
+    reason = (reason.strip()[:retention.REASON_MAX] if isinstance(reason, str) else "") or "Aircraft deleted (no flights)"
+    rows = lambda table: [dict(r) for r in con.execute(f"SELECT * FROM {table} WHERE drone_id=? ORDER BY rowid",  # noqa: E731
+                                                       (drone_id,))]
+    snapshot = dict(drone=dict(row), aliases=rows("drone_aliases"), boards=rows("drone_boards"),
+                    projects=rows("drone_projects"))
+    if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operation_drones'").fetchone():
+        snapshot["operations"] = rows("operation_drones")  # agenda module: the teams that fly it
+    label = f"Aircraft {row['name']}" + (f" ({row['unique_id']})" if row["unique_id"] else "")
+    with con:
+        retention.record_deletion(con, "aircraft", drone_id, label, snapshot, reason, g.user, now())
+        con.execute("DELETE FROM drones WHERE id=?", (drone_id,))
     return jsonify(ok=True)
 
 
@@ -5522,15 +5541,15 @@ def set_flight_preflight(flight_id):
 def drone_choices(con):
     """Fleet aircraft this user may link a recording to: all for admins, else those whose timeline or default project
     is one where the user may upload (so a recording is not moved into someone else's project)."""
-    rows = con.execute("SELECT id, name, unique_id, default_project_id FROM drones ORDER BY name COLLATE NOCASE").fetchall()
+    rows = con.execute("SELECT id, name, unique_id, status, default_project_id FROM drones ORDER BY name COLLATE NOCASE").fetchall()
     if g.user["is_admin"]:
-        return [dict(id=r["id"], name=r["name"], unique_id=r["unique_id"]) for r in rows]
+        return [dict(id=r["id"], name=r["name"], unique_id=r["unique_id"], status=r["status"]) for r in rows]
     mine = {r[0] for r in con.execute("SELECT project_id FROM project_members WHERE user_id=? AND role IN ("
                                       + ",".join("?" * len(ADD_ROLES)) + ")", (g.user["id"], *ADD_ROLES))}
     periods = {}
     for r in con.execute("SELECT drone_id, project_id FROM drone_projects"):
         periods.setdefault(r[0], set()).add(r[1])
-    return [dict(id=r["id"], name=r["name"], unique_id=r["unique_id"]) for r in rows
+    return [dict(id=r["id"], name=r["name"], unique_id=r["unique_id"], status=r["status"]) for r in rows
             if (periods.get(r["id"], set()) | {r["default_project_id"]}) & mine]
 
 
@@ -7340,7 +7359,7 @@ def historical_options():
                 if historical.can_edit(con, g.user, r["id"])]
     # These are reference catalogs, like the existing crew menus; no flight details are exposed.
     return jsonify(projects=projects,
-                   aircraft=[dict(r) for r in con.execute("SELECT id,name,unique_id FROM drones ORDER BY name")],
+                   aircraft=[dict(r) for r in con.execute("SELECT id,name,unique_id,status FROM drones ORDER BY name")],
                    people=[dict(r) for r in con.execute(
                        "SELECT id,username,COALESCE(display_name,username) AS name FROM users ORDER BY username")],
                    places=[dict(r) for r in con.execute("SELECT id,name,indoor FROM places ORDER BY name")],

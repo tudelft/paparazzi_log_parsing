@@ -272,7 +272,9 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   Project managers also edit the status, current user, comments and manager of their project's aircraft, and the
   linked manager of an aircraft can do the same.
   On Aircraft, click a row to open the aircraft beside the list; **Edit aircraft** changes what you may change, ⋯ has
-  the rare actions. Admins link unrecognised log names under the **Unlinked names** tab (tick names, then **Link to
+  the rare actions. Admins retire an aircraft with ⋯ → *Discard aircraft…* (status Discard: hidden from the list until
+  **Discarded** is ticked and not offered for new links; its flights stay; *Restore aircraft…* undoes it). *Delete
+  aircraft…* works only for an aircraft without logs or paper records; a copy is kept under Deleted records. Admins link unrecognised log names under the **Unlinked names** tab (tick names, then **Link to
   aircraft…**) and shared names under **Shared names**. Admins link unrecognised crew names under People → **Unlinked crew names** (tick names, then
   **Link to person…** or **Add as external…**); People shows tabs (People · Unlinked crew names · Approval queue ·
   Qualification types · Profile options), so one list is on screen at a time; the tab is kept in the URL.

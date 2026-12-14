@@ -532,9 +532,9 @@ CREATE TABLE IF NOT EXISTS tags (  -- tags.py: tags of logbook entries, one list
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL
 );
-CREATE TABLE IF NOT EXISTS deleted_records (  -- retention.py: logs and paper records deleted within the retention period
+CREATE TABLE IF NOT EXISTS deleted_records (  -- retention.py: logs and paper records deleted within the retention period; aircraft deleted by an administrator
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL CHECK(kind IN ('log','paper')),
+    kind TEXT NOT NULL CHECK(kind IN ('log','paper','aircraft')),
     record_id INTEGER NOT NULL,
     label TEXT NOT NULL,
     snapshot_json TEXT NOT NULL,        -- the record as it was (log: its flights too), for an audit
@@ -1245,6 +1245,8 @@ def init(path):
             con.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
     # SuperSaaS became a booking mode: older databases only allow mail (widening a CHECK, see widen_check)
     widen_check(con, "places", "CHECK(booking_mode IN ('none','mail'))", "CHECK(booking_mode IN ('none','mail','supersaas'))")
+    # Deleted aircraft are recorded too (admin_delete_drone): older databases only allow logs and paper records
+    widen_check(con, "deleted_records", "CHECK(kind IN ('log','paper'))", "CHECK(kind IN ('log','paper','aircraft'))")
     upcols = {r["name"] for r in con.execute("PRAGMA table_info(user_profiles)")}
     if upcols and "to_confirm" not in upcols:
         con.execute("ALTER TABLE user_profiles ADD COLUMN to_confirm INTEGER NOT NULL DEFAULT 0 CHECK(to_confirm IN (0,1))")

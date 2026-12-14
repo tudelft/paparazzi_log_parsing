@@ -151,7 +151,9 @@ async function start() {
   const [me, catalogs, detail] = await Promise.all([api('/api/me'), api('/api/historical/options'),
     recordId ? api(`/api/historical/${recordId}`) : Promise.resolve(null)]);
   $('who').textContent = me.user.display_name;
-  options('drone_id',catalogs.aircraft,r=>r.name + (r.unique_id ? ` (${r.unique_id})` : ''));
+  // Discarded aircraft are not offered, except the one this record already has
+  options('drone_id',catalogs.aircraft.filter(r => r.status !== 'Discard' || r.id === detail?.record.drone_id),
+    r=>r.name + (r.unique_id ? ` (${r.unique_id})` : '') + (r.status === 'Discard' ? ' · Discard' : ''));
   options('project_id',catalogs.projects,r=>r.name);
   for (const key of ['pic_user_id','pac_user_id','gcs_user_id'])
     options(key,catalogs.people,r=>`${r.name} (${r.username})`);

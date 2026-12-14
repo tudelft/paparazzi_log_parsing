@@ -464,7 +464,8 @@ async function openEdit(focus) {
   $('editWhat').textContent = `${e.aircraft || 'Flight'} · ${fmtTime(e.takeoff_utc)}${sourceIds(e).length > 1 ? ' · saved on all its recordings' : ''}`;
   $('editFields').innerHTML = [
     row(f('aircraft', 'Fleet aircraft', `<select name="aircraft">${may.aircraft ? options([['', `Automatic (by the logged name${e.aircraft_logged ? ': ' + e.aircraft_logged : ''})`],
-        ...aircraftChoices.map(d => [d.id, d.name + (d.unique_id ? ' · ' + d.unique_id : '')])], editStart.aircraft) : ''}</select>`),
+        ...aircraftChoices.filter(d => d.status !== 'Discard' || String(d.id) === String(editStart.aircraft))
+          .map(d => [d.id, d.name + (d.unique_id ? ' · ' + d.unique_id : '') + (d.status === 'Discard' ? ' · Discard' : '')])], editStart.aircraft) : ''}</select>`),
       f('goal', 'Flight goal', `<input name="goal" maxlength="300" value="${esc(editStart.goal)}" placeholder="${esc(e.goal_logged || 'From the log: none')}" title="Empty: the goal from the log">`)),
     row(f('date', 'Date (UTC)', `<input type="date" name="date" value="${esc(set || (e.takeoff_utc || '').slice(0, 10))}"
         title="${e.date_ok && !set ? 'The log has a calendar date; change it only when it is wrong' : set ? 'Set by hand; empty: back to the log' : 'This log has no usable calendar date'}">`),

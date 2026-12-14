@@ -97,7 +97,7 @@
           <button type="button" class="ext-item" role="menuitem" id="reparseAll" onclick="reparseOutdated()" title="Logs parsed with an older parser version, and failed ones">Re-parse outdated…</button>
           <button type="button" class="ext-item" role="menuitem" id="reparseUnknownDates" onclick="reparseUnknownDates()">Re-parse unknown dates…</button>
           <button type="button" class="ext-item" role="menuitem" id="acceptDateSuggestions" onclick="acceptDateSuggestions()" hidden title="Review the dates suggested for logs without a usable date">Review date suggestions</button>
-          <button type="button" class="ext-item" role="menuitem" onclick="showDeleted()" title="Logs and paper records deleted within the retention period, with the reason">Deleted records</button>
+          <button type="button" class="ext-item" role="menuitem" onclick="showDeleted()" title="Logs and paper records deleted within the retention period, and deleted aircraft, with the reason">Deleted records</button>
         </div></span>
     </div>
     <div class="scroll">
@@ -145,7 +145,7 @@
 </dialog>
 <dialog class="entry-dialog" id="deletedDialog" aria-labelledby="deletedTitle" style="width:min(820px,calc(100% - 32px))">
   <div class="dialog-header"><h2 id="deletedTitle">Deleted records</h2><button type="button" onclick="$('deletedDialog').close()">Close</button></div>
-  <p class="mute" style="margin:0 0 8px">Logs and paper records an administrator deleted within the retention period, with the reason and a copy of their details. This list cannot be changed.</p>
+  <p class="mute" style="margin:0 0 8px">Logs and paper records an administrator deleted within the retention period, and deleted aircraft, with the reason and a copy of their details. This list cannot be changed.</p>
   <div id="deletedList" class="scroll"></div>
 </dialog>
 <p id="status"></p>
@@ -522,7 +522,7 @@ async function showDeleted() {
   $('deletedList').innerHTML = d.records.length ? `<table class="deleted"><thead><tr><th>Deleted</th><th>By</th><th>Record</th><th>Reason</th></tr></thead><tbody>`
     + d.records.map(r => `<tr><td>${esc(Times.dateTime(r.deleted_at, {label: true}))}</td><td>${esc(r.deleted_by_name)}</td>
       <td><details><summary>${esc(r.label)}</summary><pre>${esc(JSON.stringify(r.snapshot, null, 1))}</pre></details></td><td>${esc(r.reason)}</td></tr>`).join('')
-    + '</tbody></table>' : '<p class="mute">No log or paper record was deleted within the retention period.</p>';
+    + '</tbody></table>' : '<p class="mute">No log or paper record was deleted within the retention period, and no aircraft was deleted.</p>';
   $('deletedDialog').showModal();
 }
 async function reparseOutdated() {
