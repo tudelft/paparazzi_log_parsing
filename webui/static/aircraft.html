@@ -283,8 +283,6 @@ function paintPageTabs(open) {
   window.tabsHead($('pageTabs'), $(pageTab + 'Card'));
 }
 function render() {
-  const q = ($('q').value || '').trim().toLowerCase();
-  const status = $('statusFilter').value;
   // My aircraft only for people who are the responsible person of an aircraft (kept while ticked, so it can be cleared)
   $('mineLabel').hidden = !$('mineOnly').checked && !(me && data.drones.some(d => d.manager_id === me.id));
   $('addSection').hidden = $('manageWrap').hidden = !isAdmin();
@@ -295,6 +293,12 @@ function render() {
   paintPageTabs(open);
   renderUnlinked();
   renderShared();
+  renderFleet();
+}
+// The fleet table alone: the search and the page redraw only this.
+function renderFleet() {
+  const q = ($('q').value || '').trim().toLowerCase();
+  const status = $('statusFilter').value;
   const shown = data.drones.filter(d => matches(d, q, status));
   $('fleetCount').textContent = shown.length === data.drones.length ? String(shown.length) : `${shown.length} of ${data.drones.length}`;
   $('fleetCount').classList.toggle('tab-title', shown.length === data.drones.length);  // the tab has the total; "x of y" stays
@@ -306,7 +310,7 @@ function render() {
   }).join('') + '<th><span class="sr-only">Edit</span></th></tr>';
   const sorted = sortDrones(shown);
   page = Math.min(page, Math.max(0, Math.ceil(sorted.length / pageSize) - 1));
-  window.viewState.pager($('fleetPages'), page, pageSize, sorted.length, n => { page = n; window.viewState.save(true); render(); });
+  window.viewState.pager($('fleetPages'), page, pageSize, sorted.length, n => { page = n; window.viewState.save(true); renderFleet(); });
   $('drones').innerHTML = sorted.slice(page * pageSize, (page + 1) * pageSize).map(d => {
     const st = d.status || '';
     const ps = d.projects || [];
@@ -603,8 +607,9 @@ function renderUnlinked() {
   for (const key of [...ticks.unlinked]) if (!data.unlinked[+key]) ticks.unlinked.delete(key);
   $('unlinkedCount').textContent = String(data.unlinked.length);
   $('unlinkedHead').innerHTML = '<tr><th class="chk"></th><th>Name in log</th><th>Board id</th><th>Seen</th><th>Upload folder</th><th>Folder hint</th></tr>';
+  const index = new Map(data.unlinked.map((e, i) => [e, i]));
   $('unlinked').innerHTML = shown.map(e => {
-    const idx = data.unlinked.indexOf(e);
+    const idx = index.get(e);
     const boards = (e.board_ids || []).join(', ');
     const folders = (e.folders || []).join(', ');
     const extra = (e.names || []).filter(n => n !== e.name);
@@ -742,8 +747,11 @@ function clearAmbiguous(name) {
 }
 function allowBoard(board) { send('POST', '/api/admin/drone-boards/allow', {mcu_uid: board}); }
 
-$('q').oninput = () => { page = 0; window.viewState.save(); render(); };
-$('unlinkedQ').oninput = () => { window.viewState.save(); render(); };
+// The searches redraw only their own table, once typing pauses.
+let searchTimer = 0;
+const afterTyping = run => { clearTimeout(searchTimer); searchTimer = setTimeout(run, 150); };
+$('q').oninput = () => afterTyping(() => { page = 0; window.viewState.save(); renderFleet(); });
+$('unlinkedQ').oninput = () => afterTyping(() => { window.viewState.save(); renderUnlinked(); });
 $('statusFilter').onchange = $('mineOnly').onchange = $('showDiscarded').onchange = $('onlyWithLogs').onchange = () => { page = 0; window.viewState.save(true); render(); };
 $('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
 // Search, filters, sort and page tab live in the URL, so Back returns to the same view.

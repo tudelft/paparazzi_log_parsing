@@ -317,7 +317,8 @@ function placePageSize() {
   const pager = 44;
   return Math.max(5, Math.floor((side.clientHeight - pager - head - 2) / row));
 }
-addEventListener('resize', () => { if (placeData) renderTable(); });
+let resizeFrame = 0;  // once per frame while the window is resized
+addEventListener('resize', () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(() => { if (placeData) renderTable(); }); });
 const PLACE_SORTS = {name: (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}),
   flights: (a, b) => a.flights - b.flights, time: (a, b) => a.seconds - b.seconds};
 const sortedPlaces = () => shownPlaces().sort((a, b) => (placeDesc ? -1 : 1) * PLACE_SORTS[placeSort](a, b) || PLACE_SORTS.name(a, b));
@@ -325,20 +326,28 @@ function sortPlace(key) {
   if (placeSort === key) placeDesc = !placeDesc; else { placeSort = key; placeDesc = key !== 'name'; }
   placePage = 0; saveState(true); renderTable();
 }
-const countryName = code => (placeData.countries || []).find(c => c[0] === code)?.[1] || code;
+let countryNames = {list: null, byCode: null};  // looked up per place while searching: a map, not a search
+const countryName = code => {
+  if (countryNames.list !== placeData.countries) countryNames = {list: placeData.countries, byCode: new Map(placeData.countries || [])};
+  return countryNames.byCode.get(code) || code;
+};
 function shownPlaces() {
   const query = $('placeSearch').value.trim().toLocaleLowerCase(), country = $('placeCountry').value;
   return placeData.places.filter(p => (!country || p.country === country)
     && [p.name, p.country, p.country && countryName(p.country)].join(' ').toLocaleLowerCase().includes(query));
 }
+let countriesOf = null;  // the places the country choices were made for: only new places change them
 function renderTable() {
-  const used = [...new Set(placeData.places.map(p => p.country).filter(Boolean))].sort((a, b) => countryName(a).localeCompare(countryName(b)));
-  const chosen = $('placeCountry').value || pendingCountry;
-  $('placeCountry').innerHTML = '<option value="">All countries</option>'
-    + used.map(c => `<option value="${esc(c)}">${esc(c)} · ${esc(countryName(c))}</option>`).join('');
-  $('placeCountry').value = used.includes(chosen) ? chosen : '';
-  $('placeCountry').hidden = !used.length;
-  if (placeData.places.length) pendingCountry = '';
+  if (countriesOf !== placeData.places) {
+    countriesOf = placeData.places;
+    const used = [...new Set(placeData.places.map(p => p.country).filter(Boolean))].sort((a, b) => countryName(a).localeCompare(countryName(b)));
+    const chosen = $('placeCountry').value || pendingCountry;
+    $('placeCountry').innerHTML = '<option value="">All countries</option>'
+      + used.map(c => `<option value="${esc(c)}">${esc(c)} · ${esc(countryName(c))}</option>`).join('');
+    $('placeCountry').value = used.includes(chosen) ? chosen : '';
+    $('placeCountry').hidden = !used.length;
+    if (placeData.places.length) pendingCountry = '';
+  }
   const list = sortedPlaces();
   const PLACE_PAGE = placePageSize();
   $('placeCount').textContent = list.length === placeData.places.length ? String(list.length) : `${list.length} of ${placeData.places.length}`;
@@ -555,7 +564,8 @@ window.viewState.setup(p => {
   set(p, 'page', placePage + 1, 1);
   set(p, 'sort', `${placeSort}-${placeDesc ? 'desc' : 'asc'}`, 'name-asc');
 }, () => renderTable());
-$('placeSearch').oninput = () => { placePage = 0; saveState(); renderTable(); };
+let searchTimer = 0;  // the list redraws once typing pauses
+$('placeSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { placePage = 0; saveState(); renderTable(); }, 150); };
 $('placeCountry').onchange = () => { placePage = 0; pendingCountry = ''; saveState(true); renderTable(); };
 initMap();
 window.addEventListener('flightfilterschange', () => loadPlaces().catch(e => { $('err').textContent = e.message; }));
