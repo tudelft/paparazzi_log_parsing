@@ -3722,6 +3722,13 @@ EDIT_ROLES = ("edit", "full", "manager")  # change flights, logs and paper recor
 FULL_ROLES = ("full", "manager")
 
 
+def project_log_summary(con, project_id):
+    """The number of logs of a project and its newest log time (start, else upload time; None without logs)."""
+    r = con.execute("SELECT COUNT(*) AS n, MAX(COALESCE(start_utc, uploaded_at)) AS last FROM logs WHERE project_id=?",
+                    (project_id,)).fetchone()
+    return r["n"], r["last"]
+
+
 @app.get("/api/projects")
 def list_projects():
     """Projects this user can open. Admins get every project."""
@@ -3738,13 +3745,13 @@ def list_projects():
             " WHERE m.user_id=? ORDER BY p.name", (g.user["id"],)).fetchall()
     out = []
     for r in rows:
-        n = con.execute("SELECT COUNT(*) AS n FROM logs WHERE project_id=?", (r["id"],)).fetchone()["n"]
+        n, last_log = project_log_summary(con, r["id"])
         members = [dict(user_id=m["user_id"], username=m["username"],
                         display_name=m["display_name"] or m["username"], role=m["role"])
                    for m in con.execute(
                        "SELECT m.user_id, m.role, u.username, u.display_name FROM project_members m"
                        " JOIN users u ON u.id = m.user_id WHERE m.project_id=? ORDER BY u.username", (r["id"],))]
-        out.append({"id": r["id"], "name": r["name"], "role": r["role"], "log_count": n,
+        out.append({"id": r["id"], "name": r["name"], "role": r["role"], "log_count": n, "last_log_utc": last_log,
                     "can_add": r["role"] in ADD_ROLES,
                     "can_edit": r["role"] in EDIT_ROLES or bool(g.user["is_admin"]), "can_delete": r["role"] in FULL_ROLES or bool(g.user["is_admin"]),
                     "can_manage": bool(g.user["is_admin"]) or r["role"] == "manager", "members": members,
@@ -3941,8 +3948,8 @@ def admin_project_detail():
                         role=m["role"]) for m in con.execute(
             "SELECT m.user_id, m.role, u.username, u.display_name FROM project_members m"
             " JOIN users u ON u.id = m.user_id WHERE m.project_id=? ORDER BY u.username", (p["id"],))]
-        n = con.execute("SELECT COUNT(*) AS n FROM logs WHERE project_id=?", (p["id"],)).fetchone()["n"]
-        projects.append({"id": p["id"], "name": p["name"], "log_count": n, "members": members,
+        n, last_log = project_log_summary(con, p["id"])
+        projects.append({"id": p["id"], "name": p["name"], "log_count": n, "last_log_utc": last_log, "members": members,
                          "operator_id": p["operator_id"], "category": p["category"],
                          "authorisation_id": p["authorisation_id"], "track_origin_place_id": p["track_origin_place_id"],
                          "track_origin_name": place_name(con, p["track_origin_place_id"])})

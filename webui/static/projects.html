@@ -31,6 +31,8 @@
   #crewRows td a:hover { text-decoration:underline; }
   #projectRows a.plain, #projectRows a.plain:hover { color:inherit; text-decoration:none; }
   .role { font-size:12px; padding:1px 8px; border-radius:9px; background:var(--chip); }
+  .name-tag { display:inline-block; max-width:9em; overflow:hidden; text-overflow:ellipsis; vertical-align:middle; margin-left:6px;
+    font-size:11px; padding:0 6px; border-radius:9px; background:var(--chip); color:var(--mute); }
   .edit-grid.two { grid-template-columns:repeat(auto-fit, minmax(min(100%,240px), 1fr)); }
   .mute { color:var(--mute); }
   .mono { font-family:ui-monospace, monospace; font-size:12px; }
@@ -212,19 +214,21 @@ function paintTabs() {
 }
 
 // ---- Projects: a table; a row opens the project page (/projects/<id>), where Edit project is ----
-// admin: only for administrators (Operator, Category); mine: only for the others (Your role)
+// admin: only for administrators (Managers); mine: only for the others (Your role).
+// The operator and category, when set, are small tags after the name.
 const COLUMNS = [
-  {key: 'name', label: 'Project', sort: true, w: 26},
-  {key: 'members', label: 'Members', sort: true, w: 30},
+  {key: 'name', label: 'Project', sort: true, w: 30},
+  {key: 'members', label: 'Members', sort: true, w: 28},
+  {key: 'managers', label: 'Managers', sort: true, w: 18, admin: true},
+  {key: 'role', label: 'Your role', sort: true, w: 14, mine: true},
   {key: 'logs', label: 'Logs', sort: true, num: true, w: 8},
-  {key: 'operator', label: 'Operator', sort: true, w: 16, admin: true},
-  {key: 'category', label: 'Category', sort: true, w: 16, admin: true},
-  {key: 'role', label: 'Your role', sort: true, w: 16, mine: true},
+  {key: 'last', label: 'Last log', sort: true, w: 12},
   {key: 'edit', label: '', w: 7}];  // the Edit button on projects this user may edit
 let sortKey = 'name', sortDesc = false, page = 0, pageSize = 20;
 const canEdit = p => isAdmin() || !!p.can_manage;
 const editProject = (id, focus) => EditDialogs.open('project', id, {focus, saved: load, deleted: load});
 const memberNames = p => (p.members || []).map(m => m.display_name || m.username);
+const managerNames = p => (p.members || []).filter(m => m.role === 'manager').map(m => m.display_name || m.username);
 const operatorText = p => { const o = operators.find(x => x.id === p.operator_id); return o ? operatorLabel(o) : ''; };
 function categoryLabel(p) {
   if (p.authorisation_id) { const a = authorisations.find(x => x.id === p.authorisation_id);
@@ -232,7 +236,8 @@ function categoryLabel(p) {
   return p.category ? CATEGORY_LABELS[p.category] || p.category : '';
 }
 function sortValue(p, key) {
-  return {name: p.name, members: (p.members || []).length, logs: p.log_count || 0, operator: operatorText(p), category: categoryLabel(p),
+  return {name: p.name, members: (p.members || []).length, managers: managerNames(p).join(', '), logs: p.log_count || 0,
+    last: p.last_log_utc ? Date.parse(p.last_log_utc) || 0 : 0,  // none sorts as the oldest
     role: ACCESS.findIndex(a => a[0] === p.role)}[key];
 }
 function render() {
@@ -257,7 +262,7 @@ function render() {
     const on = sortKey === c.key;
     if (c.key === 'edit') return '<th><span class="sr-only">Edit</span></th>';
     if (!c.sort) return `<th>${esc(c.label)}</th>`;
-    return `<th class="${c.num ? 'num' : ''} ${c.admin ? 'wide-only' : ''}"${on ? ` aria-sort="${sortDesc ? 'descending' : 'ascending'}"` : ''}><span data-sort="${c.key}">${esc(c.label)}${on ? (sortDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
+    return `<th class="${c.num ? 'num' : ''}"${on ? ` aria-sort="${sortDesc ? 'descending' : 'ascending'}"` : ''}><span data-sort="${c.key}">${esc(c.label)}${on ? (sortDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
   }).join('') + '</tr>';
   const sorted = [...shown].sort((a, b) => {
     const x = sortValue(a, sortKey), y = sortValue(b, sortKey);
@@ -269,14 +274,20 @@ function render() {
   const none = '<span class="mute">—</span>';
   const cell = (c, p) => {
     // the name is no separate target: a plain-looking link to the same page as the row (keyboard, open in new tab)
-    if (c.key === 'name') return `<td title="${esc(p.name)}"><a class="plain" href="/projects/${p.id}">${esc(p.name)}</a></td>`;
+    if (c.key === 'name') {
+      const op = operatorText(p), cat = categoryLabel(p);
+      const tag = (v, what) => v ? `<span class="name-tag" title="${esc(`${what}: ${v}`)}">${esc(v)}</span>` : '';
+      return `<td title="${esc(p.name)}"><a class="plain" href="/projects/${p.id}">${esc(p.name)}</a>${tag(op, 'Operator')}${tag(cat, 'Category')}</td>`;
+    }
+    if (c.key === 'managers') { const names = managerNames(p);
+      return `<td title="${esc(names.join(', '))}">${names.length ? esc(names.join(', ')) : none}</td>`; }
+    if (c.key === 'last') return p.last_log_utc
+      ? `<td title="${esc(Times.date(p.last_log_utc))}">${esc(Times.format(p.last_log_utc, {month: 'short', year: 'numeric'}))}</td>` : `<td>${none}</td>`;
     if (c.key === 'role') return `<td><span class="role" title="${esc(ACCESS_HELP)}">${esc(accessLabel(p.role))}</span></td>`;
     if (c.key === 'members') { const names = memberNames(p);
       return `<td title="${esc(names.join(', '))}">${names.length ? esc(names.slice(0, 3).join(', ')) + (names.length > 3 ? ` <span class="mute">+${names.length - 3}</span>` : '') : '<span class="mute">Nobody yet</span>'}</td>`; }
     if (c.key === 'edit') return EditDialogs.rowButton(canEdit(p), `Edit project ${p.name}`);
-    if (c.key === 'logs') return `<td class="num">${p.log_count || '<span class="mute">0</span>'}</td>`;
-    const v = c.key === 'operator' ? operatorText(p) : categoryLabel(p);
-    return `<td class="wide-only" title="${esc(v || (c.key === 'operator' ? 'No preference: the location\'s, else our own' : 'No preference: the location\'s, else OPEN'))}">${v ? esc(v) : none}</td>`;
+    return `<td class="num">${p.log_count || '<span class="mute">0</span>'}</td>`;
   };
   $('projectRows').innerHTML = sorted.slice(page * pageSize, (page + 1) * pageSize).map(p =>
     `<tr data-id="${p.id}" title="Open the project page of ${esc(p.name)}">${cols.map(c => cell(c, p)).join('')}</tr>`).join('')
@@ -286,7 +297,7 @@ function render() {
 $('projectHead').onclick = e => {
   const th = e.target.closest('[data-sort]');
   if (!th) return;
-  if (sortKey === th.dataset.sort) sortDesc = !sortDesc; else { sortKey = th.dataset.sort; sortDesc = ['logs', 'members'].includes(sortKey); }
+  if (sortKey === th.dataset.sort) sortDesc = !sortDesc; else { sortKey = th.dataset.sort; sortDesc = ['logs', 'members', 'last'].includes(sortKey); }
   page = 0; window.viewState.save(true); render();
 };
 $('projectRows').onclick = e => {

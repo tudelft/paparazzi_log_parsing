@@ -1127,14 +1127,16 @@ longer sign in, or the administrator signs out.
 <a id="projects-page"></a>**Projects page** ([UI rule](#ui-rule)). Tabs Projects,
 Categories and Operators (`tab=projects|authorisations|operators`), the last two for admins only (the tab row heads the card, which then has no title and count of its own; others have no tab row;
 `/api/operators` and `/api/authorisations` stay readable for Plan flight and Edit flight). **Projects** is a table:
-Project, Members (the first three, "+N", all on hover), Logs, then for admins Operator and Category of its flights
-(`GET /api/projects` returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`) and
-for others **Your role** (`role`), and last a small **Edit** button on the rows of projects the user may edit (admins:
-every row; others: the projects they manage; an empty cell otherwise). The rest of the row opens the project page
-`/projects/<id>` for everyone. Search, sort, page and rows per page (20 by default) are in the URL (`q`, `sort`,
-`page`, `size`); an old `open=<id>` or `edit_project=<id>` link goes to that project page. **Edit project** (the row's
-Edit over the list, Save reloads the list; or **Edit project** on the project page, Save reloads the page) is one
-dialog of `static/edit-dialogs.js`: admins change the name, operator (also
+Project (its operator and category, when set, as small tags after the name, the full text on hover; `GET /api/projects`
+returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`), Members (the first three,
+"+N", all on hover), then for admins **Managers** (the members with role manager) and for others **Your role** (`role`),
+Logs and **Last log** (month and year, the date on hover, "—" without logs; `last_log_utc` in both lists: the newest
+log start, else its upload time). Every column sorts; without logs sorts as the oldest. Last comes a small **Edit**
+button on the rows of projects the user may edit (admins: every row; others: the projects they manage; an empty cell
+otherwise). The rest of the row opens the project page `/projects/<id>` for everyone. Search, sort, page and rows per
+page (20 by default) are in the URL (`q`, `sort`, `page`, `size`); an old `open=<id>` or `edit_project=<id>` link goes
+to that project page. **Edit project** (the row's Edit over the list, Save reloads the list; or **Edit project** on the
+project page, Save reloads the page) is one dialog of `static/edit-dialogs.js`: admins change the name, operator (also
 **New operator…**), category and [track origin](#track-origin) (`PUT /api/admin/projects/<id>` with only what changed;
 `/api/admin/projects` lists the locations for it) and the members; a manager the track origin
 (`GET`/`PUT /api/projects/<id>/track-origin`: `{place_id, places}` / `{"place_id": id or null}`, from the locations
@@ -1778,7 +1780,7 @@ Where it shows:
 - My account: the person's own profile and the people they supervise;
 - People: the profile columns, filters and CSV download of the table ([People page](#people-page)) and the
   **Supervision** tab, right after People: one table with a row per supervisor (external ones by name; a click folds
-  it) and under it their people by role in the order of Profile options, then the furthest expected end (shown as
+  it; a gap above it, an accent bar and the fold arrow before the name) and right under it, indented with the bar running down along them, their people by role in the order of Profile options, then the furthest expected end (shown as
   month and year, the date on hover), with all their projects; its search, Include ended and folded supervisors in
   the URL as `p_*` (`p_fold`). Admins see everyone; a supervisor sees the people they supervise. Both come from `GET /api/profiles`;
 - People: the person's Profile tab, where admins use **Edit profile** ( `PUT /api/users/<id>/profile`):
