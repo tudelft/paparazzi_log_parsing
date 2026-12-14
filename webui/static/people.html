@@ -895,7 +895,7 @@ function renderDirectory() {
   dirPage = Math.min(dirPage, Math.max(0, Math.ceil(sorted.length / dirSize) - 1));
   const sum = cols.reduce((n, c) => n + c.w, 0);
   $('peopleCols').innerHTML = cols.map(c => `<col class="c-${c.key}" style="width:${(100 * c.w / sum).toFixed(2)}%">`).join('')
-    + (admin ? '<col style="width:64px">' : '');
+    + (admin ? '<col style="width:96px">' : '');
   $('peopleHead').innerHTML = '<tr>' + cols.map(c => {
     const on = dirSort === c.sort, cls = `c-${c.key}${c.num ? ' num' : ''}`;
     const title = c.title ? ` title="${esc(c.title)}"` : '';
@@ -936,7 +936,7 @@ function renderDirectory() {
     return td(c, esc(v), v);
   };
   $('directoryPeople').innerHTML = sorted.slice(dirPage * dirSize, (dirPage + 1) * dirSize).map(u =>
-    `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}${admin ? EditDialogs.rowButton(true, `Edit person ${name(u)}`) : ''}</tr>`).join('')
+    `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}${admin ? EditDialogs.rowButton(true, `Edit person ${name(u)}`, true) : ''}</tr>`).join('')
     || `<tr><td colspan="${cols.length + (admin ? 1 : 0)}" class="mute">No matching people.</td></tr>`;
   lastDirectoryRows = sorted;
 }
@@ -1509,11 +1509,13 @@ function selectPerson(id, tab = 'details') {
   render();
 }
 // A row opens the person page for everyone (as on Projects); the Edit button of a row (administrators) opens the Edit
-// person dialog over this list, as Edit person does on the person page.
+// person dialog over this list, as Edit person does on the person page; its ⋯ the rare actions of Edit person's ⋯.
 $('directoryPeople').addEventListener('click', e => {
   const tr = e.target.closest('tr[data-id]');
   if (!tr) return;
   if (e.target.closest('[data-row-edit]')) { selectPerson(+tr.dataset.id); return; }
+  const more = e.target.closest('[data-row-more]');
+  if (more) { EditDialogs.more('person', +tr.dataset.id, more, {...personOptions(), edit: id => selectPerson(id)}); return; }
   if (e.target.closest('a, button, input, select')) return;
   if (e.metaKey || e.ctrlKey) window.open(`/people/${tr.dataset.id}`, '_blank'); else location.href = `/people/${tr.dataset.id}`;
 });
@@ -1521,11 +1523,12 @@ $('directoryPeople').addEventListener('click', e => {
 // Password managers fill in the administrator's own login: People's dialogs are told to leave their fields alone.
 PersonDialog.noAutofill($('addUser'));
 document.querySelectorAll('dialog form.dialog-fields').forEach(PersonDialog.noAutofill);
+const personOptions = () => ({people: () => people, me: () => me, profileOn, mailOn, reload: load});
 function syncPersonDialog() {
   const now = PersonDialog.current();
   if (!me?.is_admin || !selectedPerson) { if (now) PersonDialog.close(); return; }
   if (now && now.id === selectedPerson && now.tab === selectedTab) return;
-  PersonDialog.open(selectedPerson, {tab: selectedTab, people: () => people, me: () => me, profileOn, mailOn, reload: load,
+  PersonDialog.open(selectedPerson, {tab: selectedTab, ...personOptions(),
     tabChanged: tab => { selectedTab = tab; personUrl(false); },
     select: id => { selectedPerson = id; selectedTab = 'details'; personUrl(false); },
     closed: () => { if (selectedPerson) { selectedPerson = null; personUrl(true); render(); } },

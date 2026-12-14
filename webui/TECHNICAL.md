@@ -1367,7 +1367,7 @@ per line; removed and added ones go through `DELETE`/`POST /api/admin/drone-alia
 (`PUT /api/admin/drones/<id>/projects`); the details are one `PUT /api/drones/<id>` with only the changed fields.
 A failed part shows its error at the field and the dialog stays open with what was typed. **⋯** in the dialog
 (admins): *Mark an alias as shared…*, *Stop matching a board…*, *Discard aircraft…* / *Restore aircraft…*,
-*Delete aircraft…*.
+*Delete aircraft…*; admins have the same items in a **⋯** after each row's Edit button.
 Admins have **Add aircraft** and **Manage ▾** (Import CSV…, Download CSV template, Mark a name as shared…), and the
 tabs **Unlinked names** (when there are any, also with `HIDE_UNLINKED_AIRCRAFT`) and **Shared names** (one row per name with its recordings, boards and aircraft; a click opens its
 boards below it, `sname=` in the URL, with *Remove ambiguous status…* at the bottom): tick names,
@@ -1396,7 +1396,8 @@ sort, page and rows per page are in the URL (`search`, `external`, `flown`, `sor
 Name, Flights and Last flight are shown. A row opens the person page (`/people/<id>`) for everyone. For admins, the
 row's last column has a small **Edit** that opens the **Edit person** dialog over the list (`person=<id>`, `ptab=<tab>`
 in the URL, so Back returns to it; for others `?person=<id>` opens the page, and an old `?edit_person=<id>` link opens
-the person page; `static/person-dialog.js`, loaded through `EditDialogs.open('person', id)`). On the person page,
+the person page; `static/person-dialog.js`, loaded through `EditDialogs.open('person', id)`), and a **⋯** with the
+dialog's rare actions (`PersonDialog.more`; *Set/Reset password…* opens the dialog to show the link). On the person page,
 admins get the dialog's tabs as page tabs next to Overview instead (`EditDialogs.personPage` → `PersonDialog.attach`
 and `.show`): **Account**, **Profile**, **Qualifications** (labelled "· N pending" while submissions wait),
 **API keys** and **Aliases** (`?tab=account|profile|qualifications|api|aliases`), each in one card with the tab's
@@ -3343,7 +3344,8 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
 4. Lists and tables: tick rows for the **selection bar** (as on the Logbook) for changes to one or more rows. A row may
    end with one small secondary **Edit** button (last column, an empty cell where the user may not edit the row) that
    opens the item's Edit dialog over the list, optionally followed by a small **⋯** with that item's rare actions
-   (Locations: Edit boundary… and the dialog's ⋯ items); no other per-row buttons, menus or inline dropdowns.
+   (`EditDialogs.more`: the dialog's ⋯ items, on Locations also Edit boundary…; Locations, Aircraft and People);
+   no other per-row buttons, menus or inline dropdowns.
 5. Page-level tools: the primary **Add …** button and **Manage ▾** (imports, templates, review queues, rarely used
    settings) at the end of the toolbar, only for who can use them. Admin-only sections and tabs are always shown to
    admins and never to others.
