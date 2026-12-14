@@ -77,7 +77,7 @@ const TYPE = {onboard_sd: 'SD', gcs: 'GCS', px4_ulog: 'PX4', ardupilot: 'ArduPil
   betaflight: 'Betaflight', indiflight: 'INDIFlight', blackbox: 'Blackbox'};
 const ts = iso => iso && iso.length > 10 ? Date.parse(iso) / 1000 : null;
 const dur = s => s == null ? '' : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
-const time = iso => iso && iso.length > 10 ? iso.slice(11, 19) : '';
+const time = iso => Times.time(iso, {seconds: true});  // in the zone in use; '' for a bare date
 let cases = [], shown = [], index = 0, skipped = new Set();
 
 async function call(url, method, body) {
@@ -93,7 +93,7 @@ async function load() {
   if (!r.ok) { $('err').textContent = d.error || 'Could not load the cases.'; return; }
   cases = d.cases;
   $('recent').innerHTML = d.recent.length ? `<table><thead><tr><th>When</th><th>Who</th><th>Paper record</th><th>Decision</th><th></th></tr></thead><tbody>${
-    d.recent.map(x => `<tr><td>${esc(x.created_at.replace('T', ' ').slice(0, 16))}</td><td>${esc(x.by_name || '')}</td>
+    d.recent.map(x => `<tr><td>${esc(Times.dateTime(x.created_at))}</td><td>${esc(x.by_name || '')}</td>
       <td><a href="/historical/${x.record_id}">${esc(x.reference || 'record ' + x.record_id)}</a></td>
       <td>${x.same ? 'same flight as' : 'not the same as'} <a href="/flight/${x.flight_id}">flight ${x.flight_id}</a></td>
       <td><button type="button" class="sec" data-undo="${x.record_id}:${x.flight_id}">Undo</button></td></tr>`).join('')}</tbody></table>`
@@ -117,7 +117,7 @@ function paint() {
   $('case').innerHTML = !c ? '<p class="mute">Nothing to review with these filters.</p>' : c.kind === 'conflict' ? conflictCase(c) : matchCase(c);
 }
 function paperBox(p) {
-  const rows = [['Reference', p.reference], ['Date', (p.takeoff_utc || '').slice(0, 10)],
+  const rows = [['Reference', p.reference], ['Date', Times.date(p.takeoff_utc)],
     [p.record_kind === 'daily' ? 'First takeoff' : 'Takeoff', time(p.takeoff_utc) || 'not recorded'],
     ['Duration', dur(p.duration_s) + (p.flight_count > 1 ? ` · ${p.flight_count} flights` : '')], ['Aircraft', p.aircraft],
     ['PIC', p.pic], ['PAC', p.pac], ['GCS', p.gcs], ['Place', p.takeoff_place], ['Project', p.project_name], ['Comment', p.comment]];
@@ -159,7 +159,7 @@ function conflictCase(c) {
   }).join('');
   return `<p><span class="kind">conflict</span> The linked paper record differs from the log. The log value is shown in the logbook until this is resolved.</p>
     <div class="case-grid"><div class="paper"><h3>Logged flight</h3><dl>
-      ${[['Date', (e.takeoff_utc || '').slice(0, 10)], ['Takeoff', time(e.takeoff_utc)], ['Logged', dur(e.duration_s)], ['Aircraft', e.aircraft],
+      ${[['Date', Times.date(e.takeoff_utc)], ['Takeoff', time(e.takeoff_utc)], ['Logged', dur(e.duration_s)], ['Aircraft', e.aircraft],
          ['Project', e.project_name], ['Place', e.takeoff_place], ['Log', e.log_types.map(t => TYPE[t] || t).join(' + ')]]
          .filter(([, v]) => v).map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('')}</dl>
       <p><a href="/flight/${e.flight_ids[0]}" target="_blank" rel="noopener">Open the flight</a></p></div>

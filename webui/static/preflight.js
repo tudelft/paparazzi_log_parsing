@@ -23,7 +23,7 @@
         <p class="mute" id="preflightWhat" style="margin:0"></p>
         <div style="overflow-x:auto"><table class="log" style="width:100%;min-width:0">
           <thead><tr><th class="chk"><input type="checkbox" id="preflightAll" aria-label="Tick all" title="Tick all"></th>
-            <th>Date (UTC)</th><th>Aircraft</th><th>Takeoff location</th><th title="Why you are asked: PIC of the flight, or you uploaded its log">You</th></tr></thead>
+            <th>${Times.head('Date')}</th><th>Aircraft</th><th>Takeoff location</th><th title="Why you are asked: PIC of the flight, or you uploaded its log">You</th></tr></thead>
           <tbody id="preflightRows"></tbody></table></div>
         <label class="field">${esc(window.LMRA_LABEL || 'Last-minute risk assessment (LMRA)')} for the ticked flights
           <textarea id="preflightLmra" class="comment" maxlength="1000" rows="2" placeholder="Nothing special"
@@ -76,7 +76,7 @@
       ? 'The logs you just uploaded have no pre-flight checklist. Confirm the inspection of the flights you did, or later.'
       : 'Your flights of the last 30 days (as PIC, or you uploaded the log) without a pre-flight inspection recorded.';
     dlg.querySelector('#preflightRows').innerHTML = rows.map((e, i) => {
-      const when = (e.takeoff_utc || '').slice(0, 16).replace('T', ' ');
+      const when = Times.dateTime(e.takeoff_utc);
       return `<tr><td class="chk"><input type="checkbox" value="${i}" ${one || e.role === 'PIC' ? 'checked' : ''}
           aria-label="Confirm the flight of ${esc(when)}"></td>
         <td><a href="/flight/${e.flight_id}" target="_blank" rel="noopener">${esc(when)}</a></td>

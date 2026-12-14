@@ -11,7 +11,7 @@ All pages require sign-in; the records you can see depend on your access. Where 
 sign-in page shows only that; **Sign in with a local account** opens the username/password form (`/login?local=1`).
 After signing in you land on **Home**; the logbook stays at `/`. The menu has Home, Logbook, Agenda, Training and
 Safety (when enabled) and **Directory ▾** (People, Aircraft, Projects, Locations, Documents, then Logs and Statistics). **⬇ Download logs** at the top right shows how to fetch logs from Python or MATLAB, **⬆ Upload** opens the upload dialog; your
-name opens My account, Night mode and Sign out. Existing `/logbook` links still work.
+name opens My account, Night mode, Times (local or UTC) and Sign out. Existing `/logbook` links still work.
 
 ## Everyday use
 

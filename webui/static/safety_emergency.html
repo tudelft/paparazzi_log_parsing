@@ -79,7 +79,7 @@ fetch('/api/me').then(r => r.json()).then(d => {
 });
 fetch('/api/safety').then(r => r.json()).then(info => {
   if (!info.emergency) { $('err').textContent = 'There is no emergency flowchart yet; an administrator uploads it on the Safety page (⋯).'; $('chart').remove(); return; }
-  const day = new Date(info.emergency.updated_at).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'});
+  const day = Times.format(info.emergency.updated_at, {day: 'numeric', month: 'short', year: 'numeric'});
   $('updated').innerHTML = '<span class="wide">Updated </span>';
   $('updated').append(day);
   if (document.documentElement.classList.contains('night')) $('fullLink').href = '/safety/emergency/file?night=1';
