@@ -55,7 +55,7 @@
   </div>
   <div role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden>
   <section class="card">
-    <div class="section-heading"><h2>Admin changes</h2><span class="mute" id="auditCount" style="font-size:12px;float:left"></span>
+    <div class="section-heading"><h2 class="tab-title">Admin changes</h2><span class="mute" id="auditCount" style="font-size:12px;float:left"></span>
       <details><summary>Help</summary><p>What administrators changed, newest first: every change made with administrator rights (also admin roles of modules, and changes made while viewing as someone), deleted logs, paper records and aircraft (with the reason and a copy), and the qualification history (submissions, reviews, date corrections, account merges and sign-in moves). For aircraft, projects, people, locations, operators and authorisations it shows the values before → after. Passwords, keys and tokens are never kept. This list cannot be changed or emptied.</p></details>
     </div>
     <div class="filters">
@@ -71,7 +71,7 @@
   </div>
   <div role="tabpanel" id="panel-emails" aria-labelledby="tab-emails" hidden>
   <section class="card" id="mailCard" hidden>
-    <div class="section-heading"><h2>Sent emails</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
+    <div class="section-heading"><h2 class="tab-title">Sent emails</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <span class="mute" id="mailCount" style="font-size:12px"></span>
       <select id="mailStatus" aria-label="Status"><option value="">All</option><option value="sent">Sent</option><option value="waiting">Waiting</option><option value="failed">Failed</option></select></span>
       <details><summary>Help</summary><p>The email notifications of the last 90 days, newest first, for administrators. <em>Waiting</em> mails are sent within a minute, or with the daily summary; a mail the relay refused five times is <em>Failed</em>, with the reason. Click a row to read the mail; one-time sign-in links are not kept after sending. People choose which mails they get under My account.</p></details>
@@ -115,6 +115,9 @@ function showTab(name) {
     b.tabIndex = on ? 0 : -1;
     $('panel-' + b.dataset.tab).hidden = !on;
   }
+  // the tab row heads the card it shows (shown at once, also while its list loads)
+  const card = $('panel-' + name).querySelector('.card');
+  if (card) { card.hidden = false; window.tabsHead($('auditTabs'), card); }
   const p = new URLSearchParams(location.search);
   if (name === 'changes') p.delete('tab'); else p.set('tab', name);
   history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);

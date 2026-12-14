@@ -137,7 +137,7 @@
   <div id="err"></div>
   <div class="page-tabs" id="pageTabs" aria-label="Aircraft page sections" hidden></div>
   <section class="card" id="unlinkedCard" hidden>
-    <div class="fleet-toolbar"><h2>Unlinked names</h2><span class="fleet-count" id="unlinkedCount"></span>
+    <div class="fleet-toolbar"><h2 class="tab-title">Unlinked names</h2><span class="fleet-count tab-title" id="unlinkedCount"></span>
       <input type="search" id="unlinkedQ" placeholder="Find name in log" aria-label="Find unlinked name">
       <details><summary>Help</summary><p>Paparazzi logs usually already have the fleet name. PX4 and Blackbox logs do not: they show the airframe type plus the flight-controller id (for example <code>quad_x 00500040</code>) or a filename such as <code>LOG00030</code>. Tick names and link them once to the real aircraft; later logs from the same board attach automatically. The dropped folder name is a hint, including a parent folder above dated subfolders, and is never used when more than one aircraft could match.</p></details></div>
     <div class="scroll"><table><thead id="unlinkedHead"></thead><tbody id="unlinked"></tbody></table></div>
@@ -148,7 +148,7 @@
     </div>
   </section>
   <section class="card" id="sharedCard" hidden>
-    <div class="fleet-toolbar"><h2>Shared names</h2><span class="fleet-count" id="sharedCount"></span>
+    <div class="fleet-toolbar"><h2 class="tab-title">Shared names</h2><span class="fleet-count tab-title" id="sharedCount"></span>
       <button type="button" class="sec" onclick="openMarkShared()">Mark a name as shared…</button>
       <details><summary>Help</summary><p>Shared airframe names do not identify a physical aircraft. SD recordings may inherit a uniquely matched GCS identity in the logbook. Click a name for its boards and recordings (Remove ambiguous status… is at the bottom). Tick boards or recordings and link them to an aircraft: a board links every recording on it, now and in later uploads; a recording without a board ID is assigned on its own. Both survive reparsing.</p></details></div>
     <div id="ambiguousNames"></div>
@@ -160,7 +160,7 @@
     </div>
   </section>
   <section class="card" id="fleetCard">
-    <div class="fleet-toolbar"><h2 id="fleetTitle">Aircraft</h2><span class="fleet-count" id="fleetCount"></span>
+    <div class="fleet-toolbar"><h2 id="fleetTitle" class="tab-title">Aircraft</h2><span class="fleet-count" id="fleetCount"></span>
       <input id="q" type="search" placeholder="Search name, serial, alias, person, project…" aria-label="Search aircraft">
       <select id="statusFilter" aria-label="Status"><option value="">All statuses</option><option>Ready</option><option>Maintenance</option><option>Development</option><option>Discard</option></select>
       <label id="mineLabel" hidden title="Only the aircraft you are the responsible person (manager) of, also those without logs"><input type="checkbox" id="mineOnly"> My aircraft</label>
@@ -342,6 +342,7 @@ function paintPageTabs(open) {
   $('fleetCard').hidden = pageTab !== 'fleet';
   $('unlinkedCard').hidden = pageTab !== 'unlinked';
   $('sharedCard').hidden = pageTab !== 'shared';
+  window.tabsHead($('pageTabs'), $(pageTab + 'Card'));
 }
 function render() {
   const q = ($('q').value || '').trim().toLowerCase();
@@ -358,6 +359,7 @@ function render() {
   renderShared();
   const shown = data.drones.filter(d => matches(d, q, status));
   $('fleetCount').textContent = shown.length === data.drones.length ? String(shown.length) : `${shown.length} of ${data.drones.length}`;
+  $('fleetCount').classList.toggle('tab-title', shown.length === data.drones.length);  // the tab has the total; "x of y" stays
   $('droneCols').innerHTML = FLEET_COLUMNS.map(c => `<col style="width:${c.width}">`).join('');
   $('droneHead').innerHTML = '<tr>' + FLEET_COLUMNS.map(c => {
     if (!c.sort) return `<th>${esc(c.label)}</th>`;

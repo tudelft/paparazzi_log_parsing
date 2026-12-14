@@ -254,8 +254,8 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
 - **People** is a table (name, role, department, flights, hours and last flight as PIC; current licences, sign-in
   and last sign-in for admins; Columns adds research / work, supervisors, expected end, number
   and last confirmed; **Filters** for role, department, profile status and (admins) qualification, external
-  people and people without flights; Manage ▾ → Download profiles (CSV); pagination like Aircraft). A row opens the pilot page; for admins it opens the person beside the
-  list with the tabs Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the
+  people and people without flights; Manage ▾ → Download profiles (CSV); pagination like Aircraft). A row opens the person page; there admins have **Edit person**, a dialog over the
+  list with the tabs Details (account), Profile, Qualifications, API keys and Aliases (Close returns to the page). The Edit button follows the
   tab: **Edit account**, **Edit profile** or **Edit aliases** (chips: ✕ removes, Add adds); a click on a value opens it there; ⋯ has password, **Move TU Delft sign-in…** (a TU
   Delft login matched to the wrong person), **Merge into…** (one person with two accounts) and **Remove user…**.
   A new user needs an email address (the username is optional and then taken from it); an address can be

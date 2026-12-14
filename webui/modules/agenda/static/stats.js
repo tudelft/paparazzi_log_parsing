@@ -54,7 +54,7 @@
   }
   Modules.on('audit.tabs', () => ({name: 'locations', label: 'Location bookings', load, html: `
   <section class="card" id="locCard" hidden>
-    <div class="section-heading"><h2>Location bookings</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
+    <div class="section-heading"><h2 class="tab-title">Location bookings</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <select id="locAction" aria-label="What"><option value="">All</option><option value="booked">Booked</option><option value="cancelled">Cancelled</option><option value="failed">Failed</option><option value="requested">Requested</option></select></span>
       <details><summary>Help</summary><p>What the logbook did at locations booked elsewhere, newest first, for administrators: <em>Requested</em> when a plan was approved, its time or blocks changed or someone pressed <em>Try again</em> (and the request mail of a location booked by mail); <em>Booked</em> with the booking numbers there (or the number entered by hand); <em>Not booked</em> with why (the bookers were mailed); <em>Cancelled</em> when a slot moved or was cancelled; <em>Cancel failed</em> after three tries (the administrators were mailed to cancel it there). Hover a row for the location and who caused it; click a slot to open it.</p></details>
     </div>

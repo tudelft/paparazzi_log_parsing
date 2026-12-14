@@ -30,7 +30,8 @@
   table.people .chip { padding:1px 8px; margin:0 4px 0 0; font-size:12px; }
   table.people tbody tr[data-id] { cursor:pointer; }
   table.people tbody tr[data-id]:hover { background:var(--hover); }
-  table.people tbody tr.open { background:var(--hover); box-shadow:inset 3px 0 0 var(--acc); }
+  table.people col.go { width:24px; }
+  table.people td.go, table.people th.go { width:24px; text-align:right; color:var(--mute); padding-left:0; }
   table.people td a { text-decoration:none; }
   table.people td a:hover { text-decoration:underline; }
   table.people .missing { font-style:italic; opacity:.75; }
@@ -95,7 +96,7 @@
   .profile-options td button { padding:1px 8px; }
   button.danger { background:var(--card); color:var(--err); border:1px solid var(--err); }
   button.sec { background:var(--sec); color:var(--txt); }
-  #setupBox { border-color:var(--acc); }
+  #setupBox { border-color:var(--acc); margin:0 0 10px; }
   #addUserDialog .checks { display:flex; gap:20px; flex-wrap:wrap; }
   #addUserDialog .checks label { display:inline-flex; gap:6px; align-items:center; font-size:14px; }
   #setupUrl { width:100%; margin-top:8px; }
@@ -108,15 +109,12 @@
   #err:empty { display:none; }
   .pair { display:flex; align-items:center; gap:8px; white-space:nowrap; }
   .pair input { width:150px; }
-  /* the open person beside the cards (UI rule) */
-  .people-split { display:grid; grid-template-columns:minmax(0,1fr); gap:16px; align-items:start; }
   .alias-chips { display:flex; flex-wrap:wrap; gap:6px; margin:4px 0 10px; }
   .alias-chip { display:inline-flex; align-items:center; gap:4px; }
   .alias-chip button { border:0; background:none; padding:0 2px; color:var(--mute); cursor:pointer; font-size:11px; }
   .alias-chip button:hover { color:var(--err); }
   .alias-add { display:flex; gap:6px; } .alias-add input { flex:1; }
-  .people-split.with-panel { grid-template-columns:minmax(0,1fr) minmax(420px,64%); }  /* the list keeps Name and Role */
-  @media (max-width:900px) { .people-split.with-panel { grid-template-columns:minmax(0,1fr); } #personPanel { order:-1; } }
+  #personDialog { width:min(760px, calc(100% - 32px)); }
   .toolbar-end { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .panel-actions { display:flex; gap:6px; align-items:center; }
   .pilot-link { font-size:13px; font-weight:400; margin-left:8px; }
@@ -136,11 +134,9 @@
   .field-error:empty, .dialog-error:empty { display:none; }
   td.chk, th.chk { width:28px; padding-right:0; }
   .type-row .type-body { cursor:pointer; }
-  #personPanel { border:1px solid var(--line); border-radius:8px; padding:16px; background:var(--detail); }
   .people-title-row { display:flex; align-items:center; gap:12px; margin-bottom:12px; flex-wrap:wrap; }
   .people-title-row h2 { margin:0; }
   .people-help { margin-left:auto; }
-  #personPanel { border-top:4px solid var(--acc); background:var(--card); }
   .person-header { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; }
   #personHeading { font-size:20px; margin:0; }
   #personIdentity { color:var(--mute); margin:4px 0 12px; }
@@ -284,7 +280,7 @@
   <div id="err"></div>
   <div class="page-tabs" id="pageTabs" aria-label="People page sections" hidden></div>
   <section class="card" id="unlinkedCard" hidden>
-    <div class="section-heading"><h2>Unlinked crew names</h2>
+    <div class="section-heading"><h2 class="tab-title">Unlinked crew names</h2>
     <details><summary>Help</summary><p>PIC/PAC/GCS names from logs that do not match a person yet. Tick names and link them to an existing person (use Add user first if a new profile is needed), or add them as external: crew of another operator (for example when flying under their operational authorisation): their flights are linked, but they cannot sign in or join projects. Choose the operator they fly for: their flights are then counted under that operator. Logs do not create profiles automatically.</p></details></div>
     <div class="scroll"><table><thead><tr><th class="chk"></th><th>Name in log</th><th>Seen</th></tr></thead><tbody id="unlinked"></tbody></table></div>
     <div id="unlinkedBar" class="sel-bar" hidden role="region" aria-label="Ticked names">
@@ -295,7 +291,7 @@
     </div>
   </section>
   <section class="card" id="peopleCard">
-    <div class="people-title-row"><h2>People</h2>
+    <div class="people-title-row"><h2 class="tab-title">People</h2>
     <span class="mute" id="directoryCount" role="status"></span>
     <label class="directory-search" id="directorySearchLabel"><input type="search" id="directorySearch" aria-label="Search people" placeholder="Search name, username, alias…" oninput="dirPage = 0; dirUrl(false); renderDirectory()"></label>
     <span class="col-menu" id="filterMenu"><button type="button" class="sec" id="filterButton" aria-expanded="false" aria-controls="filterForm">Filters</button>
@@ -328,43 +324,43 @@
       <p id="peopleHint">Accounts that can sign in. Names from the logs are matched to these accounts.</p>
       </details></span></div>
     <div class="pending" id="pending" hidden></div>
-    <div id="setupBox" hidden>
-      <strong id="setupHint"></strong>
-      <input id="setupUrl" readonly>
-      <div style="margin-top:8px"><button type="button" class="sec" onclick="copySetup()">Copy link</button> <span id="copied" class="mute"></span></div>
-    </div>
-    <div class="people-split" id="peopleSplit">
-      <div id="directoryTable">
+    <div id="directoryTable">
         <p role="alert" id="picError" hidden></p>
         <div class="scroll"><table class="people"><colgroup id="peopleCols"></colgroup><thead id="peopleHead"></thead><tbody id="directoryPeople"></tbody></table></div>
         <div class="people-foot"><span class="mute">Rows per page</span>
           <select id="dirSize" aria-label="Rows per page" onchange="dirSize = +this.value; dirPage = 0; dirUrl(true); renderDirectory()"><option selected>20</option><option>50</option><option>100</option><option>200</option></select>
           <div id="peoplePages" class="navigation-pages"></div></div>
       </div>
-      <section id="personPanel" aria-label="Selected person" hidden>
-        <div class="person-header">
-          <h2 id="personHeading"></h2>
-          <span class="panel-actions">
-            <button type="button" class="sec" id="editPerson" onclick="openEditPerson()">Edit account</button>
-            <span class="menu-wrap" id="moreWrap" hidden><button type="button" class="sec" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="Rare actions">⋯</button>
-              <div class="menu-pop" id="moreMenu" role="menu" hidden></div></span>
-            <button type="button" class="sec" id="closePerson" aria-label="Close the person" title="Close" onclick="selectPerson(null)">✕</button></span>
-        </div>
-        <p id="personIdentity"></p>
-        <div class="seg-tabs" role="tablist" aria-label="Person" id="personTabs" hidden>
-          <button type="button" role="tab" id="tab-details" aria-controls="personContent" onclick="selectPersonTab('details')">Details</button>
-          <button type="button" role="tab" id="tab-profile" aria-controls="personContent" onclick="selectPersonTab('profile')" hidden>Profile</button>
-          <button type="button" role="tab" id="tab-qualifications" aria-controls="personContent" onclick="selectPersonTab('qualifications')">Qualifications</button>
-          <button type="button" role="tab" id="tab-api" aria-controls="personContent" onclick="selectPersonTab('api')">API keys</button>
-          <button type="button" role="tab" id="tab-aliases" aria-controls="personContent" onclick="selectPersonTab('aliases')">Aliases</button>
-        </div>
-        <div id="personContent" role="tabpanel"></div>
-      </section>
-    </div>
   </section>
+  <dialog id="personDialog" class="entry-dialog" aria-labelledby="personHeading">
+    <div id="personPanel">
+      <div class="person-header">
+        <h2 id="personHeading"></h2>
+        <span class="panel-actions">
+          <button type="button" class="sec" id="editPerson" onclick="openEditPerson()">Edit account</button>
+          <span class="menu-wrap" id="moreWrap" hidden><button type="button" class="sec" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="Rare actions">⋯</button>
+            <div class="menu-pop" id="moreMenu" role="menu" hidden></div></span>
+          <button type="button" class="sec" id="closePerson" aria-label="Close" title="Close" onclick="$('personDialog').close()">Close</button></span>
+      </div>
+      <p id="personIdentity"></p>
+      <div id="setupBox" hidden>
+        <strong id="setupHint"></strong>
+        <input id="setupUrl" readonly>
+        <div style="margin-top:8px"><button type="button" class="sec" onclick="copySetup()">Copy link</button> <span id="copied" class="mute"></span></div>
+      </div>
+      <div class="seg-tabs" role="tablist" aria-label="Person" id="personTabs" hidden>
+        <button type="button" role="tab" id="tab-details" aria-controls="personContent" onclick="selectPersonTab('details')">Details</button>
+        <button type="button" role="tab" id="tab-profile" aria-controls="personContent" onclick="selectPersonTab('profile')" hidden>Profile</button>
+        <button type="button" role="tab" id="tab-qualifications" aria-controls="personContent" onclick="selectPersonTab('qualifications')">Qualifications</button>
+        <button type="button" role="tab" id="tab-api" aria-controls="personContent" onclick="selectPersonTab('api')">API keys</button>
+        <button type="button" role="tab" id="tab-aliases" aria-controls="personContent" onclick="selectPersonTab('aliases')">Aliases</button>
+      </div>
+      <div id="personContent" role="tabpanel"></div>
+    </div>
+  </dialog>
   <section class="card" id="approvalSection" hidden>
     <div class="aq-tools">
-      <h2>Approval queue</h2>
+      <h2 class="tab-title">Approval queue</h2>
       <span class="aq-seg" id="aqViews" role="group" aria-label="Waiting or decided"></span><span class="mute" id="aqCount"></span>
       <input type="search" id="aqSearch" aria-label="Search the approval queue" placeholder="Search" oninput="aqSearch(this.value)">
       <span class="aq-seg" id="aqKinds" role="group" aria-label="Show"></span>
@@ -391,7 +387,7 @@
     </form>
   </dialog>
   <section class="card" id="typesSection" hidden>
-    <div class="people-title-row"><h2>Qualification types</h2><span class="mute" id="typeCount"></span>
+    <div class="people-title-row"><h2 class="tab-title">Qualification types</h2><span class="mute" id="typeCount"></span>
       <span class="type-tools"><button type="button" onclick="editType(null)">Add type</button></span>
       <label id="typeInactiveLabel" title="Inactive types can no longer be added; existing ones stay"><input type="checkbox" id="typeInactive" onchange="typeInactiveUrl(); renderTypes()"> Show inactive</label>
       <span class="mute" id="typeStatus" role="status"></span>
@@ -418,7 +414,7 @@
     </dialog>
   </section>
   <section class="card" id="profileOptionsSection" hidden>
-    <div class="section-heading"><h2>Profile options</h2>
+    <div class="section-heading"><h2 class="tab-title">Profile options</h2>
     <details><summary>Help</summary><p>The choices of the profile everyone fills in after signing in. <em>Supervises</em> offers people with that role as supervisors; <em>Needs supervisor</em> makes naming one required. <em>Max years</em> limits how far ahead the expected end date may be (empty: no limit), and only roles with <em>Indefinite</em> may tick Indefinite instead of a date; profiles outside these limits are asked again at the next sign-in. A department's group is shown next to it; people can also type a department that is not listed. The department list starts empty: add your departments or sections, or <em>Import CSV</em> with one per line as <span class="mono">name,group</span>. Drag a row by ↕ to change the order: roles are sorted in this order on this page (Role column and filter, Supervision), for example Staff first. Removing an entry leaves that field empty in the profiles that used it, so those people are asked again. One Save writes both lists and the order.</p></details></div>
     <div class="profile-options">
       <div><h3>Roles</h3><table class="compact"><thead><tr><th></th><th>Name</th><th title="Offered as a supervisor">Supervises</th><th title="Must name a supervisor">Needs supervisor</th><th title="The expected end date is at most this many years ahead (empty: no limit)">Max years</th><th title="May tick Indefinite instead of an end date">Indefinite</th><th></th></tr></thead><tbody id="roleRows"></tbody></table>
@@ -431,7 +427,7 @@
     <p><button type="button" onclick="saveProfileOptions()">Save</button> <span id="profileOptionsStatus" class="mute" role="status"></span></p>
   </section>
   <section class="card" id="supervisionSection" hidden>
-    <div class="people-title-row"><h2>Supervision</h2><span class="mute" id="supervisionCount" role="status"></span>
+    <div class="people-title-row"><h2 class="tab-title">Supervision</h2><span class="mute" id="supervisionCount" role="status"></span>
       <label class="directory-search"><input type="search" id="supervisionSearch" aria-label="Search supervision" placeholder="Search supervisor, person or project" oninput="profileState('sq', this.value)"></label>
       <label><input type="checkbox" id="supervisionEnded" onchange="profileState('ended', this.checked ? '1' : '')"> Include ended</label>
       <details><summary>Help</summary><p>Who supervises whom, from the profiles. One table with a row per supervisor (click it to fold) and under it the people they supervise: role, expected end (orange: within 3 months; red: ended) and every project you can open. Hover a name for their research / work. External supervisors have no account and are grouped by name.</p></details></div>
@@ -575,29 +571,29 @@ const byRole = (a, b) => roleRank(a) - roleRank(b) || String(a || '').localeComp
 const endKey = p => p?.indefinite ? '9999' : p?.end_date || '';
 const byEndDesc = (a, b) => endKey(b).localeCompare(endKey(a));
 let selectedPerson = null, selectedTab = 'details', qualificationManager = null;
+let returnTo = null;  // the person page to go back to once the Edit person dialog closes (?edit_person=<id>)
 let qualificationTypes = [], pendingQualifications = [];
 let panelGeneration = 0;
 let qualImportToken = null;
 let picFlights = null, picError = '';
 // The table columns. Profile columns only for viewers who see profiles (admins: everyone; a supervisor: the people
 // they supervise), Number only for admins, Current licences and Sign-in only for admins (who check who may fly; others
-// see licences on the pilot page). `on`: shown by default; `panel`: hidden while the person is open beside the table
-// (the panel shows it); `phone`: kept on a narrow screen. `w`: relative width.
+// see licences on the pilot page). `on`: shown by default; `phone`: kept on a narrow screen. `w`: relative width.
 const PEOPLE_COLUMNS = [
   {key: 'name', label: 'Name', on: true, phone: true, w: 20},
   {key: 'role', label: 'Role', on: true, profile: true, w: 13},
-  {key: 'dept', label: 'Department', on: true, panel: true, profile: true, w: 15},
-  {key: 'licences', label: 'Current licences', on: true, panel: true, admin: true, w: 20, nosort: true},
-  {key: 'flights', label: 'Flights', on: true, panel: true, phone: true, num: true, w: 7, title: 'Flights as PIC, within the flight filters'},
-  {key: 'hours', label: 'Hours', on: true, panel: true, num: true, w: 7, title: 'Flight hours as PIC, within the flight filters'},
-  {key: 'last', label: 'Last flight', on: true, panel: true, phone: true, w: 10, title: 'Last flight as PIC, within the flight filters'},
-  {key: 'work', label: 'Research / work', panel: true, profile: true, w: 22, title: 'What the person works on: projects, research, what for'},
-  {key: 'sup', label: 'Supervisors', panel: true, profile: true, w: 16},
-  {key: 'end', label: 'Expected end', panel: true, profile: true, w: 18},
-  {key: 'number', label: 'Number', panel: true, profile: true, admin: true, w: 10, title: 'Student / employee number'},
-  {key: 'confirmed', label: 'Confirmed', panel: true, profile: true, w: 10, title: 'When the person last confirmed the profile'},
-  {key: 'account', label: 'Sign-in', on: true, panel: true, admin: true, w: 13},
-  {key: 'login', label: 'Last sign-in', on: true, panel: true, admin: true, w: 11, title: 'When the person last signed in (password or TU Delft)'}];
+  {key: 'dept', label: 'Department', on: true, profile: true, w: 15},
+  {key: 'licences', label: 'Current licences', on: true, admin: true, w: 20, nosort: true},
+  {key: 'flights', label: 'Flights', on: true, phone: true, num: true, w: 7, title: 'Flights as PIC, within the flight filters'},
+  {key: 'hours', label: 'Hours', on: true, num: true, w: 7, title: 'Flight hours as PIC, within the flight filters'},
+  {key: 'last', label: 'Last flight', on: true, phone: true, w: 10, title: 'Last flight as PIC, within the flight filters'},
+  {key: 'work', label: 'Research / work', profile: true, w: 22, title: 'What the person works on: projects, research, what for'},
+  {key: 'sup', label: 'Supervisors', profile: true, w: 16},
+  {key: 'end', label: 'Expected end', profile: true, w: 18},
+  {key: 'number', label: 'Number', profile: true, admin: true, w: 10, title: 'Student / employee number'},
+  {key: 'confirmed', label: 'Confirmed', profile: true, w: 10, title: 'When the person last confirmed the profile'},
+  {key: 'account', label: 'Sign-in', on: true, admin: true, w: 13},
+  {key: 'login', label: 'Last sign-in', on: true, admin: true, w: 11, title: 'When the person last signed in (password or TU Delft)'}];
 PEOPLE_COLUMNS.forEach(c => { c.sort = c.nosort ? null : c.key; });
 
 async function loadPicFlights() {
@@ -708,6 +704,14 @@ function dirUrl(push) {
   if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](history.state, '', url);
 }
 readPersonUrl(new URLSearchParams(location.search));
+{
+  const url = new URL(location.href), id = +url.searchParams.get('edit_person') || null;
+  if (id) {
+    returnTo = selectedPerson = id; selectedTab = 'details';
+    url.searchParams.delete('edit_person'); url.searchParams.set('person', id);
+    history.replaceState(history.state, '', url);
+  }
+}
 function paintPageTabs(open) {
   const sections = [['people', 'People', $('peopleCard')], ['supervision', 'Supervision', $('supervisionSection'), supervisionGroups().length],
     ['unlinked', 'Unlinked crew names', $('unlinkedCard'), open],
@@ -723,6 +727,7 @@ function paintPageTabs(open) {
     render();
   });
   if (sections.length > 1) for (const [key, , el] of sections) el.hidden = key !== current;
+  window.tabsHead($('pageTabs'), sections.find(t => t[0] === current)[2]);
 }
 window.addEventListener('popstate', () => {
   const p = new URLSearchParams(location.search);
@@ -733,9 +738,9 @@ window.addEventListener('popstate', () => {
   readPersonUrl(p);
   render();
 });
-// No Edit mode (UI rule, TECHNICAL.md#ui-rule): the cards are the same for everyone; a card opens the person beside
-// them. Administrators get tabs per part of the person, each with its own Edit, ⋯ for the rare account actions, Add
-// user and Manage ▾, and the admin page tabs (always shown to them). The server checks every change as before.
+// No Edit mode (UI rule, TECHNICAL.md#ui-rule): the list is the same for everyone; a row opens the person page.
+// Administrators get the Edit person dialog (tabs per part of the person, each with its own Edit, ⋯ for the rare
+// account actions), Add user and Manage ▾, and the admin page tabs (always shown to them). The server checks every change as before.
 function render() {
   const admin = !!(me && me.is_admin);
   // the tab stays while it is open (the last decision does not jump to People)
@@ -755,8 +760,9 @@ function render() {
   $('unlinkedCard').hidden = !open;
   $('showExternalLabel').hidden = !people.users.some(u => u.is_external);
   paintPageTabs(open);
+  if (selectedPerson && me && !admin) { location.replace(`/people/${selectedPerson}`); return; }  // ?person=<id>: its page
   $('peopleHint').textContent = admin
-    ? 'Click a row to open the person beside the list: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (research / work, supervisors, expected end, number, last confirmed); Everyone is listed; Filters → Only with flights hides people without logs, paper records or qualifications. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
+    ? 'Click a row for the person page; Edit person there opens the person here: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (research / work, supervisors, expected end, number, last confirmed); Everyone is listed; Filters → Only with flights hides people without logs, paper records or qualifications. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
     : showsRoles() ? 'Flights, hours and last flight are as PIC within the shared flight filters. You see the profiles of the people you supervise (Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). Click a person for their pilot page.'
     : 'Flights, hours and last flight are as PIC within the shared flight filters. Click a person for their pilot page.';
   if (admin) {
@@ -865,10 +871,9 @@ try { columnChoice = JSON.parse(localStorage.getItem(COLUMNS_KEY) || '{}') || {}
 const columnOn = c => c.key === 'name' || (columnChoice[c.key] ?? !!c.on);
 const narrow = window.matchMedia('(max-width:600px)');
 narrow.addEventListener('change', () => renderDirectory());
-// What is drawn: the chosen columns, without those the open panel shows, and on a phone only the essentials.
+// What is drawn: the chosen columns, and on a phone only the essentials.
 function drawnColumns() {
-  const panel = !!(me?.is_admin && people.users.some(u => u.id === selectedPerson));
-  return peopleColumns().filter(c => columnOn(c) && !(panel && c.panel) && (!narrow.matches || c.phone));
+  return peopleColumns().filter(c => columnOn(c) && (!narrow.matches || c.phone));
 }
 function saveColumns() {
   const off = peopleColumns().filter(c => !columnOn(c)).length;
@@ -979,6 +984,7 @@ function renderDirectory() {
       && (!dirFilter.status || (dirFilter.status === 'missing' ? profileStatus(x) === 'missing' : endStatus(x) === dirFilter.status));
   });
   $('directoryCount').textContent = rows.length === all.length ? String(rows.length) : `${rows.length} of ${all.length}`;
+  $('directoryCount').classList.toggle('tab-title', rows.length === all.length);  // the tab has the total; "x of y" stays
   $('picError').hidden = !picError;
   $('picError').textContent = picError;
   const name = u => u.display_name || u.username;
@@ -994,13 +1000,13 @@ function renderDirectory() {
   const sorted = rows.sort((a, b) => (dirDesc ? compare(b, a) : compare(a, b)) || byName(a, b));
   dirPage = Math.min(dirPage, Math.max(0, Math.ceil(sorted.length / dirSize) - 1));
   const sum = cols.reduce((n, c) => n + c.w, 0);
-  $('peopleCols').innerHTML = cols.map(c => `<col class="c-${c.key}" style="width:${(100 * c.w / sum).toFixed(2)}%">`).join('');
+  $('peopleCols').innerHTML = cols.map(c => `<col class="c-${c.key}" style="width:${(100 * c.w / sum).toFixed(2)}%">`).join('') + '<col class="go">';
   $('peopleHead').innerHTML = '<tr>' + cols.map(c => {
     const on = dirSort === c.sort, cls = `c-${c.key}${c.num ? ' num' : ''}`;
     const title = c.title ? ` title="${esc(c.title)}"` : '';
     if (!c.sort) return `<th class="${cls}"${title}>${esc(c.label)}</th>`;
     return `<th class="${cls}"${on ? ` aria-sort="${dirDesc ? 'descending' : 'ascending'}"` : ''}${title}><span data-sort="${c.sort}">${esc(c.label)}${on ? (dirDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
-  }).join('') + '</tr>';
+  }).join('') + '<th class="go"></th></tr>';
   window.viewState.pager($('peoplePages'), dirPage, dirSize, sorted.length, n => { dirPage = n; dirUrl(true); renderDirectory(); });
   const loading = picFlights === null ? `<span class="mute" title="${esc(picError || 'Loading PIC totals…')}">…</span>` : null;
   const none = '<span class="mute">—</span>';
@@ -1008,7 +1014,7 @@ function renderDirectory() {
   const cell = (c, u) => {
     const s = t(u), x = profileOf(u), p = x?.profile;
     switch (c.key) {
-      case 'name': return td(c, `<a href="/people/${u.id}" title="Pilot page of ${esc(name(u))}">${esc(name(u))}</a>${u.is_external ? ' <span class="mute">· external</span>' : ''}`, name(u) + (admin ? ' · @' + u.username : ''));
+      case 'name': return td(c, `${esc(name(u))}${u.is_external ? ' <span class="mute">· external</span>' : ''}`, name(u) + (admin ? ' · @' + u.username : ''));
       case 'licences': {
         const items = ((u.qualifications && u.qualifications.items) || []).filter(q => q.status === 'approved' && !q.expired);
         return td(c, qualBits(u.qualifications), items.map(q => q.category).join(', '));
@@ -1035,8 +1041,8 @@ function renderDirectory() {
     return td(c, esc(v), v);
   };
   $('directoryPeople').innerHTML = sorted.slice(dirPage * dirSize, (dirPage + 1) * dirSize).map(u =>
-    `<tr data-id="${u.id}"${u.id === selectedPerson && admin ? ' class="open" aria-selected="true"' : ''} title="${admin ? 'Open ' + esc(name(u)) + ' beside the list' : 'Pilot page of ' + esc(name(u))}">${cols.map(c => cell(c, u)).join('')}</tr>`).join('')
-    || `<tr><td colspan="${cols.length}" class="mute">No matching people.</td></tr>`;
+    `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}<td class="go" aria-hidden="true">›</td></tr>`).join('')
+    || `<tr><td colspan="${cols.length + 1}" class="mute">No matching people.</td></tr>`;
   lastDirectoryRows = sorted;
 }
 let lastDirectoryRows = [];
@@ -1589,7 +1595,7 @@ function bindTypeDrag() {
   });
 }
 
-// The open person beside the cards (?person=<id>&ptab=<tab> in the URL, so Back returns to the same view).
+// The person in the Edit person dialog (?person=<id>&ptab=<tab> in the URL, so Back returns to the same view).
 function personUrl(push) {
   const url = new URL(location.href);
   if (selectedPerson) url.searchParams.set('person', selectedPerson); else url.searchParams.delete('person');
@@ -1608,7 +1614,6 @@ function selectPerson(id, tab = 'details') {
   }
   personUrl(true);
   render();
-  if (id) $('personPanel').scrollIntoView({block: 'nearest'});
 }
 function selectPersonTab(tab) {
   selectedTab = tab;
@@ -1625,13 +1630,20 @@ $('personTabs').addEventListener('keydown', event => {
   selectPersonTab(tabs[next]);
   $('tab-' + selectedTab).focus();
 });
-// A row opens the person beside the list for administrators (the name stays a link to the pilot page); for everyone
-// else the row is the way to the pilot page, which has what they may see.
+// A row opens the person page for everyone (as on Projects). Administrators edit a person in the Edit person dialog
+// over this list: Edit person on the person page comes here with ?edit_person=<id> and goes back to that page on close.
 $('directoryPeople').addEventListener('click', e => {
   const tr = e.target.closest('tr[data-id]');
   if (!tr || e.target.closest('a, button, input, select')) return;
-  if (!me?.is_admin) { location.href = `/people/${tr.dataset.id}`; return; }
-  selectPerson(+tr.dataset.id === selectedPerson ? null : +tr.dataset.id);
+  location.href = `/people/${tr.dataset.id}`;
+});
+$('personDialog').addEventListener('close', () => {
+  const back = returnTo;
+  returnTo = null;
+  $('setupBox').hidden = true;
+  closeMenus();
+  if (back) { location.replace(`/people/${back}`); return; }
+  if (selectedPerson) { selectedPerson = null; personUrl(true); render(); }
 });
 // Read views; clicking a value the administrator may change opens its Edit dialog (account, profile or aliases) at that field.
 const editRow = (key, label, value) => `<span class="mute edit-key" data-edit-field="${key}" title="Click to change">${label}</span><span class="edit-val" data-edit-field="${key}" title="Click to change">${value || '<span class="mute">—</span>'}</span>`;
@@ -1668,10 +1680,9 @@ function profileDetailsHTML(d) {
 function renderPersonPanel() {
   const generation = ++panelGeneration;
   const admin = !!me?.is_admin;
-  const user = admin ? people.users.find(u => u.id === selectedPerson) : null;  // only administrators get the panel
-  $('peopleSplit').classList.toggle('with-panel', !!user);
-  $('personPanel').hidden = !user;
-  if (!user) { closeMenus(); return; }
+  const user = admin ? people.users.find(u => u.id === selectedPerson) : null;  // only administrators get the dialog
+  if (!user) { if ($('personDialog').open) $('personDialog').close(); return; }
+  if (!$('personDialog').open) $('personDialog').showModal();
   const id = user.id, name = user.display_name || user.username;
   $('personHeading').innerHTML = `${esc(name)} <a class="pilot-link" href="/people/${id}" title="Pilot page: flights, licences, projects">Pilot page ↗</a>`;
   $('personIdentity').textContent = `@${user.username}${user.is_external ? ' · External' : ''}`;
@@ -2425,6 +2436,7 @@ function removeUser(id) {
     'Remove user', async out => {
       if (!await call('DELETE', '/api/admin/users/' + id, null, out)) return false;
       selectedPerson = null;
+      returnTo = null;  // its page is gone: stay on the list
       personUrl(false);
       await load();
       return true;
@@ -2466,6 +2478,7 @@ async function mergeUser() {
   if (!r.ok) { $('mergeError').textContent = d.error || 'Merge failed.'; return; }
   $('mergeDialog').close();
   selectedPerson = into;
+  if (returnTo) returnTo = into;
   load();
 }
 function openSsoMove(id) {

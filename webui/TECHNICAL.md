@@ -1369,7 +1369,7 @@ that fly it come first, then those without logs, then the others: `autopilots` p
 shared-name recording in `GET /api/drones`). Pending requests show **Approve**/**Reject…** to who may decide
 and **Withdraw** to the requester. Dialogs close with Cancel, Close or Escape.
 <a id="people-page"></a>**People page** ([UI rule](#ui-rule)). A table like Aircraft, the
-same for everyone: Name (a link to the pilot page), Flights, Hours and Last flight as PIC within the flight filters
+same for everyone: Name, Flights, Hours and Last flight as PIC within the flight filters
 (from `/api/people-pic-flights`), and for admins Current licences (approved, not expired), Sign-in and Last sign-in
 (`users.last_login`, returned only by `GET /api/admin/people`); others see licences on the pilot page. The profile (one per person, `user_profiles`; none yet for people who have not signed in
 since profiles were turned on, external crew and imported people) adds columns for viewers who see profiles (admins:
@@ -1385,10 +1385,12 @@ tab (`?tab=profiles` now opens People). Headers sort (Last sign-in: never counts
 end first); the Columns choice is per browser (`people.columns`); 20 rows
 per page with the pager at the bottom. Search, filters (`role`, `dept`, `status`, `access`, `qual`), Show external, Only with flights,
 sort, page and rows per page are in the URL (`search`, `external`, `flown`, `sort`, `pg`, `size`). On a phone only
-Name, Flights and Last flight are shown. For non-admins a row opens the pilot page. For admins a row opens
-the person beside the table (`person=<id>`, `ptab=<tab>`; the table then keeps only Name and Role, and the panel takes most of the width) with the tabs Details (the
+Name, Flights and Last flight are shown. A row opens the person page (`/people/<id>`) for everyone. For admins,
+**Edit person** on that page opens the **Edit person** dialog over the list (`?edit_person=<id>`, then
+`person=<id>`, `ptab=<tab>` in the URL; Close returns to the person page; for others `?person=<id>` opens the
+page) with the tabs Details (the
 account), Profile (with `LOGDB_PERSON_PROFILE`, not for external crew; `GET /api/users/<id>/profile`; `ptab=profile`),
-Qualifications, API keys and Aliases. The Edit button in the panel header follows the tab, one small dialog each:
+Qualifications, API keys and Aliases. The Edit button in the dialog header follows the tab, one small dialog each:
 **Edit account** (Details, Qualifications, API keys: `PUT /api/admin/users/<id>/profile`, `…/operator`, `…/admin`,
 `…/external`), **Edit profile** (`PUT /api/users/<id>/profile`) and **Edit aliases** (chips with ✕ and an Add field;
 `POST`/`DELETE /api/admin/aliases` for the differences). A click on a value opens the matching dialog at that field;
@@ -3316,10 +3318,14 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
 5. Page-level tools: the primary **Add …** button and **Manage ▾** (imports, templates, review queues, rarely used
    settings) at the end of the toolbar, only for who can use them. Admin-only sections and tabs are always shown to
    admins and never to others.
-6. Pages with a list (Aircraft, People, Locations) open the selected item beside the list, with its tabs
-   and Edit button; the layout does not switch. Projects is the exception: a row opens the project page.
-   An item's page (`detail.html`) has one header card: the list link (**Projects ›**), the name, its chips, Edit and
-   Help, with the page tabs along the bottom of the card.
+6. On Projects and People a row opens the item's page (`/projects/<id>`, `/people/<id>`; the whole row, › at the
+   end). Its **Edit project** / **Edit person** opens the dialog over the list (`?edit_project=<id>`,
+   `?edit_person=<id>`) and Close returns to the page. Aircraft and Locations still open the selected item beside the
+   list, with its tabs and Edit button; the layout does not switch. An item's page (`detail.html`) has one header
+   card: the list link (**Projects ›**), the name, its chips, Edit and Help, with the page tabs along the bottom of
+   the card. Page tabs over a list head the card they show (`window.tabsHead` moves the row into that card): the
+   card's own title and total count (class `tab-title`) are hidden while the tabs show, so there is no second
+   heading; a filtered count ("12 of 40") stays. Used on Projects, People, Aircraft, Account and the Audit log.
 
 Permissions and APIs stay as they are; the server checks every change. There is no global Edit switch any more (the
 header's former Edit button and its `logdbEdit` browser setting are gone; `theme.js` clears the old setting). Admins see
