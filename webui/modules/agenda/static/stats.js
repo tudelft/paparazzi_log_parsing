@@ -1,6 +1,7 @@
-// The agenda on the Statistics page (modules/agenda, page hooks of stats.html), for administrators: its activity
-// tiles and approvals waiting, the SuperSaaS round under Background work and the Location bookings tab (the booking
-// log of locations booked elsewhere; its page and filter are kept in the URL).
+// The agenda on the Statistics and Audit log pages (modules/agenda, page hooks of stats.html and audit.html), for
+// administrators: its activity tiles and approvals waiting, the SuperSaaS round under Background work (Statistics),
+// and the Location bookings tab of the Audit log (the booking log of locations booked elsewhere; its page and filter
+// are kept in the URL).
 (function () {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const $ = id => document.getElementById(id);
@@ -17,7 +18,7 @@
     + tile(a.planned, 'Planned flights', 'Teams that planned an outdoor flight during the last 30 days'));
   Modules.on('stats.waiting', w => `${w.bookings} booking(s), ${w.plans} flight plan(s)`);
   Modules.on('stats.background_help', () => ' <em>Location bookings</em> books and cancels blocks at locations booked'
-    + ' through SuperSaaS, every few minutes; details are under Location bookings. ');
+    + ' through SuperSaaS, every few minutes; details are in the Audit log (Location bookings). ');
   Modules.on('stats.background', (d, row, ago) => {
     const ss = d.supersaas;
     return ss ? row('Location bookings', ss.error ? 'Failed' : ss.last_round ? 'Working' : 'Starting',
@@ -51,7 +52,7 @@
     }).join('') || '<tr><td colspan="6" class="mute">Nothing.</td></tr>';
     window.viewState.pager($('locPages'), state.page, PAGE, d.total, page => { state.page = page; save(); load(); });
   }
-  Modules.on('stats.tabs', () => ({name: 'locations', label: 'Location bookings', load, html: `
+  Modules.on('audit.tabs', () => ({name: 'locations', label: 'Location bookings', load, html: `
   <section class="card" id="locCard" hidden>
     <div class="section-heading"><h2>Location bookings</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
       <select id="locAction" aria-label="What"><option value="">All</option><option value="booked">Booked</option><option value="cancelled">Cancelled</option><option value="failed">Failed</option><option value="requested">Requested</option></select></span>

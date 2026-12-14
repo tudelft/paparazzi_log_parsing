@@ -53,7 +53,6 @@
   .detail table th, .detail table td { padding:3px 8px; }
   .kv { display:grid; grid-template-columns:max-content 1fr; gap:2px 14px; }
   .settings-changes { margin:10px 0; } .settings-changes summary { cursor:pointer; font-weight:600; }
-  table.deleted td { vertical-align:top; } table.deleted summary { cursor:pointer; }
   pre { background:#0f1720; color:#d6e2f0; padding:10px; border-radius:6px; max-height:260px; overflow:auto; font-size:12px; }
   .actions { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
   #status { text-align:right; font-size:12px; color:var(--mute); padding:0 20px 20px; margin:0; }
@@ -97,7 +96,6 @@
           <button type="button" class="ext-item" role="menuitem" id="reparseAll" onclick="reparseOutdated()" title="Logs parsed with an older parser version, and failed ones">Re-parse outdated…</button>
           <button type="button" class="ext-item" role="menuitem" id="reparseUnknownDates" onclick="reparseUnknownDates()">Re-parse unknown dates…</button>
           <button type="button" class="ext-item" role="menuitem" id="acceptDateSuggestions" onclick="acceptDateSuggestions()" hidden title="Review the dates suggested for logs without a usable date">Review date suggestions</button>
-          <button type="button" class="ext-item" role="menuitem" onclick="showDeleted()" title="Logs and paper records deleted within the retention period, and deleted aircraft, with the reason">Deleted records</button>
         </div></span>
     </div>
     <div class="scroll">
@@ -142,11 +140,6 @@
   <label class="field" id="askReasonLabel" hidden style="margin-top:10px">Reason<textarea id="askReason" rows="2" maxlength="1000" style="font:inherit"></textarea></label>
   <div style="display:flex;gap:8px;margin-top:14px"><button type="button" id="askOk" onclick="$('askDialog').close('yes')"></button>
     <button type="button" class="sec" id="askCancel" onclick="$('askDialog').close('no')">Cancel</button></div>
-</dialog>
-<dialog class="entry-dialog" id="deletedDialog" aria-labelledby="deletedTitle" style="width:min(820px,calc(100% - 32px))">
-  <div class="dialog-header"><h2 id="deletedTitle">Deleted records</h2><button type="button" onclick="$('deletedDialog').close()">Close</button></div>
-  <p class="mute" style="margin:0 0 8px">Logs and paper records an administrator deleted within the retention period, and deleted aircraft, with the reason and a copy of their details. This list cannot be changed.</p>
-  <div id="deletedList" class="scroll"></div>
 </dialog>
 <p id="status"></p>
 <div id="coUploaded" class="mute" hidden></div>
@@ -506,7 +499,7 @@ async function loadDetail(id) {
 }
 
 async function reparse(id) { await fetch(`/api/logs/${id}/reparse`, {method: 'POST'}); refresh(); }
-// Within the retention period only administrators delete a log, with a reason that is kept (Deleted records).
+// Within the retention period only administrators delete a log, with a reason that is kept (Audit log).
 async function del(id, keptUntil) {
   const text = `Delete log ${id} and its parsed data? Flights from it disappear from the logbook.` + (keptUntil
     ? ` Its flights are kept until ${keptUntil} (retention period): hiding them in the Logbook keeps the record. To delete it anyway, give the reason; it is kept with a copy of the log's details.` : '');
@@ -516,14 +509,6 @@ async function del(id, keptUntil) {
   if (r.ok) expanded.delete(id);
   else $('status').textContent = (await r.json().catch(() => ({}))).error || 'Could not delete the log.';
   refresh();
-}
-async function showDeleted() {
-  const d = await fetch('/api/admin/deleted-records').then(r => r.json());
-  $('deletedList').innerHTML = d.records.length ? `<table class="deleted"><thead><tr><th>Deleted</th><th>By</th><th>Record</th><th>Reason</th></tr></thead><tbody>`
-    + d.records.map(r => `<tr><td>${esc(Times.dateTime(r.deleted_at, {label: true}))}</td><td>${esc(r.deleted_by_name)}</td>
-      <td><details><summary>${esc(r.label)}</summary><pre>${esc(JSON.stringify(r.snapshot, null, 1))}</pre></details></td><td>${esc(r.reason)}</td></tr>`).join('')
-    + '</tbody></table>' : '<p class="mute">No log or paper record was deleted within the retention period, and no aircraft was deleted.</p>';
-  $('deletedDialog').showModal();
 }
 async function reparseOutdated() {
   if (!await ask('Re-parse outdated', 'Re-parse every log parsed with an older parser version, and the failed ones?', 'Re-parse')) return;

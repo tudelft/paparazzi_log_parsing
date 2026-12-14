@@ -548,6 +548,29 @@ CREATE TRIGGER IF NOT EXISTS deleted_records_kept_update BEFORE UPDATE OF kind, 
 BEGIN SELECT RAISE(ABORT, 'deleted records cannot be changed'); END;
 CREATE TRIGGER IF NOT EXISTS deleted_records_kept_delete BEFORE DELETE ON deleted_records
 BEGIN SELECT RAISE(ABORT, 'deleted records cannot be removed'); END;
+CREATE TABLE IF NOT EXISTS admin_audit (  -- audit.py: changes made with administrator rights (Audit log)
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    at TEXT NOT NULL,
+    actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    actor_name TEXT NOT NULL,           -- kept when the account is merged or deleted
+    as_user_id INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- whom the administrator was viewing as
+    as_user_name TEXT,
+    method TEXT NOT NULL,
+    path TEXT NOT NULL,
+    endpoint TEXT,
+    area TEXT NOT NULL,
+    target_kind TEXT,                   -- aircraft, project, person, location, operator, authorisation
+    target_id INTEGER,
+    target_label TEXT,
+    fields_json TEXT,                   -- what was sent, without passwords, keys and tokens
+    changes_json TEXT                   -- {field: [before, after]} of the target
+);
+CREATE INDEX IF NOT EXISTS ix_admin_audit_at ON admin_audit(at);
+CREATE TRIGGER IF NOT EXISTS admin_audit_kept_update BEFORE UPDATE OF at, actor_name, as_user_name, method, path,
+    endpoint, area, target_kind, target_id, target_label, fields_json, changes_json ON admin_audit
+BEGIN SELECT RAISE(ABORT, 'the audit log cannot be changed'); END;
+CREATE TRIGGER IF NOT EXISTS admin_audit_kept_delete BEFORE DELETE ON admin_audit
+BEGIN SELECT RAISE(ABORT, 'the audit log cannot be emptied'); END;
 CREATE TABLE IF NOT EXISTS data_migrations (  -- one-time data fixes already done (db.init), by name
     name TEXT PRIMARY KEY,
     done_at TEXT NOT NULL
@@ -1269,7 +1292,7 @@ def init(path):
 # add their own (core.logbook_unrelated).
 LOGBOOK_UNRELATED = {
     "api_keys", "cli_logins", "module_scopes", "drone_requests", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
-    "firmware_cache", "qualification_audit", "trainings", "training_questions", "training_choices",
+    "firmware_cache", "qualification_audit", "admin_audit", "trainings", "training_questions", "training_choices",
     "training_progress", "training_briefers", "training_extensions", "choice_qualifications",
     "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",
     "safety_settings", "safety_reports", "safety_emergency",

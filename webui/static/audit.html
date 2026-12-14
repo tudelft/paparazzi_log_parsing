@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Audit log</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<script src="/theme.js"></script>
+<link rel="stylesheet" href="/theme.css">
+<style>
+  :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --ok:#1a7f37; --warn:#9a6700; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:14px/1.45 system-ui, sans-serif; background:var(--bg); color:var(--txt); }
+  header { background:#16202c; color:#fff; padding:14px 24px; display:flex; align-items:baseline; gap:18px; flex-wrap:wrap; }
+  header h1 { margin:0; font-size:18px; }
+  header .meta { color:#9fb0c3; font-size:12px; }
+  main { max-width:none; width:100%; margin:0; padding:16px 12px 20px; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:20px; overflow:hidden; }
+  h2 { margin:0 0 10px; font-size:15px; }
+  .scroll { overflow-x:auto; }
+  table { width:100%; border-collapse:collapse; }
+  th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
+  th { font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; white-space:nowrap; }
+  .mute { color:var(--mute); }
+  .filters { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px; }
+  .filters input[type=search] { min-width:240px; }
+  .chips { display:flex; gap:4px; flex-wrap:wrap; }
+  .chips button { border:1px solid var(--line); border-radius:12px; padding:2px 10px; background:transparent; color:var(--txt); cursor:pointer; font:inherit; font-size:12px; }
+  .chips button[aria-pressed="true"] { background:var(--sec); border-color:var(--acc); }
+  table.audit th:nth-child(1) { width:10em; } table.audit th:nth-child(2) { width:12em; } table.audit th:nth-child(3) { width:16em; }
+  .audit .deleted { color:var(--err); }
+  .changes { font-size:12px; margin:0; padding:0; list-style:none; }
+  .changes .old { color:var(--err); text-decoration:line-through; } .changes .new { color:var(--ok); }
+  .audit pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:4px 0 0; max-height:320px; overflow:auto; }
+  .audit details summary { cursor:pointer; color:var(--mute); font-size:12px; }
+  table.mail-log { table-layout:fixed; width:100%; }
+  table.mail-log th:nth-child(1) { width:11em; } table.mail-log th:nth-child(2) { width:30%; }
+  table.mail-log th:nth-child(3) { width:12em; } table.mail-log th:nth-child(5) { width:5.5em; }
+  table.mail-log td { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  table.mail-log tbody tr[data-mail] { cursor:pointer; }
+  .mail-failed { color:var(--err); } .mail-waiting { color:var(--mute); }
+  button { font:inherit; background:var(--sec); color:var(--txt); border:0; border-radius:6px; padding:6px 12px; cursor:pointer; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Audit log</h1>
+  <span class="meta" id="nav"></span>
+  <span class="meta" style="margin-left:auto"><span id="who"></span> <button type="button" id="nightBtn" onclick="toggleNight()"><span class="when-day">Night</span><span class="when-night">Day</span></button> <button style="padding:2px 8px" onclick="logout()">Sign out</button></span>
+</header>
+<main>
+  <p class="mute" id="notAdmin" hidden>The audit log is for administrators.</p>
+  <div class="page-tabs" role="tablist" aria-label="Audit log" id="auditTabs" hidden>
+    <button type="button" role="tab" id="tab-changes" aria-controls="panel-changes" data-tab="changes" aria-selected="true">Admin changes</button>
+    <button type="button" role="tab" id="tab-emails" aria-controls="panel-emails" data-tab="emails" aria-selected="false" tabindex="-1">Emails</button>
+  </div>
+  <div role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden>
+  <section class="card">
+    <div class="section-heading"><h2>Admin changes</h2><span class="mute" id="auditCount" style="font-size:12px;float:left"></span>
+      <details><summary>Help</summary><p>What administrators changed, newest first: every change made with administrator rights (also admin roles of modules, and changes made while viewing as someone), deleted logs, paper records and aircraft (with the reason and a copy), and the qualification history (submissions, reviews, date corrections, account merges and sign-in moves). For aircraft, projects, people, locations, operators and authorisations it shows the values before → after. Passwords, keys and tokens are never kept. This list cannot be changed or emptied.</p></details>
+    </div>
+    <div class="filters">
+      <input type="search" id="auditQ" placeholder="Search: aircraft, person, project, field…" aria-label="Search">
+      <select id="auditPeriod" aria-label="Period"><option value="30d">Last 30 days</option><option value="90d" selected>Last 90 days</option><option value="year">Last year</option><option value="all">All time</option></select>
+      <select id="auditPerson" aria-label="Person"><option value="">Anyone</option></select>
+      <div class="chips" id="auditAreas" role="group" aria-label="Area"></div>
+    </div>
+    <div class="scroll"><table class="audit"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Change</th></tr></thead>
+      <tbody id="auditRows"></tbody></table></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px"><div id="auditPages" class="navigation-pages"></div></div>
+  </section>
+  </div>
+  <div role="tabpanel" id="panel-emails" aria-labelledby="tab-emails" hidden>
+  <section class="card" id="mailCard" hidden>
+    <div class="section-heading"><h2>Sent emails</h2><span style="float:left;display:flex;gap:10px;align-items:baseline">
+      <span class="mute" id="mailCount" style="font-size:12px"></span>
+      <select id="mailStatus" aria-label="Status"><option value="">All</option><option value="sent">Sent</option><option value="waiting">Waiting</option><option value="failed">Failed</option></select></span>
+      <details><summary>Help</summary><p>The email notifications of the last 90 days, newest first, for administrators. <em>Waiting</em> mails are sent within a minute, or with the daily summary; a mail the relay refused five times is <em>Failed</em>, with the reason. Click a row to read the mail; one-time sign-in links are not kept after sending. People choose which mails they get under My account.</p></details>
+    </div>
+    <div class="scroll"><table class="mail-log"><thead><tr><th>Queued</th><th>To</th><th>Type</th><th>Subject</th><th>Status</th></tr></thead>
+      <tbody id="mailRows"></tbody></table></div>
+    <div style="display:flex;justify-content:flex-end;margin-top:8px"><div id="mailPages" class="navigation-pages"></div></div>
+  </section>
+  </div>
+</main>
+<dialog class="entry-dialog" id="mailDialog" aria-labelledby="mailTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
+  <div class="dialog-header"><h2 id="mailTitle"></h2><button type="button" onclick="$('mailDialog').close()">Close</button></div>
+  <pre id="mailBody" style="white-space:pre-wrap;margin:0;font:13px/1.45 system-ui, sans-serif"></pre>
+</dialog>
+<script>
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const realFetch = window.fetch;
+window.fetch = async (...args) => {
+  const r = await realFetch(...args);
+  if (r.status === 401) location.href = '/login';
+  return r;
+};
+
+// Logs of modules (page hook audit.tabs): {name, label, html (the panel), load (when first opened)}.
+const MODULE_TABS = Modules.call('audit.tabs').flat().filter(t => t && /^[a-z0-9_-]+$/.test(t.name));
+for (const t of MODULE_TABS) {
+  $('auditTabs').insertAdjacentHTML('beforeend', `<button type="button" role="tab" id="tab-${t.name}" aria-controls="panel-${t.name}" data-tab="${t.name}" aria-selected="false" tabindex="-1">${esc(t.label)}</button>`);
+  document.querySelector('main').insertAdjacentHTML('beforeend', `<div role="tabpanel" id="panel-${t.name}" aria-labelledby="tab-${t.name}" hidden>${t.html}</div>`);
+}
+const TAB_LOAD = {changes: () => loadAudit(), emails: () => loadMail(),
+  ...Object.fromEntries(MODULE_TABS.map(t => [t.name, () => t.load && t.load()]))};
+const loaded = new Set();
+let tab = new URLSearchParams(location.search).get('tab') || 'changes';
+function showTab(name) {
+  if (!$('tab-' + name)) name = 'changes';
+  tab = name;
+  for (const b of $('auditTabs').querySelectorAll('[role="tab"]')) {
+    const on = b.dataset.tab === name;
+    b.setAttribute('aria-selected', String(on));
+    b.tabIndex = on ? 0 : -1;
+    $('panel-' + b.dataset.tab).hidden = !on;
+  }
+  const p = new URLSearchParams(location.search);
+  if (name === 'changes') p.delete('tab'); else p.set('tab', name);
+  history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
+  if (TAB_LOAD[name] && !loaded.has(name)) { loaded.add(name); TAB_LOAD[name](); }
+}
+$('auditTabs').onclick = e => { const b = e.target.closest('[role="tab"]'); if (b) showTab(b.dataset.tab); };
+$('auditTabs').onkeydown = e => {
+  if (e.key !== 'ArrowLeft' && e.key !== 'ArrowRight') return;
+  const tabs = [...$('auditTabs').querySelectorAll('[role="tab"]')];
+  const next = tabs[(tabs.findIndex(b => b.dataset.tab === tab) + (e.key === 'ArrowRight' ? 1 : tabs.length - 1)) % tabs.length];
+  showTab(next.dataset.tab); next.focus();
+};
+fetch('/api/me').then(r => r.json()).then(d => {
+  $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
+  if (!d.user.is_admin) { $('notAdmin').hidden = false; return; }
+  $('auditTabs').hidden = false;
+  showTab(tab);
+});
+
+// Admin changes: filters and page kept in the URL (area, person, period, q, page).
+const AUDIT_PAGE = 50;
+let auditState = (() => { const p = new URLSearchParams(location.search);
+  return {area: p.get('area') || '', person: p.get('person') || '', period: p.get('period') || '90d', q: p.get('q') || '',
+    page: Math.max(0, (+p.get('page') || 1) - 1)}; })();
+function saveAuditState() {
+  const p = new URLSearchParams(location.search);
+  for (const [k, v] of Object.entries({area: auditState.area, person: auditState.person, q: auditState.q,
+    period: auditState.period === '90d' ? '' : auditState.period, page: auditState.page ? auditState.page + 1 : ''}))
+    if (v) p.set(k, v); else p.delete(k);
+  history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
+}
+const show = v => v == null || v === '' ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v);
+function changeList(changes) {
+  return `<ul class="changes">${Object.entries(changes).map(([k, [a, b]]) => k
+    ? `<li>${esc(k.replace(/_/g, ' '))}: <span class="old">${esc(show(a))}</span> → <span class="new">${esc(show(b))}</span></li>`
+    : `<li>${b ? 'added' : 'removed'}</li>`).join('')}</ul>`;
+}
+// A qualification event in words: its type, dates, number and what was read from the evidence.
+function qualificationText(d) {
+  const parts = [d.category || d.type || ''];
+  if (d.valid_from) parts.push(`valid from ${d.valid_from}`);
+  if (d.valid_until) parts.push(`valid until ${d.valid_until}`);
+  if (d.number) parts.push(`number ${d.number}`);
+  if ('old_valid_until' in d) parts.push(`was ${d.old_valid_from || '…'} to ${d.old_valid_until || '…'}`);
+  if (d.status) parts.push(`previously ${d.status}`);
+  if (typeof d.has_evidence === 'boolean') parts.push(d.has_evidence ? 'evidence attached' : 'no evidence attached');
+  if (d.differs) parts.push('differs from the evidence: ' + d.differs.join('; '));
+  return parts.filter(Boolean).join(' · ');
+}
+const fold = (label, value) => value == null ? '' : `<details><summary>${esc(label)}</summary><pre>${esc(JSON.stringify(value, null, 1))}</pre></details>`;
+const TARGET_URL = {aircraft: id => '/aircraft/' + id, project: id => '/projects/' + id, person: id => '/people/' + id, location: id => '/locations/' + id};
+function auditRow(e) {
+  const url = e.target_id != null && TARGET_URL[e.target_kind] && e.source !== 'deleted' ? TARGET_URL[e.target_kind](e.target_id) : null;
+  const target = e.target ? (url ? `<a href="${esc(url)}">${esc(e.target)}</a>` : esc(e.target)) : '';
+  let change = '';
+  if (e.source === 'deleted') change = `Reason: ${esc(e.reason)}` + fold('copy of what was deleted', e.snapshot);
+  else {
+    if (e.changes && Object.keys(e.changes).length) change += changeList(e.changes);
+    if (e.source === 'qualification' && e.fields) change += esc(qualificationText(e.fields));
+    change += fold(e.source === 'qualification' ? 'details' : 'fields sent', e.fields);
+  }
+  return `<tr><td>${esc(Times.dateTime(e.at, {label: true}))}</td>
+    <td>${esc(e.who)}${e.as_user ? `<br><span class="mute">viewing as ${esc(e.as_user)}</span>` : ''}</td>
+    <td${e.method === 'DELETE' ? ' class="deleted"' : ''}>${esc(e.action)}${target ? '<br>' + target : ''}</td><td>${change || '<span class="mute">—</span>'}</td></tr>`;
+}
+let peopleFilled = false;
+async function loadAudit() {
+  const q = new URLSearchParams({area: auditState.area, period: auditState.period, q: auditState.q,
+    offset: auditState.page * AUDIT_PAGE, limit: AUDIT_PAGE});
+  if (auditState.person) q.set('person', auditState.person);
+  const r = await fetch('/api/admin/audit?' + q);
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok) { $('auditRows').innerHTML = `<tr><td colspan="4" class="mute">${esc(d.error || 'Could not load the audit log.')}</td></tr>`; return; }
+  if (!peopleFilled) {
+    peopleFilled = true;
+    $('auditPerson').insertAdjacentHTML('beforeend', d.people.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join(''));
+    $('auditAreas').innerHTML = [{key: '', label: 'All'}, ...d.areas.filter(a => a.key !== 'other')]
+      .map(a => `<button type="button" data-area="${a.key}">${esc(a.label)}</button>`).join('');
+  }
+  $('auditQ').value = auditState.q; $('auditPeriod').value = auditState.period; $('auditPerson').value = auditState.person;
+  for (const b of $('auditAreas').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.area === auditState.area));
+  $('auditCount').textContent = `${d.total} ${d.total === 1 ? 'entry' : 'entries'}`;
+  $('auditRows').innerHTML = d.entries.map(auditRow).join('') || '<tr><td colspan="4" class="mute">Nothing in this period.</td></tr>';
+  window.viewState.pager($('auditPages'), auditState.page, AUDIT_PAGE, d.total, page => { auditState.page = page; saveAuditState(); loadAudit(); });
+}
+const refilter = changes => { auditState = {...auditState, ...changes, page: 0}; saveAuditState(); loadAudit(); };
+let searchTimer = 0;
+$('auditQ').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => refilter({q: $('auditQ').value.trim()}), 300); };
+$('auditPeriod').onchange = () => refilter({period: $('auditPeriod').value});
+$('auditPerson').onchange = () => refilter({person: $('auditPerson').value});
+$('auditAreas').onclick = e => { const b = e.target.closest('[data-area]'); if (b) refilter({area: b.dataset.area}); };
+
+// Sent emails: the mail outbox of the last 90 days; page and status filter are kept in the URL.
+const MAIL_PAGE = 10;
+let mailState = (() => { const p = new URLSearchParams(location.search);
+  return {page: Math.max(0, (+p.get('mailpage') || 1) - 1), status: p.get('mailstatus') || ''}; })();
+function saveMailState() {
+  const p = new URLSearchParams(location.search);
+  if (mailState.page) p.set('mailpage', mailState.page + 1); else p.delete('mailpage');
+  if (mailState.status) p.set('mailstatus', mailState.status); else p.delete('mailstatus');
+  history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
+}
+async function loadMail() {
+  const r = await fetch(`/api/admin/mail?offset=${mailState.page * MAIL_PAGE}&limit=${MAIL_PAGE}&status=${mailState.status}`);
+  if (!r.ok) return;
+  const d = await r.json();
+  $('mailCard').hidden = false;
+  $('mailStatus').value = mailState.status;
+  $('mailCount').textContent = d.enabled ? '' : 'Email is off on this server.';
+  const when = (t, opt) => esc(Times.dateTime(t, opt));
+  $('mailRows').innerHTML = d.mails.map(m => `<tr data-mail="${m.id}" title="${esc(m.subject)}">`
+    + `<td>${when(m.created_at)}</td><td class="trunc" title="${esc(m.to)}">${esc(m.to)}</td>`
+    + `<td title="${esc(d.kinds[m.kind] || m.kind)}${m.digest ? ' (daily summary)' : ''}">${esc(d.kinds[m.kind] || m.kind)}${m.digest ? ' <span class="mute">· summary</span>' : ''}</td>`
+    + `<td class="trunc">${esc(m.subject)}</td>`
+    + `<td class="mail-${m.status}" title="${esc(m.status === 'sent' ? 'Sent ' + when(m.sent_at, {label: true}) : m.error || '')}">`
+    + `${{sent: 'Sent', waiting: 'Waiting', failed: 'Failed'}[m.status]}</td></tr>`).join('')
+    || '<tr><td colspan="5" class="mute">No emails.</td></tr>';
+  window.viewState.pager($('mailPages'), mailState.page, MAIL_PAGE, d.total, page => { mailState.page = page; saveMailState(); loadMail(); });
+}
+$('mailStatus').onchange = () => { mailState = {page: 0, status: $('mailStatus').value}; saveMailState(); loadMail(); };
+$('mailRows').onclick = async e => {
+  const row = e.target.closest('tr[data-mail]');
+  if (!row) return;
+  const r = await fetch('/api/admin/mail/' + row.dataset.mail);
+  const d = await r.json().catch(() => ({}));
+  $('mailTitle').textContent = d.subject || 'Email';
+  $('mailBody').textContent = d.body || d.error || '';
+  $('mailDialog').showModal();
+};
+</script>
+</body>
+</html>

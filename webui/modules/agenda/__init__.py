@@ -25,7 +25,7 @@ def register(core):
     core.nav("/agenda", "Agenda", after="/")  # after Logbook
     # its parts of base pages: page scripts at their page hooks (window.Modules)
     core.script("flight.js", ["/flight"])
-    core.script("stats.js", ["/stats"])
+    core.script("stats.js", ["/stats", "/audit"])  # Location bookings: a tab of the Audit log
     core.script("home.js", ["/home"])
     core.script("locations.js", ["/locations"])
     core.script("people.js", ["/people"])

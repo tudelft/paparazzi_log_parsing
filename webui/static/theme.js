@@ -1094,7 +1094,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   // Menu: Home · Logbook · Agenda (module) · Training · Safety (each when enabled) · Directory ▾ (People … Logs, Statistics); Upload logs and the name menu on the right
   const DIRECTORY = [['/people', 'People'], ['/aircraft', 'Aircraft'], ['/projects', 'Projects'], ['/locations', 'Locations'],
     ['/documents', 'Documents'],  // only when LOGDB_DOCUMENTS is on (see paintNav)
-    null, ['/logs', 'Logs'], ['/stats', 'Statistics']];
+    null, ['/logs', 'Logs'], ['/stats', 'Statistics'], ['/audit', 'Audit log', 'admin']];  // 'admin': administrators only
 
   function cachedAdmin() {
     try { return localStorage.getItem(ADMIN_KEY) === '1'; } catch (e) { return false; }
@@ -1176,7 +1176,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     const modules = cachedModuleNav();
     const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
     // module entries: tabs after Safety; Directory entries after the built-in reference lists (before Logs)
-    const directory = DIRECTORY.filter(item => !item || item[0] !== '/documents' || cachedDocuments());
+    const directory = DIRECTORY.filter(item => !item || (item[0] !== '/documents' || cachedDocuments()) && (item[2] !== 'admin' || cachedAdmin()));
     const extra = modules.filter(m => m.place === 'directory').map(m => [escape(m.href), escape(m.label)]);
     directory.splice(directory.indexOf(null), 0, ...extra);
     const inDirectory = directory.some(item => item && item[0] === here);

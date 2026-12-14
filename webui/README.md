@@ -67,7 +67,8 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
 | **Logbook** | Filter flights (also by a paper record's reference, e.g. F00090), review flight time, expand a row or open its flight page (Back returns to the logbook as you left it; ← / → there go to the previous/next flight of the project). Click aircraft, crew, project or location names for their detail pages. |
 | **Download logs** | The button at the top right: install and example code for the Python package and the MATLAB tools, to download logs by flight number as `.mat` exports or original files. |
 | **Upload** | The button at the top right (or drop files on any page): send logs, ZIP archives or folders and follow your recent uploads while they are parsed. Photos, videos and documents dropped with them are matched to your flights by when they were made (photo/video time, a time in the name, else the file date): a review shows the proposed flight per file, which you can change, before anything is uploaded. **Logs** (Directory ▾) lists every log you can see, with parsing progress and errors. Paparazzi logs need matching `.data` and `.log` files. PX4 `.ulg`, ArduPilot `.bin`/`.log`, `.tlog` and Betaflight/INDIFlight `.bfl`/`.bbl` files can also be uploaded. A folder named after one fleet aircraft still links when the files sit in subfolders; already uploaded logs with that layout are linked at each start. ArduPilot logs are linked by their flight controller's unique ID, not by their default name (`ArduPilot-1` is the same on every drone whose system ID was never changed): link the board once under Aircraft → Shared names and every log from it follows ([details](TECHNICAL.md#default-autopilot-names)). |
-| **Statistics** | Under Directory: totals for aircraft, projects and crew within your access; admins also get the tabs Server (activity, background work, disk space), Emails and Location bookings. |
+| **Statistics** | Under Directory: totals for aircraft, projects and crew within your access; admins also get the tab System (this site: activity, background work, disk space) and the tabs of modules. |
+| **Audit log** | Under Directory, administrators only: tab **Admin changes**, every change made with administrator rights (also admin roles of modules, and while viewing as someone) with the values before → after for aircraft, projects, people, locations, operators and authorisations, plus deleted logs, paper records and aircraft (reason and copy) and the qualification history; filter by area, person, period or text. Tabs **Emails** (mails sent) and those of modules (**Location bookings**). Nothing in it can be changed. |
 | **Aircraft / People / Projects / Locations** | Browse records and open their histories, totals and flights. **My aircraft** on Aircraft shows the aircraft you are the responsible person of; a person's page lists them under **Responsible for**. When enabled, admins can **View as** a person from their page to see and use the site as them; see [View as another user](TECHNICAL.md#view-as-another-user). |
 | **Training** | When enabled, complete questionnaires until you pass. A pass writes the linked qualification immediately. |
 | **Agenda** | When enabled, book shared items such as an indoor arena; see [Agenda](#agenda). |
@@ -235,8 +236,8 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   entries from the logbook and totals without deleting files; **Manage ▾ → Hidden records only** shows them to
   **Restore**. Paper records must keep a PIC and project.
   Flight records are kept for 3 years (`LOGDB_RETENTION_YEARS`): a log with a real flight, or a paper record, younger
-  than that cannot be deleted; hide it instead. Only an admin can still delete one, with a reason; **Logs → Manage ▾ →
-  Deleted records** lists those deletions. Ground runs, simulations and logs without flights can always be deleted.
+  than that cannot be deleted; hide it instead. Only an admin can still delete one, with a reason; the **Audit log** (Directory ▾)
+  lists those deletions. Ground runs, simulations and logs without flights can always be deleted.
   Use **Add paper record…** (Logbook, **Manage ▾**) to enter historical flights without logs. Admins use **Import CSV**;
   importing a corrected CSV again updates records matched by reference (e.g. flight number F00001)
   or by aircraft, date and takeoff time, after a preview of what each row will do.
@@ -274,7 +275,7 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   On Aircraft, click a row to open the aircraft beside the list; **Edit aircraft** changes what you may change, ⋯ has
   the rare actions. Admins retire an aircraft with ⋯ → *Discard aircraft…* (status Discard: hidden from the list until
   **Discarded** is ticked and not offered for new links; its flights stay; *Restore aircraft…* undoes it). *Delete
-  aircraft…* works only for an aircraft without logs or paper records; a copy is kept under Deleted records. Admins link unrecognised log names under the **Unlinked names** tab (tick names, then **Link to
+  aircraft…* works only for an aircraft without logs or paper records; a copy is kept in the Audit log. Admins link unrecognised log names under the **Unlinked names** tab (tick names, then **Link to
   aircraft…**) and shared names under **Shared names**. Admins link unrecognised crew names under People → **Unlinked crew names** (tick names, then
   **Link to person…** or **Add as external…**); People shows tabs (People · Unlinked crew names · Approval queue ·
   Qualification types · Profile options), so one list is on screen at a time; the tab is kept in the URL.
@@ -388,7 +389,7 @@ it: who to call after an incident, per location and kind of incident, with tap-t
 When the server sends email, you get reminders 30 and 7 days before a qualification or your expected end date
 expires, reminders to record the pre-flight inspection of your flights, and mails about your bookings. Choose per kind under **My account**, tab **Email**: immediately,
 in one daily summary, or off. Admins also choose how they get notices about approvals and failed logs (unless these
-go to a shared mailbox) and can follow everyone's expiry reminders; **Statistics** lists the mails sent. Rules:
+go to a shared mailbox) and can follow everyone's expiry reminders; the **Audit log** (tab Emails) lists the mails sent. Rules:
 [technical guide](TECHNICAL.md#email-notifications).
 
 ## Qualifications and additional files

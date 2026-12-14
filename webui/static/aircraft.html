@@ -568,7 +568,7 @@ function renderAircraftPanel() {
 
 // ⋯ (administrators): mark one of its aliases as a shared name, stop matching one of its boards, discard (or restore)
 // the aircraft, delete it. Discard keeps it and its flights; only an aircraft that never flew can be deleted (a copy
-// is kept under Deleted records, Logs).
+// is kept in the Audit log).
 function paintMore(d) {
   const items = [];
   if (isAdmin() && (d.aliases || []).length) items.push(['shared', 'Mark an alias as shared…']);
@@ -595,7 +595,7 @@ $('moreMenu').addEventListener('click', e => {
     actDialog('Delete aircraft', `<p style="margin:0">${name} has <b>${flights} linked flight${flights === 1 ? '' : 's'}</b>, so it cannot be deleted. ${d.status === 'Discard' ? 'It is already discarded: it stays on record with its flights.' : 'Discard it instead: it stays on record with its flights.'}</p>`,
       d.status === 'Discard' ? 'Close' : 'Discard instead', d.status === 'Discard' ? async () => true : discard);
   } else if (item.dataset.more === 'remove') {
-    actDialog('Delete aircraft', `<p style="margin:0">Delete ${name}? It has no flights. A copy with its aliases, boards and projects is kept under Deleted records (Logs).</p>
+    actDialog('Delete aircraft', `<p style="margin:0">Delete ${name}? It has no flights. A copy with its aliases, boards and projects is kept in the Audit log.</p>
       <label class="field">Reason (optional)<input name="reason" maxlength="1000" placeholder="Aircraft deleted (no flights)"></label>`, 'Delete',
       out => send('DELETE', '/api/admin/drones/' + d.id, {reason: $('actBody').querySelector('[name=reason]').value}, out).then(ok => { if (ok) selectedAircraft = null; return ok; }));
   } else if (item.dataset.more === 'shared') {
