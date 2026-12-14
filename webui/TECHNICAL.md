@@ -1371,7 +1371,7 @@ same for everyone: Name (a link to the pilot page), Flights, Hours and Last flig
 (`users.last_login`, returned only by `GET /api/admin/people`); others see licences on the pilot page. The profile (one per person, `user_profiles`; none yet for people who have not signed in
 since profiles were turned on, external crew and imported people) adds columns for viewers who see profiles (admins:
 everyone; a supervisor: the people they supervise, from `GET /api/profiles`, also those who share no project with
-them): Role and Department by default, and under Columns Research / work (cut off, in full on hover; also on the Supervision cards), Supervisors, Expected end (with incomplete / ending soon /
+them): Role and Department by default, and under Columns Research / work (cut off, in full on hover; on Supervision on hover over the name), Supervisors, Expected end (with incomplete / ending soon /
 ended / to confirm), Number (admins) and Confirmed. One **Filters** pop-up next to Columns (its button shows
 how many are active) holds Role, Department and profile status (Incomplete, Ending soon: within 3 months, Ended) for
 viewers who see profiles, for admins Sign-in (Administrators, TU Delft SSO, Local password, Never signed in, Account
@@ -1768,9 +1768,10 @@ Where it shows:
   of each (only projects the viewer may open), and **Edit** for the person;
 - My account: the person's own profile and the people they supervise;
 - People: the profile columns, filters and CSV download of the table ([People page](#people-page)) and the
-  **Supervision** tab, right after People (people per card by role in the order of Profile options, then the furthest
-  expected end; one card per supervisor, external ones by name; its search and Include ended in the URL as
-  `p_*`). Admins see everyone; a supervisor sees the people they supervise. Both come from `GET /api/profiles`;
+  **Supervision** tab, right after People: one table with a row per supervisor (external ones by name; a click folds
+  it) and under it their people by role in the order of Profile options, then the furthest expected end (shown as
+  month and year, the date on hover), with all their projects; its search, Include ended and folded supervisors in
+  the URL as `p_*` (`p_fold`). Admins see everyone; a supervisor sees the people they supervise. Both come from `GET /api/profiles`;
 - People: the person's Profile tab, where admins use **Edit profile** ( `PUT /api/users/<id>/profile`):
   like the import, they may fill in only what they know (empty fields are allowed, a past end date too), but what is
   filled in must be valid; the person is asked for the rest at the next sign-in, and **Profile options** to edit the role and department lists
