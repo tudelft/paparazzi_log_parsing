@@ -321,7 +321,7 @@
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = t => t ? t.replace('T', ' ').replace('Z', ' UTC') : '';
+const fmt = t => t ? Times.dateTime(t, {seconds: true, label: true}) : '';
 let me, trainings = [], types = [], people = [], brieferIds = [], query = '', selected = 0, detail, editingId = null, lastResult = null, quizStep = 0, passUser = 0, editTab = 'training', passCount = null, passCountFor = 0, practice = false;
 // Editor state: the selected question (-1: a new one), the question filter, and which training/question the forms hold.
 let editQ = 0, qFilter = '', detailsFor = 0, questionFor = null, detailsDirty = false, questionDirty = false, imageStamp = Date.now();
@@ -352,7 +352,7 @@ function filtered() {
   return trainings.filter(t => !q || t.name.toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q));
 }
 function statusLine(t) {
-  if (t.passed_at) return `✓ Passed ${t.passed_at.slice(0, 10)} · ${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
+  if (t.passed_at) return `✓ Passed ${Times.date(t.passed_at)} · ${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
   if (t.awaiting_approval) return `Waiting for approval · ${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
   if (t.expired_pass) return `Expired · retake available · ${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
   if (t.attempts) return `${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
@@ -467,8 +467,8 @@ const ICON = {
   clock: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
   info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
 };
-// "11 Nov 2026" and "5 days ago" for a pass; the exact UTC time goes in the tooltip.
-function day(t) { return t ? new Date(t).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : ''; }
+// "11 Nov 2026" and "5 days ago" for a pass; the exact time goes in the tooltip.
+function day(t) { return t ? Times.format(t, {day: 'numeric', month: 'short', year: 'numeric'}) : ''; }
 function ago(t) {
   const d = Math.floor((Date.now() - new Date(t)) / 864e5);
   if (!(d >= 0)) return '';

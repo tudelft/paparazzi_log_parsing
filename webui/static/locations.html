@@ -501,7 +501,7 @@ function renderPanel() {
     ${row('placeCategory', 'Category', esc(categoryText(p)) || '<span class="mute">No preference: the project\'s, else OPEN</span>')}
     ${Modules.html('locations.details', p, row, plainRow, admin)}
     ${plainRow('Boundary', shape)}
-    ${plainRow('Flights', `${p.flights} · ${fmtHours(p.seconds)}${p.last ? ' · last ' + esc(p.last.slice(0, 10)) : ''}`)}`;
+    ${plainRow('Flights', `${p.flights} · ${fmtHours(p.seconds)}${p.last ? ' · last ' + esc(Times.date(p.last)) : ''}`)}`;
 }
 // A value opens Edit location at that field.
 document.addEventListener('click', e => {
@@ -656,7 +656,7 @@ async function importPlaces(preview) {
 // Drone zones (uas_zones.py): an administrator imports the government's ED-318 or ED-269 JSON file; it replaces the zones in use.
 async function openZones() {
   const d = await UasZones.load(true);
-  $('zonesNow').innerHTML = d.info ? `In use: <b>${esc(d.info.title)}</b> (${d.info.count} zones), imported ${esc(d.info.uploaded_at.slice(0, 10))}${d.info.uploaded_by ? ' by ' + esc(d.info.uploaded_by) : ''}.`
+  $('zonesNow').innerHTML = d.info ? `In use: <b>${esc(d.info.title)}</b> (${d.info.count} zones), imported ${esc(Times.date(d.info.uploaded_at))}${d.info.uploaded_by ? ' by ' + esc(d.info.uploaded_by) : ''}.`
     : 'No drone zones are imported yet.';
   $('zonesRemove').hidden = !d.info;
   $('zonesFile').value = ''; $('zonesError').textContent = '';

@@ -259,7 +259,7 @@ $('defaultText').onclick = () => confirmAct('Use the default text',
   'Replace the text above Report incident with the general default text? The current text is not kept.', 'Use the default text',
   () => send('/api/admin/safety/settings', 'PUT', {reporting_text: ''}, 'actError'));
 // Emergency flowchart (admins): upload or replace the HTML file, or stop showing it (the files stay on the server).
-const shortDate = t => t ? new Date(t).toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
+const shortDate = t => t ? Times.format(t, {day: 'numeric', month: 'short', year: 'numeric'}) : '';
 $('uploadEmergency').onclick = () => {
   const e = info.emergency;
   $('emergencyTitle').textContent = e ? 'Replace emergency flowchart' : 'Upload emergency flowchart';

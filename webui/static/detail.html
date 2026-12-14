@@ -186,7 +186,7 @@
     <section class="card" data-pane="logs">
       <div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Log files</h2><span class="mute" id="logCount"></span></div>
       <div class="scroll"><table>
-        <thead><tr><th>File</th><th>Type</th><th>Date (UTC)</th><th class="num">Size</th><th class="num">Flights</th><th>Aircraft</th><th>Project</th><th>Uploaded by</th><th></th></tr></thead>
+        <thead><tr><th>File</th><th>Type</th><th id="logDateHead">Date (UTC)</th><th class="num">Size</th><th class="num">Flights</th><th>Aircraft</th><th>Project</th><th>Uploaded by</th><th></th></tr></thead>
         <tbody id="logs"></tbody>
       </table></div>
       <div class="pager" id="logPager"></div>
@@ -205,8 +205,9 @@ const fmtHours = s => {
 const fmtDur = s => s == null ? '' : `${Math.floor(s / 60)}m ${String(Math.round(s % 60)).padStart(2, '0')}s`;
 const fmtDist = m => m == null ? '' : m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`;
 const fmtSize = b => b == null ? '' : b >= 1e9 ? `${(b / 1e9).toFixed(2)} GB` : b >= 1e6 ? `${(b / 1e6).toFixed(1)} MB` : `${Math.round(b / 1e3)} kB`;
-const fmtDate = t => (t || '').slice(0, 10);
-const fmtTime = t => t ? t.slice(0, 16).replace('T', ' ') : '';
+const fmtDate = t => Times.date(t);
+const fmtTime = t => Times.dateTime(t);
+$('logDateHead').textContent = Times.head('Date');
 const kv = (k, v) => v == null || v === '' ? '' : `<span>${esc(k)}</span><span>${v}</span>`;
 const realFetch = window.fetch;
 window.fetch = async (...args) => {
@@ -273,7 +274,7 @@ async function loadProfile() {
   if (!r.ok) return;
   const d = await r.json();
   if (!d.profile && !d.self && !me.is_admin) return;
-  const p = d.profile || {}, today = new Date().toISOString().slice(0, 10);
+  const p = d.profile || {}, today = Times.today();
   const name = $('name').textContent || 'this person';
   const who = (d.self ? 'Visible to you, admins and your supervisors' : `Visible to ${name}, admins and ${name}'s supervisors`)
     + ' (supervisors without the number).';
@@ -309,7 +310,7 @@ async function loadProfile() {
       + (current.length > MAX_STUDENTS ? `<br><a href="/people?tab=supervision">and ${current.length - MAX_STUDENTS} more</a>` : '')
       + (endedCount ? `${current.length ? '<br>' : ''}<span class="m">${endedCount} ended</span>` : ''))
     + kv('Still to fill in', todo.length ? `<span class="m">${esc(todo.join(', '))}</span>` : '')
-    + kv('Last confirmed', esc((p.updated_at || '').slice(0, 10)))
+    + kv('Last confirmed', esc(fmtDate(p.updated_at)))
     + `</div><p class="m">${esc(who)}</p>`;
   $('profileLine').hidden = false;
   $('profileMore').onclick = e => { e.stopPropagation(); toggleProfilePop(); };
@@ -595,7 +596,8 @@ function renderTotals(list) {
 
 const pad2 = n => String(n).padStart(2, '0');
 const isoDay = d => `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-const dayOf = t => new Date(t.slice(0, 10) + 'T00:00:00Z');
+// The day (in the zone in use) of t, as midnight UTC so the bucket arithmetic below stays in UTC.
+const dayOf = t => new Date(Times.date(t) + 'T00:00:00Z');
 
 // Start of the bucket (day, Monday of the week, first of the month or year) that contains day d.
 function bucketStart(d, step) {
@@ -620,7 +622,7 @@ function bucketLabel(d, step, prev) {
 
 function renderChart(list) {
   const step = $('step').value;
-  const today = dayOf(new Date().toISOString());
+  const today = dayOf(Times.today());
   const dated = list.map(f => ({...f, day: window.flightFilters.day(f)})).filter(f => f.day);
   const days = dated.map(f => f.day).sort();
   const bounds = window.flightFilters.bounds();
@@ -673,7 +675,7 @@ function renderBreakdowns(list) {
 
 function renderFlights(list) {
   const roleCol = KIND === 'people';
-  $('flightHead').innerHTML = `<tr><th>Takeoff (UTC)</th>${KIND !== 'aircraft' ? '<th>Aircraft</th>' : ''}${KIND !== 'projects' ? '<th>Project</th>' : ''}
+  $('flightHead').innerHTML = `<tr><th>${Times.head('Takeoff')}</th>${KIND !== 'aircraft' ? '<th>Aircraft</th>' : ''}${KIND !== 'projects' ? '<th>Project</th>' : ''}
     <th>From</th><th>To</th><th class="num">Flights</th><th class="num">Duration</th><th class="num">Flown</th>
     ${roleCol ? '<th>Role</th>' : ''}<th>PIC</th><th>PAC</th><th>Goal</th><th></th></tr>`;
   const [from, to] = pager('flightPager', 'flights', list.length, () => renderFlights(shown()));
@@ -703,7 +705,7 @@ function renderLogs(logs = shownLogs()) {
       <td class="num">${fmtSize(l.size_bytes)}</td><td class="num">${l.num_flights ?? ''}</td>
       <td>${esc(l.aircraft_names)}</td>
       <td>${l.project_id != null ? link('projects', l.project_id, l.project_name) : '<span class="mute">No project</span>'}</td>
-      <td title="${l.uploaded_at ? 'Uploaded ' + esc(fmtTime(l.uploaded_at)) + ' UTC' : ''}">${esc(l.uploaded_by_name)}</td>
+      <td title="${l.uploaded_at ? 'Uploaded ' + esc(Times.dateTime(l.uploaded_at, {label: true})) : ''}">${esc(l.uploaded_by_name)}</td>
       <td class="nowrap"><a href="/api/logs/${l.id}/download" title="Download ${downloadLabel(l.log_type)}">Download</a></td></tr>`;
   }).join('') || '<tr><td colspan="9" class="mute">No log files.</td></tr>';
   $('logCount').textContent = logs.length > to - from ? `${from + 1}–${to} of ${logs.length}` : `${logs.length}`;

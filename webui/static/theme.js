@@ -57,6 +57,93 @@ window.Modules = (() => {
     first: (name, ...args) => call(name, ...args).find(x => x !== undefined && x !== null),
   };
 })();
+
+// Dates and times: stored times are UTC; pages show them in the browser's time zone, or in UTC when the
+// Times switch in the name menu says so (localStorage logdbTimes = 'utc'). One formatter for every page:
+//   Times.date(t)      2026-12-14         (the day in the zone in use: a flight's day, group by day, filters)
+//   Times.dateTime(t)  2026-12-14 00:42   ({seconds: true} adds :SS; {label: true} adds " UTC" in UTC mode)
+//   Times.time(t)      00:42              ({seconds: true} adds :SS)
+//   Times.format(t, options, locale)      toLocaleString in the zone in use ("14 Dec 2026"); en-GB unless a locale is
+//                                         given (undefined: the browser's); options.label adds " UTC" in UTC mode
+//   Times.head('Date') "Date (local)" or "Date (UTC)": table headers say the zone in use
+//   Times.today()      today's date in the zone in use
+// A date without a time (YYYY-MM-DD: expiry dates, paper records without a time) is a calendar date and stays as it
+// is. A time without a zone is UTC (the database's). Text that is not a date comes back as it is (or '' for none).
+window.Times = (() => {
+  const KEY = 'logdbTimes';
+  let utc = false;
+  try { utc = localStorage.getItem(KEY) === 'utc'; } catch (e) {}
+  let browserZone = 'local';
+  try { browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'; } catch (e) {}
+  const zone = () => utc ? 'UTC' : browserZone;
+  const DAY = /^\d{4}-\d{2}-\d{2}$/;
+  function parse(t) {
+    if (t instanceof Date) return isNaN(t) ? null : t;
+    if (typeof t === 'number') return new Date(t);
+    let s = String(t || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) return null;
+    s = s.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1');
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) s += 'Z';
+    const d = new Date(s);
+    return isNaN(d) ? null : d;
+  }
+  // The parts of a moment in the zone in use: {y, mo, d, h, mi, s} as zero-padded strings.
+  function parts(d) {
+    const o = {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
+      hourCycle: 'h23'};
+    if (utc || browserZone !== 'local') o.timeZone = zone();
+    const p = {};
+    for (const x of new Intl.DateTimeFormat('en-GB', o).formatToParts(d)) p[x.type] = x.value;
+    return {y: p.year, mo: p.month, d: p.day, h: p.hour === '24' ? '00' : p.hour, mi: p.minute, s: p.second};
+  }
+  const tag = opt => opt && opt.label && utc ? ' UTC' : '';
+  const Times = {
+    KEY,
+    utc: () => utc,
+    zone,
+    browserZone: () => browserZone,
+    label: () => utc ? 'UTC' : 'local',
+    head: name => `${name} (${utc ? 'UTC' : 'local'})`,
+    parse,
+    date(t) {
+      if (typeof t === 'string' && DAY.test(t.trim())) return t.trim();
+      const d = parse(t);
+      if (!d) return typeof t === 'string' ? t.slice(0, 10) : '';
+      const p = parts(d);
+      return `${p.y}-${p.mo}-${p.d}`;
+    },
+    dateTime(t, opt) {
+      if (typeof t === 'string' && DAY.test(t.trim())) return t.trim();
+      const d = parse(t);
+      if (!d) return typeof t === 'string' ? t : '';
+      const p = parts(d);
+      return `${p.y}-${p.mo}-${p.d} ${p.h}:${p.mi}${opt && opt.seconds ? ':' + p.s : ''}${tag(opt)}`;
+    },
+    time(t, opt) {
+      const d = parse(t);
+      if (!d) return '';
+      const p = parts(d);
+      return `${p.h}:${p.mi}${opt && opt.seconds ? ':' + p.s : ''}${tag(opt)}`;
+    },
+    format(t, options, locale) {
+      const calendar = typeof t === 'string' && DAY.test(t.trim());
+      const d = calendar ? new Date(t.trim() + 'T12:00:00Z') : parse(t);
+      if (!d) return '';
+      const o = Object.assign({}, options);
+      if (calendar) o.timeZone = 'UTC';
+      else if (utc || browserZone !== 'local') o.timeZone = zone();
+      delete o.label;
+      return d.toLocaleString(arguments.length > 2 ? locale : 'en-GB', o) + (calendar ? '' : tag(options));
+    },
+    today() { return Times.date(new Date()); },
+    // Switch between local and UTC; the page reloads so everything shows the new zone.
+    set(toUtc) {
+      try { localStorage.setItem(KEY, toUtc ? 'utc' : 'local'); } catch (e) {}
+      location.reload();
+    },
+  };
+  return Times;
+})();
 (function () {
   const path = location.pathname;
   for (const s of window.MODULE_SCRIPTS || [])
@@ -105,7 +192,7 @@ window.preflightStatus = function (entry) {
   return status;
 };
 window.preflightStatusOnly = function (entry) {
-  const at = (entry.preflight_at || '').slice(0, 10);
+  const at = Times.date(entry.preflight_at);
   const indoor = entry.simulation && entry.simulation.detected ? 'a simulation' : 'an indoor flight';
   switch (entry.preflight) {
     case 'log': return {short: '✓', long: '✓ Checklist in the log', ok: true,
@@ -642,8 +729,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     },
   periodStart(range) {
     if (!range || range === 'all') return null;
-    const now = new Date();
-    const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const start = new Date(Times.today() + 'T00:00:00Z');  // today in the zone in use; calendar arithmetic in UTC
     const n = parseInt(range, 10), unit = range.slice(-1);
     if (unit === 'd') start.setUTCDate(start.getUTCDate() - n + 1);
     else if (unit === 'm') {
@@ -660,7 +746,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       : {from: this.periodStart(state.period) || '', to: ''};
   },
   day(f) {
-    return (f.date_ok ? f.takeoff_utc || f.date_override || '' : f.date_override || '').slice(0, 10);
+    return f.date_ok && f.takeoff_utc ? Times.date(f.takeoff_utc) : (f.date_override || '').slice(0, 10);
   },
   includesDate(f) {
     const {from, to} = this.bounds();
@@ -734,7 +820,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       <form id="flightFiltersPanel" hidden aria-label="Flight filters">
         <div class="filter-heading"><strong>Flight filters</strong><button type="button" id="flightFiltersReset">Reset</button></div>
         <div class="filter-grid">
-        <label class="filter-field">Period (UTC)<select name="period">${Object.entries(PERIODS).map(([v, label]) => `<option value="${v}">${label}</option>`).join('')}</select></label>
+        <label class="filter-field">${Times.head('Period')}<select name="period">${Object.entries(PERIODS).map(([v, label]) => `<option value="${v}">${label}</option>`).join('')}</select></label>
         <div class="filter-field" title="✓ only entries with this tag; ⊘ leave them out. Click a tag to switch.">Tags<div id="flightFiltersTags"></div></div>
         <div class="filter-dates" hidden>
           <label class="filter-field">From<input type="date" name="from"></label>
@@ -811,7 +897,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       if (fields.period.value === 'custom' && !fields.from.value && !fields.to.value) {
         const bounds = api.bounds();
         fields.from.value = bounds.from;
-        fields.to.value = bounds.to || new Date().toISOString().slice(0, 10);
+        fields.to.value = bounds.to || Times.today();
       }
       syncDates();
     };
@@ -1118,7 +1204,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     bindMenu(document.getElementById('directoryBtn'), panel, false);
   }
 
-  // The right side of the header: Download logs, Upload logs, Edit and a name menu (My account, Night mode, Sign out). Pages keep
+  // The right side of the header: Download logs, Upload logs, Edit and a name menu (My account, Night mode, Times, Sign out). Pages keep
   // their #who element (they set the name); the old Night and Sign out buttons are folded into the menu.
   function paintActions() {
     const night = document.getElementById('nightBtn');
@@ -1147,10 +1233,17 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     panel.hidden = true;
     panel.innerHTML = `<a href="/account" role="menuitem">My account</a>
       <button type="button" role="menuitem" id="nightBtn"><span class="when-day">Night mode</span><span class="when-night">Day mode</span></button>
+      <div class="times-switch" role="group" aria-label="Times"><span>Times</span><span class="seg">
+        <button type="button" role="menuitemradio" data-utc="0" aria-checked="${!Times.utc()}">Local</button><button type="button"
+          role="menuitemradio" data-utc="1" aria-checked="${Times.utc()}">UTC</button></span></div>
+      <div class="times-zone">Local: ${String(Times.browserZone()).replace(/[&<>"']/g, '')}</div>
       <hr><button type="button" role="menuitem" id="signOutBtn">Sign out</button>`;
     document.body.appendChild(panel);
     panel.querySelector('#nightBtn').onclick = () => window.toggleNight();
     panel.querySelector('#signOutBtn').onclick = () => window.logout();
+    panel.querySelectorAll('.times-switch [data-utc]').forEach(b => b.onclick = () => {
+      if ((b.dataset.utc === '1') !== Times.utc()) Times.set(b.dataset.utc === '1');
+    });
     bindMenu(nameButton, panel, true);
     actions.querySelector('#uploadBtn').onclick = () => window.openUpload();
     actions.querySelector('#downloadBtn').onclick = () => window.openDownload();
@@ -1427,7 +1520,7 @@ window.profileHTML = function (p) {
   if (!p) return '<span class="mute">Not filled in yet.</span><span></span>';
   const sups = (p.supervisors || []).map(s => s.id ? `<a href="/people/${s.id}">${esc(s.name)}</a>`
     : `${esc(s.name)} <span class="mute">(external)</span>`).join(' · ') || '<span class="mute">none</span>';
-  const ended = !p.indefinite && p.end_date && p.end_date < new Date().toISOString().slice(0, 10);
+  const ended = !p.indefinite && p.end_date && p.end_date < Times.today();
   const rows = [
     ['Role', esc(p.role) || '<span class="mute">none</span>'],
     ['Department', esc(p.department) + (p.department_group ? ` <span class="mute">(${esc(p.department_group)})</span>` : '')],
@@ -1435,7 +1528,7 @@ window.profileHTML = function (p) {
     ['Expected end', p.indefinite ? 'Indefinite' : esc(p.end_date) + (ended ? ' <span class="mute">(passed)</span>' : '')],
   ];
   if ('number' in p) rows.push(['Student / employee no.', esc(p.number)]);
-  rows.push(['Last confirmed', `<span class="mute">${esc((p.updated_at || '').slice(0, 10))}</span>`]);
+  rows.push(['Last confirmed', `<span class="mute">${esc(Times.date(p.updated_at))}</span>`]);
   return rows.map(([k, v]) => `<span class="mute">${k}</span><span>${v}</span>`).join('');
 };
 

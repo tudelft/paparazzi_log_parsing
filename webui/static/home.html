@@ -322,8 +322,8 @@ function flyingHTML(f, mine) {
   return `<div class="tiles">
       <div class="tile" title="${f.last_day ? (mine ? 'Last flight as PIC: ' : 'Last flight: ') + esc(f.last_day) : 'No flights yet'}"><div class="v">${since}</div><div class="l">since ${mine ? 'your' : 'the'} last flight</div></div>
       <div class="tile"${mine ? '' : ` title="${plural(f.pilots_90d || 0, 'pilot')} (PIC) in the last 90 days"`}><div class="v">${f.flights_90d}</div><div class="l">flights in the last 90 days${mine || !f.pilots_90d ? '' : ` · ${plural(f.pilots_90d, 'pilot')}`}</div></div>
-      <div class="tile"><div class="v">${f.flights_year}</div><div class="l">flights in ${new Date().getUTCFullYear()}</div></div>
-      <div class="tile"><div class="v">${hm(f.seconds_year)}</div><div class="l">flight time in ${new Date().getUTCFullYear()}</div></div>
+      <div class="tile"><div class="v">${f.flights_year}</div><div class="l">flights in ${Times.today().slice(0, 4)}</div></div>
+      <div class="tile"><div class="v">${hm(f.seconds_year)}</div><div class="l">flight time in ${Times.today().slice(0, 4)}</div></div>
     </div>
     <div class="spark"><div class="l"><span>Flights per month${mine ? ' as PIC' : ''}</span><span>${MONTHS[+first.slice(5) - 1]} – ${MONTHS[+last.slice(5) - 1]}</span></div>
       <div class="bars">${f.months.map((m, i) => `<span class="${m.flights ? '' : 'zero'}${i === f.months.length - 1 ? ' now' : ''}" style="height:${Math.round(100 * m.flights / max)}%" title="${esc(label(m))}"></span>`).join('')}</div></div>`;
@@ -382,11 +382,11 @@ function paintRecent() {
   $('recentCard').hidden = !data.recent.length;
   $('recent').innerHTML = `<table class="flights"><colgroup><col style="width:19%"><col style="width:22%"><col><col class="opt" style="width:20%"><col style="width:13%"></colgroup>
     <thead><tr><th>Date</th><th>Aircraft</th><th>Goal</th><th class="opt">PIC</th><th>Time</th></tr></thead><tbody>${data.recent.map(r => {
-      // telemetry: a UTC time shown in local time; paper records: the date and the time as written
-      const t = !r.paper && r.takeoff_utc && r.takeoff_utc.length > 10 ? new Date(r.takeoff_utc) : null;
-      const clock = t && !isNaN(t) ? `${String(t.getHours()).padStart(2, '0')}:${String(t.getMinutes()).padStart(2, '0')}`
-        : (r.takeoff_utc || '').slice(11, 16);
-      const date = t && !isNaN(t) ? `${t.getDate()} ${MONTHS[t.getMonth()]}` : `${+r.day.slice(8)} ${MONTHS[+r.day.slice(5, 7) - 1]}`;
+      // telemetry: a UTC time shown in the zone in use; paper records: the date and the time as written
+      const t = !r.paper && Times.parse(r.takeoff_utc);
+      const clock = t ? Times.time(t) : (r.takeoff_utc || '').slice(11, 16);
+      const day = t ? Times.date(t) : r.day;
+      const date = `${+day.slice(8)} ${MONTHS[+day.slice(5, 7) - 1]}`;
       const when = (date + ' ' + clock).trim();
       const detail = [r.place, r.project, r.paper ? 'paper record' + (r.flight_count > 1 ? `, ${r.flight_count} flights` : '') : ''].filter(Boolean).join(' · ');
       return `<tr><td title="${esc(detail)}">${esc(when)}</td><td title="${esc(r.aircraft)}"><a href="${esc(r.url)}">${esc(r.aircraft || 'Flight')}</a></td>
@@ -398,8 +398,8 @@ function paintMedia() {
   $('mediaCard').hidden = !data.media.length;
   const play = '<span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></span>';
   $('media').innerHTML = data.media.map(m => {
-    const when = m.flown || m.uploaded_at || '';  // the flight's date, else the upload's
-    const day = when ? `${+when.slice(8, 10)} ${MONTHS[+when.slice(5, 7) - 1]}${when.slice(0, 4) !== String(new Date().getFullYear()) ? ' ' + when.slice(0, 4) : ''}` : '';
+    const when = Times.date(m.flown || m.uploaded_at || '');  // the flight's date, else the upload's
+    const day = when ? `${+when.slice(8, 10)} ${MONTHS[+when.slice(5, 7) - 1]}${when.slice(0, 4) !== Times.today().slice(0, 4) ? ' ' + when.slice(0, 4) : ''}` : '';
     const cap = [m.description || m.filename, day].filter(Boolean).join(' · ');
     const thumb = data.thumbnails ? `<img src="/api/attachments/${m.id}/thumb" alt="" loading="lazy" onerror="this.remove()">` : '';
     return `<a href="/api/attachments/${m.id}/view" ${mediaAttrs({filename: m.filename, download: `/api/attachments/${m.id}/download`, open: m.url, openLabel: m.label})} title="${esc(m.filename + ' · ' + m.label)}"><span class="plain" aria-hidden="true">${m.kind === 'video' ? '' : '🖼'}</span>${thumb}
@@ -457,8 +457,8 @@ layout();  // the loading cards in place at once
 let trainingsAnswer = null, documentsAnswer = null;
 const trainingsData = () => trainingsAnswer || (trainingsAnswer = api('/api/trainings'));
 const documentsData = () => documentsAnswer || (documentsAnswer = api('/api/documents'));
-const shortDay = d => { if (!d) return ''; const [y, m, day] = d.slice(0, 10).split('-'); return `${+day} ${MONTHS[m - 1]}${y !== String(new Date().getFullYear()) ? ' ' + y : ''}`; };
-const daysUntil = d => Math.round((new Date(d.slice(0, 10) + 'T12:00:00') - new Date(new Date().toDateString() + ' 12:00:00')) / 864e5);
+const shortDay = d => { if (!d) return ''; const [y, m, day] = Times.date(d).split('-'); return `${+day} ${MONTHS[m - 1]}${y !== Times.today().slice(0, 4) ? ' ' + y : ''}`; };
+const daysUntil = d => Math.round((Date.parse(d.slice(0, 10) + 'T12:00:00Z') - Date.parse(Times.today() + 'T12:00:00Z')) / 864e5);
 const li = (main, sub, end) => `<li><span class="grow"><div class="ellipsis">${main}</div>${sub ? `<div class="d ellipsis">${sub}</div>` : ''}</span>${end ? `<span class="end-val">${end}</span>` : ''}</li>`;
 const untilText = d => { if (!d) return 'no expiry'; const n = daysUntil(d);
   return n < 0 ? `<span class="bad">expired ${shortDay(d)}</span>` : n <= 60 ? `<span class="soon">until ${shortDay(d)}</span>` : `until ${shortDay(d)}`; };
@@ -553,7 +553,7 @@ async function load() {
   } catch (e) { $('err').textContent = e.message; return; }
   const hour = new Date().getHours();
   $('hello').textContent = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, ${data.user.display_name.split(' ')[0]}`;
-  const sub = new Date().toLocaleDateString('en-GB', {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'})
+  const sub = Times.format(new Date(), {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'})
     + (data.projects.length ? ' · Projects: ' + data.projects.join(', ') : '');
   $('helloSub').textContent = sub;
   $('helloSub').title = sub;

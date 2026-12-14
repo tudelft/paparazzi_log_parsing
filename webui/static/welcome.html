@@ -201,8 +201,8 @@ async function loadNotices() {
   $('notices').innerHTML = notices.notices.map(n => {
     const who = n.audience === 'all' ? 'Everyone' : n.roles.join(', ');
     const tip = [`For ${who}`, n.until ? `until ${n.until}` : 'no end date', n.closable ? `dismissed by ${n.dismissed}` : "can't be closed",
-      `added ${String(n.created_at || '').slice(0, 10)}${n.created_by ? ' by ' + n.created_by : ''}`,
-      n.updated_at ? `changed ${String(n.updated_at).slice(0, 10)}${n.updated_by ? ' by ' + n.updated_by : ''}` : ''].filter(Boolean).join(' · ');
+      `added ${Times.date(n.created_at)}${n.created_by ? ' by ' + n.created_by : ''}`,
+      n.updated_at ? `changed ${Times.date(n.updated_at)}${n.updated_by ? ' by ' + n.updated_by : ''}` : ''].filter(Boolean).join(' · ');
     return `<div class="notice" data-notice="${n.id}" title="${escHtml(tip + ' · click to change')}"><span class="t"><b>${escHtml(n.title)}</b> <span class="mute small">· ${escHtml(who)}</span></span>
       ${n.expired ? '<span class="chip">ended</span>' : n.until ? `<span class="chip">until ${escHtml(n.until)}</span>` : ''}
       ${n.closable ? `<span class="chip" title="Active accounts that dismissed this version">${n.dismissed} dismissed</span>` : '<span class="chip warn">can\'t be closed</span>'}

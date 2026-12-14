@@ -16,7 +16,7 @@
   const stored = file => `Stored ${size(file.stored_bytes)}` + (file.compressed
     ? ` (${Math.round(100 * (1 - file.stored_bytes / file.size_bytes))}% saved)` : ', uncompressed');
   // Files replaced by a newer upload with the same name stay attached, folded away as earlier versions.
-  const replaced = file => `Replaced on ${esc(String(file.superseded.at || '').slice(0, 10))}`;
+  const replaced = file => `Replaced on ${esc(Times.date(file.superseded.at))}`;
   // Current files grouped by category: the configured order, then categories no longer configured (kept on their
   // files), then uncategorised. Empty groups are left out; with only uncategorised files there is no heading.
   function groups(files, categories = []) {
@@ -345,7 +345,7 @@
     // A file with the name of a current one replaces it on that flight/log; the old file stays as an earlier version.
     const current = m.data.files.filter(file => !file.superseded);
     const replaces = files.flatMap(file => current.filter(old => old.filename.toLowerCase() === file.name.toLowerCase()))
-      .map(old => `${old.filename} uploaded on ${old.uploaded_at.slice(0, 10)}`);
+      .map(old => `${old.filename} uploaded on ${Times.date(old.uploaded_at)}`);
     if (replaces.length && !confirm(`This replaces:\n${replaces.join('\n')}\n\nThe old file stays available under` +
       ' "Show earlier versions". Identical files are linked, not stored again.')) return;
     busy = true; cancelled = false; syncUpload(); byId('afSelection').disabled = true; byId('afProgress').hidden = false;
@@ -623,10 +623,10 @@
     byId('afReviewCancel').onclick = cancelUpload;
     byId('afReviewDone').onclick = () => byId('afReview').close();
   }
-  const when = iso => { const d = new Date(iso); return isNaN(d) ? '' : d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'short'}); };
+  const when = iso => Times.format(iso, {dateStyle: 'medium', timeStyle: 'short'}, undefined);
   // Short names for the review's choices: per aircraft its takeoff times in local time, then the flight numbers,
   // e.g. "Nederdrone 15:05 + 15:30 (#11, #12)"; more than three times: "+ 2 more".
-  const hm = iso => { const d = new Date(iso || ''); return isNaN(d) ? '?' : d.toLocaleTimeString(undefined, {hour: '2-digit', minute: '2-digit'}); };
+  const hm = iso => Times.time(iso) || '?';
   function flightsText(flights) {
     const byAircraft = new Map();
     for (const f of flights) {
@@ -669,7 +669,7 @@
     const how = {during: 'during the flight', overlaps: 'overlaps the flight', 'before takeoff': 'before takeoff', 'after landing': 'after landing'};
     list.innerHTML = reviewing.map((row, i) => `<div class="af-row" data-row="${i}">
       <div class="af-row-info"><div class="af-row-name" title="${esc(row.file.name)}">${esc(row.file.name)}</div>
-        <div class="mute af-row-time" title="${esc(row.time.source)}">${esc(when(row.time.start))}${row.time.end ? ' – ' + esc(new Date(row.time.end).toLocaleTimeString(undefined, {timeStyle: 'short'})) : ''} · ${
+        <div class="mute af-row-time" title="${esc(row.time.source)}">${esc(when(row.time.start))}${row.time.end ? ' – ' + esc(Times.format(row.time.end, {timeStyle: 'short'}, undefined)) : ''} · ${
           esc(row.time.source)}${row.match.how ? ' · ' + esc(how[row.match.how]) : ''}${row.tooBig ? ' · <strong>too large or empty</strong>' : ''}</div></div>
       <div class="af-row-pick"><select data-target="${i}" aria-label="Upload ${esc(row.file.name)} to">${row.options.map(o =>
         `<option value="${o.value}" title="${esc(o.targets.map(t => t.label).join('\n'))}">${esc(o.text)}</option>`).join('')}</select>

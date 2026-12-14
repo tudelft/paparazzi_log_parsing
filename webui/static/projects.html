@@ -573,7 +573,7 @@ function openCategory(key) {
     });
 }
 const AUTH_CATEGORIES = ['national', 'specific', 'luc'];
-const today = () => new Date().toISOString().slice(0, 10);
+const today = () => Times.today();
 function renderAuthorisations() {
   const admin = isAdmin();
   const expired = authorisations.filter(a => a.valid_until && a.valid_until < today());

@@ -233,7 +233,7 @@ function limitsText(d) {
 }
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const longDate = s => { const [y, m, d] = s.split('-'); return `${+d} ${MONTHS[m - 1]} ${y}`; };
-const today = () => new Date().toLocaleDateString('sv');
+const today = () => Times.today();
 // the date shown on a row: the expiry (orange within 60 days, red when past), or else the release date
 function dateInfo(from, until, current = true) {
   if (!current) return until && until < today() ? {text: 'expired ' + longDate(until), cls: 'expired', tip: 'Only administrators see it'}

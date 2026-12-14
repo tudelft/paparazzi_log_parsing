@@ -1410,7 +1410,9 @@ stays listed. Non-admins only count qualifications they may see.
 Logbook has no top-level project filter and no longer applies a previously saved project filter.
 The menu (`theme.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, with `LOGDB_MODULES=agenda`), Training (`/training`, when
 `LOGDB_TRAINING=1`), Safety (`/safety`, when `LOGDB_SAFETY=1`) and **Directory ▾** (People, Aircraft, Projects, Locations,
-Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Sign out). Menus close on a click elsewhere or Escape.
+Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Times, Sign out). Menus close on a click elsewhere or Escape.
+
+Times: pages show stored UTC times in the browser's time zone, or in UTC when the user picks UTC under Times in the name menu (localStorage `logdbTimes`). One formatter, `window.Times` in `theme.js`, does it for every page: `Times.date`, `dateTime`, `time`, `format`, and `Times.head('Date')` for headers ("Date (local)" or "Date (UTC)"). A flight's day (group by day, flight filters, day counts, chart buckets) is its day in that zone. Calendar dates without a time (expiry dates, paper records without a time) stay as they are; inputs where a UTC time is typed keep saying UTC.
 The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the name
 menu as a person icon (one row, as on a phone held sideways), then the menu on its own row, and on a phone the menu items
 closer together, so Directory ▾ stays visible without scrolling. On a phone cards and pages have less padding, a list's

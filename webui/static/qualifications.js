@@ -49,7 +49,7 @@ window.QualificationManager = class {
       : (q.links || []).map(u => { let host = u; try { host = new URL(u).host; } catch (e) {} return open(u, 'open ' + esc(host)); }).join('');
     const detail = q.codes && q.codes.length ? `<details style="display:inline"><summary class="mute" style="display:inline;cursor:pointer"> content</summary>
       <pre style="white-space:pre-wrap;font-size:12px;margin:4px 0">${esc(q.codes.join('\n\n'))}</pre></details>` : '';
-    return `<div style="font-size:12px"><span style="${tone}" title="Read ${esc((q.checked_at || '').replace('T', ' ').replace('Z', ' UTC'))}">${label}</span>`
+    return `<div style="font-size:12px"><span style="${tone}" title="Read ${esc(Times.dateTime(q.checked_at, {seconds: true, label: true}))}">${label}</span>`
       + (q.issues || []).map(i => ` · <span style="color:var(--err)">${esc(i)}</span>`).join('')
       + (q.status === 'match' && q.number ? ` · ${esc(q.number)}` : '') + links + (detail ? ' ·' + detail : '') + '</div>';
   }
@@ -61,7 +61,7 @@ window.QualificationManager = class {
     return bits;
   }
   when(value) {
-    return String(value || '').replace('T', ' ').replace(/Z$/, ' UTC');
+    return Times.dateTime(value, {seconds: true, label: true});
   }
   metaTip(item) {
     const lines = [`Submitted ${this.when(item.submitted_at)}`];
@@ -313,7 +313,7 @@ window.QualificationManager = class {
             .map(([field, source]) => `${field.replace('_', ' ')} (${sources[source] || source})`).join(', ')
             + ', not confirmed on submit');
           if (detail.differs) dates.push('differs from the evidence: ' + detail.differs.join('; '));
-          return `${e.created_at} · ${e.actor || 'former user'} · ${e.action.replaceAll('-', ' ')}`
+          return `${Times.dateTime(e.created_at, {seconds: true, label: true})} · ${e.actor || 'former user'} · ${e.action.replaceAll('-', ' ')}`
             + `\n${detail.category || 'Qualification'}${dates.length ? ' · ' + dates.join(' · ') : ''}`
             + (typeof detail.has_evidence === 'boolean' ? ` · ${detail.has_evidence ? 'evidence attached' : 'no evidence attached'}` : '')
             + (detail.status ? ` · previously ${detail.status}` : '')

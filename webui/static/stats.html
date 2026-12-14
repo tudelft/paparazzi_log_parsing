@@ -87,7 +87,7 @@
       <div><strong id="totHours">—</strong><span>Total flight hours</span></div>
       <div><strong id="totFlown">—</strong><span>Distance flown</span></div>
       <div><strong id="totFlights">—</strong><span>Flights</span></div>
-      <div title="Distinct UTC flight dates; records without a valid or corrected date are excluded"><strong id="totDays">—</strong><span>Flying days</span></div>
+      <div title="Distinct flight dates (in the time zone you picked: local or UTC); records without a valid or corrected date are excluded"><strong id="totDays">—</strong><span>Flying days</span></div>
       <div title="Total flight time divided by flight count, including the flight count recorded on paper records"><strong id="avgDuration">—</strong><span>Average flight</span></div>
       <div title="Original telemetry bytes, counting each contributing source log once; excludes companion files and paper records"><strong id="totData">—</strong><span>Total log data (GB)</span></div>
       <div><strong id="totAircraft">—</strong><span>Aircraft</span></div>
@@ -98,7 +98,7 @@
   </section>
   <section class="card">
     <div class="section-heading"><h2>Monthly activity</h2>
-      <details><summary>Help</summary><p>Flight hours or flight counts per UTC month, using the shared filters. Paper records contribute their recorded time and flight count. Records without a valid or corrected date are excluded. Hover over a bar for both totals.</p></details>
+      <details><summary>Help</summary><p>Flight hours or flight counts per month (in the time zone you picked: local or UTC), using the shared filters. Paper records contribute their recorded time and flight count. Records without a valid or corrected date are excluded. Hover over a bar for both totals.</p></details>
     </div>
     <div class="activity-controls">
       <label>Show <select id="activityMetric"><option value="hours">Flight hours</option><option value="flights">Flights</option></select></label>
@@ -220,7 +220,7 @@ const fmtHours = s => {
   return `${h}h ${String(m).padStart(2, '0')}m`;
 };
 const fmtDist = m => m == null ? '' : m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`;
-const fmtDate = t => (t || '').slice(0, 10);
+const fmtDate = t => Times.date(t);
 const fmtDuration = s => {
   const t = Math.max(0, Math.round(s));
   return t >= 3600 ? `${Math.floor(t / 3600)}h ${String(Math.floor(t % 3600 / 60)).padStart(2, '0')}m`
@@ -315,7 +315,7 @@ async function loadServer() {
   $('backgroundRows').innerHTML = rows.join('');
   const q = d.requests, secs = x => x < 1 ? Math.round(x * 1000) + ' ms' : x.toFixed(1) + ' s';
   $('slowMs').textContent = q.slow_ms ? secs(q.slow_ms / 1000) : 'the limit, which is off';
-  $('requestsSince').textContent = q.since ? 'since ' + q.since.replace('T', ' ').slice(0, 16) + ' UTC' : '';
+  $('requestsSince').textContent = q.since ? 'since ' + Times.dateTime(q.since, {label: true}) : '';
   $('requestRows').innerHTML = q.routes.map(r => `<tr><td title="${esc(r.route)}">${esc(r.route)}</td><td class="num">${r.count.toLocaleString()}</td>`
     + `<td class="num">${secs(r.average)}</td><td class="num">${secs(r.slowest)}</td><td class="num${r.slow ? ' bad' : ''}">${r.slow || ''}</td></tr>`).join('')
     || '<tr><td colspan="5" class="mute">No requests yet.</td></tr>';
@@ -341,12 +341,12 @@ async function loadMail() {
   $('mailCard').hidden = false;
   $('mailStatus').value = mailState.status;
   $('mailCount').textContent = d.enabled ? '' : 'Email is off on this server.';
-  const when = t => t ? esc(t.slice(0, 16).replace('T', ' ')) : '';
+  const when = (t, opt) => esc(Times.dateTime(t, opt));
   $('mailRows').innerHTML = d.mails.map(m => `<tr data-mail="${m.id}" title="${esc(m.subject)}">`
     + `<td>${when(m.created_at)}</td><td class="trunc" title="${esc(m.to)}">${esc(m.to)}</td>`
     + `<td title="${esc(d.kinds[m.kind] || m.kind)}${m.digest ? ' (daily summary)' : ''}">${esc(d.kinds[m.kind] || m.kind)}${m.digest ? ' <span class="mute">· summary</span>' : ''}</td>`
     + `<td class="trunc">${esc(m.subject)}</td>`
-    + `<td class="mail-${m.status}" title="${esc(m.status === 'sent' ? 'Sent ' + when(m.sent_at) : m.error || '')}">`
+    + `<td class="mail-${m.status}" title="${esc(m.status === 'sent' ? 'Sent ' + when(m.sent_at, {label: true}) : m.error || '')}">`
     + `${{sent: 'Sent', waiting: 'Waiting', failed: 'Failed'}[m.status]}</td></tr>`).join('')
     || '<tr><td colspan="5" class="mute">No emails.</td></tr>';
   window.viewState.pager($('mailPages'), mailState.page, MAIL_PAGE, d.total, page => { mailState.page = page; saveMailState(); loadMail(); });
@@ -409,7 +409,7 @@ async function loadStorage(refresh = false) {
     ...(size('other') ? [tile(bytesText(size('other')), 'Other files', files('other'))] : []),
   ].join('');
   $('storageWhen').textContent = d.measuring ? (d.measured_at ? 'measuring again…' : 'measuring…')
-    : d.measured_at ? `measured ${d.measured_at.replace('T', ' ').slice(0, 16)} UTC` + (d.scan_seconds != null ? ` in ${d.scan_seconds} s` : '')
+    : d.measured_at ? `measured ${Times.dateTime(d.measured_at, {label: true})}` + (d.scan_seconds != null ? ` in ${d.scan_seconds} s` : '')
     : d.error ? 'measurement failed: ' + d.error : '';
   $('storageRefresh').disabled = d.measuring;
   if (d.measuring) storageTimer = setTimeout(loadStorage, 3000);
@@ -480,7 +480,7 @@ function renderActivity(list) {
     flights: f.flight_count || 1})).filter(f => f.day);
   const days = dated.map(f => f.day).sort();
   const {from, to} = window.flightFilters.bounds();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = Times.today();
   const start = (from || days[0] || to || today).slice(0, 7);
   const end = (to || (days.at(-1) > today ? days.at(-1) : today)).slice(0, 7);
   const buckets = [];

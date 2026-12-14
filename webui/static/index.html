@@ -186,7 +186,7 @@ function firmwareBuildHTML(timing, acId) {
   const builds = ((timing || {}).firmware || []).filter(f => f.ac_id === acId && (f.sha1 || f.build_time_utc || f.mcu_uid));
   return builds.length ? `<span class="mute">Firmware build</span><span>${builds.map(f => [
     f.sha1 && `<span class="mono" title="${esc(f.sha1)}">${esc(f.sha1.slice(0, 10))}</span>`,
-    f.build_time_utc && 'built ' + esc(f.build_time_utc.replace('T', ' ').replace(/\.\d+Z$/, 'Z')),
+    f.build_time_utc && 'built ' + esc(Times.dateTime(f.build_time_utc, {seconds: true, label: true})),
     f.mcu_uid && `board <span class="mono">${esc(f.mcu_uid)}</span>`].filter(Boolean).join(' · ')).join('<br>')}</span>` : '';
 }
 function logsQuery() {
@@ -216,7 +216,7 @@ function ask(title, text, okLabel, danger = false, reason = false) {
   return new Promise(resolve => $('askDialog').addEventListener('close', () => resolve($('askDialog').returnValue === 'yes'), {once: true}));
 }
 // Columns of the log list; admins also see who uploaded each log and when.
-const logColumns = () => [['No.', '7%'], ['Date (UTC)', '12%'], ['Log', '19%'], ['Aircraft', '13%'], ['Project', '12%'],
+const logColumns = () => [['No.', '7%'], [Times.head('Date'), '12%'], ['Log', '19%'], ['Aircraft', '13%'], ['Project', '12%'],
   ['Flights', '6%', 'num'], ['Flight time', '8%', 'num'], ...(me?.is_admin ? [['Uploaded', '15%']] : []), ['Status', '8%']];
 // Admins: Manage ▾ with the re-parse tools and the date suggestions (when there are any).
 function syncEditUi() {
@@ -336,7 +336,7 @@ async function refresh() {
   for (const l of logs) {
     const tr = document.createElement('tr');
     if (l.row_type === 'ingest') {
-      tr.innerHTML = `<td colspan="${cols.length - 1}">${esc(l.name)} <span class="mute">· upload receipt ${l.id} · ${fmtSize(l.size_bytes)} · ${esc(l.uploaded_at)} · no stored log</span></td>
+      tr.innerHTML = `<td colspan="${cols.length - 1}">${esc(l.name)} <span class="mute">· upload receipt ${l.id} · ${fmtSize(l.size_bytes)} · ${esc(Times.dateTime(l.uploaded_at, {label: true}))} · no stored log</span></td>
         <td><span class="badge error">${esc(l.status)}</span><div class="mute">${esc(l.error || '')}</div></td>`;
       tb.appendChild(tr);
       continue;
@@ -344,7 +344,7 @@ async function refresh() {
     tr.className = 'log';
     const projectCell = l.project_id ? `<a href="/projects/${l.project_id}" onclick="event.stopPropagation()" title="${esc(l.project_name || '')}">${esc(l.project_name || '')}</a>` : '<span class="mute">No project</span>';
     const dateLabel = l.date_ok
-      ? esc((l.start_utc || l.date_override || '').replace('T', ' ').slice(0, 16))
+      ? esc(Times.dateTime(l.start_utc || l.date_override || ''))
       : '<span class="badge date-unknown" title="This log has no usable calendar date (often GPS week 0, shown as 1980)">date unknown</span>';
     // one flight opens its flight page; several open the log with a link per flight
     const flights = !l.num_flights ? '<span class="mute">—</span>'
@@ -353,7 +353,7 @@ async function refresh() {
     const status = l.status === 'done' ? '' : `<span class="badge ${l.status}" title="${esc(l.error || '')}">${l.status}</span>`;
     const outdated = l.outdated ? `<span class="badge outdated" title="Parsed with ${esc(l.parser_name || 'parser')} ${esc(l.parser_version || '?')}; re-parse to update">outdated</span>` : '';
     const noLog = !l.has_log && (!l.log_type || l.log_type === 'onboard_sd' || l.log_type === 'gcs') ? ' · no .log' : '';
-    const uploaded = me?.is_admin ? `<td title="${esc([`Uploaded ${l.uploaded_at || ''}`, l.uploaded_by_name ? `by ${l.uploaded_by_name}` : '', l.co_uploaders ? `also by ${l.co_uploaders}` : ''].filter(Boolean).join(' '))}"><span class="mute">${esc((l.uploaded_at || '').slice(0, 10))}</span> ${esc(l.uploaded_by_name || '—')}</td>` : '';
+    const uploaded = me?.is_admin ? `<td title="${esc([`Uploaded ${Times.dateTime(l.uploaded_at, {label: true})}`, l.uploaded_by_name ? `by ${l.uploaded_by_name}` : '', l.co_uploaders ? `also by ${l.co_uploaders}` : ''].filter(Boolean).join(' '))}"><span class="mute">${esc(Times.date(l.uploaded_at))}</span> ${esc(l.uploaded_by_name || '—')}</td>` : '';
     // the log number: pprz_fetch('log', n) in MATLAB, ml.fetch(log=n) in Python
     tr.innerHTML = `<td class="mono" title="Log number ${l.id}">${l.id}${window.copyButton(l.id, `log number ${l.id}`)}</td>
       <td>${dateLabel}${estimatedDateBadge(l)}</td>
@@ -448,22 +448,22 @@ async function loadDetail(id) {
   let h = `<div class="kv"><span class="mute">SHA-256</span><span class="mono">${l.sha256}</span>
     ${l.can_edit_project ? `<span class="mute edit-key" data-edit-log="${id}" data-edit-field="project" title="Click to change">Project</span><span class="edit-val" data-edit-log="${id}" data-edit-field="project" title="Click to change">${projectValue}</span>`
       : `<span class="mute">Project</span><span>${projectValue}</span>`}
-    <span class="mute">Log period</span><span>${esc(l.first_data_utc)} → ${esc(l.end_utc)} (${fmtDur(l.duration_s)})</span>
-    ${l.timing ? `<span class="mute">Timing</span><span>${esc(l.timing.source)} · original start: ${esc(l.timing.original_start_utc || 'unknown')}
-      · effective start: ${esc(l.timing.effective_start_utc || 'unknown')}
+    <span class="mute">Log period</span><span>${esc(Times.dateTime(l.first_data_utc, {seconds: true, label: true}))} → ${esc(Times.dateTime(l.end_utc, {seconds: true, label: true}))} (${fmtDur(l.duration_s)})</span>
+    ${l.timing ? `<span class="mute">Timing</span><span>${esc(l.timing.source)} · original start: ${esc(Times.dateTime(l.timing.original_start_utc, {seconds: true, label: true}) || 'unknown')}
+      · effective start: ${esc(Times.dateTime(l.timing.effective_start_utc, {seconds: true, label: true}) || 'unknown')}
       ${l.timing.correction_s != null ? ' · parser correction: ' + esc(l.timing.correction_s) + ' s' : ''}
       ${l.timing.warning ? '<br>' + esc(l.timing.warning) : ''}${timingEvidenceHTML(l.timing)}</span>` : ''}
     ${dateField(l)}
-    <span class="mute">Uploaded</span><span>${esc(l.uploaded_at)}${l.uploaded_by_name ? ' by ' + esc(l.uploaded_by_name) : ''}${(l.co_uploaders || []).map(c =>
-      `<br>also uploaded by ${esc(c.name)} · ${esc(c.uploaded_at)}`).join('')}</span>
-    <span class="mute">Parsed</span><span>${esc(l.parsed_at || '-')} with ${esc(l.parser_name || '')} ${esc(l.parser_version || '-')} (${l.parse_seconds ?? '-'} s)</span></div>`;
+    <span class="mute">Uploaded</span><span>${esc(Times.dateTime(l.uploaded_at, {seconds: true, label: true}))}${l.uploaded_by_name ? ' by ' + esc(l.uploaded_by_name) : ''}${(l.co_uploaders || []).map(c =>
+      `<br>also uploaded by ${esc(c.name)} · ${esc(Times.dateTime(c.uploaded_at, {seconds: true, label: true}))}`).join('')}</span>
+    <span class="mute">Parsed</span><span>${esc(Times.dateTime(l.parsed_at, {seconds: true, label: true}) || '-')} with ${esc(l.parser_name || '')} ${esc(l.parser_version || '-')} (${l.parse_seconds ?? '-'} s)</span></div>`;
   for (const a of l.aircraft) {
     h += `<h4>${esc(a.drone_name || a.name)} ${a.simulation?.detected ? '<span class="badge">Simulation</span>' : ''}<span class="mute">${a.drone_uid ? esc(a.drone_uid) + ' · ' : ''}AC ${a.ac_id}${a.drone_name && a.drone_name !== a.name ? ' · logged as ' + esc(a.name) : ''}</span></h4>
       <div class="kv"><span class="mute">PIC / PAC / GCS</span><span>${esc(a.pic)} / ${esc(a.pac)} / ${esc(a.gcs)}</span>
       <span class="mute">Goal</span><span>${esc(a.goal)}</span>
       <span class="mute">Autopilot</span><span class="mono">${esc((a.autopilot_versions || []).join(', '))}${a.autopilot_versions_from_gcs ? '</span> <span class="mute">from GCS log' : ''}</span>${firmwareBuildHTML(l.timing, a.ac_id)}</div>
-      <table><thead><tr><th>Flight</th><th>Takeoff (UTC)</th><th>Duration</th><th>Flown</th><th>Project</th><th>Takeoff location</th><th>Landing location</th><th>Battery</th><th>Path</th></tr></thead><tbody>
-      ${a.flights.map(f => `<tr><td><a href="/flight/${f.id}" onclick="event.stopPropagation()" title="Open the flight page (flight number ${f.id})">Flight ${f.idx}</a>${window.copyButton(f.id, `flight number ${f.id}`)}</td><td>${esc(f.takeoff_utc)}</td><td>${fmtDur(f.duration_s)}</td><td>${fmtDist(f.distance_m)}</td>
+      <table><thead><tr><th>Flight</th><th>${Times.head('Takeoff')}</th><th>Duration</th><th>Flown</th><th>Project</th><th>Takeoff location</th><th>Landing location</th><th>Battery</th><th>Path</th></tr></thead><tbody>
+      ${a.flights.map(f => `<tr><td><a href="/flight/${f.id}" onclick="event.stopPropagation()" title="Open the flight page (flight number ${f.id})">Flight ${f.idx}</a>${window.copyButton(f.id, `flight number ${f.id}`)}</td><td>${esc(Times.dateTime(f.takeoff_utc, {seconds: true}))}</td><td>${fmtDur(f.duration_s)}</td><td>${fmtDist(f.distance_m)}</td>
         <td>${esc(f.project_name || '')}</td>
         <td class="mono">${f.takeoff_lat != null ? f.takeoff_lat.toFixed(5) + ', ' + f.takeoff_lon.toFixed(5) : ''}</td>
         <td class="mono">${f.landing_lat != null ? f.landing_lat.toFixed(5) + ', ' + f.landing_lon.toFixed(5) : ''}</td>
@@ -474,8 +474,8 @@ async function loadDetail(id) {
       // Collapsed: a log can hold thousands (the parameter dump at start); 50 rows when opened, then Show all
       const changes = a.setting_changes, inFlight = changes.filter(c => c.in_flight).length, LIMIT = 50;
       h += `<details class="settings-changes" onclick="event.stopPropagation()"><summary>Settings changed from default <span class="mute">(${changes.length}${inFlight ? `, ${inFlight} in flight` : ''})</span></summary>
-        <table><thead><tr><th>Time (UTC)</th><th>Setting</th><th>From</th><th>To</th><th>In flight</th></tr></thead><tbody>
-        ${changes.map((c, i) => `<tr${i >= LIMIT ? ' class="more" hidden' : ''}><td>${esc((c.utc || '').replace('T', ' ').slice(0, 19))}</td><td>${esc(c.var || 'setting')} <span class="mute">#${c.idx}</span></td><td>${c.from_value}</td><td>${c.to_value}</td><td>${c.in_flight ? 'yes' : ''}</td></tr>`).join('')}</tbody></table>
+        <table><thead><tr><th>${Times.head('Time')}</th><th>Setting</th><th>From</th><th>To</th><th>In flight</th></tr></thead><tbody>
+        ${changes.map((c, i) => `<tr${i >= LIMIT ? ' class="more" hidden' : ''}><td>${esc(Times.dateTime(c.utc, {seconds: true}))}</td><td>${esc(c.var || 'setting')} <span class="mute">#${c.idx}</span></td><td>${c.from_value}</td><td>${c.to_value}</td><td>${c.in_flight ? 'yes' : ''}</td></tr>`).join('')}</tbody></table>
         ${changes.length > LIMIT ? `<button type="button" class="sec" onclick="event.stopPropagation(); this.previousElementSibling.querySelectorAll('tr.more').forEach(r => { r.hidden = false; }); this.remove()">Show all ${changes.length}</button>` : ''}
         <p class="mute" style="font-size:12px;margin:6px 0 0">The flight page's Settings tab shows the changes of one flight.</p></details>`;
     }
@@ -520,7 +520,7 @@ async function del(id, keptUntil) {
 async function showDeleted() {
   const d = await fetch('/api/admin/deleted-records').then(r => r.json());
   $('deletedList').innerHTML = d.records.length ? `<table class="deleted"><thead><tr><th>Deleted</th><th>By</th><th>Record</th><th>Reason</th></tr></thead><tbody>`
-    + d.records.map(r => `<tr><td>${esc(r.deleted_at.slice(0, 16).replace('T', ' '))}</td><td>${esc(r.deleted_by_name)}</td>
+    + d.records.map(r => `<tr><td>${esc(Times.dateTime(r.deleted_at, {label: true}))}</td><td>${esc(r.deleted_by_name)}</td>
       <td><details><summary>${esc(r.label)}</summary><pre>${esc(JSON.stringify(r.snapshot, null, 1))}</pre></details></td><td>${esc(r.reason)}</td></tr>`).join('')
     + '</tbody></table>' : '<p class="mute">No log or paper record was deleted within the retention period.</p>';
   $('deletedDialog').showModal();

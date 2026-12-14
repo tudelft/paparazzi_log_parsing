@@ -748,7 +748,7 @@ function renderRequests() {
   $('requestRows').innerHTML = list.map(r => `<tr>
     <td title="${esc(r.name)}">${esc(r.name)} <span class="badge pending" title="Waiting for a project manager or an administrator">Pending</span></td>
     <td title="${esc(r.project_name)}">${esc(r.project_name)}</td>
-    <td title="Requested by ${esc(r.requested_by_name)} on ${esc((r.created_at || '').slice(0, 10))}">${esc(r.requested_by_name)}</td>
+    <td title="Requested by ${esc(r.requested_by_name)} on ${esc(Times.date(r.created_at))}">${esc(r.requested_by_name)}</td>
     <td title="${esc(r.comments || '')}">${esc(r.comments || '')}</td>
     <td class="actions">${r.can_decide ? `<button type="button" onclick="approveRequest(${r.id})">Approve</button> <button type="button" class="sec" onclick="openReject(${r.id})">Reject…</button>`
       : r.requested_by === me.id ? `<button type="button" class="sec" onclick="withdrawRequest(${r.id})">Withdraw</button>` : ''}</td></tr>`).join('');
