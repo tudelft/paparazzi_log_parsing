@@ -220,9 +220,10 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   zoomed out; click a group to zoom in.
 - On **Locations**, admins have **Add location**: choose polygon, rectangle or circle in the bar on the map, draw it
   and name it. A location's row opens its page; **Edit location** (in its row, or on its page: name, country, indoors,
-  operator and category in one dialog) has **⋯** → *Edit boundary…* (*Edit boundary and flight area…* at a location
+  operator and category in one dialog) has *Edit boundary…* at its Boundary (*Edit boundary and flight area…* at a location
   bookable for outdoor operations: a map over the whole window with the corners, or a circle's centre and radius, beside
-  it to drag, draw, type or paste; Save keeps the name and linked records) and *Delete location…*. **Only unnamed dots** (admins) hides named endpoint dots: select a coordinate or
+  it to drag, draw, type or paste; Save keeps the name and linked records) and **⋯** → *Delete location…*. The **⋯** in
+  a row has both directly. **Only unnamed dots** (admins) hides named endpoint dots: select a coordinate or
   use **Previous / Next** to visit each remaining dot, then Add location around it; covered positions leave the
   review list after saving.
 - **Drone zones**: admins import the government's newest zone file (JSON, from the ministry's
