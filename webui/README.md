@@ -162,7 +162,7 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   Inferred values are grey; hover for where they come from. The order is in the
   [technical guide](TECHNICAL.md#operator-per-flight). Choose **Own operations only** in Flight filters for operator
   reporting; pilot experience counts all operators.
-- Directory → Projects has the **Categories** tab (who may choose each category, and the authorisations with their
+- Directory → Projects has, for admins, the **Categories** tab (who may choose each category, and the authorisations with their
   validity) and the **Operators** tab (partners, and the operator external crew fly for). Admins click a row to change
   it, including **Who may choose**: the qualifications needed to choose it in Plan flight or Edit flight (both you and
   the PIC need one; nothing listed: everyone). **(check)** marks SPECIFIC without an authorisation, or flown outside
@@ -288,9 +288,9 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
 - Crew names in logs do not create user profiles. Admins can link multiple names to one person using
   aliases, or use Add user if a new profile is needed. Previously generated profiles are kept.
 - Admins manage project access on **Projects** and named takeoff areas on **Locations**. **Projects** is a table
-  (project, members, logs, operator, category); a row opens a project you may change beside it (Details, Members),
-  other rows open the project page. **Edit project** changes the name, operator, category, track origin and members in one dialog
-  (access per member: See, upload, edit, delete or Manager); ⋯ deletes the project. Admins can make a member
+  (project, members, logs, and operator and category for admins, your role for others); a row opens the project page.
+  There, **Edit project** changes the name, operator, category, track origin and members in one dialog
+  (access per member: See, upload, edit, delete or Manager); **Delete…** in that dialog deletes the project. Admins can make a member
   **Manager** of a project; a manager changes its members and track origin with Edit project, but only admins appoint managers
   ([details](TECHNICAL.md#accounts-and-tu-delft-login)).
   **Manage ▾ → Import CSV…** on Projects takes `project,person,role`; blank roles mean view/upload.
