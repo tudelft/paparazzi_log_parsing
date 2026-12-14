@@ -16,6 +16,7 @@
   document.head.insertAdjacentHTML('beforeend', `<style>
   .row-edit { text-align:right; white-space:nowrap; }
   .row-edit button { font-size:12px; padding:1px 8px; }
+  .row-edit [data-row-more] { padding:1px 6px; }
   #edDialog [hidden] { display:none !important; }
   #edDialog { width:min(640px, calc(100% - 32px)); }
   #edDialog .dialog-header .menu-wrap { margin-left:auto; position:relative; }
@@ -312,6 +313,35 @@
   }
   const statusOptions = selected => '<option value="">—</option>' + ['Ready', 'Maintenance', 'Development', 'Discard'].map(s =>
     `<option${s === selected ? ' selected' : ''}>${s}</option>`).join('');
+  // Edit aircraft's ⋯ (administrators), also the ⋯ of a row on Aircraft (EditDialogs.more): [[label, run, danger]]
+  function aircraftMore(d, admin, opts) {
+    const name = `<b>${esc(d.name)}</b>${d.unique_id ? ` (${esc(d.unique_id)})` : ''}`;
+    const flights = (d.log_count || 0) + (d.record_count || 0);
+    const changed = (out, ok) => { if (ok) done(opts, 'saved'); return ok; };
+    const discard = out => call('PUT', '/api/drones/' + d.id, {status: 'Discard'}, out).then(ok => changed(out, ok));
+    return !admin ? [] : [
+      ...((d.aliases || []).length ? [['Mark an alias as shared…', () => actDialog('Mark an alias as shared', `<label class="field">Alias<select name="alias">${d.aliases.map(a => `<option>${esc(a)}</option>`).join('')}</select></label>
+        <p class="mute" style="margin:0">A shared name does not identify one aircraft: its alias and automatic aircraft links are removed. Explicit per-log assignments stay.</p>`, 'Mark as shared',
+        out => call('POST', '/api/admin/ambiguous-drone-names', {name: $('edActBody').querySelector('[name=alias]').value}, out).then(ok => changed(out, ok)))]] : []),
+      ...((d.boards || []).length ? [['Stop matching a board…', () => actDialog('Stop matching a board', `<label class="field">Autopilot board<select name="board">${d.boards.map(b => `<option>${esc(b.mcu_uid)}</option>`).join('')}</select></label>
+        <p class="mute" style="margin:0">Logs linked only by this board become unlinked. The board can be allowed again under Shared names.</p>`, 'Stop matching',
+        out => call('DELETE', '/api/admin/drone-boards', {mcu_uid: $('edActBody').querySelector('[name=board]').value}, out).then(ok => changed(out, ok)))]] : []),
+      d.status === 'Discard'
+        ? ['Restore aircraft…', () => actDialog('Restore aircraft', `<label class="field">New status of ${name}<select name="status">${['Ready', 'Maintenance', 'Development'].map(s => `<option>${s}</option>`).join('')}</select></label>`, 'Restore',
+          out => call('PUT', '/api/drones/' + d.id, {status: $('edActBody').querySelector('[name=status]').value}, out).then(ok => changed(out, ok)))]
+        : ['Discard aircraft…', () => actDialog('Discard aircraft', `<p style="margin:0">Discard ${name}? It is hidden from the aircraft list (tick Discarded to see it) and no longer offered for new links. Its flights stay.</p>`, 'Discard', discard)],
+      ['Delete aircraft…', () => flights
+        ? actDialog('Delete aircraft', `<p style="margin:0">${name} has <b>${flights} linked flight${flights === 1 ? '' : 's'}</b>, so it cannot be deleted. ${d.status === 'Discard' ? 'It is already discarded: it stays on record with its flights.' : 'Discard it instead: it stays on record with its flights.'}</p>`,
+          d.status === 'Discard' ? 'Close' : 'Discard instead', d.status === 'Discard' ? async () => true : discard)
+        : actDialog('Delete aircraft', `<p style="margin:0">Delete ${name}? It has no flights. A copy with its aliases, boards and projects is kept in the Audit log.</p>
+          <label class="field">Reason (optional)<input name="reason" maxlength="1000" placeholder="Aircraft deleted (no flights)"></label>`, 'Delete',
+          async out => {
+            if (!await call('DELETE', '/api/admin/drones/' + d.id, {reason: $('edActBody').querySelector('[name=reason]').value}, out)) return false;
+            done(opts, 'deleted');
+            return true;
+          }, true), true],
+    ];
+  }
   async function openAircraft(id, opts, typed) {
     mount();
     const [user, data] = await Promise.all([me(), read('/api/drones'), people.length ? null : loadPeople()]);
@@ -343,32 +373,7 @@
       return out;
     };
     let start = null;
-    const name = `<b>${esc(d.name)}</b>${d.unique_id ? ` (${esc(d.unique_id)})` : ''}`;
-    const flights = (d.log_count || 0) + (d.record_count || 0);
-    const changed = (out, ok) => { if (ok) done(opts, 'saved'); return ok; };
-    const discard = out => call('PUT', '/api/drones/' + d.id, {status: 'Discard'}, out).then(ok => changed(out, ok));
-    const more = !admin ? [] : [
-      ...((d.aliases || []).length ? [['Mark an alias as shared…', () => actDialog('Mark an alias as shared', `<label class="field">Alias<select name="alias">${d.aliases.map(a => `<option>${esc(a)}</option>`).join('')}</select></label>
-        <p class="mute" style="margin:0">A shared name does not identify one aircraft: its alias and automatic aircraft links are removed. Explicit per-log assignments stay.</p>`, 'Mark as shared',
-        out => call('POST', '/api/admin/ambiguous-drone-names', {name: $('edActBody').querySelector('[name=alias]').value}, out).then(ok => changed(out, ok)))]] : []),
-      ...((d.boards || []).length ? [['Stop matching a board…', () => actDialog('Stop matching a board', `<label class="field">Autopilot board<select name="board">${d.boards.map(b => `<option>${esc(b.mcu_uid)}</option>`).join('')}</select></label>
-        <p class="mute" style="margin:0">Logs linked only by this board become unlinked. The board can be allowed again under Shared names.</p>`, 'Stop matching',
-        out => call('DELETE', '/api/admin/drone-boards', {mcu_uid: $('edActBody').querySelector('[name=board]').value}, out).then(ok => changed(out, ok)))]] : []),
-      d.status === 'Discard'
-        ? ['Restore aircraft…', () => actDialog('Restore aircraft', `<label class="field">New status of ${name}<select name="status">${['Ready', 'Maintenance', 'Development'].map(s => `<option>${s}</option>`).join('')}</select></label>`, 'Restore',
-          out => call('PUT', '/api/drones/' + d.id, {status: $('edActBody').querySelector('[name=status]').value}, out).then(ok => changed(out, ok)))]
-        : ['Discard aircraft…', () => actDialog('Discard aircraft', `<p style="margin:0">Discard ${name}? It is hidden from the aircraft list (tick Discarded to see it) and no longer offered for new links. Its flights stay.</p>`, 'Discard', discard)],
-      ['Delete aircraft…', () => flights
-        ? actDialog('Delete aircraft', `<p style="margin:0">${name} has <b>${flights} linked flight${flights === 1 ? '' : 's'}</b>, so it cannot be deleted. ${d.status === 'Discard' ? 'It is already discarded: it stays on record with its flights.' : 'Discard it instead: it stays on record with its flights.'}</p>`,
-          d.status === 'Discard' ? 'Close' : 'Discard instead', d.status === 'Discard' ? async () => true : discard)
-        : actDialog('Delete aircraft', `<p style="margin:0">Delete ${name}? It has no flights. A copy with its aliases, boards and projects is kept in the Audit log.</p>
-          <label class="field">Reason (optional)<input name="reason" maxlength="1000" placeholder="Aircraft deleted (no flights)"></label>`, 'Delete',
-          async out => {
-            if (!await call('DELETE', '/api/admin/drones/' + d.id, {reason: $('edActBody').querySelector('[name=reason]').value}, out)) return false;
-            done(opts, 'deleted');
-            return true;
-          }, true), true],
-    ];
+    const more = aircraftMore(d, admin, opts);
     editDialog({
       title: `Edit aircraft ${d.name}`,
       what: `${d.unique_id || 'No serial'} · ${d.log_count} log${d.log_count === 1 ? '' : 's'}`,
@@ -579,6 +584,27 @@
     return {tabs: () => PersonDialog.tabs(id), pending: () => PersonDialog.pending(id), show: PersonDialog.show};
   }
   const OPEN = {project: openProject, aircraft: openAircraft, location: openLocation, person: openPerson};
+  // The items of a row's ⋯ (EditDialogs.more): [[label, run, danger]]
+  const MORE = {
+    async location(id, opts) {
+      const data = await read('/api/places');
+      const p = data.places.find(x => x.id === id);
+      if (!p) throw new Error('No such location.');
+      Object.assign(placeContext, {operations: !!data.operations, place: p});
+      return locationMore(p, opts, true);
+    },
+    async aircraft(id, opts) {
+      const [user, data] = await Promise.all([me(), read('/api/drones')]);
+      const d = data.drones.find(x => x.id === id);
+      if (!d) throw new Error('No such aircraft.');
+      return aircraftMore(d, !!user.is_admin, opts);
+    },
+    async person(id, opts) {
+      if (!window.QualificationManager) await script('/qualifications.js');
+      if (!window.PersonDialog) await script('/person-dialog.js');
+      return PersonDialog.more(id, opts);
+    },
+  };
   let rowMenuButton = null;
   function closeRowMenu() {
     $('edRowMenu')?.remove();
@@ -603,16 +629,19 @@
       }
     },
     place: placeContext,
-    closeMore: closeRowMenu,
-    // The ⋯ of a list row (Locations): the item's rare actions in a small menu under the button; opts as for open().
+    // The ⋯ of a list row (Locations, Aircraft, People): the rare actions of the item's Edit dialog (Locations also
+    // Edit boundary…) in a small menu under the button; a second click closes it. opts as for open(); for a person
+    // also the options of PersonDialog.open (People passes them).
     async more(kind, id, button, opts = {}) {
+      const again = rowMenuButton === button;
       closeRowMenu();
+      if (again) return;
       try {
-        const data = await read('/api/places');
-        const p = data.places.find(x => x.id === id);
-        if (!p) throw new Error('No such location.');
-        Object.assign(placeContext, {operations: !!data.operations, place: p});
-        const items = locationMore(p, opts, true), r = button.getBoundingClientRect();
+        const items = await MORE[kind](id, opts);
+        // after the click has reached the page's own handlers, which close every menu-pop (closeMenus)
+        await new Promise(resolve => setTimeout(resolve));
+        if (!items.length) return;
+        const r = button.getBoundingClientRect();
         document.body.insertAdjacentHTML('beforeend', `<div class="menu-pop" id="edRowMenu" role="menu" style="position:fixed;top:${r.bottom + 4}px;right:${document.documentElement.clientWidth - r.right}px">
           ${items.map(([label, , danger], i) => `<button type="button" class="ext-item${danger ? ' danger-item' : ''}" role="menuitem" data-more="${i}">${esc(label)}</button>`).join('')}</div>`);
         button.setAttribute('aria-expanded', 'true');
@@ -622,7 +651,8 @@
         rowMenuButton = button;
       } catch (e) { actDialog('Edit', `<p style="margin:0">${esc(e.message)}</p>`, 'Close', async () => true); }
     },
-    // The small Edit button of a list row (last column): a cell, empty without edit rights.
-    rowButton: (may, label) => `<td class="row-edit">${may ? `<button type="button" class="sec small" data-row-edit title="${esc(label)}">Edit</button>` : ''}</td>`,
+    // The small Edit button of a list row (last column): a cell, empty without edit rights; more: also its ⋯.
+    rowButton: (may, label, more) => `<td class="row-edit">${may ? `<button type="button" class="sec small" data-row-edit title="${esc(label)}">Edit</button>` : ''}${more
+      ? ` <button type="button" class="sec small" data-row-more aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="Rare actions">⋯</button>` : ''}</td>`,
   };
 })();

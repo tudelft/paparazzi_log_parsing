@@ -186,6 +186,7 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
 - There is no Edit switch: what you may change is offered where it applies (**Edit flight**, **Edit aircraft**,
   **Edit account**, …, rare actions under **⋯**, imports under **Manage ▾**). In the Projects, Aircraft and Locations
   lists a row opens the item's page; the small **Edit** at the end of a row you may change opens its dialog right there.
+  On Locations, Aircraft and People, administrators also have a **⋯** there with the dialog's rare actions.
   Longer explanations are under **Help**.
 - Flight pages include the path, charts, weather, settings, messages, the pre-flight checklist and software version.
   The Overview shows a small path map.
@@ -278,7 +279,7 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
   Project managers also edit the status, current user, comments and manager of their project's aircraft, and the
   linked manager of an aircraft can do the same.
   On Aircraft, click a row to open the aircraft page; **Edit aircraft** (in the row, or on that page) changes what you
-  may change, and ⋯ in that dialog has the rare actions. Admins retire an aircraft with ⋯ → *Discard aircraft…* (status Discard: hidden from the list until
+  may change, and ⋯ in that dialog (or, for admins, in the row) has the rare actions. Admins retire an aircraft with ⋯ → *Discard aircraft…* (status Discard: hidden from the list until
   **Discarded** is ticked and not offered for new links; its flights stay; *Restore aircraft…* undoes it). *Delete
   aircraft…* works only for an aircraft without logs or paper records; a copy is kept in the Audit log. Admins link unrecognised log names under the **Unlinked names** tab (tick names, then **Link to
   aircraft…**) and shared names under **Shared names**. Admins link unrecognised crew names under People → **Unlinked crew names** (tick names, then
