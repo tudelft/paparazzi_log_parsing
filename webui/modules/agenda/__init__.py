@@ -45,8 +45,10 @@ def register(core):
     core.on("activity", operations.activity)
     core.on("approval_history", history.items)
 
-    core.mail_kind("bookings", "Bookings", "When you book, when someone else changes or removes your booking, and "
-                   "when a new booking overlaps one of yours.", after="expiry")
+    core.mail_kind("bookings", "Bookings", "When you book, and when someone else changes or removes your booking.",
+                   after="expiry")
+    core.mail_kind("booking_overlaps", "Overlapping bookings", "When someone else books during one of your bookings.",
+                   modes=("off", "immediate", "daily"), default="off", after="bookings")
     core.mail_kind("booking_requests", "Booking approvals", "Agendas that need approval: whether your booking is "
                    "approved or not (with the reason), and (administrators and approvers) new requests to decide.",
                    after="bookings", group="decisions")

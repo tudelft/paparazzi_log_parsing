@@ -174,7 +174,7 @@ def mail_overlaps(con, item, start, end, booking_id, actor_id, owner_id):
                            (item["id"], end, start, booking_id)).fetchall():
         if row["user_id"] in (actor_id, owner_id):
             continue
-        mail.notify(con, row["user_id"], "bookings", f"{item['name']}: {who} booked during your booking",
+        mail.notify(con, row["user_id"], "booking_overlaps", f"{item['name']}: {who} booked during your booking",
                     f"{who} booked {item['name']} for {when(start, end)}, which overlaps your booking of "
                     f"{when(row['starts_at'], row['ends_at'])}.", f"/agenda?week={start[:10]}",
                     key=f"overlap:{row['id']}:{booking_id}:{start}:{end}")
