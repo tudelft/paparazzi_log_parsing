@@ -458,7 +458,8 @@ function renderHead() {
     if (it.is_admin) chips.push('Admin');
     if (!it.is_active) chips.push('Deactivated');
     if (it.pending || it.provider === 'log') chips.push({t: 'Not active yet', cls: 'pending'});
-    else chips.push(it.provider === 'saml' ? 'TU Delft sign-in' : 'Local account');
+    // a local account that later signed in with TU Delft has the TU Delft sign-in too (provider stays local)
+    else chips.push(it.has_sso || it.provider === 'saml' ? 'TU Delft sign-in' : 'Local account');
   } else if (KIND === 'aircraft') {
     if (it.unique_id) chips.push(it.unique_id);
     if (it.status) chips.push(it.status);
