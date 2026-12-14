@@ -42,8 +42,15 @@
   .table-scroll { max-height:45vh; overflow:auto; }
   input, select { max-width:100%; }
   select { font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--txt); }
-  .mail-prefs { display:grid; grid-template-columns:max-content max-content; gap:6px 16px; align-items:center; }
-  .mail-prefs label { cursor:help; }
+  .mail-prefs { max-width:760px; }
+  .mail-prefs h3 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 0 2px; }
+  .mail-row { display:grid; grid-template-columns:minmax(0,1fr) 170px; gap:4px 16px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
+  .mail-row select { width:100%; }
+  .mail-help { color:var(--mute); font-size:13px; margin-top:2px; }
+  .mail-always { color:var(--mute); font-size:13px; margin:14px 0 0; }
+  @media (max-width:560px) { .mail-row { grid-template-columns:1fr; } }
+  .keys-when { white-space:nowrap; }
+  .keys-act { white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -140,7 +147,12 @@ const scopeText = k => k.scopes ? k.scopes.join(' ') : 'full (old)';
 // what a key from before scopes may do: everything you may, except managing documents (scopes.old_full)
 const oldFull = () => SCOPES.filter(([name, , admin]) => !name.startsWith('documents:') && (isAdmin || !admin)).map(s => s[0]);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const fmt = t => t ? t.replace('T', ' ').replace('Z', ' UTC') : '<span class="mute">never</span>';
+// local date; the local date and time on hover
+const fmt = t => {
+  const d = new Date(t || '');
+  if (!t || isNaN(d)) return '<span class="mute">never</span>';
+  return `<span class="keys-when" title="${esc(d.toLocaleString(undefined, {dateStyle: 'medium', timeStyle: 'medium'}))}">${esc(d.toLocaleDateString(undefined, {dateStyle: 'medium'}))}</span>`;
+};
 async function api(url, opt) {
   const r = await fetch(url, opt);
   const d = await r.json().catch(() => ({}));
@@ -151,8 +163,8 @@ async function load() {
   try {
     const keys = await api('/api/keys');
     window.keyList = keys;
-    $('keys').innerHTML = keys.map(k => `<tr><td>${esc(k.name)} <span class="mute">· ${esc(scopeText(k))}</span>${k.expires_at ? ` <span class="mute" title="From a script login; expires ${esc(k.expires_at.replace('T', ' ').replace('Z', ' UTC'))}">· until ${esc(k.expires_at.slice(0, 10))}</span>` : ''}</td><td><code>${esc(k.prefix)}…</code></td><td>${fmt(k.created_at)}</td><td>${fmt(k.last_used_at)}</td>
-      <td>${!k.scopes || k.scopes.length > 1 ? `<button class="sec" onclick="narrow(${k.id})">Narrow</button> ` : ''}<button class="danger" onclick="revoke(${k.id}, '${esc(k.name).replace(/'/g, '')}')">Revoke</button></td></tr>`).join('')
+    $('keys').innerHTML = keys.map(k => `<tr><td>${esc(k.name)} <span class="mute">· ${esc(scopeText(k))}</span>${k.expires_at ? ` <span class="mute">· until</span> ${fmt(k.expires_at).replace('title="', 'title="From a script login; expires ')}` : ''}</td><td><code>${esc(k.prefix)}…</code></td><td>${fmt(k.created_at)}</td><td>${fmt(k.last_used_at)}</td>
+      <td class="keys-act">${!k.scopes || k.scopes.length > 1 ? `<button class="sec" onclick="narrow(${k.id})">Narrow</button> ` : ''}<button class="danger" onclick="revoke(${k.id}, '${esc(k.name).replace(/'/g, '')}')">Revoke</button></td></tr>`).join('')
       || '<tr><td colspan="5" class="mute">No keys yet.</td></tr>';
   } catch (e) { $('err').textContent = e.message; }
 }
@@ -283,9 +295,14 @@ async function loadEmail() {
   const d = await api('/api/account/email');
   if (!d.enabled) return;
   $('emailTo').textContent = d.email ? 'to ' + d.email : 'Your account has no email address, so none are sent.';
-  $('emailPrefs').innerHTML = d.kinds.map(k => `<label for="mail-${k.kind}" title="${esc(k.help)}">${esc(k.label)}</label>`
-    + (k.modes.length < 2 ? '<span class="mute">Always</span>' : `<select id="mail-${k.kind}" data-kind="${k.kind}">`
-    + k.modes.map(m => `<option value="${m}"${m === k.mode ? ' selected' : ''}>${esc(d.modes[m])}</option>`).join('') + '</select>')).join('');
+  // grouped (mail.GROUPS, else the module's own group name), a line of help under each; kinds with one mode are listed once
+  const groups = {}, always = d.kinds.filter(k => k.modes.length < 2);
+  for (const k of d.kinds) if (k.modes.length > 1) (groups[k.group] ||= []).push(k);
+  $('emailPrefs').innerHTML = Object.entries(groups).map(([g, kinds]) => `<h3>${esc((d.groups || {})[g] || g)}</h3>`
+    + kinds.map(k => `<div class="mail-row"><div><label for="mail-${k.kind}">${esc(k.label)}</label><div class="mail-help">${esc(k.help)}</div></div>`
+      + `<select id="mail-${k.kind}" data-kind="${k.kind}">`
+      + k.modes.map(m => `<option value="${m}"${m === k.mode ? ' selected' : ''}>${esc(d.modes[m])}</option>`).join('') + '</select></div>').join('')).join('')
+    + (always.length ? `<p class="mail-always">Always sent, cannot be turned off: ${always.map(k => `<span title="${esc(k.help)}">${esc(k.label)}</span>`).join(', ')}.</p>` : '');
 }
 $('emailPrefs').onchange = async e => {
   const sel = e.target.closest('select[data-kind]');

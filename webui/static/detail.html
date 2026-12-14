@@ -703,7 +703,7 @@ function renderLogs(logs = shownLogs()) {
       <td class="num">${fmtSize(l.size_bytes)}</td><td class="num">${l.num_flights ?? ''}</td>
       <td>${esc(l.aircraft_names)}</td>
       <td>${l.project_id != null ? link('projects', l.project_id, l.project_name) : '<span class="mute">No project</span>'}</td>
-      <td>${esc(l.uploaded_by_name)}<div class="mute">${esc(fmtDate(l.uploaded_at))}</div></td>
+      <td title="${l.uploaded_at ? 'Uploaded ' + esc(fmtTime(l.uploaded_at)) + ' UTC' : ''}">${esc(l.uploaded_by_name)}</td>
       <td class="nowrap"><a href="/api/logs/${l.id}/download" title="Download ${downloadLabel(l.log_type)}">Download</a></td></tr>`;
   }).join('') || '<tr><td colspan="9" class="mute">No log files.</td></tr>';
   $('logCount').textContent = logs.length > to - from ? `${from + 1}–${to} of ${logs.length}` : `${logs.length}`;

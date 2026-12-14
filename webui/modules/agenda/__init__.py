@@ -49,10 +49,10 @@ def register(core):
                    "when a new booking overlaps one of yours.", after="expiry")
     core.mail_kind("booking_requests", "Booking approvals", "Agendas that need approval: whether your booking is "
                    "approved or not (with the reason), and (administrators and approvers) new requests to decide.",
-                   after="bookings")
+                   after="bookings", group="decisions")
     core.mail_kind("operations", "Outdoor flights", "Outdoor flight slots where you are PIC or crew: when you are "
                    "added or removed, a team joins or leaves, the time changes, the location is booked or the slot "
                    "is cancelled.", after="booking_requests", visible=lambda user, con=None: operations.enabled())
     core.mail_kind("external_booking", "Location bookings", "Bookers of a location booked through SuperSaaS: when the "
                    "logbook could not book a planned flight there, or a slot needs booking by hand.", after="preflight",
-                   visible=operations.is_booker)
+                   visible=operations.is_booker, group="decisions")

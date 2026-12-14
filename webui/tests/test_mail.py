@@ -47,6 +47,11 @@ class MailTests(AgendaAppTests):
         self.assertEqual(kinds, {"account": "immediate", "expiry": "immediate", "bookings": "immediate",
                                  "booking_requests": "immediate", "reviews": "immediate",
                                  "requests": "immediate", "preflight": "daily"})  # no admin kind
+        d = self.client.get("/api/account/email").json
+        self.assertEqual([(k["kind"], k["group"]) for k in d["kinds"]],
+                         [("account", "you"), ("expiry", "you"), ("bookings", "you"), ("reviews", "you"),
+                          ("preflight", "you"), ("booking_requests", "decisions"), ("requests", "decisions")])
+        self.assertEqual(d["groups"]["decisions"], "Decisions waiting for you")
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"admin": "off"}}).status_code, 400)
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"account": "off"}}).status_code, 400)
         mail.notify(self.con, 2, "bookings", "Booked: arena", "You booked the arena.", "/agenda")
@@ -241,3 +246,23 @@ class AccessMarkupTests(unittest.TestCase):
         self.assertIn("Person:", page)
         self.assertNotIn("**", page)
         self.assertIn("**", mail.html_body("MAVLab", "a **b**", "bookings"))
+
+
+class GroupTests(unittest.TestCase):
+    def test_module_group_and_admin_group_order(self):
+        kinds, group = dict(mail.KINDS), dict(mail.GROUP)
+        try:
+            mail.add_kind("x_own", ("X", "Own group.", ("immediate", "off"), "immediate", False), group="Robots")
+            mail.add_kind("x_dec", ("Y", "Decide.", ("immediate", "off"), "immediate", False), group="decisions")
+            self.assertEqual((mail.group_of("x_own"), mail.group_of("x_dec"), mail.group_of("expiry_all"),
+                              mail.group_of("expiry")), ("Robots", "decisions", "admin", "you"))
+            user = {"id": 1, "is_admin": True}
+            con = unittest.mock.MagicMock()
+            con.execute.return_value.fetchall.return_value = []
+            order = [k["group"] for k in mail.preferences(con, user)]
+            seen = list(dict.fromkeys(order))
+            self.assertEqual(seen[:2], ["you", "decisions"])
+            self.assertEqual(seen[-2:], ["Robots", "admin"])
+            self.assertEqual(len(seen), len(set(seen)))  # each group in one block
+        finally:
+            mail.KINDS, mail.GROUP = kinds, group

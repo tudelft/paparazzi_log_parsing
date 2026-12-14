@@ -44,6 +44,9 @@ KINDS = {
                     ("off", "immediate", "daily"), "off", True),
 }
 MODE_LABELS = {"immediate": "Immediately", "daily": "Daily summary", "off": "Off"}
+# My account lists the kinds in these groups; a module may name its own group (shown by that name, before admin)
+GROUPS = {"you": "About you", "decisions": "Decisions waiting for you", "admin": "For administrators"}
+GROUP = {"requests": "decisions"}  # kind: group; else "admin" for admin-only kinds and "you" for the rest
 REMIND_DAYS = (30, 7)
 MAX_ATTEMPTS = 5
 POLL_SECONDS = 15
@@ -72,9 +75,12 @@ def shared_admin_box():
 VISIBLE = {}  # kind: visible(user, con) for kinds of modules that only some people choose (add_kind)
 
 
-def add_kind(kind, spec, visible=None, after=None):
-    """A kind of a module (modules.Core.mail_kind): spec as in KINDS; placed after the kind `after` (else at the end)."""
+def add_kind(kind, spec, visible=None, after=None, group=None):
+    """A kind of a module (modules.Core.mail_kind): spec as in KINDS; placed after the kind `after` (else at the end);
+    group: one of GROUPS or a name of the module's own (default as in GROUP)."""
     global KINDS
+    if group:
+        GROUP[kind] = group
     items = [(k, v) for k, v in KINDS.items() if k != kind]
     at = next((i + 1 for i, (k, _) in enumerate(items) if k == after), len(items))
     KINDS = dict(items[:at] + [(kind, spec)] + items[at:])
@@ -94,8 +100,15 @@ def kinds_for(user, con=None):
 
 def preferences(con, user):
     chosen = {r["kind"]: r["mode"] for r in con.execute("SELECT kind, mode FROM mail_prefs WHERE user_id=?", (user["id"],))}
-    return [{"kind": k, "label": KINDS[k][0], "help": KINDS[k][1], "modes": list(KINDS[k][2]),
-             "mode": chosen.get(k) if chosen.get(k) in KINDS[k][2] else KINDS[k][3]} for k in kinds_for(user, con)]
+    kinds = [{"kind": k, "label": KINDS[k][0], "help": KINDS[k][1], "modes": list(KINDS[k][2]),
+              "mode": chosen.get(k) if chosen.get(k) in KINDS[k][2] else KINDS[k][3], "group": group_of(k)}
+             for k in kinds_for(user, con)]
+    order = ["you", "decisions"] + list(dict.fromkeys(k["group"] for k in kinds if k["group"] not in GROUPS)) + ["admin"]
+    return sorted(kinds, key=lambda k: order.index(k["group"]))  # stable: KINDS order within a group
+
+
+def group_of(kind):
+    return GROUP.get(kind) or ("admin" if KINDS[kind][4] else "you")
 
 
 def set_preferences(con, user, choices):
