@@ -1371,7 +1371,7 @@ same for everyone: Name (a link to the pilot page), Flights, Hours and Last flig
 (`users.last_login`, returned only by `GET /api/admin/people`); others see licences on the pilot page. The profile (one per person, `user_profiles`; none yet for people who have not signed in
 since profiles were turned on, external crew and imported people) adds columns for viewers who see profiles (admins:
 everyone; a supervisor: the people they supervise, from `GET /api/profiles`, also those who share no project with
-them): Role and Department by default, and under Columns Supervisors, Expected end (with incomplete / ending soon /
+them): Role and Department by default, and under Columns Research / work (cut off, in full on hover; also on the Supervision cards), Supervisors, Expected end (with incomplete / ending soon /
 ended / to confirm), Number (admins) and Confirmed. One **Filters** pop-up next to Columns (its button shows
 how many are active) holds Role, Department and profile status (Incomplete, Ending soon: within 3 months, Ended) for
 viewers who see profiles, for admins Sign-in (Administrators, TU Delft SSO, Local password, Never signed in, Account
@@ -1736,8 +1736,9 @@ flow, so change both together.
 ### Person profiles
 
 Off unless `LOGDB_PERSON_PROFILE=1` (`profiles.py`). A profile holds role, department or section (from the list,
-or typed), supervisors (people whose role can supervise, or an external name), expected end date or Indefinite,
-student/employee number. (A GitHub account is no longer part of the profile: the private `github` module shows it
+or typed), research / work (`work`: what the person works on, which projects or research and what for; free text of at
+most 1000 characters), supervisors (people whose role can supervise, or an external name), expected end date or Indefinite,
+student/employee number. Supervisors see the research / work too. (A GitHub account is no longer part of the profile: the private `github` module shows it
 as a tab of My account. The old column `user_profiles.github` is dropped at start once its names are in that
 module's `github_links`, or when it is empty (`db.drop_profile_github`); until then it stays.) Each role limits the end date: `max_years` (the date is at
 most that many years ahead; empty: no limit) and `allow_indefinite` (may tick Indefinite). The default roles start
@@ -1747,7 +1748,7 @@ hides Indefinite accordingly, and the person's save refuses what is outside the 
 profile CSV import) may set an end date outside them for odd cases: `user_profiles.end_date_by_admin` then marks it,
 the person is not asked to correct it and may save the rest of the form while it stays unchanged; when the person
 changes the date, the limits hold again. The import preview flags such dates (*Outside the role's limits*). While role, department,
-end date or number is missing, a required supervisor is missing, the end date has passed or is outside its role's
+research / work, end date or number is missing, a required supervisor is missing, the end date has passed or is outside its role's
 limits (unless an admin set it), every page a signed-in browser opens redirects to
 `/profile?next=…`. The API and API keys keep working, so uploads and scripts are never blocked.
 
@@ -1778,7 +1779,7 @@ site-specific: admins add departments there or **Import CSV** (`name,group` per 
 entry empties that field in the profiles that used it, so those people are asked again.
 
 **Manage ▾ → Import profiles (CSV)…** on People (admins, `POST /api/admin/profiles/import` with `csv` and `apply`) reads
-`username, role, department, supervisors, end_date, number` (only `username` is required; it may be an
+`username, role, department, supervisors, end_date, number, work` (only `username` is required; it may be an
 email). An older file's `github` column is accepted but ignored. It fills in only empty fields, so what people entered stays, and rows may leave fields empty. Roles and
 listed departments match by name; other departments are stored as typed. Supervisors (`;`-separated) link to someone
 who can supervise by name or username, otherwise they are external. `end_date` is `YYYY-MM-DD` or `indefinite`.

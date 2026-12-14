@@ -134,7 +134,7 @@
   .edit-grid div.field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
   .edit-grid div.field label { font-size:14px; color:var(--txt); }
   #editDialog { width:min(640px, calc(100% - 32px)); }
-  #editDialog textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
+  #editDialog textarea, #profileForm textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
   .field-error { color:var(--err); font-size:12px; }
   .field-error:empty, .dialog-error:empty { display:none; }
   td.chk, th.chk { width:28px; padding-right:0; }
@@ -484,7 +484,7 @@
     <div class="dialog-header"><h2 id="profileImportTitle">Import profiles</h2>
       <button type="button" onclick="$('profileImportDialog').close()" aria-label="Close import">Close</button></div>
     <p class="mute">A CSV with the columns <span class="mono">username, role, department, supervisors, end_date,
-      number</span> (only <span class="mono">username</span> is required; it may also be an email). Only empty fields are
+      number, work</span> (only <span class="mono">username</span> is required; it may also be an email). Only empty fields are
       filled in: what people already entered stays. Supervisors are separated by semicolons (<span class="mono">;</span>). A name or
       username of someone who can supervise links to them, others become external supervisors. <span class="mono">end_date</span>
       is <span class="mono">YYYY-MM-DD</span> or <span class="mono">indefinite</span>. Fields may stay empty. Everyone whose
@@ -593,6 +593,7 @@ const PEOPLE_COLUMNS = [
   {key: 'flights', label: 'Flights', on: true, panel: true, phone: true, num: true, w: 7, title: 'Flights as PIC, within the flight filters'},
   {key: 'hours', label: 'Hours', on: true, panel: true, num: true, w: 7, title: 'Flight hours as PIC, within the flight filters'},
   {key: 'last', label: 'Last flight', on: true, panel: true, phone: true, w: 10, title: 'Last flight as PIC, within the flight filters'},
+  {key: 'work', label: 'Research / work', panel: true, profile: true, w: 22, title: 'What the person works on: projects, research, what for'},
   {key: 'sup', label: 'Supervisors', panel: true, profile: true, w: 16},
   {key: 'end', label: 'Expected end', panel: true, profile: true, w: 18},
   {key: 'number', label: 'Number', panel: true, profile: true, admin: true, w: 10, title: 'Student / employee number'},
@@ -757,7 +758,7 @@ function render() {
   $('showExternalLabel').hidden = !people.users.some(u => u.is_external);
   paintPageTabs(open);
   $('peopleHint').textContent = admin
-    ? 'Click a row to open the person beside the list: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (supervisors, expected end, number, last confirmed); Everyone is listed; Filters → Only with flights hides people without logs, paper records or qualifications. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
+    ? 'Click a row to open the person beside the list: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (research / work, supervisors, expected end, number, last confirmed); Everyone is listed; Filters → Only with flights hides people without logs, paper records or qualifications. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
     : showsRoles() ? 'Flights, hours and last flight are as PIC within the shared flight filters. You see the profiles of the people you supervise (Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). Click a person for their pilot page.'
     : 'Flights, hours and last flight are as PIC within the shared flight filters. Click a person for their pilot page.';
   if (admin) {
@@ -964,7 +965,7 @@ const profileOf = u => profileList.find(p => p.id === u.id);
 function profileValue(key, u) {
   const p = profileOf(u)?.profile;
   if (!p) return '';
-  return {role: p.role, dept: p.department, sup: supervisorText(p), end: p.indefinite ? '9999' : p.end_date, number: p.number,
+  return {role: p.role, dept: p.department, sup: supervisorText(p), end: p.indefinite ? '9999' : p.end_date, number: p.number, work: p.work,
     confirmed: p.updated_at}[key] || '';
 }
 function renderDirectory() {
@@ -1651,7 +1652,7 @@ async function loadPersonProfile(id) {
 }
 function profileDetailsHTML(d) {
   const p = d.profile;
-  const todo = (d.missing || []).filter(m => m !== 'profile').map(m => m.replace('_', ' '));
+  const todo = (d.missing || []).filter(m => m !== 'profile').map(m => m === 'work' ? 'research / work' : m.replace('_', ' '));
   const state = !p ? 'Not filled in yet.' : todo.length ? 'Still to fill in: ' + todo.join(', ') + '.' : '';
   const sups = (p?.supervisors || []).map(s => s.id ? `<a href="/people/${s.id}">${esc(s.name)}</a>` : `${esc(s.name)} <span class="mute">(external)</span>`).join(' · ');
   const ended = p && !p.indefinite && p.end_date && p.end_date < today();
@@ -1659,6 +1660,7 @@ function profileDetailsHTML(d) {
     <div class="kv">
     ${editRow('pfRole', 'Role', esc(p?.role || ''))}
     ${editRow('pfDept', 'Department', p?.department ? esc(p.department) + (p.department_group ? ` <span class="mute">(${esc(p.department_group)})</span>` : '') : '')}
+    ${editRow('pfWork', 'Research / work', p?.work ? `<span style="white-space:pre-line">${esc(p.work)}</span>` : '')}
     ${editRow('pfSupInput', 'Supervisors', sups)}
     ${editRow('pfEnd', 'Expected end', p ? (p.indefinite ? 'Indefinite' : esc(p.end_date || '') + (ended ? ' <span class="mute">(passed)</span>' : '')) : '')}
     ${editRow('pfNumber', 'Student / employee no.', esc(p?.number || ''))}
@@ -2030,7 +2032,7 @@ function openProfileImport() {
 }
 function profileTemplate() {
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob(['username,role,department,supervisors,end_date,number\n'], {type: 'text/csv'}));
+  a.href = URL.createObjectURL(new Blob(['username,role,department,supervisors,end_date,number,work\n'], {type: 'text/csv'}));
   a.download = 'profiles-template.csv';
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
@@ -2060,10 +2062,10 @@ async function previewProfileImport(apply = false) {
 // Download profiles (CSV): the people in the table now (search and filters), with their profile fields.
 function downloadProfiles() {
   const admin = !!me.is_admin;
-  const head = ['Name', 'Username', 'Role', 'Department', 'Department group', 'Supervisors', 'Expected end', ...(admin ? ['Number'] : []), 'Projects', 'Status', 'Last confirmed'];
+  const head = ['Name', 'Username', 'Role', 'Department', 'Department group', 'Research / work', 'Supervisors', 'Expected end', ...(admin ? ['Number'] : []), 'Projects', 'Status', 'Last confirmed'];
   const csv = v => /[",\n]/.test(String(v ?? '')) ? '"' + String(v).replace(/"/g, '""') + '"' : String(v ?? '');
   const lines = lastDirectoryRows.map(profileOf).filter(Boolean).map(x => { const p = x.profile || {};
-    return [x.name, x.username, p.role, p.department, p.department_group, supervisorText(p), p.indefinite ? 'Indefinite' : p.end_date,
+    return [x.name, x.username, p.role, p.department, p.department_group, p.work, supervisorText(p), p.indefinite ? 'Indefinite' : p.end_date,
       ...(admin ? [p.number] : []), x.projects.map(pr => pr.name).join('; '), profileStatus(x), Times.date(p.updated_at)].map(csv).join(','); });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(new Blob([[head.join(','), ...lines].join('\n') + '\n'], {type: 'text/csv'}));
@@ -2099,8 +2101,9 @@ function renderSupervision() {
     const sub = g.id ? [own?.role, own?.department].filter(Boolean).map(esc).join(' · ') : 'External supervisor';
     return `<div class="supervision-group${g.id ? '' : ' external'}"><h3>${g.id ? `<a href="/people/${g.id}">${esc(g.name)}</a>` : esc(g.name)}</h3>
       <div class="mute small">${sub ? sub + ' · ' : ''}${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}</div>
-      <table><colgroup><col style="width:22%"><col style="width:20%"><col style="width:16%"><col style="width:42%"></colgroup>${g.people.map(x => `<tr><td><a href="/people/${x.id}">${esc(x.name)}</a></td><td class="mute">${esc(x.profile?.role || '')}</td>
+      <table><colgroup><col style="width:20%"><col style="width:15%"><col style="width:13%"><col style="width:30%"><col style="width:22%"></colgroup>${g.people.map(x => `<tr><td><a href="/people/${x.id}">${esc(x.name)}</a></td><td class="mute">${esc(x.profile?.role || '')}</td>
         <td class="${x.status === 'ended' || x.status === 'soon' ? 'end-' + x.status : ''}" title="${x.status === 'ended' ? 'Ended' : x.status === 'soon' ? 'Ends within 3 months' : ''}">${x.profile?.indefinite ? 'Indefinite' : esc(x.profile?.end_date || '')}</td>
+        <td class="mute" title="${esc(x.profile?.work || '')}">${esc(x.profile?.work || '')}</td>
         <td class="projects" title="${esc(x.projects.map(p => p.name).join(', '))}">${x.projects.length ? `<a class="chip" href="/projects/${x.projects[0].id}">${esc(x.projects[0].name)}</a>${x.projects.length > 1 ? `<span class="mute"> +${x.projects.length - 1}</span>` : ''}` : ''}</td>
 </tr>`).join('')}</table></div>`;
   }).join('') || '<p class="mute">No matching people.</p>';
@@ -2110,7 +2113,7 @@ function renderSupervision() {
 let profileEdit = null;
 function profileFormHTML(d) {
   const p = d.profile || {}, o = profileEdit.options;
-  const todo = (d.missing || []).filter(m => m !== 'profile').map(m => m.replace('_', ' '));
+  const todo = (d.missing || []).filter(m => m !== 'profile').map(m => m === 'work' ? 'research / work' : m.replace('_', ' '));
   const groups = [...new Set(o.departments.map(x => x.grp || ''))];
   const depts = groups.map(grp => {
     const items = o.departments.filter(x => (x.grp || '') === grp)
@@ -2128,6 +2131,7 @@ function profileFormHTML(d) {
     <label class="field">Expected end<input type="date" id="pfEnd" value="${esc(p.end_date || '')}"${p.indefinite ? ' disabled' : ''}></label>
     <label class="field">&nbsp;<span><input type="checkbox" id="pfIndef"${p.indefinite ? ' checked' : ''} onchange="$('pfEnd').disabled=this.checked"> Indefinite</span></label>
     <label class="field">Student / employee no.<input id="pfNumber" maxlength="40" autocomplete="off" value="${esc(p.number || '')}"></label>
+    <label class="field wide">Research / work<textarea id="pfWork" rows="3" maxlength="1000">${esc(p.work || '')}</textarea></label>
     <div class="field wide">Supervisors <span id="pfSups"></span>
       <span class="panel-row" style="margin:4px 0 0"><input id="pfSupInput" list="pfSupList" maxlength="120" placeholder="Type a name and pick it from the list"
         onchange="addProfileSup()" onkeydown="if(event.key==='Enter'){event.preventDefault();addProfileSup()}">
@@ -2156,7 +2160,7 @@ function profileBody() {
   const dept = $('pfDept').value;
   return {role_id: +$('pfRole').value || null, department_id: dept && dept !== 'other' ? +dept : null,
     department_text: dept === 'other' ? $('pfDeptText').value : null, indefinite: $('pfIndef').checked,
-    end_date: $('pfIndef').checked ? null : $('pfEnd').value, number: $('pfNumber').value,
+    end_date: $('pfIndef').checked ? null : $('pfEnd').value, number: $('pfNumber').value, work: $('pfWork').value,
     supervisors: profileEdit.sups.map(s => s.id ? {id: s.id} : {name: s.name})};
 }
 async function savePersonProfile() {

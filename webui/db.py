@@ -382,6 +382,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
     end_date TEXT,                     -- expected end, YYYY-MM-DD; NULL with indefinite=1
     indefinite INTEGER NOT NULL DEFAULT 0 CHECK(indefinite IN (0,1)),
     number TEXT,                       -- student or employee number (person and admins only)
+    work TEXT,                         -- research / work: what the person works on (projects, research, what for)
     updated_at TEXT,                   -- when the person last saved it themselves
     to_confirm INTEGER NOT NULL DEFAULT 0 CHECK(to_confirm IN (0,1)),  -- filled in by an admin or import
     end_date_by_admin INTEGER NOT NULL DEFAULT 0 CHECK(end_date_by_admin IN (0,1))  -- end date set by an admin or
@@ -943,6 +944,8 @@ def init(path):
     if "end_date_by_admin" not in {r["name"] for r in con.execute("PRAGMA table_info(user_profiles)")}:
         con.execute("ALTER TABLE user_profiles ADD COLUMN end_date_by_admin"
                     " INTEGER NOT NULL DEFAULT 0 CHECK(end_date_by_admin IN (0,1))")
+    if "work" not in {r["name"] for r in con.execute("PRAGMA table_info(user_profiles)")}:
+        con.execute("ALTER TABLE user_profiles ADD COLUMN work TEXT")  # research / work: required, asked at the next sign-in
     if "requires_start" not in {r["name"] for r in con.execute("PRAGMA table_info(qualification_types)")}:
         con.execute("ALTER TABLE qualification_types ADD COLUMN requires_start"
                     " INTEGER NOT NULL DEFAULT 0 CHECK(requires_start IN (0,1))")
