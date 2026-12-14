@@ -937,9 +937,9 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
 })();
 
 // "Edit <item>" on an item page (/projects/<id>, /aircraft/<id>, /locations/<id>) opens its Edit dialog right there
-// (edit-dialogs.js), as the Edit button of a list row does over the list; old links to the list with ?open=,
-// ?place=, ?edit_project= or ?edit=1 open the item page (the list pages redirect them). People: Edit person on the
-// person page opens its dialog on the People page (/people?edit_person=<id>), which returns to the person page.
+// (edit-dialogs.js), as the Edit button of a list row does over the list (/people/<id>: admin tabs with their own Edit
+// buttons, person-dialog.js); old links to the list with ?open=,
+// ?place=, ?edit_project=, ?edit_person= or ?edit=1 open the item page (the list pages redirect them).
 
 (function () {
   const filters = window.flightFilters;

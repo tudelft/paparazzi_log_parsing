@@ -1391,10 +1391,17 @@ tab (`?tab=profiles` now opens People). Headers sort (Last sign-in: never counts
 end first); the Columns choice is per browser (`people.columns`); 20 rows
 per page with the pager at the bottom. Search, filters (`role`, `dept`, `status`, `access`, `qual`), Show external, Only with flights,
 sort, page and rows per page are in the URL (`search`, `external`, `flown`, `sort`, `pg`, `size`). On a phone only
-Name, Flights and Last flight are shown. A row opens the person page (`/people/<id>`) for everyone. For admins,
-**Edit person** on that page opens the **Edit person** dialog over the list (`?edit_person=<id>`, then
-`person=<id>`, `ptab=<tab>` in the URL; Close returns to the person page; for others `?person=<id>` opens the
-page) with the tabs Details (the
+Name, Flights and Last flight are shown. A row opens the person page (`/people/<id>`) for everyone. For admins, the
+row's last column has a small **Edit** that opens the **Edit person** dialog over the list (`person=<id>`, `ptab=<tab>`
+in the URL, so Back returns to it; for others `?person=<id>` opens the page, and an old `?edit_person=<id>` link opens
+the person page; `static/person-dialog.js`, loaded through `EditDialogs.open('person', id)`). On the person page,
+admins get the dialog's tabs as page tabs next to Overview instead (`EditDialogs.personPage` → `PersonDialog.attach`
+and `.show`): **Account**, **Profile**, **Qualifications** (labelled "· N pending" while submissions wait),
+**API keys** and **Aliases** (`?tab=account|profile|qualifications|api|aliases`), each in one card with the tab's
+Edit button; ⋯ (the rare actions below) moves into the page header and a new setup link shows under it. A change
+reloads the tab and the page (Remove user goes to People, Merge to the account kept); the Overview then has no
+Account details (the Account tab has them). Nobody else gets these tabs: they read `/api/admin/people` (administrators,
+browser session). The dialog has the tabs Details (the
 account), Profile (with `LOGDB_PERSON_PROFILE`, not for external crew; `GET /api/users/<id>/profile`; `ptab=profile`),
 Qualifications, API keys and Aliases. The Edit button in the dialog header follows the tab, one small dialog each:
 **Edit account** (Details, Qualifications, API keys: `PUT /api/admin/users/<id>/profile`, `…/operator`, `…/admin`,
@@ -2160,10 +2167,10 @@ summary totals. Each flight counts once per matching role, including daily paper
 The breakdown cards are Aircraft, Projects and Locations; there are no separate Roles or Flew with cards.
 Entity detail pages use a single wrapping title bar for the name, badges and Help (the active flight filters are on
 the Flight filters button, with the full summary as its tooltip). For who may change the item, the title bar has
-**Edit <item>** (person, location: admins; project: admins and its managers; aircraft: who may change its details):
-projects, aircraft and locations open their Edit dialog (`static/edit-dialogs.js`) on the page itself, reload the item
-after Save and go to the list after Delete; a person opens the People page's dialog (`/people?edit_person=<id>`),
-which returns to the person page. Breakdown cards show name, flights and hours, with the top five entries by flight time
+**Edit <item>** (location: admins; project: admins and its managers; aircraft: who may change its details):
+it opens the item's Edit dialog (`static/edit-dialogs.js`) on the page itself,
+reloads the item after Save and goes to the list after Delete. A person's page has no Edit person: admins get the
+admin tabs with their own Edit buttons and ⋯ in the title bar (People page section). Breakdown cards show name, flights and hours, with the top five entries by flight time
 visible initially and Show all / Show fewer controls. Cards share a 320px minimum height for
 short lists; expanded cards grow independently. Use the main navigation or browser Back to leave a detail page.
 Below the title bar, detail pages have tabs: **Overview** (totals, details, map, chart, breakdowns), **Flights** and
@@ -3337,8 +3344,9 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
    `/aircraft/<id>`, `/locations/<id>`; the whole row except its Edit button, with hover and a pointer cursor, no ›
    marker); nothing opens beside the list. Editing happens where the user is: the row's **Edit** opens the dialog
    over the list, and **Edit <item>** on the item's page opens the same dialog there (`static/edit-dialogs.js`, with
-   its ⋯ and Delete…; Save reloads the list or the page, Delete on the page goes to the list). People still uses its
-   own dialog on the list page (`?edit_person=<id>`, Close returns to the person page). An item's page (`detail.html`) has one header
+   its ⋯ and Delete…; Save reloads the list or the page, Delete on the page goes to the list; a person:
+   `static/person-dialog.js`, with tabs, which on the person page are page tabs with an Edit button each and ⋯ in the
+   header). An item's page (`detail.html`) has one header
    card: the list link (**Projects ›**), the name, its chips, Edit and Help, with the page tabs along the bottom of
    the card. Page tabs over a list head the card they show (`window.tabsHead` moves the row into that card): the
    card's own title and total count (class `tab-title`) are hidden while the tabs show, so there is no second
