@@ -622,14 +622,14 @@ function renderFlightViews() {
 
 async function load() {
   if (me && me.is_admin) {
-    const r = await fetch('/api/admin/people');
+    // the three admin reads at the same time (one after the other they add up)
+    const [r, rest] = await Promise.all([fetch('/api/admin/people'),
+      Promise.all([adminApi('/api/admin/qualification-types'), aqLoad()]).catch(error => error)]);
     if (!r.ok) { $('err').textContent = 'Could not load people.'; return; }
     people = await r.json();
-    try {
-      const [types, queue] = await Promise.all([adminApi('/api/admin/qualification-types'), aqLoad()]);
-      qualificationTypes = types.types;
-      pendingQualifications = queue;
-    } catch (error) { $('err').textContent = error.message; return; }
+    if (rest instanceof Error) { $('err').textContent = rest.message; return; }
+    qualificationTypes = rest[0].types;
+    pendingQualifications = rest[1];
   } else {
     const d = await fetch('/api/people-directory').then(r => r.json());
     people = {users: d.users || [], unlinked: [], projects: []};

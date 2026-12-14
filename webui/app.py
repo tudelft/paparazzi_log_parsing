@@ -1129,14 +1129,27 @@ def no_cache_pages(resp):
 
 
 COMPRESSED_TYPES = {"application/json", "text/html", "text/css", "text/javascript", "application/javascript"}
+COMPRESSED_FILE_MAX = 2 << 20  # pages and scripts from disk; larger files are downloads
 
 
 @app.after_request
 def compress(resp):
     """gzip large JSON, HTML, CSS and JavaScript answers for clients that accept it (the proxy does not compress them;
-    for example /api/stats and /api/admin/people are megabytes of JSON). Files sent from disk and streams are left alone."""
-    if (resp.status_code != 200 or resp.direct_passthrough or resp.is_streamed or "Content-Encoding" in resp.headers
-            or resp.mimetype not in COMPRESSED_TYPES):
+    for example /api/stats and /api/admin/people are megabytes of JSON). The pages and scripts sent from disk are
+    compressed too, up to COMPRESSED_FILE_MAX (people.html is about 190 kB, a fifth of that gzipped). Files of /api/
+    routes, larger files, ranges and streams are left alone."""
+    if (resp.status_code != 200 or "Content-Encoding" in resp.headers or resp.mimetype not in COMPRESSED_TYPES
+            or "Content-Range" in resp.headers):
+        return resp
+    if resp.direct_passthrough:
+        if not (resp.content_length or 0) or resp.content_length > COMPRESSED_FILE_MAX or request.path.startswith("/api/"):
+            return resp
+        resp.direct_passthrough = False
+        body = b"".join(resp.response)
+        if hasattr(resp.response, "close"):
+            resp.response.close()
+        resp.set_data(body)
+    elif resp.is_streamed:
         return resp
     return gzip_json(resp, minimum=16 * 1024)
 
