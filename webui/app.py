@@ -291,7 +291,7 @@ def origin_places(con, *keep):
     if g.user["is_admin"]:
         return rows
     seen = {k for k in keep if k is not None}
-    for f in logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT")):
+    for f in logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False):
         seen.update({f.get("takeoff_place_id"), f.get("landing_place_id")} - {None})
     return [r for r in rows if r["id"] in seen]
 
@@ -3055,7 +3055,7 @@ def review_queue():
     aircraft flew at that time, and conflicts nobody accepted yet. Built from the rows the user can see, from the
     same read model as the logbook; decisions go through /api/links and need edit rights."""
     con = conn()
-    rows = logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"))
+    rows = logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False)
     telemetry = [r for r in rows if r["source_type"] == "telemetry"]
     by_flight = {s["flight_id"]: r for r in telemetry for s in r["sources"]}
     decided = {(d["record_id"], d["flight_id"]) for d in links.resolved(con)}
@@ -3827,7 +3827,7 @@ def home_data():
     are read by the page from their own endpoints."""
     con = conn()
     today = datetime.now(timezone.utc).date()
-    rows = logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"))
+    rows = logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False)
     choices, stored = home_place_choices(con, rows)
     where, params = list_clause("l.")
     mine, mine_params = uploader_clause("l.")
@@ -3865,7 +3865,7 @@ def home_weather():
     session_required()
     con = conn()
     place_id = request.args.get("place", "")
-    choices, _ = home_place_choices(con, logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT")))
+    choices, _ = home_place_choices(con, logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False))
     if not place_id.isdigit() or int(place_id) not in {p["id"] for p in choices}:
         return jsonify(error="Choose one of your places."), 404
     row = con.execute("SELECT name, shape FROM places WHERE id=?", (int(place_id),)).fetchone()
@@ -3955,7 +3955,7 @@ def set_home_place():
     con = conn()
     value = (request.get_json(silent=True) or {}).get("place_id")
     if value is not None:
-        choices, _ = home_place_choices(con, logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT")))
+        choices, _ = home_place_choices(con, logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False))
         if type(value) is not int or value not in {p["id"] for p in choices}:
             return jsonify(error="Choose one of your outdoor places."), 400
     con.execute("UPDATE users SET home_place_id=? WHERE id=?", (value, g.user["id"]))
@@ -4253,23 +4253,33 @@ def logbook():
         if not g.user["is_admin"]:
             abort(403)
     hide_unlinked = env_bool("HIDE_UNLINKED_AIRCRAFT")
-    compact, gz = request.args.get("compact") == "1", request.accept_encodings.best_match(("gzip", "identity")) == "gzip"
-    key = logbook_key(hidden, hide_unlinked)
-    body_key = key and key + ("body", compact, gz)
-    body = logbook_cached(body_key)
-    if body is not None:  # the finished response: serializing and compressing thousands of rows takes longest
-        g.setdefault("server_timing", []).append(("logbook", "response cached", 0.0))
-        response = Response(body, mimetype="application/json")
-        response.vary.add("Accept-Encoding")
-        if gz and body[:2] == b"\x1f\x8b":
-            response.headers["Content-Encoding"] = "gzip"
-    else:
-        rows = logbook_rows(hidden=hidden, hide_unlinked=hide_unlinked)
-        if compact:
-            rows = [compact_logbook_row(row) for row in rows]
-        response = gzip_json(jsonify(rows))
-        logbook_store(body_key, response.get_data())
+    compact = request.args.get("compact") == "1"
+
+    def rows():
+        out = logbook_rows(hidden=hidden, hide_unlinked=hide_unlinked, copy=False)
+        return [compact_logbook_row(row) for row in out] if compact else out
+
+    response = logbook_response(logbook_key(hidden, hide_unlinked), ("body", compact), rows)
     response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+def logbook_response(key, options, payload):
+    """A JSON response made from the logbook read model (payload() gives its data), kept as finished (and possibly
+    gzipped) bytes next to the read model until the database changes: serializing and compressing thousands of rows
+    takes longest."""
+    gz = request.accept_encodings.best_match(("gzip", "identity")) == "gzip"
+    body_key = key and key + (*options, gz)
+    body = logbook_cached(body_key)
+    if body is None:
+        response = gzip_json(jsonify(payload()))
+        logbook_store(body_key, response.get_data())
+        return response
+    g.setdefault("server_timing", []).append(("logbook", "response cached", 0.0))
+    response = Response(body, mimetype="application/json")
+    response.vary.add("Accept-Encoding")
+    if gz and body[:2] == b"\x1f\x8b":
+        response.headers["Content-Encoding"] = "gzip"
     return response
 
 
@@ -4597,12 +4607,17 @@ def stats():
             "takeoff_utc", "date_ok", "date_override", "date_estimated", "verdict", "indoor", "simulation", "flight_count", "source_type",
             "pic", "pac", "pic_user", "pac_user", "operator_id", "operator_name", "operator_own",
             "category", "category_label", "authorisation_name", "tags", "tags_hidden")
-    rows = logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"))
-    logs = {s["log_id"]: s.get("size_bytes") for r in rows for s in r["sources"]}
-    return jsonify(all=bool(g.user["is_admin"]),
-                   logs=[{"id": identity, "size_bytes": size} for identity, size in logs.items()],
-                   flights=[{**{k: r.get(k) for k in keys},
-                             "log_ids": sorted({s["log_id"] for s in r["sources"]})} for r in rows])
+    hide_unlinked = env_bool("HIDE_UNLINKED_AIRCRAFT")
+
+    def payload():
+        rows = logbook_rows(hide_unlinked=hide_unlinked, copy=False)
+        logs = {s["log_id"]: s.get("size_bytes") for r in rows for s in r["sources"]}
+        return dict(all=bool(g.user["is_admin"]),
+                    logs=[{"id": identity, "size_bytes": size} for identity, size in logs.items()],
+                    flights=[{**{k: r.get(k) for k in keys},
+                              "log_ids": sorted({s["log_id"] for s in r["sources"]})} for r in rows])
+
+    return logbook_response(logbook_key(False, hide_unlinked), ("stats",), payload)
 
 
 def valid_gps_location(lat, lon):
@@ -4715,9 +4730,10 @@ def logbook_store(key, value):
         _LOGBOOK_CACHE[key] = value
 
 
-def logbook_rows(hidden=False, hide_unlinked=False):
+def logbook_rows(hidden=False, hide_unlinked=False, copy=True):
     """The logbook read model for this user (see build_logbook_rows), reused until anything in the database
-    changes. Rows are shared between requests: callers copy what they change."""
+    changes. Rows are shared between requests: each is copied for the caller, unless it only reads them (copy=False,
+    which saves copying thousands of rows)."""
     started = time.perf_counter()
     key = logbook_key(hidden, hide_unlinked)
     rows = logbook_cached(key)
@@ -4727,13 +4743,15 @@ def logbook_rows(hidden=False, hide_unlinked=False):
         logbook_store(key, rows)
     g.setdefault("server_timing", []).append(
         ("logbook", "cached" if hit else "built", (time.perf_counter() - started) * 1000))
-    return [dict(r) for r in rows]
+    return [dict(r) for r in rows] if copy else rows
 
 
 def build_logbook_rows(hidden=False, hide_unlinked=False):
     where, params = flight_list_clause()
     con = conn()
-    rows = con.execute(
+    cursor = con.cursor()
+    cursor.row_factory = None  # plain tuples: dict(zip()) takes a third of the time of dict(sqlite3.Row)
+    cursor.execute(
         "SELECT f.id AS flight_id, f.idx, f.takeoff_utc, f.landing_utc, f.duration_s, f.distance_m,"
         " f.from_takeoff_m, f.max_from_takeoff_m, f.landed, f.has_gps_position, f.track_quality,"
         " f.takeoff_lat, f.takeoff_lon, f.landing_lat, f.landing_lon, f.project_id, f.project_source,"
@@ -4757,11 +4775,12 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         " LEFT JOIN drones d ON d.id = a.drone_id"
         # a log waiting for (or in) a re-parse keeps its previous flights until the new ones replace them in one go
         f" WHERE {where} AND l.status IN ('done','queued','parsing') AND f.hidden=?"
-        " ORDER BY COALESCE(f.takeoff_utc, l.start_utc) DESC, f.idx", (*params, int(hidden))).fetchall()
+        " ORDER BY COALESCE(f.takeoff_utc, l.start_utc) DESC, f.idx", (*params, int(hidden)))
+    columns = [c[0] for c in cursor.description]
     names = {p["id"]: p["name"] for p in con.execute("SELECT id, name FROM projects")}
     prepared = []
-    for r in rows:
-        d = dict(r)
+    for r in cursor:
+        d = dict(zip(columns, r))
         d["takeoff"] = json.loads(d.pop("takeoff_json") or "null")
         d["landing"] = json.loads(d.pop("landing_json") or "null")
         for end in ("takeoff", "landing"):  # the GPS quality stored with each endpoint decides whether to use it
@@ -4875,7 +4894,7 @@ def preflight_missing(con, uploaded_since=None):
     the PIC or uploaded one of the logs and may confirm it: the Logbook notice, the dialog after an upload (only logs
     uploaded since uploaded_since) and the reminder emails. Oldest first."""
     cutoff = (datetime.now(timezone.utc) - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = [r for r in logbook_rows() if r["source_type"] == "telemetry" and r.get("preflight") is None
+    rows = [r for r in logbook_rows(copy=False) if r["source_type"] == "telemetry" and r.get("preflight") is None
             and r.get("can_edit_comment") and (r.get("takeoff_utc") or "") >= cutoff]
     ids = [s["flight_id"] for r in rows for s in r["sources"]]
     logs = {}
@@ -4933,7 +4952,7 @@ def queue_preflight_reminders(con, today=None):
     with app.test_request_context("/"):
         g.user, g.via_key, g.key_scopes, g.real_user = admin, False, None, None
         cutoff = (datetime.now(timezone.utc) - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        open_rows = [r for r in logbook_rows() if r["source_type"] == "telemetry" and r.get("preflight") is None
+        open_rows = [r for r in logbook_rows(copy=False) if r["source_type"] == "telemetry" and r.get("preflight") is None
                      and (r.get("takeoff_utc") or "") >= cutoff]
     concerned = {(r.get("pic_user") or {}).get("id") for r in open_rows}
     ids = [s["flight_id"] for r in open_rows for s in r["sources"]]
@@ -4974,7 +4993,7 @@ def queue_preflight_reminders(con, today=None):
 
 @app.route("/api/flights/<int:flight_id>/weather", methods=["GET", "POST"])
 def flight_weather(flight_id):
-    entry = next((r for r in logbook_rows() if any(s["flight_id"] == flight_id for s in r["sources"])), None)
+    entry = next((r for r in logbook_rows(copy=False) if any(s["flight_id"] == flight_id for s in r["sources"])), None)
     if entry is None:
         abort(404)
     if entry.get("takeoff_location_inferred"):
@@ -5192,8 +5211,8 @@ def overlapping_flights(rows, entry):
 def flight_detail(flight_id):
     """Everything for the flight page: the logbook entry (merged sources), this log's path, flight plan,
     setting changes and messages."""
-    rows = logbook_rows()
-    entry = next((r for r in rows if any(s["flight_id"] == flight_id for s in r["sources"])), None)
+    rows = logbook_rows(copy=False)
+    entry = next((dict(r) for r in rows if any(s["flight_id"] == flight_id for s in r["sources"])), None)
     if entry is None:
         abort(404)
     previous_flight_id, next_flight_id = neighbour_flights(rows, entry)
@@ -5428,7 +5447,7 @@ def detail(kind, item_id):
             "locations": lambda: detail_location(con, item_id, admin)}[kind]()
     if item is None:
         abort(404)
-    flights = [f for f in logbook_rows(hide_unlinked=kind in ("people", "locations") and env_bool("HIDE_UNLINKED_AIRCRAFT"))
+    flights = [f for f in logbook_rows(hide_unlinked=kind in ("people", "locations") and env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False)
                if flight_matches(kind, item_id, f)]
     log_ids = {s["log_id"] for f in flights for s in f["sources"]}
     logs = detail_logs(con, kind, item_id, log_ids)
@@ -5825,7 +5844,7 @@ def matlab_logbook(con, flights, days, margin_s=None):
     before takeoff to margin_s after landing (a flight export), else all (a whole-log export). Telemetry of the
     other logs is not included."""
     wanted = {f["id"] for f in flights}
-    entries = {s["flight_id"]: r for r in logbook_rows() for s in r["sources"] if s["flight_id"] in wanted}
+    entries = {s["flight_id"]: r for r in logbook_rows(copy=False) for s in r["sources"] if s["flight_id"] in wanted}
     out = {}
     for f in flights:
         e = entries.get(f["id"])

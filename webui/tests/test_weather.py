@@ -99,7 +99,7 @@ class WeatherTests(unittest.TestCase):
         app = Flask(__name__)
         entries = []
         namespace = dict(app=app, abort=abort, jsonify=jsonify, request=request, weather=weather,
-                         logbook_rows=lambda: entries, conn=lambda: self.con)
+                         logbook_rows=lambda **kwargs: entries, conn=lambda: self.con)
         exec(compile(ast.Module(body=[route], type_ignores=[]), "app.py", "exec"), namespace)
         client = app.test_client()
         with patch.object(weather, "urlopen", return_value=self.response()) as provider:

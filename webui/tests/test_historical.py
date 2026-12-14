@@ -414,6 +414,12 @@ class HistoricalTests(AppTests):
             self.assertEqual(logbook(), (2, "built"))  # per user
             self.sign_in(2)
             self.assertEqual(logbook(), (2, "response cached"))
+            stats = self.client.get("/api/stats")  # the statistics response is kept the same way
+            self.assertEqual(stats.headers["Server-Timing"].split('"')[1], "cached")
+            cached = self.client.get("/api/stats")
+            self.assertEqual(cached.headers["Server-Timing"].split('"')[1], "response cached")
+            self.assertEqual(cached.json, stats.json)
+            self.assertEqual(len(cached.json["flights"]), 2)
             detail = self.client.get("/api/detail/people/2")
             self.assertIn('logbook;desc="cached"', detail.headers["Server-Timing"])
 

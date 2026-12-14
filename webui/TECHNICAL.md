@@ -382,8 +382,10 @@ read model (`logbook_rows`). Building it takes about a second per few thousand f
 per user and request options and rebuilt only after a committed write it may show, or at the start of a new UTC
 day. Triggers raise a counter (`logbook_version`, recreated at every start) on writes to every table except those
 in `db.LOGBOOK_UNRELATED` (API keys, sign-in and upload bookkeeping, caches, training, bookings, documents, profiles) and
-`users.last_login`, so those no longer empty the cache; a table missing from that list only costs a refresh. The finished logbook response is kept the same way.
-At most eight of each are kept; each read model takes roughly 25 MB per 5000 flights. These responses carry a
+`users.last_login`, so those no longer empty the cache; a table missing from that list only costs a refresh. The finished
+logbook and statistics responses (`logbook_response`) are kept the same way, and callers that only read the rows use
+them without copying (`logbook_rows(copy=False)`). At most 32 of each are kept (`LOGBOOK_CACHE_SIZE`; administrators
+share one); each read model takes roughly 25 MB per 5000 flights. These responses carry a
 `Server-Timing` header (`built`, `cached` or `response cached`, with the time) shown in the browser's Network tab.
 Flight detail and path responses are gzip-compressed for clients that accept it, and so is every other JSON, HTML,
 CSS or JavaScript answer over 16 KB (for example `/api/stats` and `/api/admin/people`; files sent from disk and streams
@@ -1401,7 +1403,9 @@ and `.show`): **Account**, **Profile**, **Qualifications** (labelled "· N pendi
 Edit button; ⋯ (the rare actions below) moves into the page header and a new setup link shows under it. A change
 reloads the tab and the page (Remove user goes to People, Merge to the account kept); the Overview then has no
 Account details (the Account tab has them). Nobody else gets these tabs: they read `/api/admin/people` (administrators,
-browser session). The dialog has the tabs Details (the
+browser session). That list and `/api/people-directory` read everyone's qualifications and aliases in a few queries
+(`qualifications.qualifications_payloads`) and send the qualification types once (`qualification_types`), not with
+each person. The dialog has the tabs Details (the
 account), Profile (with `LOGDB_PERSON_PROFILE`, not for external crew; `GET /api/users/<id>/profile`; `ptab=profile`),
 Qualifications, API keys and Aliases. The Edit button in the dialog header follows the tab, one small dialog each:
 **Edit account** (Details, Qualifications, API keys: `PUT /api/admin/users/<id>/profile`, `…/operator`, `…/admin`,

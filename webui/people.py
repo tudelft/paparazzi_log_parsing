@@ -43,24 +43,31 @@ def people_directory():
     con = web.conn()
     allowed = qualifications.directory_user_ids(con, g.user)
     with_logs = people_with_logs(con)
+    aliases = user_aliases(con)
+    quals = qualifications.qualifications_payloads(
+        con, g.user, [uid for uid in allowed if qualifications.can_see_quals(con, g.user, uid)])
     users = []
     for r in con.execute(
             "SELECT id, username, display_name, is_admin, is_external, provider FROM users WHERE is_active=1"
             " ORDER BY COALESCE(display_name, username), username"):
         if r["id"] not in allowed:
             continue
-        quals = None
-        if qualifications.can_see_quals(con, g.user, r["id"]):
-            quals = qualifications.qualifications_payload(con, g.user, r["id"])
         users.append({"id": r["id"], "username": r["username"],
                       "display_name": r["display_name"] or r["username"],
                       "is_admin": bool(r["is_admin"]), "is_external": bool(r["is_external"]),
                       "provider": r["provider"] or "local",
-                      "pending": (r["provider"] or "") == "log", "qualifications": quals,
-                      "has_logs": r["id"] in with_logs,
-                      "aliases": [a["alias"] for a in con.execute(
-                          "SELECT alias FROM user_aliases WHERE user_id=? ORDER BY alias", (r["id"],))]})
-    return jsonify(users=users)
+                      "pending": (r["provider"] or "") == "log", "qualifications": quals.get(r["id"]),
+                      "has_logs": r["id"] in with_logs, "aliases": aliases.get(r["id"], [])})
+    # the qualification types once, not with each person's qualifications
+    return jsonify(users=users, qualification_types=qualifications.qualification_types(con) if quals else [])
+
+
+def user_aliases(con):
+    """User id -> their aliases, sorted."""
+    out = {}
+    for a in con.execute("SELECT user_id, alias FROM user_aliases ORDER BY alias"):
+        out.setdefault(a["user_id"], []).append(a["alias"])
+    return out
 
 
 @routes.get("/api/people-pic-flights")
@@ -68,7 +75,7 @@ def people_pic_flights():
     """Small bulk read model for directory PIC totals under the shared browser flight filters."""
     allowed = qualifications.directory_user_ids(web.conn(), g.user)
     rows = []
-    for f in web.app_py.logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT")):
+    for f in web.app_py.logbook_rows(hide_unlinked=env_bool("HIDE_UNLINKED_AIRCRAFT"), copy=False):
         uid = (f.get("pic_user") or {}).get("id")
         if uid not in allowed:
             continue
@@ -636,6 +643,8 @@ def admin_people():
     for r in con.execute("SELECT user_id, scope FROM module_scopes ORDER BY scope"):
         if r["scope"] in web.MODULES.scopes:
             roles.setdefault(r["user_id"], []).append(r["scope"])
+    aliases = user_aliases(con)
+    quals = qualifications.qualifications_payloads(con, g.user, [r[0] for r in con.execute("SELECT id FROM users")])
     for u in con.execute("SELECT * FROM users ORDER BY username"):
         prov = u["provider"] or "local"
         users.append(dict(
@@ -645,10 +654,7 @@ def admin_people():
             is_active=bool(u["is_active"]), last_login=u["last_login"],
             provider=prov, pending=prov == "log", has_logs=u["id"] in with_logs,
             default_project_id=u["default_project_id"], operator_id=u["operator_id"],
-            module_roles=roles.get(u["id"], []),
-            aliases=[r["alias"] for r in con.execute(
-                "SELECT alias FROM user_aliases WHERE user_id=? ORDER BY alias", (u["id"],))],
-            qualifications=qualifications.qualifications_payload(con, g.user, u["id"])))
+            module_roles=roles.get(u["id"], []), aliases=aliases.get(u["id"], []), qualifications=quals[u["id"]]))
     resolve = web.app_py.person_resolver(con)
     unlinked = {}
     for a in con.execute("SELECT a.pic, a.pac, a.gcs FROM aircraft a JOIN logs l ON l.id = a.log_id"):
@@ -659,6 +665,7 @@ def admin_people():
                 e["count"] += 1
     projects = [dict(id=p["id"], name=p["name"]) for p in con.execute("SELECT id, name FROM projects ORDER BY name")]
     return jsonify(users=users, unlinked=sorted(unlinked.values(), key=lambda e: -e["count"]),
+                   qualification_types=qualifications.qualification_types(con),  # once, not with each person
                    projects=projects, operators=operators.catalog(con),
                    module_roles=[dict(scope=k, module=v) for k, v in sorted(web.MODULES.scopes.items())])
 
