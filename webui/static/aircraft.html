@@ -566,12 +566,15 @@ function renderAircraftPanel() {
   }
 }
 
-// ⋯: Remove aircraft (administrators), mark one of its aliases as a shared name, stop matching one of its boards.
+// ⋯ (administrators): mark one of its aliases as a shared name, stop matching one of its boards, discard (or restore)
+// the aircraft, delete it. Discard keeps it and its flights; only an aircraft that never flew can be deleted (a copy
+// is kept under Deleted records, Logs).
 function paintMore(d) {
   const items = [];
   if (isAdmin() && (d.aliases || []).length) items.push(['shared', 'Mark an alias as shared…']);
   if (isAdmin() && (d.boards || []).length) items.push(['board', 'Stop matching a board…']);
-  if (isAdmin()) items.push(['remove', 'Remove aircraft…', true]);
+  if (isAdmin()) items.push(d.status === 'Discard' ? ['restore', 'Restore aircraft…'] : ['discard', 'Discard aircraft…']);
+  if (isAdmin()) items.push(['remove', 'Delete aircraft…', true]);
   $('moreMenu').innerHTML = items.map(([act, label, danger]) =>
     `<button type="button" class="ext-item${danger ? ' danger-item' : ''}" role="menuitem" data-more="${act}">${label}</button>`).join('');
   $('moreWrap').hidden = !items.length;
@@ -580,9 +583,21 @@ $('moreMenu').addEventListener('click', e => {
   const item = e.target.closest('[data-more]');
   const d = data.drones.find(x => x.id === selectedAircraft);
   if (!item || !d) return;
-  if (item.dataset.more === 'remove') {
-    actDialog('Remove aircraft', `<p style="margin:0">Remove <b>${esc(d.name)}</b>? The logs stay; they are no longer linked to this aircraft.</p>`, 'Remove',
-      out => send('DELETE', '/api/admin/drones/' + d.id, null, out).then(ok => { if (ok) selectedAircraft = null; return ok; }));
+  const name = `<b>${esc(d.name)}</b>${d.unique_id ? ` (${esc(d.unique_id)})` : ''}`;
+  const discard = out => send('PUT', '/api/drones/' + d.id, {status: 'Discard'}, out);
+  const flights = (d.log_count || 0) + (d.record_count || 0);
+  if (item.dataset.more === 'discard') {
+    actDialog('Discard aircraft', `<p style="margin:0">Discard ${name}? It is hidden from the aircraft list (tick Discarded to see it) and no longer offered for new links. Its flights stay.</p>`, 'Discard', discard);
+  } else if (item.dataset.more === 'restore') {
+    actDialog('Restore aircraft', `<label class="field">New status of ${name}<select name="status">${['Ready', 'Maintenance', 'Development'].map(s => `<option>${s}</option>`).join('')}</select></label>`, 'Restore',
+      out => send('PUT', '/api/drones/' + d.id, {status: $('actBody').querySelector('[name=status]').value}, out));
+  } else if (item.dataset.more === 'remove' && flights) {
+    actDialog('Delete aircraft', `<p style="margin:0">${name} has <b>${flights} linked flight${flights === 1 ? '' : 's'}</b>, so it cannot be deleted. ${d.status === 'Discard' ? 'It is already discarded: it stays on record with its flights.' : 'Discard it instead: it stays on record with its flights.'}</p>`,
+      d.status === 'Discard' ? 'Close' : 'Discard instead', d.status === 'Discard' ? async () => true : discard);
+  } else if (item.dataset.more === 'remove') {
+    actDialog('Delete aircraft', `<p style="margin:0">Delete ${name}? It has no flights. A copy with its aliases, boards and projects is kept under Deleted records (Logs).</p>
+      <label class="field">Reason (optional)<input name="reason" maxlength="1000" placeholder="Aircraft deleted (no flights)"></label>`, 'Delete',
+      out => send('DELETE', '/api/admin/drones/' + d.id, {reason: $('actBody').querySelector('[name=reason]').value}, out).then(ok => { if (ok) selectedAircraft = null; return ok; }));
   } else if (item.dataset.more === 'shared') {
     actDialog('Mark an alias as shared', `<label class="field">Alias<select name="alias">${d.aliases.map(a => `<option>${esc(a)}</option>`).join('')}</select></label>
       <p class="mute" style="margin:0">A shared name does not identify one aircraft: its alias and automatic aircraft links are removed. Explicit per-log assignments stay.</p>`, 'Mark as shared',
@@ -955,7 +970,9 @@ function openLink(kind) {
     : recs.filter(r => `r:${r.log_id}:${r.ac_id}` === k).map(r => r.autopilot)).filter(Boolean));
   const family = families.size === 1 ? [...families][0] : null;
   const option = d => `<option value="${d.id}"${d.id === preferred ? ' selected' : ''}>${esc(droneLabel(d))}${d.status === 'Discard' ? ' · Discard' : ''}</option>`;
-  const sorted = [...data.drones].sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
+  // Discarded aircraft are not offered for new links (the suggested one still is)
+  const sorted = data.drones.filter(d => d.status !== 'Discard' || d.id === preferred)
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
   const groups = family ? [[`Flies ${family}`, sorted.filter(d => (d.autopilots || []).includes(family))],
     ['No logs yet', sorted.filter(d => !(d.autopilots || []).length)],
     ['Other autopilots', sorted.filter(d => (d.autopilots || []).length && !d.autopilots.includes(family))]] : null;
