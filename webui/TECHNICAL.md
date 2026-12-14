@@ -3318,8 +3318,8 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
 5. Page-level tools: the primary **Add …** button and **Manage ▾** (imports, templates, review queues, rarely used
    settings) at the end of the toolbar, only for who can use them. Admin-only sections and tabs are always shown to
    admins and never to others.
-6. On Projects and People a row opens the item's page (`/projects/<id>`, `/people/<id>`; the whole row, › at the
-   end). Its **Edit project** / **Edit person** opens the dialog over the list (`?edit_project=<id>`,
+6. On Projects and People a row opens the item's page (`/projects/<id>`, `/people/<id>`; the whole
+   row, with hover and a pointer cursor, no › marker). Its **Edit project** / **Edit person** opens the dialog over the list (`?edit_project=<id>`,
    `?edit_person=<id>`) and Close returns to the page. Aircraft and Locations still open the selected item beside the
    list, with its tabs and Edit button; the layout does not switch. An item's page (`detail.html`) has one header
    card: the list link (**Projects ›**), the name, its chips, Edit and Help, with the page tabs along the bottom of

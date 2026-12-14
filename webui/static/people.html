@@ -30,8 +30,6 @@
   table.people .chip { padding:1px 8px; margin:0 4px 0 0; font-size:12px; }
   table.people tbody tr[data-id] { cursor:pointer; }
   table.people tbody tr[data-id]:hover { background:var(--hover); }
-  table.people col.go { width:24px; }
-  table.people td.go, table.people th.go { width:24px; text-align:right; color:var(--mute); padding-left:0; }
   table.people td a { text-decoration:none; }
   table.people td a:hover { text-decoration:underline; }
   table.people .missing { font-style:italic; opacity:.75; }
@@ -1000,13 +998,13 @@ function renderDirectory() {
   const sorted = rows.sort((a, b) => (dirDesc ? compare(b, a) : compare(a, b)) || byName(a, b));
   dirPage = Math.min(dirPage, Math.max(0, Math.ceil(sorted.length / dirSize) - 1));
   const sum = cols.reduce((n, c) => n + c.w, 0);
-  $('peopleCols').innerHTML = cols.map(c => `<col class="c-${c.key}" style="width:${(100 * c.w / sum).toFixed(2)}%">`).join('') + '<col class="go">';
+  $('peopleCols').innerHTML = cols.map(c => `<col class="c-${c.key}" style="width:${(100 * c.w / sum).toFixed(2)}%">`).join('');
   $('peopleHead').innerHTML = '<tr>' + cols.map(c => {
     const on = dirSort === c.sort, cls = `c-${c.key}${c.num ? ' num' : ''}`;
     const title = c.title ? ` title="${esc(c.title)}"` : '';
     if (!c.sort) return `<th class="${cls}"${title}>${esc(c.label)}</th>`;
     return `<th class="${cls}"${on ? ` aria-sort="${dirDesc ? 'descending' : 'ascending'}"` : ''}${title}><span data-sort="${c.sort}">${esc(c.label)}${on ? (dirDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
-  }).join('') + '<th class="go"></th></tr>';
+  }).join('') + '</tr>';
   window.viewState.pager($('peoplePages'), dirPage, dirSize, sorted.length, n => { dirPage = n; dirUrl(true); renderDirectory(); });
   const loading = picFlights === null ? `<span class="mute" title="${esc(picError || 'Loading PIC totals…')}">…</span>` : null;
   const none = '<span class="mute">—</span>';
@@ -1041,8 +1039,8 @@ function renderDirectory() {
     return td(c, esc(v), v);
   };
   $('directoryPeople').innerHTML = sorted.slice(dirPage * dirSize, (dirPage + 1) * dirSize).map(u =>
-    `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}<td class="go" aria-hidden="true">›</td></tr>`).join('')
-    || `<tr><td colspan="${cols.length + 1}" class="mute">No matching people.</td></tr>`;
+    `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}</tr>`).join('')
+    || `<tr><td colspan="${cols.length}" class="mute">No matching people.</td></tr>`;
   lastDirectoryRows = sorted;
 }
 let lastDirectoryRows = [];
