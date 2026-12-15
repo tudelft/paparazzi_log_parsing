@@ -36,6 +36,7 @@ from urllib.parse import urlencode
 from pathlib import Path
 
 from flask import Flask, Response, abort, g, jsonify, make_response, redirect, request, session
+from werkzeug.exceptions import HTTPException
 from werkzeug.middleware.proxy_fix import ProxyFix
 from werkzeug.security import generate_password_hash
 
@@ -2149,6 +2150,17 @@ def same_day_flights(con, flight_id, any_aircraft=False):
     return row["name"], date, [r["id"] for r in sorted(rows, key=takeoff) if day(r) == date]
 
 
+def entry_partner_flights(con, flight_id):
+    """The other source flights of this flight's logbook entry (e.g. the GCS log next to the onboard log). When the
+    logbook cannot be built (its error is shown on the flight page), the flight's own files are still listed."""
+    try:
+        rows = logbook_rows(copy=False)
+    except HTTPException:
+        return []
+    entry = next((r for r in rows if any(s["flight_id"] == flight_id for s in r["sources"])), None)
+    return [s["flight_id"] for s in entry["sources"] if s["flight_id"] != flight_id] if entry else []
+
+
 def flights_on_dates(con, dates):
     """Not hidden flights whose logbook date (takeoff UTC date after the log's date correction) is one of `dates`:
     [(flight id, takeoff timestamp, landing timestamp, date)] in takeoff order. Used to match files to flights."""
@@ -3467,7 +3479,7 @@ def zip_stream(files):
 
 attachments.register(app, lambda: conn(), STORAGE_DIR, session_required, now, env_int("ATTACHMENT_MAX_BYTES"),
                      office=env("OFFICE"), categories=parse_categories(env("ATTACHMENT_CATEGORIES")),
-                     same_day=same_day_flights, flights_on=flights_on_dates, thumbs=DATA_DIR / "thumbs",
+                     same_day=same_day_flights, flights_on=flights_on_dates, partners=entry_partner_flights, thumbs=DATA_DIR / "thumbs",
                      ffmpeg=env("FFMPEG"), staging=DATA_DIR / "incoming-attachments",
                      min_free=env_int("LOCAL_MIN_FREE_BYTES"))
 qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required,

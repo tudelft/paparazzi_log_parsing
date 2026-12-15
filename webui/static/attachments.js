@@ -38,17 +38,34 @@
   // no per-row buttons; the file name stays a link that opens the file).
   function list(element, files, categories, onedit) {
     element.dataset.mediaGroup = "";  // the media viewer steps through this list
-    element.innerHTML = files.length ? versions(files, rows => rows.length ? `<table class="file-list"><tbody>${rows.map(file => {
+    const isMedia = file => file.viewable && ['image', 'video'].includes(mediaKind(file.filename));
+    const editAttrs = file => onedit && file.can_edit
+      ? ` class="file-editable" data-edit="${file.id}" title="Click to change; the name opens the file"` : '';
+    // Photos and videos as a grid of thumbnails (a plain tile when there is none): the picture opens the media viewer,
+    // a click on the caption opens the Edit dialog; size, links and description on hover.
+    const tiles = rows => rows.length ? `<div class="file-tiles">${rows.map(file => {
+      const tip = [file.filename, file.description, size(file.size_bytes), file.links.map(l => l.label).join('\n'),
+        file.superseded ? replaced(file) : ''].filter(Boolean).join('\n');
+      const video = mediaKind(file.filename) === 'video';
+      return `<div class="file-tile${onedit && file.can_edit ? ' file-editable' : ''}"${onedit && file.can_edit ? ` data-edit="${file.id}"` : ''} title="${esc(tip)}">
+        <a class="file-pic" href="/api/attachments/${file.id}/view" ${mediaAttrs({filename: file.filename,
+          download: `/api/attachments/${file.id}/download`})} aria-label="Open ${esc(file.filename)}"><span class="ico" aria-hidden="true">${video ? '▶' : '🖼'}</span><img
+          src="/api/attachments/${file.id}/thumb" alt="" loading="lazy" onerror="this.remove()">${video ? '<span class="play" aria-hidden="true">▶</span>' : ''}</a>
+        <div class="file-cap"><span class="file-cap-name">${esc(file.description || file.filename)}</span><span class="mute">${
+          file.superseded ? esc(Times.date(file.superseded.at)) : size(file.size_bytes)}</span></div></div>`;
+    }).join('')}</div>` : '';
+    const table = rows => rows.length ? `<table class="file-list"><tbody>${rows.map(file => {
       const others = file.links.map(l => l.label).join('\n');
-      const editable = onedit && file.can_edit;
-      return `<tr${editable ? ` class="file-editable" data-edit="${file.id}" title="Click to change; the name opens the file"` : ''}><td class="file-name">${link(file, '')}${file.description
+      return `<tr${editAttrs(file)}><td class="file-name">${link(file, '')}${file.description
         ? `<div class="mute file-desc" title="${esc(file.description)}">${esc(file.description)}</div>` : ''}</td>
         <td class="mute" title="${esc(stored(file))}">${size(file.size_bytes)}</td>
         <td class="mute file-links" title="${esc(others)}">${file.links.length === 1 ? '1 link' : file.links.length + ' links'}</td>${
         file.superseded ? `<td class="mute">${replaced(file)}</td>` : ''}</tr>`;
-    }).join('')}</tbody></table>` : '', categories) : '<p class="mute">No additional files.</p>';
-    if (onedit) for (const row of element.querySelectorAll('tr[data-edit]')) row.onclick = event => {
-      if (!event.target.closest('a, button')) onedit(files.find(file => file.id === +row.dataset.edit));
+    }).join('')}</tbody></table>` : '';
+    element.innerHTML = files.length ? versions(files, rows => tiles(rows.filter(isMedia)) + table(rows.filter(file => !isMedia(file))),
+      categories) : '<p class="mute">No additional files.</p>';
+    if (onedit) for (const item of element.querySelectorAll('[data-edit]')) item.onclick = event => {
+      if (!event.target.closest('a, button')) onedit(files.find(file => file.id === +item.dataset.edit));
     };
   }
   // The files of the logbook's opened row, as rows of its facts grid: Media (images and videos as small thumbnails,

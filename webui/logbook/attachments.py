@@ -383,8 +383,9 @@ def restore(con, log_id, saved):
 
 
 def register(app, connection, root, require_session, timestamp, max_bytes, office=None, categories=None,
-             same_day=None, flights_on=None, thumbs=None, ffmpeg=None, staging=None, min_free=0):
-    """`staging`: a local folder for uploads while they arrive and are compressed (else one on the share, `root`)."""
+             same_day=None, flights_on=None, partners=None, thumbs=None, ffmpeg=None, staging=None, min_free=0):
+    """`partners(con, flight_id)`: the other flights of its logbook entry, whose files the flight's Files tab lists too.
+    `staging`: a local folder for uploads while they arrive and are compressed (else one on the share, `root`)."""
     root = Path(root)
     staging = Path(staging) if staging else root / ".incoming-attachments"
     app.config["ATTACHMENT_OFFICE"] = office_binary(office)
@@ -448,23 +449,36 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         t = target(con, g.user, kind, request.args.get("id"))
         column = COLUMNS[kind]
         ids = {r[0] for r in con.execute(f"SELECT attachment_id FROM attachment_links WHERE {column}=?", (t["id"],))}
-        inherited = parent = None
+        parent = None
+        others = []  # (column, id) of the other targets whose files show here
         if kind == "flight":
-            log = con.execute("SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id=?",
-                              (t["id"],)).fetchone()
-            # Parent-log files are inherited only when the user can also see that log.
-            try:
-                parent = target(con, g.user, "log", log["log_id"])  # files linked here show on all its flights
-            except Error as exc:
-                if exc.status != 404:
-                    raise
-            else:
+            # Files of the logbook entry's other sources (a GCS and an onboard log of one flight) show here too, as do
+            # files on each source's log; each only when the user can see it.
+            for fid in [t["id"], *(partners(con, t["id"]) if partners else [])]:
+                if fid != t["id"]:
+                    try:
+                        target(con, g.user, "flight", fid)
+                    except Error as exc:
+                        if exc.status != 404:
+                            raise
+                        continue
+                    others.append(("flight_id", fid))
+                log = con.execute("SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id=?",
+                                  (fid,)).fetchone()
+                try:
+                    found = target(con, g.user, "log", log["log_id"])  # files linked here show on all its flights
+                except Error as exc:
+                    if exc.status != 404:
+                        raise
+                    continue
+                parent = parent or found
+                others.append(("log_id", log["log_id"]))
+            for col, value in others:
                 ids.update(r[0] for r in con.execute(
-                    "SELECT attachment_id FROM attachment_links WHERE log_id=?", (log["log_id"],)))
-                inherited = log["log_id"]
-        # earlier versions on this target, or on the parent log for inherited files
+                    f"SELECT attachment_id FROM attachment_links WHERE {col}=?", (value,)))
+        # earlier versions on this target, or on the other targets for their files
         superseded = {}
-        for col, value in ((column, t["id"]), ("log_id", inherited)):
+        for col, value in ((column, t["id"]), *others):
             superseded.update((r["attachment_id"], dict(by=r["superseded_by"], at=r["superseded_at"])) for r in con.execute(
                 f"SELECT attachment_id,superseded_by,superseded_at FROM attachment_links"
                 f" WHERE {col}=? AND superseded_by IS NOT NULL", (value,)))
