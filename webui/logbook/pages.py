@@ -66,6 +66,12 @@ def model3d_js():
     return send_from_directory(web.PAGES_DIR, "model3d.js")
 
 
+@routes.get("/model-editor.js")
+def model_editor_js():
+    """The 3D model dialog of Edit aircraft: model file, axes and moving parts."""
+    return send_from_directory(web.PAGES_DIR, "model-editor.js")
+
+
 @routes.get("/edit-dialogs.js")
 def edit_dialogs_js():
     """The Edit <item> dialogs of the list pages and the item pages."""

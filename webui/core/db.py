@@ -215,7 +215,8 @@ CREATE TABLE IF NOT EXISTS drones (
     model_3d TEXT,                     -- quad | plane | custom: the aircraft in a flight's 3D view; NULL = guessed per flight
     model_file TEXT,                   -- uploaded 3D model under LOG_DIR (models/<sha256>.glb|stl|obj), for custom
     model_file_name TEXT,              -- its original file name
-    model_axes TEXT                    -- its nose and up axes, e.g. "+z,+y"
+    model_axes TEXT,                   -- its nose and up axes, e.g. "+z,+y"
+    model_parts TEXT                   -- JSON: its moving parts (fleet.parse_model_parts)
 );
 CREATE TABLE IF NOT EXISTS drone_aliases (
     id INTEGER PRIMARY KEY,
@@ -1168,7 +1169,7 @@ def init(path):
             con.execute(f"ALTER TABLE drones ADD COLUMN {col} TEXT")
     if "manager_id" not in dcols:
         con.execute("ALTER TABLE drones ADD COLUMN manager_id INTEGER REFERENCES users(id) ON DELETE SET NULL")
-    for col in ("model_3d", "model_file", "model_file_name", "model_axes"):
+    for col in ("model_3d", "model_file", "model_file_name", "model_axes", "model_parts"):
         if col not in dcols:
             con.execute(f"ALTER TABLE drones ADD COLUMN {col} TEXT")
     if "manager" in dcols:

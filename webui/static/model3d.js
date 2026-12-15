@@ -1,9 +1,12 @@
-// Uploaded aircraft models (GLB, STL, OBJ) for the 3D views: the flight's 3D view and the preview in Edit aircraft.
-// A model is turned so its nose points along -z and its top along +y (the axes chosen when uploading), centred, and
-// scaled to the size of the built-in models. three.js and its loaders come from the same place as the 3D view's.
+// Uploaded aircraft models (GLB, STL, OBJ) for the 3D views: the flight's 3D view and the 3D model editor
+// (model-editor.js). A model is turned so its nose points along -z and its top along +y (the axes chosen when
+// uploading), centred, and scaled to the size of the built-in models. Its moving parts (named objects of the file, or
+// part files in the same coordinates) turn around a pivot by an actuator: tilt (control surfaces, tilting motors) or
+// spin (rotors). three.js and its loaders come from the same place as the 3D view's.
 window.Model3d = (() => {
   const BASE = 'https://unpkg.com/three@0.147.0/';
   const LOADERS = {glb: 'GLTFLoader', stl: 'STLLoader', obj: 'OBJLoader'};
+  const SPIN_RPS = 2;  // revolutions per second at full command: only a visual hint, not the real rotor speed
   const scripts = new Map(), parsed = new Map(), ready = new Map();
   const script = src => scripts.get(src) || scripts.set(src, new Promise((ok, fail) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s);
@@ -16,60 +19,124 @@ window.Model3d = (() => {
     if (!THREE[name]) await script(`${BASE}examples/js/loaders/${name}.js`);
     return new THREE[name]();
   }
-  // The file's meshes, flattened into one group (the transforms of a GLB's nodes baked into copies of their geometry).
+  // The file as it is (its coordinates, named objects kept). Only a GLB has colours: other meshes get the body colour.
   async function parse(buffer, format) {
     const load = await loader(format);
     let root;
     if (format === 'glb') root = await new Promise((ok, fail) => load.parse(buffer, '', gltf => ok(gltf.scene), fail));
     else if (format === 'stl') root = new THREE.Mesh(load.parse(buffer));
     else root = load.parse(new TextDecoder().decode(buffer));
-    root.updateMatrixWorld(true);
-    const flat = new THREE.Group();
+    let meshes = 0;
     root.traverse(o => {
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
-      const geometry = o.geometry.clone().applyMatrix4(o.matrixWorld);
-      if (!geometry.attributes.normal || format === 'stl') geometry.computeVertexNormals();  // STL normals are often 0
-      const own = format === 'glb' && o.material && !Array.isArray(o.material) ? o.material : null;
-      flat.add(new THREE.Mesh(geometry, own));
+      meshes++;
+      if (!o.geometry.attributes.normal || format === 'stl') o.geometry.computeVertexNormals();  // STL normals are often 0
+      o.userData.ownMaterial = format === 'glb';
     });
-    if (!flat.children.length) throw new Error('The file has no shapes');
-    return flat;
+    if (!meshes) throw new Error('The file has no shapes');
+    root.userData.format = format;
+    return root;
+  }
+  // The named objects of a model file that can be moving parts (each name once).
+  function names(template) {
+    const out = [], seen = new Set();
+    template?.traverse(o => { if (o !== template && o.name && !seen.has(o.name)) { seen.add(o.name); out.push(o.name); } });
+    return out;
   }
   const AXES = {x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1]};
-  const axis = s => new THREE.Vector3(...AXES[s[1]]).multiplyScalar(s[0] === '-' ? -1 : 1);
+  const axis = s => new THREE.Vector3(...AXES[s.at(-1)]).multiplyScalar(s.at(-2) === '-' ? -1 : 1);
+  const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+  // A part's movement for actuator value v: tilt angle in degrees (through min, neutral, max), or spin fraction 0–1.
+  function movement(part, v) {
+    const {min, max} = part;
+    if (!Number.isFinite(v) || !Number.isFinite(min) || !Number.isFinite(max) || min === max) return null;
+    if (part.motion === 'spin') return clamp((v - min) / (max - min), 0, 1);
+    const neutral = Number.isFinite(part.neutral) ? part.neutral : (min + max) / 2;
+    const toMax = (v - neutral) * (max - neutral) >= 0;
+    const end = toMax ? max : min, angle = (toMax ? part.angle_max : part.angle_min) ?? 0;
+    return end === neutral ? 0 : clamp((v - neutral) / (end - neutral), 0, 1) * angle;
+  }
   // The aircraft, nose along -z, right wing +x, up +y, its largest size 2.8 r (the span of the built-in plane).
-  // A GLB keeps its own colours unless a colour is given (other flights); STL and OBJ have none, so take the colour.
-  function instance(template, axes, r, color, keepOwn = true) {
-    const [nose, up] = (axes || '+z,+y').split(',').map(axis);
-    const turn = new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1))
-      .multiply(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(nose, up), up, nose).transpose());
-    const g = new THREE.Group(), box = new THREE.Box3();
+  // model: {axes, parts}; partOf(part): the loaded file of a part file (default: by its url). A GLB keeps its own
+  // colours unless a colour is given (other flights); STL and OBJ have none, so take the colour.
+  function instance(template, model, r, color, keepOwn = true, partOf = p => ready.get(p.url)) {
+    const [nose, up] = (model?.axes || '+z,+y').split(',').map(axis);
     const body = new THREE.MeshLambertMaterial({color: color || '#ffd33d'});
-    for (const m of template.children) {
-      const geometry = m.geometry.clone().applyMatrix4(turn);
-      geometry.computeBoundingBox();
-      box.union(geometry.boundingBox);
-      g.add(new THREE.Mesh(geometry, keepOwn && m.material ? m.material : body));
-    }
-    const size = box.getSize(new THREE.Vector3()), centre = box.getCenter(new THREE.Vector3());
-    const k = 2.8 * r / Math.max(size.x, size.y, size.z, 1e-9);
-    for (const m of g.children) m.geometry.translate(-centre.x, -centre.y, -centre.z).scale(k, k, k);
-    g.userData.uploaded = true;
+    const root = template.clone(true);
+    const objects = (model?.parts || []).map(p => {
+      if (!p.url && !p.key) return root.getObjectByName(p.node) || null;
+      const file = partOf(p);
+      if (!file) return null;
+      const copy = file.clone(true);
+      root.add(copy);
+      return copy;
+    });
+    root.traverse(o => {
+      if (!o.isMesh) return;
+      const own = keepOwn && o.userData.ownMaterial && o.material;
+      o.material = own ? (Array.isArray(own) ? own.map(m => m.clone()) : own.clone()) : body;
+    });
+    root.updateMatrixWorld(true);
+    // each moving part in a hinge at its pivot (in the file's coordinates), so it turns around the pivot's axis
+    const moving = [];
+    (model?.parts || []).forEach((p, i) => {
+      const node = objects[i];
+      if (!node || node === root) return;
+      const pivot = p.pivot ? new THREE.Vector3(...p.pivot)
+        : p.url || p.key ? root.worldToLocal(new THREE.Box3().setFromObject(node).getCenter(new THREE.Vector3()))
+        : root.worldToLocal(node.getWorldPosition(new THREE.Vector3()));
+      // the axis in the file's coordinates, or the part's own axis as set in the file
+      const dir = axis(p.axis || '+x').applyQuaternion((p.axis || '').startsWith('local') ? node.getWorldQuaternion(new THREE.Quaternion())
+        : root.getWorldQuaternion(new THREE.Quaternion()));  // now in world (= the file's, root is unmoved) coordinates
+      // the hinge goes where the part is, so a part inside another moving part (a rotor on a tilting motor) follows it
+      const parent = node.parent, hinge = new THREE.Group();
+      hinge.position.copy(parent.worldToLocal(root.localToWorld(pivot.clone())));
+      parent.add(hinge);
+      hinge.updateMatrixWorld(true);
+      hinge.attach(node);
+      dir.applyQuaternion(parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+      moving.push({hinge, node, axis: dir.normalize(), part: p, index: i, phase: 0, t: null});
+    });
+    const box = new THREE.Box3().setFromObject(root), size = box.getSize(new THREE.Vector3());
+    root.position.sub(box.getCenter(new THREE.Vector3()));
+    const inner = new THREE.Group();
+    inner.add(root);
+    inner.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(new THREE.Vector3(1, 0, 0), new THREE.Vector3(0, 1, 0), new THREE.Vector3(0, 0, -1))
+      .multiply(new THREE.Matrix4().makeBasis(new THREE.Vector3().crossVectors(nose, up), up, nose).transpose()));
+    inner.scale.setScalar(2.8 * r / Math.max(size.x, size.y, size.z, 1e-9));
+    const g = new THREE.Group();
+    g.add(inner);
+    g.userData = {uploaded: true, moving, root, objects};
     return g;
   }
+  // Move the parts to the actuator values ({name: value}) at time t (seconds; spin advances with the time passed).
+  // test: {part index: value} overrides a part's actuator (the editor's sliders).
+  function pose(g, actuators, t, test = {}) {
+    for (const m of g.userData.moving || []) {
+      const v = m.index in test ? test[m.index] : actuators?.[m.part.actuator];
+      const move = movement(m.part, v);
+      if (m.part.motion === 'spin') {
+        const dt = Number.isFinite(t) && Number.isFinite(m.t) ? t - m.t : 0;
+        if (move != null && dt > 0 && dt < 2) m.phase = (m.phase + dt * move * SPIN_RPS * 2 * Math.PI) % (2 * Math.PI);
+        m.t = t;
+        m.hinge.quaternion.setFromAxisAngle(m.axis, m.phase);
+      } else if (move != null) m.hinge.quaternion.setFromAxisAngle(m.axis, move * Math.PI / 180);
+    }
+  }
+  function load(entry) {
+    if (!entry?.url) return Promise.resolve(null);
+    if (!parsed.has(entry.url)) parsed.set(entry.url, fetch(entry.url)
+      .then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); })
+      .then(buffer => parse(buffer, entry.format)).catch(() => null)
+      .then(template => { ready.set(entry.url, template); return template; }));
+    return parsed.get(entry.url);
+  }
   return {
-    // Load a model ({url, format} from the server) once; null when it cannot be read.
-    load(model) {
-      if (!model?.url) return Promise.resolve(null);
-      if (!parsed.has(model.url)) parsed.set(model.url, fetch(model.url)
-        .then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); })
-        .then(buffer => parse(buffer, model.format)).catch(() => null)
-        .then(template => { ready.set(model.url, template); return template; }));
-      return parsed.get(model.url);
-    },
+    // Load a model ({url, format, parts} from the server) and its part files once; the model, or null when unreadable.
+    load: model => Promise.all([load(model), ...(model?.parts || []).filter(p => p.url).map(load)]).then(([main]) => main),
     // The loaded model of this {url}, or null (not loaded or unreadable).
     loaded: model => ready.get(model?.url) || null,
-    parse, instance,
+    parse, names, instance, pose, movement, three,
     formatOf: name => (/\.(glb|stl|obj)$/i.exec(name || '') || [])[1]?.toLowerCase() || null,
     defaultAxes: format => format === 'glb' ? '+z,+y' : '+x,+z',  // glTF: +z forward, y up; CAD: often x forward, z up
   };
