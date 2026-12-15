@@ -835,8 +835,8 @@ below the time slider (coloured by kind, legend in the menu); a tick's tooltip n
 choice is kept in the browser (`localStorage` `logbook.flight.show`).
 
 **3D light** (`static/model3d.js`, also the model editor): colours are sRGB in and out, materials are physically based,
-with a sky light, room-environment reflections (GLB metals and gloss) and a sun that casts the aircraft's shadow on the
-ground (following the aircraft). **Light: sun** puts the sun where it was at the flight's first UTC time and position (a
+with a sky light, room-environment reflections (GLB metals and gloss) and a sun whose light the aircraft's parts
+cast on each other (no shadow on the ground). **Light: sun** puts the sun where it was at the flight's first UTC time and position (a
 low-precision solar position, about 1°), dimmer at dusk and night; **Light: bright** (`?light=bright`) lights evenly
 from above, for dark models or night flights.
 

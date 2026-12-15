@@ -333,8 +333,6 @@ window.ModelEditor = (() => {
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, .01, 100);
     scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f6f8fa');
     const light = Model3d.lights(renderer, scene);  // as in the flight's 3D view, the sun high on the right
-    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.ShadowMaterial({opacity: .25}));
-    floor.rotation.x = -Math.PI / 2; floor.position.y = -1.6; floor.receiveShadow = true; scene.add(floor);
     const grid = new THREE.GridHelper(6, 12, 0x8c959f, 0xd0d7de); grid.position.y = -1.6; scene.add(grid);
     scene.add(new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1.5), .9, 0xcf222e, .28, .18));
     camera.position.set(3.4, 2.2, 3.6);
@@ -385,7 +383,7 @@ window.ModelEditor = (() => {
       v.scene.add(v.model);
     }
     v.light.set('sun');  // also for the model's new materials
-    v.light.aim(new THREE.Vector3(0, -1.6, 0), 2.2, 2);
+    v.light.aim(new THREE.Vector3(), 2.2);
     highlight(st.focus);
   }
   // The part under the pointer or in focus: a blue box around it, its pivot and axis in red.
