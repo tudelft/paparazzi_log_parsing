@@ -563,6 +563,14 @@ window.fileLink = function ({name, view, download, viewable, attrs = '', filenam
     + '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>';
 };
 
+// ---- A <datalist> option whose value is completed into the input, with a hint (role, username) next to it. Phone
+// browsers show only an option's label, never its value, so the label repeats the value: "Name · hint".
+window.datalistOption = (value, hint) => {
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+  const label = hint && hint !== value ? `${value} · ${hint}` : value;
+  return `<option value="${esc(value)}" label="${esc(label)}"></option>`;
+};
+
 // ---- Media viewer: a link with data-media (see mediaAttrs) opens its photo, video or sound in an overlay on the page;
 // the arrows (or ← →) step through the other media links in the same [data-media-group] (else the same parent).
 const MEDIA_KINDS = {jpg: 'image', jpeg: 'image', png: 'image', gif: 'image', webp: 'image', mp4: 'video', m4v: 'video',
