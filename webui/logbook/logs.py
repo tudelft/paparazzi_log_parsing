@@ -16,6 +16,7 @@ import uuid
 from flask import Response, abort, current_app, g, jsonify, request, send_from_directory, stream_with_context
 
 from logbook import attachments
+from logbook import chunked
 from logbook import date_suggest
 from core import db
 from logbook import historical
@@ -152,8 +153,12 @@ def upload():
         return jsonify(error=str(exc)), exc.status
     files = request.files.getlist("files")
     names = request.form.getlist("names")
-    if not files:
+    # large files sent in pieces beforehand (chunked.py), by id, with their names
+    pieces, piece_names = request.form.getlist("chunked"), request.form.getlist("chunked_names")
+    if not files and not pieces:
         return jsonify(error="no files"), 400
+    if len(piece_names) != len(pieces):
+        return jsonify(error="Give a name for every chunked upload."), 400
     stage_rel = new_stage_rel()
     stage = web.app_py.ingest_stage(stage_rel)
     stage.mkdir(parents=True, exist_ok=True)
@@ -167,6 +172,18 @@ def upload():
             dest = stage / dest_name
             storage.copy_local(f.stream, dest, env_int("LOCAL_MIN_FREE_BYTES"))
             saved.append((rel, dest_name, dest))
+        for i, (piece, name) in enumerate(zip(pieces, piece_names), len(files)):
+            rel = web.app_py.clean_relpath(name)
+            if not rel:
+                continue
+            taken, _ = chunked.take(piece, g.user["id"])
+            dest_name = f"{i}_{web.app_py.safe_filename(posixpath.basename(rel))}"
+            dest = stage / dest_name
+            shutil.move(str(taken), dest)
+            saved.append((rel, dest_name, dest))
+    except chunked.Error as exc:
+        web.app_py.drop_stage(stage)
+        return jsonify(error=str(exc)), exc.status
     except OSError as exc:
         web.app_py.drop_stage(stage)
         current_app.logger.exception("Could not stage upload")

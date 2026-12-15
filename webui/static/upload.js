@@ -141,13 +141,21 @@
     el.textContent = total != null ? `Preparing ${seen} / ${total} files…` : `Preparing ${seen} files…`;
   }
 
+  // files whose pieces wait for the connection to come back (ChunkedUpload)
+  const waiting = new Set();
+  function paintWait(rel, message) {
+    if (message) waiting.add(rel); else waiting.delete(rel);
+    paintBatch();
+  }
+
   function paintBatch() {
     const el = $('uploadBatch');
     if (!sendTotal && !sendActive) { el.hidden = true; return; }
     el.hidden = false;
     if (sendActive)
       el.innerHTML = `<strong>Uploading… ${sendDone} of ${sendTotal} logs sent</strong> <progress max="${sendTotal}" value="${sendDone}"></progress>
-        <span class="mute">Keep this page open until it is finished; the screen stays on meanwhile.</span>`;
+        <span class="mute">Keep this page open until it is finished; the screen stays on meanwhile.</span>`
+        + (waiting.size ? `<div>Connection lost: large files continue where they stopped once it is back.</div>` : '');
     else
       el.innerHTML = `<strong>Upload finished: ${sendDone} of ${sendTotal} logs sent.</strong>
         <span class="mute">Checking and parsing continue on the server; you can close this dialog.</span>`
@@ -176,17 +184,29 @@
     return packs;
   }
 
-  function postBatch(pack) {
+  // Large files are first sent in pieces (resumed after a lost connection, ChunkedUpload in theme.js); the batch then
+  // names them by upload id next to the small files.
+  async function postBatch(pack) {
     sendActive++;
     paintBatch();
-    const fd = new FormData();
-    for (const g of pack)
-      for (const {file, rel} of g) { fd.append('files', file, file.name); fd.append('names', rel); }
-    for (const tag of tagField ? tagField.values : []) fd.append('tags', tag);
     const n = pack.length;
     const names = pack.map(g => g[0].rel.replace(/\.(data|log)$/i, ''));
     const failAll = why => note(`<div><span class="badge error">failed</span> <span>${esc(why)}:</span> <span class="mute">${names.map(esc).join(', ')}</span></div>`);
     let arrived = 0;
+    const fd = new FormData();
+    try {
+      for (const g of pack)
+        for (const {file, rel} of g) {
+          if (file.size <= ChunkedUpload.THRESHOLD) { fd.append('files', file, file.name); fd.append('names', rel); continue; }
+          const id = await ChunkedUpload.send(file, {onwait: message => paintWait(rel, message)}).promise;
+          fd.append('chunked', id); fd.append('chunked_names', rel);
+        }
+    } catch (error) {
+      failAll(error.message);
+      sendActive--; paintBatch();
+      return;
+    }
+    for (const tag of tagField ? tagField.values : []) fd.append('tags', tag);
     return new Promise(resolve => {
       const xhr = new XMLHttpRequest();
       xhr.addEventListener('loadend', KeepAwake.hold());

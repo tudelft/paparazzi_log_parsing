@@ -47,6 +47,7 @@ if __name__ == "__main__" and sys.argv[1:2] == ["check-config"]:
 from core import db
 from logbook import gps_quality
 from logbook import attachments
+from logbook import chunked
 from core import branding
 from logbook import historical
 from logbook import links
@@ -3536,6 +3537,7 @@ projects.routes.register(app)
 places.routes.register(app)
 fleet.routes.register(app)
 catalogs.routes.register(app)
+chunked.routes.register(app)
 pages.routes.register(app)
 records.routes.register(app)
 downloads.routes.register(app)

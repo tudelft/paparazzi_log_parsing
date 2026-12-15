@@ -15,6 +15,7 @@ For everyday use, start with the [user guide](README.md). Coding assistants shou
 - [Person profiles](#person-profiles)
 - [Private licences and qualifications](#private-licences-and-qualifications)
 - [Modules](#modules)
+- [Resumable browser uploads](#resumable-browser-uploads)
 - [Uploading with a script](#uploading-with-a-script)
 - [How it works](#how-it-works)
 
@@ -2723,6 +2724,20 @@ own steps (`modules/agenda/schema.py`). Until it was a module `db.py` created th
 create nothing and its once-only data fixes keep their names in `data_migrations`; a server without the agenda creates
 none of them. Only its columns of `places` (bookable, height, flight area, external booking, SuperSaaS) stay in
 `db.py`.
+
+## Resumable browser uploads
+
+The browser sends a file larger than 8 MiB (logs in the Upload dialog, attachments) in pieces of 8 MiB
+(`ChunkedUpload` in `theme.js`, server `logbook/chunked.py`): `POST /api/chunked-uploads {"size"}` starts an upload,
+`PUT /api/chunked-uploads/<id>?offset=N` adds the next piece, and a wrong offset returns 409 with the bytes that
+arrived, so a client whose answer was lost continues from there. A piece that does not arrive completely is dropped.
+After a lost connection (a phone that locks, a network drop) the page retries with growing pauses of up to 30 s, at
+once when the page is visible or online again, for about 20 minutes. The finished file is then handed to the normal
+route by its id: `POST /api/upload` with form fields `chunked` and `chunked_names`, or `POST /api/attachments` with
+header `X-Attachment-Upload`; access checks are those of that route. Pieces live in `<WEB_DATA>/chunked`, belong to the
+user who started them (at most 20 unfinished per user) and are removed when taken or after a day without a new piece.
+API keys use the routes with scope `logs:upload`. While any upload request runs the page holds a screen wake lock
+(`KeepAwake`), so a phone does not lock on its own.
 
 ## Uploading with a script
 
