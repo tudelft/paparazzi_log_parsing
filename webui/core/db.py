@@ -212,7 +212,10 @@ CREATE TABLE IF NOT EXISTS drones (
     inventory_project TEXT,            -- project name from the organisation fleet list
     comments TEXT,
     created_at TEXT NOT NULL,
-    model_3d TEXT                      -- quad | plane: the aircraft in a flight's 3D view; NULL = guessed per flight
+    model_3d TEXT,                     -- quad | plane | custom: the aircraft in a flight's 3D view; NULL = guessed per flight
+    model_file TEXT,                   -- uploaded 3D model under LOG_DIR (models/<sha256>.glb|stl|obj), for custom
+    model_file_name TEXT,              -- its original file name
+    model_axes TEXT                    -- its nose and up axes, e.g. "+z,+y"
 );
 CREATE TABLE IF NOT EXISTS drone_aliases (
     id INTEGER PRIMARY KEY,
@@ -1165,8 +1168,9 @@ def init(path):
             con.execute(f"ALTER TABLE drones ADD COLUMN {col} TEXT")
     if "manager_id" not in dcols:
         con.execute("ALTER TABLE drones ADD COLUMN manager_id INTEGER REFERENCES users(id) ON DELETE SET NULL")
-    if "model_3d" not in dcols:
-        con.execute("ALTER TABLE drones ADD COLUMN model_3d TEXT")
+    for col in ("model_3d", "model_file", "model_file_name", "model_axes"):
+        if col not in dcols:
+            con.execute(f"ALTER TABLE drones ADD COLUMN {col} TEXT")
     if "manager" in dcols:
         # the manager was free text; it becomes a link to an account. Text naming exactly one account is linked, other
         # text is dropped (no manager). Then the text column goes; SQLite before 3.35 cannot drop it, so it is emptied.

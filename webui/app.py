@@ -833,7 +833,7 @@ def no_cache_pages(resp):
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
                           "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/download.js", "/area_editor.js", "/uas_zones.js",
-                          "/edit-dialogs.js", "/person-dialog.js"):
+                          "/edit-dialogs.js", "/person-dialog.js", "/model3d.js"):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -1938,7 +1938,7 @@ def drone_payload(con, d):
             "manager": manager[0] if manager else None, "manager_id": d["manager_id"] if manager else None,
             "current_user": d["current_user"], "status": d["status"],
             "bought_on": d["bought_on"], "inventory_project": d["inventory_project"],
-            "comments": d["comments"], "model_3d": d["model_3d"], "aliases": aliases, "log_count": n,
+            "comments": d["comments"], "model_3d": d["model_3d"], "model": fleet.model_payload(d), "aliases": aliases, "log_count": n,
             "record_count": records,
             "boards": board_payload(con, d["id"])}
 
