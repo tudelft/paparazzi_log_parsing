@@ -149,6 +149,9 @@
     background:linear-gradient(transparent, rgba(0,0,0,.72)); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .media .play { position:absolute; top:50%; left:50%; width:32px; height:32px; margin:-16px 0 0 -16px; border-radius:50%;
     background:rgba(0,0,0,.55); display:flex; align-items:center; justify-content:center; }
+  .pager button { border:0; background:none; color:inherit; font-size:18px; line-height:1; padding:0 4px; cursor:pointer; }
+  .pager button:disabled { opacity:.3; cursor:default; }
+  .pager span { color:var(--mute); }
   .media a:hover .cap, .media a:focus-visible .cap { text-decoration:underline; }
 </style>
 </head>
@@ -186,7 +189,7 @@
       <div id="recent"><span class="empty">Loading…</span></div>
     </section>
     <section class="card" id="mediaCard" data-card="media" data-size="wide" hidden>
-      <h3>Latest media <span class="count">your projects</span></h3>
+      <h3>Latest media <span class="count">your projects</span><span class="end pager" id="mediaPager" hidden><button type="button" id="mediaPrev" aria-label="Newer media" title="Newer">‹</button><span id="mediaPage"></span><button type="button" id="mediaNext" aria-label="Older media" title="Older">›</button></span></h3>
       <div class="media" id="media" data-media-group></div>
     </section>
     <section class="card" id="qualificationsCard" data-card="qualifications" hidden>
@@ -388,10 +391,19 @@ function paintRecent() {
     }).join('')}</tbody></table>`;
 }
 
+// 8 tiles a page, the page in the URL (?media=2) so Back returns to it
+const MEDIA_PAGE = 8;
+let mediaPage = Math.max(0, (+new URLSearchParams(location.search).get('media') || 1) - 1);
 function paintMedia() {
   $('mediaCard').hidden = !data.media.length;
+  const pages = Math.ceil(data.media.length / MEDIA_PAGE);
+  mediaPage = Math.min(mediaPage, Math.max(0, pages - 1));
+  $('mediaPager').hidden = pages < 2;
+  $('mediaPage').textContent = `${mediaPage + 1}/${pages}`;
+  $('mediaPrev').disabled = !mediaPage;
+  $('mediaNext').disabled = mediaPage >= pages - 1;
   const play = '<span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" aria-hidden="true"><path d="M7 4l13 8-13 8z"/></svg></span>';
-  $('media').innerHTML = data.media.map(m => {
+  $('media').innerHTML = data.media.slice(mediaPage * MEDIA_PAGE, (mediaPage + 1) * MEDIA_PAGE).map(m => {
     const when = Times.date(m.flown || m.uploaded_at || '');  // the flight's date, else the upload's
     const day = when ? `${+when.slice(8, 10)} ${MONTHS[+when.slice(5, 7) - 1]}${when.slice(0, 4) !== Times.today().slice(0, 4) ? ' ' + when.slice(0, 4) : ''}` : '';
     const cap = [m.description || m.filename, day].filter(Boolean).join(' · ');
@@ -400,6 +412,16 @@ function paintMedia() {
       ${m.kind === 'video' ? play : ''}<span class="cap">${esc(cap)}</span></a>`;
   }).join('');
 }
+
+function turnMedia(step) {
+  mediaPage += step;
+  const p = new URLSearchParams(location.search);
+  if (mediaPage) p.set('media', mediaPage + 1); else p.delete('media');
+  history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : ''));
+  paintMedia();
+}
+$('mediaPrev').onclick = () => turnMedia(-1);
+$('mediaNext').onclick = () => turnMedia(1);
 
 // ---- The customizable cards: order and on/off per user (data.cards from /api/home, PUT /api/home/cards) ----
 const CARD_LABELS = {flying: 'Flying (yours or all, Only mine)', weather: 'Today (weather)', recent: 'Recent flights',

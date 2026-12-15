@@ -1338,7 +1338,8 @@ stretches each row to the full width, so a card without content leaves no gap; o
   `PUT /api/account/home`, null for the most-flown place; cleared when the place is deleted), else the most flown. A
   different place picked on the card goes into the URL (`?place=`) only. No go/no-go colours: there are no agreed limits.
 - **Recent flights:** the 5 newest real flights the user can see, linked to their flight or paper record.
-- **Latest media:** the 8 image and video attachments the user may see with the newest flight (of the newest 400): ordered
+- **Latest media:** the 32 image and video attachments the user may see with the newest flight (of the newest 400), 8 a
+  page with ‹ › in the card header (page in the URL, `?media=`): ordered
   by the date of the flight, log or paper record they are on (a log's typed-in date first; the latest when on several),
   else the upload time; earlier versions of a replaced file are left out. A tile opens the media viewer (below) with a
   link to that flight, log or record. Thumbnails come from `GET /api/attachments/<id>/thumb` (the same access check as viewing):
