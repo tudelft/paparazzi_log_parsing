@@ -612,7 +612,7 @@ window.viewState.setup((p, extra) => {
   set(p,'q',$('logSearch').value); set(p,'status',$('logStatus').value,'all');
   set(p,'log',onlyLog || '');
   return {expanded:[...expanded]};
-}, refresh);
+}, refresh, {usesFilters: true});
 </script>
 </body>
 </html>

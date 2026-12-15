@@ -730,6 +730,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   let state = read();
   let boundsCache = null;
   const api = window.flightFilters = {
+    defaults,
     get state() { return {...state}; },
     restore(value) {
       if (!value || !Object.hasOwn(PERIODS, value.period)
@@ -963,28 +964,29 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   const filters = window.flightFilters;
   const filterKeys = {period:'period', from:'from', to:'to', indoor:'indoor',
     nonflights:'nonflights', nologs:'nologs', unknownDates:'unknown_dates', operator:'operator', category:'category'};
-  // nologs is in the URL only when hidden (nologs=0), so links from before it existed keep showing those logs
-  const inverted = new Set(['nologs']);
+  const filterParams = [...Object.values(filterKeys), 'tags', 'not_tags'];
   const integer = (value, fallback, min = 1) => /^\d+$/.test(value || '')
     && Number.isSafeInteger(+value) && +value >= min ? +value : fallback;
   window.viewState = {
     integer,
     restoring:false,
-    setup(read, write, redraw) {
+    // usesFilters: the page lists flights with the flight filters, which it then keeps in its URL (only the values
+    // that differ from the defaults) and in its history entries; other pages keep none of them in the URL
+    setup(read, write, redraw, {usesFilters = false} = {}) {
       const api = this;
       let pendingScroll = history.state?.viewScroll;
       const restore = () => {
         const params = new URLSearchParams(location.search);
-        if (params.has('period')) {
-          const value = {};
+        if (usesFilters && filterParams.some(param => params.has(param))) {
+          const value = filters.defaults();  // a filter left out of the URL has its default value
           for (const [key, param] of Object.entries(filterKeys)) {
-            value[key] = ['period', 'from', 'to', 'operator', 'category'].includes(key) ? params.get(param) || ''
-              : inverted.has(key) ? params.get(param) !== '0' : params.get(param) === '1';
+            if (!params.has(param)) continue;
+            value[key] = typeof value[key] === 'boolean' ? params.get(param) !== '0' : params.get(param) || '';
           }
           const list = param => (params.get(param) || '').split(',').filter(Boolean);
           value.tags = [...list('tags').map(name => ({name, out: false})), ...list('not_tags').map(name => ({name, out: true}))];
           if (!filters.restore(value)) console.warn('Invalid URL flight filters; keeping current filters');
-        }
+        } else if (usesFilters && history.state?.viewFilters) filters.restore(history.state.viewFilters);
         read(params, history.state?.viewExtra || {});
       };
       const saveScroll = () => history.replaceState({...history.state, viewScroll:[scrollX, scrollY]}, '');
@@ -992,21 +994,22 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
         if (api.restoring) return;
         const params = new URLSearchParams(location.search);
         const extra = write(params) || {};
+        const state = filters.state, defaults = filters.defaults();
         for (const [key, param] of Object.entries(filterKeys)) {
-          const value = filters.state[key];
-          if (inverted.has(key)) { if (value) params.delete(param); else params.set(param, '0'); continue; }
-          if (value === '' || value === false || (['operator', 'category'].includes(key) && value === 'all')) params.delete(param);
-          else params.set(param, value === true ? '1' : value);
+          const value = state[key];
+          if (!usesFilters || value === defaults[key]) params.delete(param);
+          else params.set(param, typeof value === 'boolean' ? (value ? '1' : '0') : value);
         }
         for (const [param, out] of [['tags', false], ['not_tags', true]]) {  // tags as comma-separated names
-          const names = (filters.state.tags || []).filter(t => t.out === out).map(t => t.name);
-          if (names.length) params.set(param, names.join(',')); else params.delete(param);
+          const names = (state.tags || []).filter(t => t.out === out).map(t => t.name);
+          if (usesFilters && names.length) params.set(param, names.join(',')); else params.delete(param);
         }
+        const viewFilters = usesFilters ? state : undefined;
         const url = location.pathname + (params.size ? '?' + params : '') + location.hash;
         if (push && url !== location.pathname + location.search + location.hash) {
           saveScroll();
-          history.pushState({viewExtra:extra}, '', url);
-        } else history.replaceState({...history.state, viewExtra:extra}, '', url);
+          history.pushState({viewExtra:extra, viewFilters}, '', url);
+        } else history.replaceState({...history.state, viewExtra:extra, viewFilters}, '', url);
       };
       api.ready = () => {
         api.save();

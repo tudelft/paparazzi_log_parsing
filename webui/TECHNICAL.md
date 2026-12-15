@@ -2189,10 +2189,12 @@ Logbook also stores `group=none` (the default is Group by day) and
 `hidden=1`, while Logs stores `status` and `log`. Legacy Logs `#log123` links
 still open that log. Entity detail pages use independent `flights_page` / `flights_size`
 and `logs_page` / `logs_size`, plus the chart's `step` and the open `tab`. Defaults are omitted.
-The shared flight-filter snapshot uses `period` (always explicit), custom `from` / `to`
-and enabled `indoor`, `nonflights`, `unknown_dates` flags. This prevents later changes to
-browser-wide preferences from altering an older history entry; restoring an entry does
-not overwrite the saved browser-wide preference. Logs still lists logs independently
+Pages that list flights with the shared flight filters (Logbook, entity detail pages, Home, Locations) put
+in the URL only the filters that differ from the defaults (`period`, custom `from` / `to`, `indoor=0`,
+`nonflights=0`, `nologs=0`, `unknown_dates=0`, `operator`, `category`, `tags`, `not_tags`); a URL with any of them
+means the defaults for the rest. Each history entry also keeps the full filter snapshot in `history.state`, so later
+changes to the browser-wide preference do not alter an older entry; restoring an entry does not overwrite that
+preference. Other pages keep no flight filters in their URL. Logs still lists logs independently
 of the flight filters. Page changes and applied view options create history entries;
 typing a search replaces the current entry. Polling and page clamping never add entries.
 The shared helpers in `static/theme.js` restore controls on Back/Forward and keep scroll,
