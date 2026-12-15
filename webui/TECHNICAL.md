@@ -1410,14 +1410,28 @@ list): name and serial (admins), status, manager, current user, comments and 3D 
 per line; removed and added ones go through `DELETE`/`POST /api/admin/drone-aliases`) and project periods
 (`PUT /api/admin/drones/<id>/projects`); the details are one `PUT /api/drones/<id>` with only the changed fields.
 <a id="aircraft-3d-model"></a>**3D model.** Built-in quad or plane, Auto (guessed per flight from the airspeed), or an
-uploaded model (`model_3d` `custom`): **Upload…** takes one `.glb`, `.stl` or `.obj` file of at most 10 MB, checked by
-extension and content (`POST /api/drones/<id>/model`, form fields `file` and `axes`). OBJ is read without its `.mtl`
-materials, so STL and OBJ models are drawn in the body colour; a GLB keeps its own. **Nose** and **Up** name the
-file's axes that point forward and up (`model_axes`, e.g. `+x,+z`; default `+z,+y` for GLB, the glTF convention, and
-`+x,+z` for STL/OBJ), checked in a preview with a red arrow at the nose. The 3D view turns the model to those axes,
-centres it and scales its largest size to the built-in models' size, so units do not matter. Other flights show it in
-their colour. Files are stored by content as `LOG_DIR/models/<sha256>.<ext>` (removed once no aircraft uses
-them) and served to signed-in browsers from `GET /api/drones/<id>/model`; **Remove** (`DELETE`) goes back to Auto.
+uploaded model (`model_3d` `custom`). **Edit model…** (`static/model-editor.js`) opens its own dialog: a preview to
+rotate, pan and zoom, the file (one `.glb`, `.stl` or `.obj` of at most 10 MB, checked by extension and content; drop it
+on the preview or **Upload…**), **Nose** and **Up** (the file's axes pointing forward and up, `model_axes`, e.g.
+`+x,+z`; default `+z,+y` for GLB, the glTF convention, and `+x,+z` for STL/OBJ; a red arrow marks the nose) and its
+**moving parts**. OBJ is read without its `.mtl` materials, so STL and OBJ are drawn in the body colour; a GLB keeps its
+own. The 3D view turns the model to its axes, centres it and scales its largest size to the built-in models' size, so
+units do not matter. Other flights show it in their colour.
+
+A moving part (`model_parts`, JSON, at most 40) is a named object of the file (GLB or OBJ; **Add part ▾** lists them) or
+a part file in the same coordinates as the model (**Part file…**), moved by one actuator (its name in the log's
+`actuators`). **Tilt** turns it around **Axis** (of the file, or for an object its own axis as set in the file) through
+**Pivot** (file coordinates; empty: an object's origin, a part file's middle; **⌖** picks it on the model): the angle
+goes linearly from 0° at the neutral value to the angle at the lowest or highest value. **Spin** turns it at up to two
+turns per second at the highest value (a visual hint, not the real rotor speed). A part inside another moving part (a
+rotor in a tilting motor) follows it. A new part guesses its actuator from its name and starts with that servo's
+`min`/`neutral`/`max` from the newest airframe of the aircraft's logs (Paparazzi, `GET /api/drones/<id>/actuators`),
+else the range in the tested flight, else 0–1, and ±25°; all editable. Each part has a test slider, and **Test with**
+plays the actuators of one of the aircraft's last 20 flights. Save sends everything at once
+(`POST /api/drones/<id>/model`: optional `file`, `axes`, `parts`, part files as `part:<key>` named by the part's
+`upload`; 30 MB together). Files are stored by content as `LOG_DIR/models/<sha256>.<ext>` (removed once no aircraft
+uses them) and served to signed-in browsers from `GET /api/drones/<id>/model[/<file>]`; **Remove** (`DELETE`) goes back
+to Auto. Moving parts follow the flight's path points, so they move at its path rate (`LOGDB_PATH_RATE`, 5 per second).
 A failed part shows its error at the field and the dialog stays open with what was typed. **⋯** in the dialog
 (admins): *Mark an alias as shared…*, *Stop matching a board…*, *Discard aircraft…* / *Restore aircraft…*,
 *Delete aircraft…*; admins have the same items in a **⋯** after each row's Edit button.

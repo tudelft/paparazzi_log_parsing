@@ -46,7 +46,6 @@
   #edDialog .member-matches button { font-size:12px; padding:2px 8px; }
   #edDialog .model-row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; color:var(--txt); font-size:14px; }
   #edDialog .model-row > select { min-width:0; max-width:220px; }
-  #edDialog .model-preview { width:100%; height:140px; border:1px solid var(--line); border-radius:6px; display:block; }
   #edDialog .field-error, #edAct .dialog-error { color:var(--err); font-size:12px; }
   #edDialog .field-error:empty, #edDialog .dialog-error:empty, #edAct .dialog-error:empty { display:none; }
 </style>`);
@@ -288,94 +287,19 @@
   // ---- Edit aircraft: the fields this user may change (administrators: all; project managers and its manager: the
   // details); ⋯ (administrators): mark an alias as shared, stop matching a board, discard or restore, delete ----
   const MODEL_3D = {quad: 'Multirotor (quad)', plane: 'Fixed-wing (plane)'};
-  const AXIS_NAMES = ['+x', '-x', '+y', '-y', '+z', '-z'];
-  const axisOptions = (name, value, label) => `<select name="${name}" aria-label="${label}" title="${label}">${AXIS_NAMES.map(a =>
-    `<option value="${a}"${a === value ? ' selected' : ''}>${a.replace('-', '−').toUpperCase()}</option>`).join('')}</select>`;
-  // The 3D model of Edit aircraft: built-in, or an uploaded GLB, STL or OBJ (model3d.js) with the axes of its nose and
-  // top, checked in a small preview. The file is uploaded on Save.
+  // The 3D model of Edit aircraft: built-in, Auto, or the aircraft's uploaded model (GLB, STL or OBJ), whose file, axes
+  // and moving parts are set in its own dialog (Edit model…, model-editor.js), saved there.
   function modelField(d) {
-    const [nose, up] = (d.model?.axes || '+z,+y').split(',');
     return `<div class="field wide" data-field="model_3d"><span>3D model</span>
       <div class="model-row">
         <select name="model_3d" title="The aircraft drawn in a flight's 3D view (Path &amp; charts); Auto guesses it per flight from the airspeed">${[['', 'Auto (per flight)'], ...Object.entries(MODEL_3D)].map(([v, label]) => `<option value="${v}"${(d.model_3d || '') === v ? ' selected' : ''}>${label}</option>`).join('')}
           <option value="custom"${d.model_3d === 'custom' ? ' selected' : ''}${d.model ? '' : ' hidden disabled'}>Uploaded: ${esc(d.model?.name || '')}</option></select>
-        <button type="button" class="sec" id="edModelPick" title="Upload a .glb, .stl or .obj file, at most 10 MB; it is drawn at the size of the built-in models">Upload…</button>
-        <input type="file" id="edModelFile" accept=".glb,.stl,.obj" hidden>
-        <span id="edModelAxes"${d.model ? '' : ' hidden'}>Nose ${axisOptions('model_nose', nose, 'Axis the nose points along')} Up ${axisOptions('model_up', up, 'Axis pointing up')}</span>
-        <button type="button" class="sec" id="edModelRemove"${d.model ? '' : ' hidden'} title="Remove the uploaded model">Remove</button>
+        <button type="button" class="sec" id="edModelEdit" title="Upload the aircraft's own model (.glb, .stl or .obj), set its axes and the parts its actuators move">${d.model ? 'Edit model…' : 'Upload model…'}</button>
+        ${(d.model?.parts || []).length ? `<span class="mute">${d.model.parts.length} moving part${d.model.parts.length === 1 ? '' : 's'}</span>` : ''}
       </div>
-      <canvas class="model-preview" id="edModelPreview" hidden aria-label="Preview: the nose points along the red arrow"></canvas>
       <span class="field-error" data-error="model_3d"></span></div>`;
   }
-  // The preview of the uploaded or chosen model, turned by the chosen axes: nose along the red arrow, up is up.
-  function modelPreview(d) {
-    let template = null, file = null, removed = false, renderer = null, run = 0;
-    const canvas = $('edModelPreview'), axes = () => `${val('model_nose').value},${val('model_up').value}`;
-    const draw = () => {
-      const show = !!template && !removed && val('model_3d').value === 'custom';
-      canvas.hidden = !show;
-      if (!show) return;
-      if (axes()[1] === axes()[4]) { $('edFields').querySelector('[data-error="model_3d"]').textContent = 'Choose different axes for the nose and up.'; return; }
-      $('edFields').querySelector('[data-error="model_3d"]').textContent = '';
-      renderer ||= new THREE.WebGLRenderer({canvas, antialias: true});
-      renderer.setPixelRatio(devicePixelRatio || 1);
-      renderer.setSize(canvas.clientWidth, canvas.clientHeight, false);
-      const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, canvas.clientWidth / canvas.clientHeight, .1, 100);
-      scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f6f8fa');
-      scene.add(new THREE.AmbientLight(0xffffff, .65));
-      const sun = new THREE.DirectionalLight(0xffffff, .6); sun.position.set(1, 2, 1); scene.add(sun);
-      scene.add(Model3d.instance(template, axes(), 1));
-      scene.add(new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1.4), 1, 0xcf222e, .3, .2));
-      const grid = new THREE.GridHelper(4, 8, 0x8c959f, 0xd0d7de); grid.position.y = -1.5; scene.add(grid);
-      camera.position.set(2.3, 1.5, 2.4); camera.lookAt(0, -.3, -.5);
-      renderer.render(scene, camera);
-    };
-    const show = async (load, model) => {
-      const mine = ++run;
-      try { template = await load; } catch { template = null; }
-      if (mine !== run) return;
-      if (!template) { $('edFields').querySelector('[data-error="model_3d"]').textContent = `${model} could not be read as a 3D model.`; return; }
-      draw();
-    };
-    if (d.model) show(Model3d.load(d.model), d.model.name);
-    $('edModelPick').onclick = () => $('edModelFile').click();
-    $('edModelFile').onchange = () => {
-      const f = $('edModelFile').files[0], format = f && Model3d.formatOf(f.name);
-      if (!f) return;
-      const error = $('edFields').querySelector('[data-error="model_3d"]');
-      if (!format) { error.textContent = 'Choose a .glb, .stl or .obj file.'; return; }
-      if (f.size > 10 << 20) { error.textContent = 'The 3D model is larger than 10 MB.'; return; }
-      file = f; removed = false;
-      const [nose, up] = Model3d.defaultAxes(format).split(',');
-      val('model_nose').value = nose; val('model_up').value = up;
-      const custom = val('model_3d').querySelector('[value=custom]');
-      custom.hidden = custom.disabled = false;
-      custom.textContent = `Uploaded: ${f.name}`;
-      val('model_3d').value = 'custom';
-      $('edModelAxes').hidden = $('edModelRemove').hidden = false;
-      show(f.arrayBuffer().then(buffer => Model3d.parse(buffer, format)), f.name);
-    };
-    $('edModelRemove').onclick = () => {
-      file = null; removed = true;
-      const custom = val('model_3d').querySelector('[value=custom]');
-      custom.hidden = custom.disabled = true;
-      if (val('model_3d').value === 'custom') val('model_3d').value = '';
-      $('edModelAxes').hidden = $('edModelRemove').hidden = true;
-      draw();
-    };
-    val('model_3d').onchange = val('model_nose').onchange = val('model_up').onchange = draw;
-    return {file: () => file, removed: () => removed && !!d.model, axes, close: () => renderer?.dispose()};
-  }
-  async function uploadModel(id, file, axes, out) {
-    const form = new FormData();
-    form.append('file', file); form.append('axes', axes);
-    try {
-      const r = await fetch(`/api/drones/${id}/model`, {method: 'POST', body: form});
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Upload failed (${r.status}).`);
-      out.textContent = '';
-      return true;
-    } catch (error) { out.textContent = error.message; return false; }
-  }
+  const loadScript = src => new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'), {src, onload: ok, onerror: fail})));
   let people = [];
   function loadPeople() {
     return fetch('/api/people').then(r => r.ok ? r.json() : []).then(list => {
@@ -435,9 +359,7 @@
   }
   async function openAircraft(id, opts, typed) {
     mount();
-    const [user, data] = await Promise.all([me(), read('/api/drones'), people.length ? null : loadPeople(),
-      window.Model3d || new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'),
-        {src: '/model3d.js', onload: ok, onerror: fail})))]);
+    const [user, data] = await Promise.all([me(), read('/api/drones'), people.length ? null : loadPeople()]);
     const admin = !!user.is_admin;
     const d = data.drones.find(x => x.id === id);
     if (!d || !(admin || d.can_edit)) throw new Error('You cannot edit this aircraft.');
@@ -461,12 +383,11 @@
     const snapshot = () => {
       const out = {};
       for (const key of ['name', 'unique_id', 'status', 'manager', 'current_user', 'comments', 'model_3d']) if (val(key)) out[key] = val(key).value.trim();
-      if (val('model_nose')) out.model_axes = `${val('model_nose').value},${val('model_up').value}`;
       if (val('aliases')) out.aliases = [...new Set(val('aliases').value.split('\n').map(a => a.trim()).filter(Boolean))];
       if ($('editPeriods')) out.periods = JSON.stringify(readPeriods($('editPeriods')));
       return out;
     };
-    let start = null, model = null;
+    let start = null, modelSaved = false;
     const more = aircraftMore(d, admin, opts);
     editDialog({
       title: `Edit aircraft ${d.name}`,
@@ -488,10 +409,25 @@
       focus: opts.focus === 'periods' ? null : opts.focus,
       more,
       after() {
-        if (val('model_3d')) {
-          model = modelPreview(d);
-          $('edDialog').addEventListener('close', () => model.close(), {once: true});
-        }
+        if (val('model_3d')) $('edModelEdit').onclick = async () => {
+          try {
+            if (!window.Model3d) await loadScript('/model3d.js');
+            if (!window.ModelEditor) await loadScript('/model-editor.js');
+          } catch { $('edFields').querySelector('[data-error="model_3d"]').textContent = 'The 3D model editor could not be loaded.'; return; }
+          ModelEditor.open(d, {saved(saved) {  // saved there: the choice here follows (a new file makes it the 3D model)
+            const custom = val('model_3d').querySelector('[value=custom]'), was = d.model;
+            d.model = saved;
+            custom.hidden = custom.disabled = !saved;
+            custom.textContent = `Uploaded: ${saved?.name || ''}`;
+            if (!saved && val('model_3d').value === 'custom') val('model_3d').value = '';
+            else if (saved && (!was || was.url !== saved.url)) val('model_3d').value = 'custom';
+            start.model_3d = val('model_3d').value;
+            $('edModelEdit').textContent = saved ? 'Edit model…' : 'Upload model…';
+            // the page shows the new model once this dialog closes (Save reloads it anyway)
+            if (!modelSaved) $('edDialog').addEventListener('close', () => done(opts, 'saved'), {once: true});
+            modelSaved = true;
+          }});
+        };
         val('manager')?.addEventListener('input', e => matchManager(e.target));
         val('current_user')?.addEventListener('change', e => matchPerson(e.target));
         if ($('editPeriods')) {
@@ -514,14 +450,7 @@
         const isChanged = key => JSON.stringify(now[key]) !== JSON.stringify(start[key]);
         let failed = 0;
         const body = {};
-        if (model?.removed() && !model.file()
-            && !await call('DELETE', `/api/drones/${d.id}/model`, null, out('model_3d'))) failed++;
-        if (model?.file()) {  // the upload makes it the 3D model, with its axes
-          if (!await uploadModel(d.id, model.file(), model.axes(), out('model_3d'))) failed++;
-          else start.model_3d = 'custom';
-          delete now.model_axes;
-        } else if (!d.model || model?.removed()) delete now.model_axes;
-        for (const key of ['name', 'unique_id', 'status', 'current_user', 'comments', 'model_3d', 'model_axes']) if (key in now && isChanged(key)) body[key] = now[key];
+        for (const key of ['name', 'unique_id', 'status', 'current_user', 'comments', 'model_3d']) if (key in now && isChanged(key)) body[key] = now[key];
         if ('manager' in now && isChanged('manager')) {
           body.manager = now.manager;
           body.manager_id = val('manager').dataset.pid ? +val('manager').dataset.pid : null;

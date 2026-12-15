@@ -1373,11 +1373,12 @@ $('ghost').onchange = () => {
 function ghostOf(model) {
   const g = new THREE.Group(), color = '#f0a020';
   model.updateMatrixWorld(true);
-  model.traverse(o => {
+  const toModel = model.matrixWorld.clone().invert();
+  model.traverse(o => {  // each mesh where it is in the model (an uploaded model can nest them)
     if (!o.isMesh) return;
     const edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, model.userData.uploaded ? 30 : 1), new THREE.LineBasicMaterial({color, depthTest: false}));
     const face = new THREE.Mesh(o.geometry, new THREE.MeshBasicMaterial({color, transparent: true, opacity: .15, depthWrite: false}));
-    for (const part of [edges, face]) { part.position.copy(o.position); part.rotation.copy(o.rotation); g.add(part); }
+    for (const part of [edges, face]) { toModel.clone().multiply(o.matrixWorld).decompose(part.position, part.quaternion, part.scale); g.add(part); }
   });
   g.scale.setScalar(1.04);  // just outside the model when both agree
   return g;
@@ -1401,7 +1402,7 @@ function autoModel(d) {
 // a quad when it could not be read.
 function aircraftModel(kind, r, color, file) {
   const uploaded = kind === 'custom' && Model3d.loaded(file);
-  if (uploaded) return Model3d.instance(uploaded, file.axes, r, color, !color);
+  if (uploaded) return Model3d.instance(uploaded, file, r, color, !color);
   if (kind === 'custom') kind = 'quad';
   color ||= '#ffd33d';
   const dark = '#' + new THREE.Color(color).multiplyScalar(.85).getHexString();
@@ -1658,6 +1659,7 @@ function update3d(i) {
     if (s) marker.position.copy(s.v);
     const q = marker.userData.attitude && attitudeQuaternion(s?.p.attitude);
     if (q) marker.quaternion.copy(q);
+    if (s && marker.userData.moving?.length) Model3d.pose(marker, s.p.actuators, s.t);  // its moving parts
   }
   const a = estimate && view3d.main.byIndex.get(estimate.a), b = estimate && view3d.main.byIndex.get(estimate.b);
   if (a && b) {  // in a break: on the dashed estimate, faded, keeping the last known attitude

@@ -8,6 +8,7 @@ import hashlib
 import os
 from datetime import datetime, timedelta
 import json
+import math
 import re
 import sqlite3
 
@@ -605,24 +606,130 @@ def model_format(name, data):
     return None
 
 
-def drop_model_file(con, rel, drone_id):
-    """Remove a stored model no other aircraft uses (files are named by content, so aircraft can share one)."""
-    if rel and not con.execute("SELECT 1 FROM drones WHERE model_file=? AND id<>?", (rel, drone_id)).fetchone():
-        (web.STORAGE_DIR / rel).unlink(missing_ok=True)
+MODEL_TOTAL_BYTES = 30 << 20   # the model and its part files together
+MODEL_PARTS_MAX = 40
+MODEL_FILE_NAME = re.compile(r"[0-9a-f]{64}\.(glb|stl|obj)")
+PART_AXES = re.compile(r"(local)?[+-][xyz]")
+
+
+def model_files(d):
+    """The stored files of an aircraft's model: the model and its part files."""
+    parts = json.loads(d["model_parts"] or "[]") if d and d["model_parts"] else []
+    return {rel for rel in [d["model_file"] if d else None, *(p.get("file") for p in parts)] if rel}
+
+
+def drop_model_files(con, rels, drone_id):
+    """Remove stored model files no aircraft uses any more (files are named by content, so aircraft can share one)."""
+    for rel in rels:
+        used = con.execute("SELECT 1 FROM drones WHERE id<>? AND (model_file=? OR instr(model_parts, ?) > 0)",
+                           (drone_id, rel, rel)).fetchone()
+        mine = con.execute("SELECT 1 FROM drones WHERE id=? AND (model_file=? OR instr(model_parts, ?) > 0)",
+                           (drone_id, rel, rel)).fetchone()
+        if not used and not mine:
+            (web.STORAGE_DIR / rel).unlink(missing_ok=True)
+
+
+def _store(data, fmt):
+    """Store a model file by its content; returns its path under LOG_DIR."""
+    rel = f"models/{hashlib.sha256(data).hexdigest()}.{fmt}"
+    path = web.STORAGE_DIR / rel
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        web.app_py.write_atomic(path, data)
+    return rel
+
+
+def _number(value, limit=1e7):
+    if value is None or value == "":
+        return None
+    if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or abs(value) > limit:
+        raise ValueError("a part has a value that is not a number")
+    return float(value)
+
+
+def parse_model_parts(raw, uploads):
+    """The moving parts of a model, checked: each a named object of the model file (node) or an uploaded part file,
+    moved by one actuator: tilt (the angle follows the value through min, neutral, max) or spin (speed with the value).
+    uploads: the part files of this request by key -> (rel, name)."""
+    try:
+        parts = json.loads(raw or "[]")
+    except ValueError:
+        raise ValueError("the parts are not valid JSON") from None
+    if not isinstance(parts, list) or len(parts) > MODEL_PARTS_MAX:
+        raise ValueError(f"at most {MODEL_PARTS_MAX} parts")
+    out = []
+    for p in parts:
+        if not isinstance(p, dict):
+            raise ValueError("a part is not valid")
+        part = {}
+        if p.get("upload") is not None:
+            if p["upload"] not in uploads:
+                raise ValueError("a part file is missing")
+            part["file"], part["file_name"] = uploads[p["upload"]]
+        elif p.get("file"):
+            if not isinstance(p["file"], str) or not MODEL_FILE_NAME.fullmatch(p["file"].removeprefix("models/")):
+                raise ValueError("a part file is not valid")
+            part["file"], part["file_name"] = "models/" + p["file"].removeprefix("models/"), str(p.get("file_name") or "")[:120]
+        elif isinstance(p.get("node"), str) and p["node"].strip():
+            part["node"] = p["node"].strip()[:200]
+        else:
+            raise ValueError("choose the object or file of each part")
+        actuator = p.get("actuator")
+        part["actuator"] = actuator.strip()[:80] if isinstance(actuator, str) else ""
+        part["motion"] = p.get("motion") if p.get("motion") in ("tilt", "spin") else "tilt"
+        axis = p.get("axis") if isinstance(p.get("axis"), str) else "+x"
+        if not PART_AXES.fullmatch(axis):
+            raise ValueError("a part has an axis that is not valid")
+        part["axis"] = axis
+        pivot = p.get("pivot")
+        if pivot is not None:
+            if not isinstance(pivot, list) or len(pivot) != 3:
+                raise ValueError("a part's pivot needs x, y and z")
+            pivot = [_number(v) for v in pivot]
+            if None in pivot:
+                raise ValueError("a part's pivot needs x, y and z")
+        part["pivot"] = pivot
+        for key in ("min", "neutral", "max"):
+            part[key] = _number(p.get(key))
+        for key in ("angle_min", "angle_max"):
+            part[key] = _number(p.get(key), 3600)
+        out.append(part)
+    return out
 
 
 def model_payload(d):
-    """What a 3D view needs to load an aircraft's uploaded model, or None."""
+    """What a 3D view needs to load an aircraft's uploaded model and move its parts, or None."""
     if not d or not d["model_file"]:
         return None
     rel = d["model_file"]
+    parts = json.loads(d["model_parts"] or "[]") if "model_parts" in d.keys() else []
+    for p in parts:
+        if p.get("file"):
+            p["url"] = f"/api/drones/{d['id']}/model/{p['file'].rsplit('/', 1)[-1]}"
+            p["format"] = p["file"].rsplit(".", 1)[-1]
     return dict(url=f"/api/drones/{d['id']}/model?v={rel.rsplit('/', 1)[-1][:12]}",
-                format=rel.rsplit(".", 1)[-1], axes=d["model_axes"] or "+z,+y", name=d["model_file_name"])
+                format=rel.rsplit(".", 1)[-1], axes=d["model_axes"] or "+z,+y", name=d["model_file_name"],
+                parts=parts)
+
+
+def read_model_upload(upload, budget):
+    """(data, format) of an uploaded model file, within the bytes left of budget; raises ValueError."""
+    data = upload.stream.read(min(MODEL_MAX_BYTES, budget) + 1)
+    if len(data) > MODEL_MAX_BYTES:
+        raise ValueError(f"{upload.filename} is larger than 10 MB")
+    if len(data) > budget:
+        raise ValueError("the model and its parts are larger than 30 MB together")
+    fmt = model_format(upload.filename, data)
+    if fmt is None:
+        raise ValueError(f"{upload.filename} is not a 3D model this server reads: upload a .glb, .stl or .obj file")
+    return data, fmt
 
 
 @routes.post("/api/drones/<int:drone_id>/model")
 def upload_drone_model(drone_id):
-    """Upload the aircraft's own 3D model (GLB, STL or OBJ, at most 10 MB) with its axes; it becomes its 3D model."""
+    """Save the aircraft's own 3D model: a new model file (GLB, STL or OBJ, at most 10 MB; optional when it has one),
+    its axes and its moving parts (JSON; a part file is sent as part:<key> and named in the part by upload: <key>).
+    A new model file makes it the aircraft's 3D model."""
     web.session_required()
     con = web.conn()
     row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
@@ -631,34 +738,46 @@ def upload_drone_model(drone_id):
     if not web.app_py.can_edit_drone_details(con, row):
         abort(403)
     upload = request.files.get("file")
-    if upload is None or not upload.filename:
+    if (upload is None or not upload.filename) and not row["model_file"]:
         return jsonify(error="choose a 3D model file (.glb, .stl or .obj)"), 400
-    data = upload.stream.read(MODEL_MAX_BYTES + 1)
-    if len(data) > MODEL_MAX_BYTES:
-        return jsonify(error="the 3D model is larger than 10 MB"), 413
-    fmt = model_format(upload.filename, data)
-    if fmt is None:
-        return jsonify(error="not a 3D model this server reads: upload a .glb, .stl or .obj file"), 400
-    axes = parse_model_axes(request.form.get("axes") or ("+z,+y" if fmt == "glb" else "+x,+z"))
-    if axes is None:
-        return jsonify(error="choose two different axes for the nose and up"), 400
-    rel = f"models/{hashlib.sha256(data).hexdigest()}.{fmt}"
-    path = web.STORAGE_DIR / rel
-    if not path.is_file():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        web.app_py.write_atomic(path, data)
-    name = os.path.basename(upload.filename.replace("\\", "/"))[:120]
-    con.execute("UPDATE drones SET model_3d='custom', model_file=?, model_file_name=?, model_axes=? WHERE id=?",
-                (rel, name, axes, drone_id))
-    if row["model_file"] != rel:
-        drop_model_file(con, row["model_file"], drone_id)
+    budget, uploads = MODEL_TOTAL_BYTES, {}
+    try:
+        files = {}
+        if upload is not None and upload.filename:
+            data, fmt = read_model_upload(upload, budget)
+            budget -= len(data)
+            files["file"] = (data, fmt, os.path.basename(upload.filename.replace("\\", "/"))[:120])
+        for key, part in request.files.items():
+            if key.startswith("part:") and part.filename:
+                data, fmt = read_model_upload(part, budget)
+                budget -= len(data)
+                files[key] = (data, fmt, os.path.basename(part.filename.replace("\\", "/"))[:120])
+        fmt = files["file"][1] if "file" in files else row["model_file"].rsplit(".", 1)[-1]
+        axes = parse_model_axes(request.form.get("axes") or row["model_axes"] or ("+z,+y" if fmt == "glb" else "+x,+z"))
+        if axes is None:
+            raise ValueError("choose two different axes for the nose and up")
+        uploads = {key[5:]: (_store(data, f), name) for key, (data, f, name) in files.items() if key != "file"}
+        parts = (parse_model_parts(request.form.get("parts"), uploads) if "parts" in request.form
+                 else json.loads(row["model_parts"] or "[]"))
+    except ValueError as exc:
+        drop_model_files(con, [r for r, _ in uploads.values()], drone_id)
+        return jsonify(error=str(exc)), 400
+    rel, name = row["model_file"], row["model_file_name"]
+    if "file" in files:
+        rel, name = _store(files["file"][0], files["file"][1]), files["file"][2]
+    con.execute("UPDATE drones SET model_3d=CASE WHEN ? THEN 'custom' ELSE model_3d END, model_file=?, model_file_name=?,"
+                " model_axes=?, model_parts=? WHERE id=?",
+                ("file" in files, rel, name, axes, json.dumps(parts) if parts else None, drone_id))
+    drop_model_files(con, model_files(row), drone_id)
+    drop_model_files(con, [r for r, _ in uploads.values()], drone_id)  # sent but not used by a part
     con.commit()
     return jsonify(ok=True, model=model_payload(con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()))
 
 
 @routes.delete("/api/drones/<int:drone_id>/model")
 def delete_drone_model(drone_id):
-    """Remove the aircraft's uploaded 3D model; when it was the 3D model, the model is guessed per flight again."""
+    """Remove the aircraft's uploaded 3D model and its parts; when it was the 3D model, the model is guessed per
+    flight again."""
     web.session_required()
     con = web.conn()
     row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
@@ -666,25 +785,78 @@ def delete_drone_model(drone_id):
         return jsonify(error="no such aircraft"), 404
     if not web.app_py.can_edit_drone_details(con, row):
         abort(403)
-    con.execute("UPDATE drones SET model_file=NULL, model_file_name=NULL, model_axes=NULL,"
+    con.execute("UPDATE drones SET model_file=NULL, model_file_name=NULL, model_axes=NULL, model_parts=NULL,"
                 " model_3d=CASE model_3d WHEN 'custom' THEN NULL ELSE model_3d END WHERE id=?", (drone_id,))
-    drop_model_file(con, row["model_file"], drone_id)
+    drop_model_files(con, model_files(row), drone_id)
     con.commit()
     return jsonify(ok=True)
 
 
 @routes.get("/api/drones/<int:drone_id>/model")
-def get_drone_model(drone_id):
-    """The aircraft's uploaded 3D model, for the 3D view of its flights (any signed-in browser)."""
+@routes.get("/api/drones/<int:drone_id>/model/<name>")
+def get_drone_model(drone_id, name=None):
+    """The aircraft's uploaded 3D model, or one of its part files, for the 3D view of its flights (any signed-in
+    browser)."""
     web.session_required()
-    row = web.conn().execute("SELECT model_file FROM drones WHERE id=?", (drone_id,)).fetchone()
-    if row is None or not row["model_file"] or not (web.STORAGE_DIR / row["model_file"]).is_file():
+    row = web.conn().execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None or not row["model_file"]:
         abort(404)
-    response = storage.send_stored(web.STORAGE_DIR / row["model_file"], False,
-                                   MODEL_FORMATS[row["model_file"].rsplit(".", 1)[-1]])
-    if request.args.get("v"):  # the URL names the content
+    rel = row["model_file"]
+    if name is not None:
+        rel = "models/" + name
+        if not MODEL_FILE_NAME.fullmatch(name) or rel not in model_files(row):
+            abort(404)
+    if not (web.STORAGE_DIR / rel).is_file():
+        abort(404)
+    response = storage.send_stored(web.STORAGE_DIR / rel, False, MODEL_FORMATS[rel.rsplit(".", 1)[-1]])
+    if request.args.get("v") or name:  # the URL names the content
         response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
     return response
+
+
+SERVO_TAG = re.compile(r"<servo\b([^>]*)>", re.I)
+XML_ATTRIBUTE = re.compile(r'([A-Za-z_]+)\s*=\s*"([^"]*)"')
+
+
+def airframe_servos(xml):
+    """The servos of a Paparazzi airframe in ACTUATORS order: name and min, neutral, max (None when not numbers)."""
+    out = []
+    for match in SERVO_TAG.finditer(xml or ""):
+        attrs = dict(XML_ATTRIBUTE.findall(match.group(1)))
+        if not attrs.get("name"):
+            continue
+        def number(key):
+            try:
+                value = float(attrs.get(key, ""))
+            except ValueError:
+                return None
+            return value if math.isfinite(value) else None
+        out.append(dict(name=attrs["name"], min=number("min"), neutral=number("neutral"), max=number("max")))
+    return out
+
+
+@routes.get("/api/drones/<int:drone_id>/actuators")
+def drone_actuators(drone_id):
+    """For the 3D model editor: the servos of the aircraft's newest logged airframe (Paparazzi; with their limits as
+    starting values) and its newest flights, to test the moving parts with."""
+    web.session_required()
+    con = web.conn()
+    row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None:
+        return jsonify(error="no such aircraft"), 404
+    if not web.app_py.can_edit_drone_details(con, row):
+        abort(403)
+    servos = []
+    for (config,) in con.execute(
+            "SELECT a.config_gz FROM aircraft a JOIN logs l ON l.id = a.log_id WHERE a.drone_id=?"
+            " AND a.config_gz IS NOT NULL ORDER BY COALESCE(l.start_utc, l.uploaded_at) DESC LIMIT 5", (drone_id,)):
+        servos = airframe_servos(((db.unpack(config) or {}).get("xml") or {}).get("airframe"))
+        if servos:
+            break
+    flights = [dict(id=r["id"], takeoff_utc=r["takeoff_utc"]) for r in con.execute(
+        "SELECT f.id, f.takeoff_utc FROM flights f JOIN aircraft a ON a.id = f.aircraft_id WHERE a.drone_id=?"
+        " ORDER BY f.takeoff_utc DESC LIMIT 20", (drone_id,))]
+    return jsonify(servos=servos, flights=flights)
 
 
 @routes.put("/api/admin/drones/<int:drone_id>")
@@ -926,7 +1098,7 @@ def admin_delete_drone(drone_id):
     with con:
         retention.record_deletion(con, "aircraft", drone_id, label, snapshot, reason, g.user, web.now())
         con.execute("DELETE FROM drones WHERE id=?", (drone_id,))
-        drop_model_file(con, row["model_file"], drone_id)
+        drop_model_files(con, model_files(row), drone_id)
     return jsonify(ok=True)
 
 

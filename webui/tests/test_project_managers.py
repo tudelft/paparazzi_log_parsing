@@ -239,6 +239,49 @@ class ProjectManagerTests(AppTests):
         self.assertFalse((self.ns["STORAGE_DIR"] / rel).exists())
         self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "custom"}).status_code, 400)  # none uploaded
 
+    def test_model_parts_and_part_files(self):
+        import io
+        import json
+        stl = b"\0" * 80 + (1).to_bytes(4, "little") + b"\0" * 50
+        prop = b"\0" * 80 + (2).to_bytes(4, "little") + b"\0" * 100
+        self.sign_in(4)
+        post = lambda data: self.client.post("/api/drones/1/model", data=data, content_type="multipart/form-data")  # noqa: E731
+        tilt = {"node": "aileron_left", "actuator": "AILERON_LEFT", "motion": "tilt", "axis": "local+x", "min": 1100,
+                "neutral": 1500, "max": 1900, "angle_min": -25, "angle_max": 25}
+        self.assertEqual(post({"parts": json.dumps([tilt])}).status_code, 400)  # no model yet
+        spin = {"upload": "p1", "actuator": "MOTOR", "motion": "spin", "axis": "+z", "pivot": [0, 0, 1], "min": 0, "max": 9600}
+        response = post({"file": (io.BytesIO(stl), "plane.stl"), "parts": json.dumps([tilt, spin]),
+                         "part:p1": (io.BytesIO(prop), "prop.stl")})
+        self.assertEqual(response.status_code, 200, response.json)
+        model = response.json["model"]
+        self.assertEqual([p.get("node") or p["file_name"] for p in model["parts"]], ["aileron_left", "prop.stl"])
+        with self.client.get(model["parts"][1]["url"]) as part:
+            self.assertEqual(part.data, prop)
+        self.assertEqual(self.client.get("/api/drones/1/model/" + "0" * 64 + ".stl").status_code, 404)  # not its file
+        bad = {**tilt, "axis": "sideways"}
+        self.assertEqual(post({"parts": json.dumps([bad])}).status_code, 400)
+        self.assertEqual(post({"parts": json.dumps([{**tilt, "min": "a"}])}).status_code, 400)
+        self.assertEqual(post({"parts": json.dumps([{"upload": "nope", "actuator": "X"}])}).status_code, 400)
+        files = lambda: sorted(p.name for p in (self.ns["STORAGE_DIR"] / "models").iterdir())  # noqa: E731
+        self.assertEqual(len(files()), 2)
+        self.assertEqual(post({"parts": json.dumps([tilt])}).status_code, 200)  # the part file is no longer used
+        self.assertEqual(len(files()), 1)
+        log = self.con.execute("INSERT INTO logs(name,sha256,data_path,status,uploaded_at,uploaded_by,project_id,start_utc)"
+                               " VALUES ('a','s9','d','done','2026-01-01T00:00:00Z',1,1,'2026-01-01T00:00:00Z')").lastrowid
+        airframe = ('<servos><servo name="AILERON_LEFT" no="1" min="1100" neutral="1500" max="1900"/>'
+                    '<servo name="MOTOR" min="1000" neutral="1000" max="2000"/></servos>')
+        self.con.execute("INSERT INTO aircraft(log_id, drone_id, config_gz) VALUES (?, 1, ?)",
+                         (log, db.pack({"xml": {"airframe": airframe}})))
+        self.con.commit()
+        servos = self.client.get("/api/drones/1/actuators").json["servos"]
+        self.assertEqual(servos, [{"name": "AILERON_LEFT", "min": 1100, "neutral": 1500, "max": 1900},
+                                  {"name": "MOTOR", "min": 1000, "neutral": 1000, "max": 2000}])
+        self.sign_in(3)
+        self.assertEqual(self.client.get("/api/drones/1/actuators").status_code, 403)
+        self.sign_in(4)
+        self.assertEqual(self.client.delete("/api/drones/1/model").status_code, 200)
+        self.assertEqual(files(), [])
+
     def test_manager_is_always_a_person(self):
         self.sign_in(1)
         self.assertEqual(self.client.put("/api/drones/1", json={"comments": "no manager yet"}).status_code, 200)
