@@ -20,7 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from flask import Response, abort, jsonify
+from flask import Response, abort, jsonify, request
 
 import web
 from core import config
@@ -40,6 +40,17 @@ BAG_PAGE, BAG_PAGES = 3000, 5
 GUESS_HEIGHT_M = 6.0
 _fetching = threading.BoundedSemaphore(4)  # at most this many requests to the services at once
 _sweep = {"at": 0.0, "lock": threading.Lock()}
+
+
+BROWSER_CACHE = "private, max-age=2592000"  # browsers keep tiles and buildings 30 days (they rarely change)
+
+
+def _answer(data, mimetype):
+    """A response browsers keep (BROWSER_CACHE) and check again with its ETag (304 when unchanged)."""
+    response = Response(data, mimetype=mimetype)
+    response.headers["Cache-Control"] = BROWSER_CACHE
+    response.add_etag()
+    return response.make_conditional(request)
 
 
 def cache_dir():
@@ -227,9 +238,7 @@ def world_tile(source, z, x, y):
                   lambda: _get(url.format(z=z, x=x, y=y)))
     if data is None:
         abort(502)
-    response = Response(data, mimetype=kind)
-    response.headers["Cache-Control"] = "private, max-age=604800"
-    return response
+    return _answer(data, kind)
 
 
 @routes.get("/api/world/buildings/<int:x>/<int:y>")
@@ -243,6 +252,4 @@ def world_buildings(x, y):
         response = jsonify(source=None, buildings=[], error="The buildings could not be fetched; try again later.")
         response.headers["Cache-Control"] = "no-store"
         return response
-    response = Response(data, mimetype="application/json")
-    response.headers["Cache-Control"] = "private, max-age=604800"
-    return response
+    return _answer(data, "application/json")

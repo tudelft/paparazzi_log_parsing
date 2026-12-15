@@ -7,7 +7,7 @@ from pathlib import Path
 from unittest.mock import patch
 from urllib.error import URLError
 
-from flask import Flask, g
+from flask import Flask, g, session
 
 from logbook import world
 import web
@@ -39,6 +39,33 @@ class WorldCacheTests(unittest.TestCase):
                 self.assertEqual((r.status_code, r.data, r.mimetype), (200, b"png", "image/png"))
         get.assert_called_once_with("https://tile.openstreetmap.org/16/33572/21581.png")
         self.assertTrue((world.cache_dir() / "map/16/33572/21581.png").is_file())
+
+    def test_browsers_keep_tiles_no_session_cookie(self):
+        app = Flask(__name__)
+        app.secret_key = "test"
+        app.session_interface = web.SessionInterface()
+
+        @app.before_request
+        def user():
+            g.via_key = False
+
+        def sign_in():
+            session.permanent = True
+            session["uid"] = 1
+            return "signed in"
+        world.routes.register(app)
+        app.add_url_rule("/login", "login", sign_in)
+        app.add_url_rule("/page", "page", lambda: f"page {session.get('uid')}")
+        client = app.test_client()
+        self.assertIn("Set-Cookie", client.get("/login").headers)  # a changed session is always saved
+        with patch.object(world, "_get", return_value=b"png"):
+            r = client.get("/api/world/tile/map/16/33572/21581")
+            self.assertNotIn("Set-Cookie", r.headers)
+            self.assertNotIn("Cookie", r.headers.get("Vary", ""))
+            self.assertEqual(r.headers["Cache-Control"], "private, max-age=2592000")
+            again = client.get("/api/world/tile/map/16/33572/21581", headers={"If-None-Match": r.headers["ETag"]})
+            self.assertEqual(again.status_code, 304)
+        self.assertIn("Set-Cookie", client.get("/page").headers)
 
     def test_stale_copy_refetched_and_kept_when_the_service_fails(self):
         path = world.cache_dir() / "map/16/33572/21581.png"

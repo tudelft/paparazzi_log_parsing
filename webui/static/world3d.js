@@ -26,7 +26,7 @@ const World3d = (() => {
           #include <encodings_fragment>
         }`}));
     mesh.frustumCulled = false;
-    mesh.renderOrder = -1;
+    mesh.renderOrder = -10;  // first, behind everything (the ground is drawn over it)
     mesh.onBeforeRender = (renderer, scene, camera) => { mesh.position.copy(camera.position); mesh.updateMatrixWorld(); };
     scene.add(mesh);
     scene.background = null;
@@ -54,22 +54,46 @@ const World3d = (() => {
 
   // The ground under box: map tiles (source 'map') or the aerial photo ('aerial'), at the zoom where at most 12×12
   // tiles cover it, on a coarser layer of the same reaching some kilometres around (to the haze), whose edges fade
-  // into a wide plain in its average colour (no straight edge at the horizon).
+  // into a wide plain in its average colour (no straight edge at the horizon), and a sharp layer around the point
+  // looked at (near(point, distance), called before each frame), fading into the rest.
+  // The layers lie in one plane and write no depth; they are drawn in a fixed order (plain, coarse, detailed), so they
+  // never fight over which shows (no flicker), and everything else is drawn over them.
   function ground(scene, box, ref, at, render, source = 'map') {
     const base = source === 'aerial' ? '#7d8a6a' : '#e4e0d6';
     const reach = Math.max(2500, (box.max.x - box.min.x) * 2, (box.max.z - box.min.z) * 2);
     const around = box.clone().expandByVector(new THREE.Vector3(reach, 0, reach));
-    const outer = layer(scene, around, ref, at, render, source, base, -.02, true, 8);
-    layer(scene, box, ref, at, render, source, base, 0, false, 12);
-    const plain = new THREE.Mesh(new THREE.CircleGeometry(Math.max(30000, reach * 12), 64), new THREE.MeshBasicMaterial({color: base,
-      polygonOffset: true, polygonOffsetFactor: 4, polygonOffsetUnits: 4}));
+    const plain = new THREE.Mesh(new THREE.CircleGeometry(Math.max(30000, reach * 12), 64), new THREE.MeshBasicMaterial({color: base, depthWrite: false}));
     plain.rotation.x = -Math.PI / 2;
-    plain.position.set(outer.position.x, -.04, outer.position.z);
+    plain.renderOrder = -4;
+    const outer = layer(scene, around, ref, at, render, source, {base, most: 8, order: -3, edge: 'colour', plain});
+    plain.position.set(outer.position.x, 0, outer.position.z);
     scene.add(plain);
-    outer.userData.plain = plain;
+    layer(scene, box, ref, at, render, source, {base, most: 12, order: -2});
+    // The sharp layer: tiles at the zoom where 8×8 cover 1.5 × the camera's distance around the point looked at
+    // (150–1200 m), built again when the point moves a third of the way out or the distance changes much; the new one
+    // replaces the old one only once its tiles are in (no flashing).
+    let detail = null, building = false, wanted = null;
+    function near(point, distance) {
+      const half = Math.max(150, Math.min(1200, distance * 1.5));
+      wanted = {x: point.x, z: point.z, half};
+      if (building || detail && Math.hypot(point.x - detail.x, point.z - detail.z) < detail.half / 3
+        && Math.abs(Math.log(half / detail.half)) < Math.log(1.8)) return;
+      building = true;
+      const want = wanted, area = new THREE.Box3(new THREE.Vector3(want.x - half, 0, want.z - half), new THREE.Vector3(want.x + half, 0, want.z + half));
+      layer(scene, area, ref, at, render, source, {base, most: 8, order: -1, edge: 'alpha', hidden: true, ready: plane => {
+        if (detail) { scene.remove(detail.plane); detail.plane.geometry.dispose(); detail.plane.material.map.dispose(); detail.plane.material.dispose(); }
+        plane.visible = true;
+        detail = {...want, plane};
+        building = false;
+        render();
+        near(new THREE.Vector3(wanted.x, 0, wanted.z), wanted.half / 1.5);  // where it is looked at by now
+      }});
+    }
+    return {near};
   }
-  // One layer of at most most×most tiles over box at height y; fade: its edges fade into its average colour (also given to the plain).
-  function layer(scene, box, ref, at, render, source, base, y, fade, most) {
+  // One layer of at most most×most tiles over box. order: its place in drawing; edge 'colour': its edges fade into
+  // its average colour (also given to plain), 'alpha': they fade out; ready(plane) once its tiles are in.
+  function layer(scene, box, ref, at, render, source, {base, most, order, edge, plain, hidden, ready}) {
     const [w, n, e, s] = degrees(box, ref);
     let z = 19;
     while (z > 3 && (tx(e, z) - tx(w, z) >= most || ty(s, z) - ty(n, z) >= most)) z--;
@@ -83,30 +107,41 @@ const World3d = (() => {
     texture.encoding = THREE.sRGBEncoding;
     const a = at(lat2(y0, z), lon2(x0, z), 0), b = at(lat2(y1 + 1, z), lon2(x1 + 1, z), 0);
     const plane = new THREE.Mesh(new THREE.PlaneGeometry(b.x - a.x, b.z - a.z), new THREE.MeshBasicMaterial({map: texture,
-      polygonOffset: y < 0, polygonOffsetFactor: 2, polygonOffsetUnits: 2}));
+      depthWrite: false, transparent: edge === 'alpha'}));
     plane.rotation.x = -Math.PI / 2;
-    plane.position.set((a.x + b.x) / 2, y, (a.z + b.z) / 2);
+    plane.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
+    plane.renderOrder = order;
+    plane.visible = !hidden;
     scene.add(plane);
     let pending = (x1 - x0 + 1) * (y1 - y0 + 1);
-    const blend = () => {  // the average colour of the tiles around them, and the edges of the tiles fading into it
-      const one = document.createElement('canvas'); one.width = one.height = 1;
-      const og = one.getContext('2d'); og.drawImage(canvas, 0, 0, 1, 1);
-      const [r, gr, bl] = og.getImageData(0, 0, 1, 1).data, avg = `rgb(${r},${gr},${bl})`, clear = `rgba(${r},${gr},${bl},0)`;
-      plane.userData.plain?.material.color.set(avg);
-      const W = canvas.width, H = canvas.height, f = Math.min(W, H) * .25;
-      for (const [x, y, ww, hh, ax, ay, bx, by] of [[0, 0, W, f, 0, f, 0, 0], [0, H - f, W, f, 0, H - f, 0, H],
-        [0, 0, f, H, f, 0, 0, 0], [W - f, 0, f, H, W - f, 0, W, 0]]) {
-        const edge = g.createLinearGradient(ax, ay, bx, by);
-        edge.addColorStop(0, clear); edge.addColorStop(1, avg);
-        g.fillStyle = edge; g.fillRect(x, y, ww, hh);
+    const finish = () => {
+      const W = canvas.width, H = canvas.height;
+      if (edge === 'colour') {  // the average colour of the tiles around them, and the edges of the tiles fading into it
+        const one = document.createElement('canvas'); one.width = one.height = 1;
+        const og = one.getContext('2d'); og.drawImage(canvas, 0, 0, 1, 1);
+        const [r, gr, bl] = og.getImageData(0, 0, 1, 1).data, avg = `rgb(${r},${gr},${bl})`, clear = `rgba(${r},${gr},${bl},0)`;
+        plain?.material.color.set(avg);
+        const f = Math.min(W, H) * .25;
+        for (const [x, y, ww, hh, ax, ay, bx, by] of [[0, 0, W, f, 0, f, 0, 0], [0, H - f, W, f, 0, H - f, 0, H],
+          [0, 0, f, H, f, 0, 0, 0], [W - f, 0, f, H, W - f, 0, W, 0]]) {
+          const fade = g.createLinearGradient(ax, ay, bx, by);
+          fade.addColorStop(0, clear); fade.addColorStop(1, avg);
+          g.fillStyle = fade; g.fillRect(x, y, ww, hh);
+        }
+      } else if (edge === 'alpha') {  // sharp in the middle, fading out towards the edges (no visible border)
+        const fade = g.createRadialGradient(W / 2, H / 2, Math.min(W, H) * .3, W / 2, H / 2, Math.min(W, H) * .5);
+        fade.addColorStop(0, '#000'); fade.addColorStop(1, 'rgba(0,0,0,0)');
+        g.globalCompositeOperation = 'destination-in';
+        g.fillStyle = fade; g.fillRect(0, 0, W, H);
+        g.globalCompositeOperation = 'source-over';
       }
       texture.needsUpdate = true;
-      render();
+      if (ready) ready(plane); else render();
     };
     for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
       const img = new Image();
-      img.onload = () => { g.drawImage(img, (x - x0) * 256, (y - y0) * 256); texture.needsUpdate = true; render(); };
-      const done = () => { if (--pending === 0 && fade) blend(); };
+      img.onload = () => { g.drawImage(img, (x - x0) * 256, (y - y0) * 256); if (!hidden) { texture.needsUpdate = true; render(); } };
+      const done = () => { if (--pending === 0) finish(); };
       img.addEventListener('load', done); img.addEventListener('error', done);
       img.src = `/api/world/tile/${source}/${z}/${x}/${y}`;
     }

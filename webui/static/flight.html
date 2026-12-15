@@ -1639,6 +1639,7 @@ async function build3d() {
   const render = () => {
     if (view3d?.renderer !== renderer) return;
     if (view3d.ghost.visible) view3d.ghost.userData.sync();  // its moving parts as the aircraft's
+    view3d.land.near(controls.target, camera.position.distanceTo(controls.target));  // sharp ground where looked at
     renderer.render(scene, camera);
   };
   controls.addEventListener('change', render);
@@ -1666,19 +1667,21 @@ async function build3d() {
   const margin = Math.max(size * 1.5, 300);  // the detailed ground reaches past the camera
   ground.expandByVector(new THREE.Vector3(margin, 0, margin));
   const sky = World3d.sky(scene, size);
-  World3d.ground(scene, ground, ref, at, render, $('ground3d').value === 'aerial' && !$('ground3d').hidden ? 'aerial' : 'map');
+  const land = World3d.ground(scene, ground, ref, at, render, $('ground3d').value === 'aerial' && !$('ground3d').hidden ? 'aerial' : 'map');
   if ($('buildings3d').checked) {  // not around an indoor flight (OptiTrack): the flight is inside that building
     const within = D.path.filter((p, i) => i % Math.max(1, Math.floor(D.path.length / 50)) === 0).map(mapPos)
       .filter(geographicPosition).map(q => [q.lat, q.lon]);
     World3d.buildings(scene, ground, ref, at, render, {scale: heightScale(), within, live: () => view3d?.scene === scene});
   }
   const ball = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
-  for (const [s, color] of [[main.samples[0], '#1a7f37'], [main.samples[main.samples.length - 1], '#c62828']]) {
-    if (!s) continue;
-    const m = ball(color, Math.max(size * .004, .3)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
-  }
   const kind = modelKind();
-  const marker = kind === 'dot' ? ball('#ffd33d', size * .018) : aircraftModel(kind, Math.max(size * .02, 1), null, D.aircraft_model_file);
+  // Aircraft a bit larger than life, so they show from further away (about 8 m on a 1 km flight, at least 1 m).
+  const r = Math.max(size * .008, 1);
+  for (const [s, color] of [[main.samples[0], '#1a7f37'], [main.samples[main.samples.length - 1], '#c62828']]) {
+    if (!s) continue;  // takeoff and landing: small dots on the ground
+    const m = ball(color, Math.max(r * .2, .2)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
+  }
+  const marker = kind === 'dot' ? ball('#ffd33d', r * .9) : aircraftModel(kind, r, null, D.aircraft_model_file);
   marker.userData.attitude = kind !== 'dot';
   scene.add(marker);
   const ghost = ghostOf(marker);
@@ -1688,7 +1691,7 @@ async function build3d() {
   carrot.visible = false;
   scene.add(carrot);
   for (const o of others) {  // each in its own aircraft's model, body in its colour (all dots when dot is chosen)
-    o.marker = kind === 'dot' ? ball(o.color, size * .015) : aircraftModel(o.model, Math.max(size * .02, 1), o.color, o.file);
+    o.marker = kind === 'dot' ? ball(o.color, r * .75) : aircraftModel(o.model, r, o.color, o.file);
     o.marker.userData.attitude = kind !== 'dot';
     scene.add(o.marker);
   }
@@ -1706,6 +1709,10 @@ async function build3d() {
   else if (cam.length === 6 && cam.every(Number.isFinite)) {  // from Copy link
     camera.position.set(cam[0], cam[1], cam[2]);
     controls.target.set(cam[3], cam[4], cam[5]);
+  } else if ($('follow').checked && main.samples.length) {  // Follow: close behind and above the aircraft
+    const at = main.byIndex.get(+$('scrub').value) || main.samples[0];
+    controls.target.copy(at.v);
+    camera.position.copy(at.v).add(new THREE.Vector3(.5, .45, .74).normalize().multiplyScalar(r * 14));
   } else {
     controls.target.set(center.x, box.max.y / 3, center.z);
     camera.position.set(center.x + size * .9, Math.max(box.max.y, size * .2) + size * .7, center.z + size * 1.1);
@@ -1719,8 +1726,8 @@ async function build3d() {
     scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
-  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, carrot, resize, light, sky, sunDir,
-    reach: Math.max(size * .02, 1) * 2.5};
+  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, carrot, resize, light, sky, land, sunDir,
+    reach: r * 2.5};
   spinRotors();
   update3d(+$('scrub').value);
 }
