@@ -2692,7 +2692,9 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   (the location page); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
   `account.tabs(me)` (tabs of My account: `[{key, label, open(el, me)}]`, each tab gets its own card `el`, filled by
-  `open` once, placed before API keys; `me` is `/api/me`); `detail.cards(ctx)` (cards of a detail page such as
+  `open` once, placed before API keys; `me` is `/api/me`; the tab row heads that card, as on the page's own tabs, so
+  give the card's title class `tab-title` (hidden under the row) and draw into a box of your own inside `el` rather
+  than replacing `el`'s content, which would remove the row); `detail.cards(ctx)` (cards of a detail page such as
   `/projects/<id>`: `[{key, label?, open(el, ctx)}]` with `ctx = {kind, id, item}`, `kind` one of `people`, `aircraft`,
   `projects`, `locations`; each card gets its own tab (`label`, else the card's first heading) while it is not
   hidden and has content, and is filled by `open` once; the page is shown only to

@@ -283,9 +283,8 @@ function showTab() {
     showTab();
   });
   document.querySelectorAll("main [data-pane]").forEach(el => { el.hidden = el.dataset.pane !== tab || el.dataset.only === 'never'; });
-  // the tab row heads the first card of the tab (no second title under it); a module's card is its own (above it)
-  const head = ['account', 'profile', 'qualifications', 'email', 'keys'].includes(tab)
-    && [...document.querySelectorAll(`main section.card[data-pane="${tab}"]`)].find(el => !el.hidden && el.getClientRects().length);
+  // the tab row heads the first card of the tab, a module's too (its title has class tab-title: no second title under it)
+  const head = [...document.querySelectorAll(`main section.card[data-pane="${tab}"]`)].find(el => !el.hidden && el.getClientRects().length);
   if (head) window.tabsHead($('accountTabs'), head); else $('err').after($('accountTabs'));
 }
 window.addEventListener('popstate', showTab);
