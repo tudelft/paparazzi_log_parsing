@@ -262,6 +262,16 @@ class ProjectManagerTests(AppTests):
         self.assertEqual(post({"parts": json.dumps([bad])}).status_code, 400)
         self.assertEqual(post({"parts": json.dumps([{**tilt, "min": "a"}])}).status_code, 400)
         self.assertEqual(post({"parts": json.dumps([{"upload": "nope", "actuator": "X"}])}).status_code, 400)
+        flap = {**tilt, "node": "flap", "on": 0, "curve": [[1900, 40], [1100, -20], [1500, 0]]}
+        response = post({"parts": json.dumps([tilt, flap])})  # attached to the aileron, its curve sorted by value
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(response.json["model"]["parts"][1]["on"], 0)
+        self.assertEqual(response.json["model"]["parts"][1]["curve"], [[1100, -20], [1500, 0], [1900, 40]])
+        for parts in ([{**tilt, "on": 0}], [{**tilt, "on": 1}, {**tilt, "on": 0}], [{**tilt, "on": 5}],
+                      [{**tilt, "curve": [[1, 2]]}], [{**tilt, "curve": [[1, 2], [1, 3]]}], [{**tilt, "curve": [[1, "a"], [2, 3]]}]):
+            with self.subTest(parts=parts):  # itself, a circle, missing, too few points, a value twice, not a number
+                self.assertEqual(post({"parts": json.dumps(parts)}).status_code, 400)
+        self.assertEqual(post({"parts": json.dumps([tilt, spin]), "part:p1": (io.BytesIO(prop), "prop.stl")}).status_code, 200)
         files = lambda: sorted(p.name for p in (self.ns["STORAGE_DIR"] / "models").iterdir())  # noqa: E731
         self.assertEqual(len(files()), 2)
         self.assertEqual(post({"parts": json.dumps([tilt])}).status_code, 200)  # the part file is no longer used
