@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from flask import abort, g, jsonify, request, send_from_directory
 
 from core import db
+from logbook import battery
 from logbook import historical
 from logbook import home
 from logbook import links
@@ -564,6 +565,7 @@ def flight_detail(flight_id):
         timing=web.app_py.log_timing(row),
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],
         path=path, flight_plan=config.get("flight_plan"),
+        battery=battery.airframe_battery((config.get("xml") or {}).get("airframe")),
         setting_changes=changes, invalid_setting_reports=invalid_reports,
         info_messages=messages, path_points_from_other_log=from_other,
         preflight_checks=json.loads(row["preflight_checks"] or "[]"),

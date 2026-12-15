@@ -3539,6 +3539,30 @@ Without a recent position (no GPS fix or motion capture for 2 s) the Paparazzi p
 samples at the path rate with null latitude/longitude, so GPS-less flights have charts (barometric height,
 attitude, battery) although the map stays empty.
 
+**Battery** (parser 1.19.0, `mav-log` 1.3.0). Path points also carry `battery_current_a`, `battery_charge_ah` and
+`battery_energy_wh` (charge and energy used as the aircraft counted them) where the log has them, only then: Paparazzi
+`ENERGY` (`current`, `charge`, `energy`; before 2018 `amps` in 1e-2 A and `energy` in mAh, read by the units in the
+log's own message definitions, which also fixes that version's voltage in 1e-1 V) and fixed-wing `BAT` (`amps`,
+`energy` mAh); ArduPilot `BAT`/`CURR` (`Curr`, `CurrTot`), MAVLink `SYS_STATUS`/`BATTERY_STATUS` and PX4
+`battery_status`. `/api/flights/<id>/detail` adds `battery`, the airframe's defines (`logbook/battery.py`):
+`BAT_NB_CELLS`, `BAT_TYPE` (LIPO, LIHV, LIION, LIFE), `BAT_CAPACITY` (mAh, or `unit="Ah"`), `BAT_CELL_RESISTANCE`
+(mOhm per cell, or `unit="Ohm"`) and `LOW_BAT_LEVEL`, `CRITIC_BAT_LEVEL`, `CATASTROPHIC_BAT_LEVEL` (V of the pack),
+each null when not set. `static/battery.js` analyses the whole path in the browser after loading, as the PprzGCS
+energy panel does live but with the whole log known: unset values are guessed (cells from the highest voltage,
+LiPo, levels 3.5/3.25/3.0 V per cell); the internal resistance is fitted by least squares on the voltage change over
+2 s for current changes of at least 1 A (else `BAT_CELL_RESISTANCE`); the cell voltage at rest is under load + I·R;
+energy and charge used are integrated from voltage and current. Energy left: the state at takeoff from the voltage at
+rest on the chemistry's curve, then minus the energy used over the capacity (cells × capacity × mean cell voltage of the
+curve); without capacity or current from the smoothed voltage at rest alone. Series **Cell voltage**, **Cell at rest**,
+**Current**, **Power**, **Energy used** and **Energy left**; the **Battery** preset shows the first three with the
+alarm levels (dashed, per cell) and the time below `LOW_BAT_LEVEL` shaded. **+ Add chart** › **Battery discharge
+curve** is a chart of its own kind (`charts=…;discharge` in a copied link): cell voltage against the energy used from a
+full pack, on the chemistry's curve (the full pack's energy estimated from the flight when there is no capacity), with
+the reserve (20 %) and the flight's figures beside it; hover shows values, a click moves the time slider. The Overview's
+Battery line adds the energy left at landing and the flight time of a full pack at the flight's mean power. The
+settings button on these charts (`4S LiPo · 5500 mAh`) opens a dialog to change them for that page only (not saved, a
+reload restores the airframe values), to check a flight whose airframe lacks them.
+
 **Datalink quality** (parser 1.12.0+). The ground station's `LINK_REPORT` (ping, `rx_max_gap` or else
 `rx_lost_time`, frame and error counters) and the `LINK_STATS` of the nodes on the link path (`rssi`, `rssi_ac`;
 127 = not available, the weakest node counts) are added to each path point as `link` and summarised per flight

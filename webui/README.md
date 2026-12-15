@@ -191,6 +191,9 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
 - Flight pages include the path, charts, weather, settings, messages, the pre-flight checklist and software version.
   The Overview shows a small path map.
   In Path & charts, hover over a chart for exact values; use **+ Add** and **+ Add chart** to choose what is plotted.
+  For the battery, add the **Battery** chart (cell voltage, at rest and current, with the alarm levels) or the
+  **Battery discharge curve** with the flight's figures; the cells, type, capacity and levels come from the airframe and
+  can be changed for a quick check with the `4S LiPo · …` button (until the page is reloaded).
   Expanded Logbook rows show comments and buttons beside the map (stacked on small screens).
   Comments are read-only there; edit them on the flight page.
   Distance from takeoff and maximum range are shown only on the flight page, not in overview tables or statistics.

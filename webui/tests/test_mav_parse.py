@@ -57,6 +57,7 @@ def _tiny_ap_log(path):
         "FMT, 131, 9, ARM, QB, TimeUS,ArmState\n"
         "FMT, 132, 23, GPS, QBIHfff, TimeUS,Status,GMS,GWk,Lat,Lng,Alt\n"
         "FMT, 133, 20, ATT, Qfff, TimeUS,Roll,Pitch,Yaw\n"
+        "FMT, 134, 25, BAT, QBfff, TimeUS,Inst,Volt,Curr,CurrTot\n"
         "PARM, 0, SYSID_THISMAV, 7\n"
         "MSG, 1000, ArduCopter V4.5.0\n"
         "MSG, 2000, PreArm: Compass not calibrated\n"
@@ -65,6 +66,7 @@ def _tiny_ap_log(path):
         "ARM, 4000000, 1\n"
         "GPS, 5000000, 3, 125000, 2410, 45.9903, 6.3703, 25.0\n"
         "ATT, 5100000, 8.0, 3.0, 95.0\n"
+        "BAT, 5200000, 0, 16.2, 21.5, 350\n"
         "ARM, 9000000, 0\n"
         "GPS, 9100000, 3, 129000, 2410, 45.9904, 6.3704, 12.5\n",
         encoding="ascii",
@@ -310,6 +312,10 @@ class ParseTests(unittest.TestCase):
         self.assertTrue(ac["preflight_checks"])
         self.assertGreaterEqual(len(ac["flights"]), 1)
         self.assertTrue(any(p.get("position") for p in ac["flights"][0]["path"]))
+        battery = [p for p in ac["flights"][0]["path"] if "battery_current_a" in p]
+        self.assertTrue(battery)
+        self.assertAlmostEqual(battery[0]["battery_current_a"], 21.5)
+        self.assertAlmostEqual(battery[0]["battery_charge_ah"], 0.35)
 
     def test_ardupilot_board_id_from_the_boot_line(self):
         """The flight controller's unique ID links the log to its aircraft, not the name (ArduPilot-<SYSID>)."""

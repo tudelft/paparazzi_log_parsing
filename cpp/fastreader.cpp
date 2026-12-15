@@ -118,6 +118,11 @@ struct Setpoint {
   double east = NAN, north = NAN, up = NAN;   // target minus measured position [m]
 };
 
+// Battery current and what the aircraft counted as used (ENERGY, fixed-wing BAT); NAN when the log has none.
+struct BatteryState {
+  double current_a = NAN, charge_ah = NAN, energy_wh = NAN;
+};
+
 struct PathPoint {
   double t, lat, lon, alt;
   double distance_m;       // cumulative horizontal distance flown along the path [m]
@@ -126,6 +131,7 @@ struct PathPoint {
   double pressure_pa, baro_alt_m;  // AIR_DATA static pressure and barometric altitude (AMSL)
   bool has_volt, has_as;
   double vsupply, airspeed, tas, diff_p;  // diff_p: AIR_DATA differential pressure [Pa]
+  BatteryState bat;                       // current and what was used (ENERGY, BAT)
   bool has_euler, has_quat;
   double roll_deg, pitch_deg, yaw_deg;  // ROTORCRAFT_FP
   double qi, qx, qy, qz;                // body quaternion (AHRS_REF_QUAT)
@@ -470,6 +476,7 @@ struct AircraftState {
   bool has_baro = false;
   double pressure = 0, baro_alt = 0;
   bool has_volt = false, has_as = false, has_gs = false;
+  BatteryState bat;
   double vsupply = 0, airspeed = 0, tas = 0, diff_p = 0, gndspeed = 0;
   bool has_euler = false, has_quat = false;
   double roll = 0, pitch = 0, yaw = 0;
@@ -1337,7 +1344,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.18.0";
+constexpr const char *PARSER_VERSION = "1.19.0";
 
 struct GpsClock {
   size_t count = 0;
@@ -1762,13 +1769,26 @@ int main(int argc, char *argv[])
   const MsgFields fw_nav_f = resolve_fields(hdr, "NAVIGATION", {"cur_block", "cur_stage", "flight_time?"});
   const MsgFields fw_pos_f = resolve_fields(hdr, "NAVIGATION", {"pos_x", "pos_y"});
   const MsgFields fw_ref_f = resolve_fields(hdr, "NAVIGATION_REF", {"utm_east", "utm_north", "utm_zone"});
-  const MsgFields bat_f = resolve_fields(hdr, "BAT", {"flight_time", "voltage?"});
+  enum { BAT_FT, BAT_VOLT, BAT_AMPS, BAT_ENERGY };
+  const MsgFields bat_f = resolve_fields(hdr, "BAT", {"flight_time", "voltage?", "amps?", "energy?"});
   const auto av_def = hdr.telemetry.find("AUTOPILOT_VERSION");
   const std::vector<std::string> *av_fields = av_def == hdr.telemetry.end() ? nullptr : &av_def->second;
   const auto bat_units = hdr.units.find("BAT");
   const std::string bat_voltage_unit = bat_units != hdr.units.end() && bat_units->second.count("voltage")
       ? bat_units->second.at("voltage") : "";
   const double bat_voltage_scale = bat_voltage_unit == "1e-1V" || bat_voltage_unit == "decivolt" ? 0.1 : 1.0;
+  // Scale of a logged value to SI by the unit in the log's own message definition (older protocols send
+  // 1e-1 V, 1e-2 A and mAh as integers): 1 when the unit is already V, A, Ah or Wh.
+  auto unit_scale = [&](const char *msg, const char *field) {
+    const auto m = hdr.units.find(msg);
+    if (m == hdr.units.end() || !m->second.count(field)) { return 1.0; }
+    const std::string &u = m->second.at(field);
+    if (u == "1e-1V" || u == "decivolt") { return 0.1; }
+    if (u == "1e-2A" || u == "centiamp") { return 0.01; }
+    if (u == "mAh" || u == "mA" || u == "mV") { return 0.001; }
+    return 1.0;
+  };
+  const double bat_amps_scale = unit_scale("BAT", "amps");
   enum { PPRZ_AP };
   const MsgFields pprz_f = resolve_fields(hdr, "PPRZ_MODE", {"ap_mode"});
   enum { GPSU_MODE, GPSU_EAST, GPSU_NORTH, GPSU_ALT, GPSU_SPEED, GPSU_ZONE };
@@ -1791,8 +1811,14 @@ int main(int argc, char *argv[])
   const MsgFields link_stats_f = hdr.telemetry.count("LINK_STATS")
       ? resolve_fields(hdr, "LINK_STATS", {"hop", "rssi?", "rssi_ac?"})
       : MsgFields{};
-  enum { EN_VOLT, EN_CURRENT };
-  const MsgFields energy_f = resolve_fields(hdr, "ENERGY", {"voltage", "current?"});
+  // ENERGY: since 2018 voltage, current (A), charge (Ah) and energy (Wh) as floats; before, voltage (1e-1 V),
+  // amps (1e-2 A) and energy (mAh) as integers, as the fixed-wing BAT.
+  enum { EN_VOLT, EN_CURRENT, EN_AMPS, EN_CHARGE, EN_ENERGY };
+  const MsgFields energy_f = resolve_fields(hdr, "ENERGY", {"voltage", "current?", "amps?", "charge?", "energy?"});
+  const double en_volt_scale = unit_scale("ENERGY", "voltage"), en_amps_scale = unit_scale("ENERGY", "amps");
+  const auto en_units = hdr.units.find("ENERGY");
+  const bool en_energy_mah = en_units != hdr.units.end() && en_units->second.count("energy") &&
+      en_units->second.at("energy") == "mAh";
   const MsgFields lidar_f = resolve_fields(hdr, "LIDAR", {"distance"});
   const MsgFields compact_f = resolve_fields(hdr, "ROTORCRAFT_FP_MIN", {"east", "north", "up", "gspeed?"});
   const MsgFields position_f = resolve_fields(hdr, "ROTORCRAFT_FP", {"east", "north", "up", "veast?", "vnorth?"});
@@ -1898,7 +1924,7 @@ int main(int argc, char *argv[])
     s.last_path_bucket = static_cast<long>(t * path_rate);
     s.flights.back().path.push_back({t, lat, lon, alt, s.flights.back().distance_m,
                                         s.flights.back().from_takeoff_m, s.has_baro, s.pressure, s.baro_alt,
-                                        s.has_volt, s.has_as, s.vsupply, s.airspeed, s.tas, s.diff_p,
+                                        s.has_volt, s.has_as, s.vsupply, s.airspeed, s.tas, s.diff_p, s.bat,
                                         s.has_euler, s.has_quat, s.roll, s.pitch, s.yaw, s.qi, s.qx,
                                         s.qy, s.qz, s.ap_mode, s.h_mode, s.v_mode, s.block, s.stage,
                                         parse_int_list(s.actuators_raw), s.wind, s.ins, s.has_gs, s.gndspeed,
@@ -2178,13 +2204,15 @@ int main(int argc, char *argv[])
           if (!bat_f.split) { break; }
           const Picked f = pick(bat_f, q, eol);
           int flight_time;
-          if (!to_num(f[0], flight_time) || flight_time < 0) { break; }
+          if (!to_num(f[BAT_FT], flight_time) || flight_time < 0) { break; }
           AircraftState &s = touch(ac, t);
-          double voltage;
-          if (to_num(f[1], voltage)) {
+          double voltage, amps, energy;
+          if (to_num(f[BAT_VOLT], voltage)) {
             s.has_volt = true;
             s.vsupply = voltage * bat_voltage_scale;
           }
+          if (to_num(f[BAT_AMPS], amps) && std::isfinite(amps)) { s.bat.current_a = amps * bat_amps_scale; }
+          if (to_num(f[BAT_ENERGY], energy) && std::isfinite(energy)) { s.bat.charge_ah = energy / 1000.0; }  // mAh
           // Newer fixed-wing protocols carry the authoritative timer in NAVIGATION.
           if (!fw_nav_f.split || fw_nav_f.pos[FW_NAV_FT] < 0) {
             apply_in_flight(s, t, flight_time > 0);
@@ -2600,12 +2628,20 @@ int main(int argc, char *argv[])
         } else if (name == "ENERGY") {
           if (!energy_f.split) { break; }
           const Picked f = pick(energy_f, q, eol);
-          float vsupply, current;
+          float vsupply, current, amps, charge, energy;
           if (to_num(f[EN_VOLT], vsupply)) {
             AircraftState &s = touch(ac, t);
             s.has_volt = true;
+            vsupply *= static_cast<float>(en_volt_scale);
             s.vsupply = vsupply;
-            if (s.in_flight && !s.flights.empty() && to_num(f[EN_CURRENT], current) && std::isfinite(current)) {
+            if (to_num(f[EN_AMPS], amps) && std::isfinite(amps)) { current = amps * static_cast<float>(en_amps_scale); }
+            else if (!to_num(f[EN_CURRENT], current)) { current = NAN; }
+            if (std::isfinite(current)) { s.bat.current_a = current; }
+            if (to_num(f[EN_CHARGE], charge) && std::isfinite(charge)) { s.bat.charge_ah = charge; }
+            if (to_num(f[EN_ENERGY], energy) && std::isfinite(energy)) {
+              (en_energy_mah ? s.bat.charge_ah : s.bat.energy_wh) = en_energy_mah ? energy / 1000.0 : energy;
+            }
+            if (s.in_flight && !s.flights.empty() && std::isfinite(current)) {
               FlightStats &st = s.flights.back().stats;
               st.energy_volt.add(vsupply);
               st.energy_current_sum += current;
@@ -3163,6 +3199,19 @@ int main(int argc, char *argv[])
           o << buf;
         } else {
           o << ", \"battery_voltage_v\": null";
+        }
+        // only where the log has them (parser 1.19.0)
+        if (std::isfinite(pt.bat.current_a)) {
+          snprintf(buf, sizeof(buf), ", \"battery_current_a\": %.2f", pt.bat.current_a);
+          o << buf;
+        }
+        if (std::isfinite(pt.bat.charge_ah)) {
+          snprintf(buf, sizeof(buf), ", \"battery_charge_ah\": %.4f", pt.bat.charge_ah);
+          o << buf;
+        }
+        if (std::isfinite(pt.bat.energy_wh)) {
+          snprintf(buf, sizeof(buf), ", \"battery_energy_wh\": %.3f", pt.bat.energy_wh);
+          o << buf;
         }
         // autopilot state
         o << ",\n             \"wind\": " << wind_json(pt.wind);

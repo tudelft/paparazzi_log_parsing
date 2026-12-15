@@ -45,6 +45,11 @@ def indiflight_js():
     return send_from_directory(web.PAGES_DIR, "indiflight.js")
 
 
+@routes.get("/battery.js")
+def battery_js():
+    return send_from_directory(web.PAGES_DIR, "battery.js")
+
+
 @routes.get("/area_editor.js")
 def area_editor_js():
     return send_from_directory(web.PAGES_DIR, "area_editor.js")
