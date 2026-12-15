@@ -565,7 +565,7 @@ window.viewState.setup(p => {
   set(p, 'q', $('placeSearch').value); set(p, 'country', $('placeCountry').value || pendingCountry);
   set(p, 'page', placePage + 1, 1);
   set(p, 'sort', `${placeSort}-${placeDesc ? 'desc' : 'asc'}`, 'name-asc');
-}, () => renderTable());
+}, () => renderTable(), {usesFilters: true});
 let searchTimer = 0;  // the list redraws once typing pauses
 $('placeSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { placePage = 0; saveState(); renderTable(); }, 150); };
 $('placeCountry').onchange = () => { placePage = 0; pendingCountry = ''; saveState(true); renderTable(); };

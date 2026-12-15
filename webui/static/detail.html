@@ -858,7 +858,7 @@ window.viewState.setup((p, extra) => {
   set(p,'step',$('step').value,'month');
   set(p,'tab',tab,'overview');
   return {breakdowns:[...expandedBreakdowns]};
-}, render);
+}, render, {usesFilters: true});
 </script>
 </body>
 </html>

@@ -1362,7 +1362,7 @@ window.viewState.setup((p, extra) => {
   set(p,'hidden',$('hiddenRecords').checked ? '1' : '');
   set(p,'files',$('filesFilter').value || wantedFiles);
   return {open:[...open_], groups:[...openGroups]};
-}, loadFlights);
+}, loadFlights, {usesFilters: true});
 </script>
 </body>
 </html>
