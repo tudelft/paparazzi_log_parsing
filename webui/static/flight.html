@@ -240,7 +240,7 @@
       <label title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow"> Follow</label>
       <select id="model3d" hidden aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
         <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
-      <label id="ghostBox" hidden title="An orange outline of the aircraft at the requested attitude, and at the position target when it was logged"><input type="checkbox" id="ghost"> Setpoint</label>
+      <label id="ghostBox" hidden title="An orange outline on the aircraft at the requested attitude, and an orange dot at the position target, when they were logged"><input type="checkbox" id="ghost"> Setpoint</label>
     </div>
     <div id="charts"></div>
     <div class="bar">
@@ -1587,10 +1587,9 @@ async function build3d() {
   const ghost = ghostOf(marker);
   ghost.visible = false;
   scene.add(ghost);
-  const ghostLine = new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-    new THREE.LineDashedMaterial({color: '#f0a020', dashSize: size * .01, gapSize: size * .01}));
-  ghostLine.visible = false;
-  scene.add(ghostLine);
+  const carrot = ball('#f0a020', Math.max(size * .003, .2));  // the position target
+  carrot.visible = false;
+  scene.add(carrot);
   for (const o of others) {  // each in its own aircraft's model, body in its colour (all dots when dot is chosen)
     o.marker = kind === 'dot' ? ball(o.color, size * .015) : aircraftModel(o.model, Math.max(size * .02, 1), o.color, o.file);
     o.marker.userData.attitude = kind !== 'dot';
@@ -1617,7 +1616,7 @@ async function build3d() {
     scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
-  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, ghostLine, resize};
+  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, carrot, resize};
   update3d(+$('scrub').value);
 }
 // Move the 3D markers to the time of this flight's path point i (overlapping flights by the same clock).
@@ -1682,22 +1681,21 @@ function fade(model, on) {
     m.needsUpdate = true;
   });
 }
-// The ghost at the requested attitude (missing yaw: the measured one), moved by the position target's offset when known.
+// The ghost on the aircraft at the requested attitude (missing yaw: the measured one); the position target a small dot.
 function placeGhost(s) {
-  const {ghost, ghostLine, marker} = view3d, sp = s?.p.setpoint;
-  ghost.visible = ghostLine.visible = false;
+  const {ghost, carrot, marker} = view3d, sp = s?.p.setpoint;
+  ghost.visible = carrot.visible = false;
   if (!$('ghost').checked || !sp || !marker.visible) return;
   const e = sp.euler_deg, m = s.p.attitude?.euler_deg, o = sp.offset_m;
-  ghost.position.copy(s.v);
-  if (o && Number.isFinite(o.east) && Number.isFinite(o.north)) {
-    ghost.position.add(new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north));
-    ghostLine.geometry.setFromPoints([s.v, ghost.position]);
-    ghostLine.computeLineDistances();
-    ghostLine.visible = true;
+  if (o && Number.isFinite(o.east) && Number.isFinite(o.north)) {  // the position target: a small dot
+    carrot.position.copy(s.v).add(new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north));
+    carrot.visible = true;
   }
   const q = marker.userData.attitude && (attitudeQuaternion({quaternion: sp.quaternion})
     || e && eulerQuaternion({...e, yaw: e.yaw ?? m?.yaw}));  // logged as a quaternion (parser 1.20.0), else Euler
-  ghost.quaternion.copy(q || marker.quaternion);
+  if (!q) return;
+  ghost.position.copy(s.v);  // the requested attitude, on the aircraft
+  ghost.quaternion.copy(q);
   ghost.visible = true;
 }
 

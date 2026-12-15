@@ -163,7 +163,8 @@ in metres, so no origin is needed). Attitude, latest message wins: `AHRS_REF_QUA
 radians), `STAB_ATTITUDE_INT`/`_REF_INT`/`_REF_FLOAT` `sp_*`, `STAB_ATTITUDE_FLOAT` `ref_*`, fixed-wing `DESIRED`
 roll/pitch/course. Position: `ROTORCRAFT_FP` `carrot_*` minus `east/north/up`; fixed-wing `DESIRED` `x/y` minus
 `NAVIGATION` `pos_x/pos_y`, `altitude` minus the GPS altitude. Older logs get it after **Re-parse outdated…**.
-The 3D view draws it as an orange outline (**Setpoint**, `?ghost=1`), shown only when the flight has setpoints.
+The 3D view draws the attitude as an orange outline on the aircraft and the position target as a small orange dot
+(**Setpoint**, `?ghost=1`), shown only when the flight has setpoints.
 The aircraft in the 3D view is turned by the path point's `attitude.quaternion` (NED to body, `qi qx qy qz`) when the
 log has one, else by its ZYX `euler_deg` (yaw, pitch, roll); the setpoint outline likewise by `setpoint.quaternion`
 (parser 1.20.0, only from `AHRS_REF_QUAT`, the one setpoint logged as a quaternion), else its `euler_deg`.
