@@ -157,7 +157,8 @@ VIEWABLE = {".pdf": "application/pdf", ".txt": "text/plain", ".csv": "text/plain
             ".md": "text/plain", ".log": "text/plain", ".png": "image/png",
             ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
             ".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/mp4", ".webm": "video/webm",
-            ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg"}
+            ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".wav": "audio/wav", ".ogg": "audio/ogg",
+            ".opus": "audio/ogg"}  # Opus in Ogg, as PprzGCS records it
 
 
 def view_type(filename):

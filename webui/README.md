@@ -43,6 +43,9 @@ track, the logbook uses GCS consistently for the track, distance and flight-page
 The flight page explains the choice under **Log sources and upload details**, where either
 original recording can still be opened or downloaded.
 
+The **Transcript** tab, shown when the GCS uploaded one, lists what was said around the flight next to takeoff,
+landing, mode and setting changes. Click a line to play its audio, or its time to see that moment on **Path & charts**.
+
 The **Checklist** tab shows all recorded checklist answers (item, answer, time), including crew and flight goal.
 For Paparazzi logs with embedded checklist definitions, full descriptions replace abbreviations;
 hover over or focus a description to see its help text (dotted underline) and the original message.
