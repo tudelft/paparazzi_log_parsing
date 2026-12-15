@@ -492,6 +492,7 @@ dialog.af-dialog.af-wide { width:min(860px,calc(100% - 32px)); }
 .files-tools { display:inline-flex; gap:6px; align-items:center; flex-wrap:wrap; margin-left:auto; }
 .files-tools .af-search { width:180px; }
 .files-tools input, .files-tools select, .files-tools button { font-size:13px; padding:4px 8px; }
+.files-tools input, .files-tools select { font-family:inherit; border:1px solid var(--fieldline); border-radius:6px; background:var(--field); color:var(--txt); }
 .af-status:empty { display:none; } .af-status { margin:4px 0 8px; font-size:13px; white-space:pre-wrap; overflow-wrap:anywhere; }
 dialog.af-dialog { width:min(600px,calc(100% - 32px)); }
 dialog.af-dialog fieldset { border:0; padding:0; margin:0 0 12px; min-width:0; display:grid; gap:6px; }
