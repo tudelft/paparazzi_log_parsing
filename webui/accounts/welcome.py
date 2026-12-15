@@ -1,5 +1,5 @@
-"""Welcome message: an administrator writes it in the site (/welcome); everyone sees it at the top of their Home page
-until they dismiss it. Pages are never redirected for it. Only the mechanism is in this repository: the text is stored
+"""Welcome message: an administrator writes it on the Home page (Manage ▾ or the message's ⋯, messages-edit.js);
+everyone sees it at the top of their Home page until they dismiss it. Pages are never redirected for it. Only the mechanism is in this repository: the text is stored
 in the site's database, so each installation writes its own.
 
 Admins also write notices: a title and text like the welcome message, for everyone or only for some profile roles,
@@ -22,7 +22,7 @@ import datetime
 import html
 import re
 
-from flask import g, jsonify, redirect, request, send_from_directory
+from flask import g, jsonify, redirect, request
 
 from core import db
 from core import mail
@@ -312,9 +312,14 @@ def register(app, connection, require_session, now, pages_dir):
 
     @app.get("/welcome")
     def welcome_page():
-        if not g.user["is_admin"]:  # the message itself is on the Home page; this page is its editor
-            return redirect("/home")
-        return send_from_directory(pages_dir, "welcome.html")
+        """The old editor page: the messages are edited on Home now (messages-edit.js); old links go there."""
+        return redirect("/home")
+
+    @app.get("/api/home/messages")
+    def get_home_messages():
+        """The messages at the top of Home (as in /api/home), read again after an administrator changed one."""
+        require_session()
+        return jsonify(messages=home_messages(connection(), g.user))
 
     @app.get("/api/welcome")
     def get_welcome():

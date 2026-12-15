@@ -30,7 +30,8 @@ class WelcomeTests(AppTests):
                          ("welcome", "welcome", 1, "Welcome", True))
         self.assertEqual(msg["html"], '<p>Hello lab.</p><p>Read <a class="page" href="/training" title="/training">Training</a>'
                          ' first.</p>')
-        self.assertEqual(self.client.get("/welcome").status_code, 302)  # the editor: admins only, others go Home
+        self.assertEqual(self.client.get("/welcome").headers["Location"], "/home")  # the old editor page: Home
+        self.assertEqual(self.client.get("/api/home/messages").json["messages"], self.messages())
         self.assertNotIn("text", self.client.get("/api/welcome").json)  # the raw text: admins only
         self.assertNotIn("seen", self.client.get("/api/welcome").json)  # admins only
         for bad in ({"id": "welcome"}, {"id": "welcome", "version": "1"}, {"version": 1}):
@@ -39,7 +40,10 @@ class WelcomeTests(AppTests):
         self.assertEqual(self.dismiss(1).status_code, 200)
         self.assertEqual(self.messages(), [])
         self.sign_in(1)
-        self.assertEqual(self.client.get("/welcome").status_code, 200)
+        self.assertEqual(self.client.get("/welcome").headers["Location"], "/home")  # edited on Home now
+        self.assertIn('src="/messages-edit.js"', self.client.get("/home").get_data(as_text=True))
+        with self.client.get("/messages-edit.js") as response:
+            self.assertEqual(response.status_code, 200)
 
     def test_edits_keep_the_version_unless_shown_again(self):
         self.write("Helo lab.")

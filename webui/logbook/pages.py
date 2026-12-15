@@ -72,6 +72,12 @@ def edit_dialogs_js():
     return send_from_directory(web.PAGES_DIR, "edit-dialogs.js")
 
 
+@routes.get("/messages-edit.js")
+def messages_edit_js():
+    """The dialogs that edit the welcome message and the notices, on Home (administrators)."""
+    return send_from_directory(web.PAGES_DIR, "messages-edit.js")
+
+
 @routes.get("/person-dialog.js")
 def person_dialog_js():
     """The Edit person dialog of People and the person page (administrators)."""

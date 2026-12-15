@@ -432,8 +432,9 @@ page, and on People (the profile columns and filters, and the **Supervision** ta
 they supervise.
 
 **Welcome message and notices:** when admins have written a welcome message or notices for you, they are at the top
-of your Home page until you dismiss them (some notices cannot be closed and stay until their end date). Admins write
-them on Home, **Manage ▾** → *Welcome message and notices*, like a
+of your Home page until you hide them (**Got it** or ✕; some notices cannot be closed and stay until their end date).
+Admins write them on Home, in dialogs: **Manage ▾** → *Edit welcome message…*, *Add notice…* or *All notices…*, or ⋯ on
+a message. They are written like a
 training's access mail: tags such as `{name}`, a little markup and parts per role ([details](TECHNICAL.md#welcome-message)).
 
 **Qualifications:** submit your own evidence under **My account**; admins review it on **People**.

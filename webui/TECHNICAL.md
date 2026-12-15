@@ -1859,8 +1859,8 @@ until}` with `html` built and escaped on the server (`welcome.home_messages`). N
 first, then the welcome message (`id` `welcome`), then the other notices (`notice-<id>`), newest first. Dismissing is
 per `id` and `version`; another kind of message only needs adding to that list.
 
-**Notices** (tables `notices`, `notice_roles`, `notice_dismissals`): admins add, edit and delete them on the same page
-as the welcome message (`/welcome`; `GET`/`POST /api/admin/notices`, `PUT`/`DELETE /api/admin/notices/<id>`, admins
+**Notices** (tables `notices`, `notice_roles`, `notice_dismissals`): admins add, edit and delete them on Home, like
+the welcome message (`GET`/`POST /api/admin/notices`, `PUT`/`DELETE /api/admin/notices/<id>`, admins
 with a browser session). Each has a title and text written like the welcome message, an audience (`all`, or `roles`
 with one or more profile roles: only people whose profile has one of them; people without a role, or all people when
 person profiles are off, see only notices for everyone), an optional *Show until* date (shown up to and including that
@@ -1870,10 +1870,12 @@ it; changing only the audience, date or closing leaves dismissals as they are. T
 date, and how many active accounts dismissed the current version. An account merge keeps the newest dismissal of either
 account.
 
-Admins open the editor at `/welcome` (Home → **Manage ▾** → *Welcome message and notices*; **Done** returns to Home; others are sent
-to `/home`), which shows the message as it reads for them, how many active accounts dismissed it, and **Edit welcome
-message** (a dialog, also opened by a click on the text; `PUT /api/admin/welcome` with `title`, `body`, `show_again`,
-sent only when something changed). A click on a notice opens it in its dialog, with **Delete…** (a small confirmation). The text is written like a training's access mail and
+Admins edit them on Home, in the dialogs of `messages-edit.js` (UI rule): **Manage ▾** has *Edit welcome message…*,
+*Add notice…* and *All notices…* (every notice, also for other roles and ended ones, with how many active accounts closed
+it; a click opens it), and ⋯ on each message has *Edit welcome message…*, or *Edit notice…* and *Delete notice…*.
+After a save Home reads its messages again (`GET /api/home/messages`). The welcome dialog says how many active accounts
+hid it (`PUT /api/admin/welcome` with `title`, `body`, `show_again`, sent only when something changed); a notice's
+dialog has **Delete…** (a small confirmation). The old editor page `/welcome` redirects to Home. The text is written like a training's access mail and
 filled in per person on the server: the tags `{name} {email} {username} {department} {role} {supervisor} {end_date}`
 (from the account and profile, `-` when unknown; other tags stay as typed), blocks per profile role
 (`{if role: A, B}` … `{elif role: C}` … `{else}` … `{end}`, each on its own line, checked when saving) and the same
@@ -3419,7 +3421,7 @@ The pages that follow it: the [Logbook](#logbook-changes), the [flight page](#fl
 [Aircraft page](#aircraft-page), the [People page](#people-page), the [Projects page](#projects-page), the
 [Locations page](#locations-page), [Training](#training-questionnaires), the [Logs page](#logs-page), the
 [Safety page](#safety), the [Documents page](#documents-page), the [Agenda](#booking-agenda) and the welcome
-message and notices editor (`/welcome`).
+message and notices on Home.
 
 <a id="logbook-changes"></a>**Logbook changes (no Edit mode).** The Logbook looks the same for everyone and offers each change
 only where the user may make it, from the flags the logbook API already sends per entry (`can_edit_project`,
