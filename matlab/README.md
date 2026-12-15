@@ -114,6 +114,7 @@ aircraft `a` explicitly.
 | `pprz.esc(d)` | ESC telemetry as one row per sample per motor, the same for `ESC_TELEMETRY` (newer logs) and `ESC` (older): rpm, current, voltages, temperatures, output; stale values (age 255) NaN. |
 | `pprz.wind(d)` | Wind in use, the same for `AIR_DATA` wind (newer logs, north/east/down) and `WIND_INFO_RET` (older, east/north/up with validity flags): north, east, up (the direction it blows to; NaN when not valid), speed, from (deg), source id. |
 | `pprz.servo(d)` | Servo telemetry (`SERVO_TELEMETRY`) the same way: position, speed, load, current, voltage, temperature. |
+| `pprz.battery(f, ...)` | Battery analysis, the same for `ENERGY` (old and new), `BAT` and `ROTORCRAFT_STATUS` vsupply: cell voltage under load and at rest, current, power, energy used and left, and per flight the energy left at landing, lowest cell, fitted internal resistance and flight time on a full battery. Cells, chemistry, capacity and alarm levels come from the airframe (`BAT_NB_CELLS`, `BAT_TYPE`, `BAT_CAPACITY`, `LOW_BAT_LEVEL`, ...) or are guessed; options `'cells'`, `'chemistry'`, `'capacity'` (mAh), `'resistance'` (mOhm), `'low'`, `'critic'`, `'catastrophic'` (V) and `'reserve'` override them. |
 | `pprz.counter_steps(c, wrap)` | Increase per sample of a wrapping counter (e.g. errors in `DATALINK_REPORT`, `LINK_STATS`). |
 | `pprz.enum(f, msg, field, v)` | Names of enum values, e.g. autopilot modes. |
 | `pprz.modes(f, fig, 'ap')` | Shade autopilot (`ap`) or RC (`rc`) mode regions in a figure. |
@@ -134,10 +135,12 @@ the cursor table. `pprz_plot()` prints the list: overview, maps coloured by heig
 flight plan waypoints, navigation circles/segments and moved waypoints; `plot_map(f, by, basemap)` for other
 backgrounds), status, setting changes, navigation (flight plan block and stage), attitude, guidance and its
 reference, wind, navigation sensors and GPS satellites, IMU and AHRS bias, actuators, commands, control
-allocation (WLS), ESC and servo telemetry, barometers, power, effectiveness, rotating wing, RC, bus errors,
+allocation (WLS), ESC and servo telemetry, barometers, power, battery and its discharge curve, effectiveness, rotating wing, RC, bus errors,
 datalink and link statistics per node.
 Module specific messages get a plot each (group *Modules*, `module_<message>`, e.g. `pprz_plot(f, 'module_wind_estimator')`):
 `plot_module` draws every numeric field with its unit from the log's own protocol, as these fields differ per firmware.
+The battery plots (`plot_battery(f)`, `plot_battery_discharge(f)`) use the same analysis as the web flight page, with
+the settings from the airframe; override them for one call, e.g. `plot_battery(f, 'cells', 4, 'capacity', 5000)`.
 
 **Old and new logs.** Every plot and helper must work on logs from every pprzlink version, because old logs are
 analysed next to new ones. A message or field can be missing, renamed or replaced in either direction (e.g. `ESC`
