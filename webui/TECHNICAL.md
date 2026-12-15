@@ -731,8 +731,10 @@ its files and is shown after the listed ones, but cannot be chosen again. The pa
 (uncategorised last, empty groups hidden). The file manager (`AttachmentFiles.manage` in `attachments.js`) is the same on
 a flight's Files tab, a paper record and a log (the Logs page opens it in a dialog): the compact list with search and a
 category filter (on pages in the URL as `files_q` / `files_category`), **Upload files** (only with something to upload
-to); a click on the row of a file the user may change opens its Edit dialog (no per-row buttons, [UI rule](#ui-rule); the name stays a link to the file); uploading and linking to more flights/logs happen in dialogs. There is
-no separate attachments page.
+to); a click on the row of a file the user may change opens its Edit dialog (no per-row buttons, [UI rule](#ui-rule); the name stays a link to the file); photos and videos show as a grid of thumbnails instead (the picture opens the media
+viewer, a click on the caption the Edit dialog). Uploading and linking to more flights/logs happen in dialogs. A
+flight's Files tab also lists the files of its log and, for a logbook entry with several sources (a GCS and an onboard
+log), those of the other source flights and their logs that the user may see. There is no separate attachments page.
 
 **Matching files to flights.** The general **Upload** (header, or files dropped on a page) sends logs as before;
 other files (not hidden ones) open a review (`AttachmentFiles.review`). The browser reads when each file was made:

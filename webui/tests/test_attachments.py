@@ -614,6 +614,24 @@ class AttachmentTests(test_historical.AppTests):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json["files"], [])
 
+    def test_flight_lists_files_of_the_entrys_other_log(self):
+        """A flight recorded in a GCS log and an onboard log: its Files tab lists the files of both, and of both logs,
+        but not those of a source the user may not see."""
+        gcs_log, gcs = self.log(name="gcs.data")
+        onboard_log, onboard = self.log(name="onboard.data")
+        hidden_log, hidden = self.log(project=2, name="other.data")
+        self.sign_in(1)
+        names = {}
+        for t, name in ((gcs, "a.jpg"), (onboard, "b.mp4"), (onboard_log, "c.csv"), (hidden, "d.jpg")):
+            response = self.upload_file([t], name=name)
+            self.assertEqual(response.status_code, 201, response.json)
+            names[name] = response.json["id"]
+        self.sign_in(2)
+        entry = [dict(sources=[dict(flight_id=f["id"]) for f in (gcs, onboard, hidden)])]
+        with patch.dict(self.ns, logbook_rows=lambda **_: entry):
+            files = self.client.get(f'/api/attachments?kind=flight&id={gcs["id"]}').json["files"]
+        self.assertEqual(sorted(f["filename"] for f in files), ["a.jpg", "b.mp4", "c.csv"])
+
     def test_search_and_api_keys(self):
         paper = self.paper()
         self.assertEqual(self.client.get("/api/attachments/targets?q=Drone").json["targets"][0]["id"], paper["id"])
