@@ -42,12 +42,17 @@ class SetpointTests(unittest.TestCase):
                           {"AHRS_REF_QUAT": ("ref_qi", "ref_qx", "ref_qy", "ref_qz", "body_qi", "body_qx", "body_qy", "body_qz")})
         self.assertAlmostEqual(sample["setpoint"]["euler_deg"]["roll"], 30, delta=.05)
         self.assertAlmostEqual(sample["setpoint"]["euler_deg"]["pitch"], 0, delta=.05)
+        quaternion = sample["setpoint"]["quaternion"]  # also as logged, for the 3D ghost
+        self.assertAlmostEqual(quaternion["qi"], math.cos(half), delta=1e-4)
+        self.assertAlmostEqual(quaternion["qx"], math.sin(half), delta=1e-4)
+        self.assertEqual((quaternion["qy"], quaternion["qz"]), (0, 0))
         self.assertEqual(sample["setpoint"]["offset_m"], {"east": 5, "north": 0, "up": 2})
 
     def test_stab_attitude_in_radians_and_degrees(self):
         fields = {"STAB_ATTITUDE": ("att_des", "att", "att_ref")}
         rad = self.fly(["1 5 STAB_ATTITUDE 0.2,0,1.5 0.1,0.05,1.4 0.19,0,1.5"], fields)
         self.assertAlmostEqual(rad["setpoint"]["euler_deg"]["roll"], math.degrees(.2), delta=.01)
+        self.assertNotIn("quaternion", rad["setpoint"])  # logged as Euler angles only
         deg = self.fly(["1 5 STAB_ATTITUDE 20,0,90 10,5,88 19,0,90"], fields)
         self.assertAlmostEqual(deg["setpoint"]["euler_deg"]["roll"], 20, delta=.01)
         older = self.fly(["1 5 STAB_ATTITUDE 0.1,0.05,1.4 0.3,0,1.5"], {"STAB_ATTITUDE": ("att", "att_ref")})
