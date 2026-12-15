@@ -2284,6 +2284,18 @@ def own_clause(alias=""):
             (g.user["id"], *uploaded_params))
 
 
+def has_logbook(con):
+    """Whether this user's Logbook has anything to show: a log they may see (own_clause) or a paper record of one of
+    their projects (admins: any). Without one, the menu shows Projects in its place and moves Logbook to Directory."""
+    where, params = own_clause()
+    if con.execute(f"SELECT 1 FROM logs WHERE {where} LIMIT 1", params).fetchone():
+        return True
+    if g.user["is_admin"]:
+        return con.execute("SELECT 1 FROM flight_records LIMIT 1").fetchone() is not None
+    return con.execute("SELECT 1 FROM flight_records WHERE project_id IN"
+                       " (SELECT project_id FROM project_members WHERE user_id=?) LIMIT 1", (g.user["id"],)).fetchone() is not None
+
+
 def project_arg_clause(alias=""):
     """Optional ?project= filter. 'none' is logs that are not in a project."""
     pid = request.args.get("project")

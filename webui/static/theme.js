@@ -958,6 +958,15 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     button.title = api.summary();
     document.getElementById('flightFiltersNotice').textContent = storageWarning;
   }
+  // Hidden while there is nothing in the user's logbook (logdbLogbook, set from /api/me): nothing to filter.
+  function showFlightFilters() {
+    const wrapper = document.getElementById('flightFiltersMenu');
+    let empty = false;
+    try { empty = localStorage.getItem('logdbLogbook') === '0'; } catch (e) {}
+    if (wrapper) wrapper.hidden = empty;
+    document.querySelector('body > header')?.classList.toggle('has-flight-filters', !!wrapper && !empty);
+  }
+  window.showFlightFilters = showFlightFilters;
   function mount() {
     const nav = document.getElementById('nav');
     if (!nav || /^\/(login|setup|cli-login|profile|welcome)/.test(location.pathname)) return;
@@ -997,6 +1006,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       </form>`;
     nav.after(wrapper);
     document.body.querySelector('header').classList.add('has-flight-filters');
+    showFlightFilters();
     const button = wrapper.querySelector('#flightFiltersButton'), form = wrapper.querySelector('form');
     const fields = form.elements;
     const tagField = window.tagInput(form.querySelector('#flightFiltersTags'), {mode: 'filter', placeholder: 'Any tag'});
@@ -1226,10 +1236,12 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   const DOCUMENTS_KEY = 'logdbDocuments';
   const SAFETY_KEY = 'logdbSafety';
   const UPLOAD_KEY = 'logdbCanUpload';
-  const MODULE_NAV_KEY = 'logdbModuleNav';  // menu entries of optional modules (LOGDB_MODULES), from /api/me
+  const MODULE_NAV_KEY = 'logdbModuleNav';
+  const LOGBOOK_KEY = 'logdbLogbook';  // '0': nothing in this user's logbook yet (no log or paper record in their projects)  // menu entries of optional modules (LOGDB_MODULES), from /api/me
   // There is no Edit mode any more (UI rule): every page offers its changes per item. Forget the old setting.
   try { localStorage.removeItem('logdbEdit'); } catch (e) {}
-  // Menu: Home · Logbook · Agenda (module) · Training · Safety (each when enabled) · Directory ▾ (People … Logs, Statistics); Upload logs and the name menu on the right
+  // Menu: Home · Logbook · Agenda (module) · Training · Safety (each when enabled) · Directory ▾ (People … Logs, Statistics); Upload logs and the name menu on the right.
+  // With nothing in the logbook yet: Home · Projects · …, with Logbook under Directory (above Logs) and no flight filters.
   const DIRECTORY = [['/people', 'People'], ['/aircraft', 'Aircraft'], ['/projects', 'Projects'], ['/locations', 'Locations'],
     ['/documents', 'Documents'],  // only when LOGDB_DOCUMENTS is on (see paintNav)
     null, ['/logs', 'Logs'], ['/stats', 'Statistics'], ['/audit', 'Audit log', 'admin']];  // 'admin': administrators only
@@ -1248,6 +1260,9 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   }
   function cachedDocuments() {
     try { return localStorage.getItem(DOCUMENTS_KEY) === '1'; } catch (e) { return false; }
+  }
+  function cachedLogbook() {  // unknown (not signed in yet): the full menu
+    try { return localStorage.getItem(LOGBOOK_KEY) !== '0'; } catch (e) { return true; }
   }
   function cachedSafety() {
     try { return localStorage.getItem(SAFETY_KEY) === '1'; } catch (e) { return false; }
@@ -1314,13 +1329,16 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     const modules = cachedModuleNav();
     const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
     // module entries: tabs after Safety; Directory entries after the built-in reference lists (before Logs)
-    const directory = DIRECTORY.filter(item => !item || (item[0] !== '/documents' || cachedDocuments()) && (item[2] !== 'admin' || cachedAdmin()));
+    const logbook = cachedLogbook();
+    const directory = DIRECTORY.filter(item => !item || (item[0] !== '/documents' || cachedDocuments()) && (item[2] !== 'admin' || cachedAdmin())
+      && (item[0] !== '/projects' || logbook));
+    if (!logbook) directory.splice(directory.indexOf(null) + 1, 0, ['/', 'Logbook']);
     const extra = modules.filter(m => m.place === 'directory').map(m => [escape(m.href), escape(m.label)]);
     directory.splice(directory.indexOf(null), 0, ...extra);
     const inDirectory = directory.some(item => item && item[0] === here);
     // what people use daily first; the reference lists, Documents, Logs and Statistics under Directory. Module tabs
     // follow the tab they name (after), else come after Safety (the agenda: Agenda after Logbook).
-    const tabs = [['/home', 'Home'], ['/', 'Logbook'], ...(cachedTraining() ? [['/training', 'Training']] : []),
+    const tabs = [['/home', 'Home'], logbook ? ['/', 'Logbook'] : ['/projects', 'Projects'], ...(cachedTraining() ? [['/training', 'Training']] : []),
       ...(cachedSafety() ? [['/safety', 'Safety']] : [])];
     for (const m of modules.filter(m => m.place === 'main')) {
       const at = m.after ? tabs.findIndex(t => t[0] === m.after) : -1;
@@ -1586,7 +1604,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   }
 
   window.logout = async function () {
-    try { [ADMIN_KEY, TRAINING_KEY, UPLOAD_KEY, MODULE_NAV_KEY].forEach(k => localStorage.removeItem(k)); } catch (e) {}
+    try { [ADMIN_KEY, TRAINING_KEY, UPLOAD_KEY, MODULE_NAV_KEY, LOGBOOK_KEY].forEach(k => localStorage.removeItem(k)); } catch (e) {}
     await fetch('/logout', {method: 'POST'});
     location.href = '/login';
   };
@@ -1608,7 +1626,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   if (!/^\/(login|setup|cli-login|profile|welcome)/.test(location.pathname)) {
     fetch('/api/me').then(async r => {
       if (r.status === 401) {
-        try { localStorage.removeItem(ADMIN_KEY); localStorage.removeItem(TRAINING_KEY); localStorage.removeItem(DOCUMENTS_KEY); localStorage.removeItem(SAFETY_KEY); localStorage.removeItem(MODULE_NAV_KEY); } catch (e) {}
+        try { [ADMIN_KEY, TRAINING_KEY, DOCUMENTS_KEY, SAFETY_KEY, MODULE_NAV_KEY, LOGBOOK_KEY].forEach(k => localStorage.removeItem(k)); } catch (e) {}
         return;
       }
       if (!r.ok) throw new Error(`Could not load account and Web UI version (${r.status})`);
@@ -1622,6 +1640,8 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       try { localStorage.setItem(SAFETY_KEY, d.safety ? '1' : '0'); } catch (e) {}
       try { localStorage.setItem(MODULE_NAV_KEY, JSON.stringify(d.module_nav || [])); } catch (e) {}
       try { localStorage.setItem(UPLOAD_KEY, d.can_upload === false ? '0' : '1'); } catch (e) {}
+      try { localStorage.setItem(LOGBOOK_KEY, d.logbook === false ? '0' : '1'); } catch (e) {}
+      ready(() => window.showFlightFilters?.());
       paintUpload();
       paintNav();
     }).catch(error => { console.warn('Could not load account and Web UI version:', error); });

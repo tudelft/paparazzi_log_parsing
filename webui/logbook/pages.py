@@ -110,5 +110,6 @@ def me():
                    if g.get("real_user") else None, training=env_bool("TRAINING"),
                    **{"bookings": False, "operations": False, **web.MODULES.extend("me")},  # the agenda turns them on
                    documents=env_bool("DOCUMENTS"), safety=env_bool("SAFETY"),
+                   logbook=web.app_py.has_logbook(web.conn()),  # Logbook tab or Projects (theme.js)
                    can_upload=web.app_py.can_upload_any(web.conn()), person_profile=profiles.enabled(), email=mail.enabled(),
                    module_nav=web.MODULES.nav(bool(g.user["is_admin"]), g.user, web.conn()))
