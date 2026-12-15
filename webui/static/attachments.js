@@ -302,18 +302,19 @@
     byId('afDescription').value = ''; byId('afFiles').value = ''; byId('afStatus').textContent = '';
     picked = []; finished = false; cancelled = false; setPicked(files || []);
     chosenCategory = false;
-    byId('afLimit').textContent = `At most ${size(m.data.max_bytes)} per file. Files upload one at a time: keep this dialog open until they are done.`;
+    byId('afLimit').textContent = `At most ${size(m.data.max_bytes)} per file. Files upload one at a time: keep this dialog open until they are done (the screen stays on meanwhile).`;
     byId('afMore').open = false;
     syncScope();
     byId('afUpload').showModal();
   }
   function uploadOne(file, selected, {category, description} = {}, progress = byId('afProgress'), statusEl = byId('afStatus')) {
     return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
+      const xhr = new XMLHttpRequest(), awake = KeepAwake.hold();
+      xhr.addEventListener('loadend', awake);
       xhr.open('POST', '/api/attachments');
       const metadata = encodeURIComponent(JSON.stringify({filename: file.name, description: description || '',
         category: category || null, targets: selected.map(t => ({kind: t.kind, id: t.id}))}));
-      if (metadata.length > 7000) { reject(Error('Upload metadata is too long; shorten the description or select fewer entries.')); return; }
+      if (metadata.length > 7000) { awake(); reject(Error('Upload metadata is too long; shorten the description or select fewer entries.')); return; }
       xhr.setRequestHeader('X-Attachment-Metadata', metadata);
       xhr.setRequestHeader('Content-Type', 'application/octet-stream');
       xhr.upload.onprogress = event => {

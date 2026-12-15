@@ -63,6 +63,39 @@ window.Modules = (() => {
   };
 })();
 
+// Keep the screen on while uploads run, so a phone does not lock (and stop the upload) on its own. Each upload request
+// calls KeepAwake.hold() and later the release function it got back; the wake lock is held while any request runs and
+// is asked for again when the page becomes visible (browsers drop it when the page is hidden). Browsers without the
+// Screen Wake Lock API just carry on as before. A short delay before letting go bridges the gap between two requests.
+window.KeepAwake = (() => {
+  let holds = 0, lock = null, asking = false, letGo = null;
+  async function acquire() {
+    if (!holds || lock || asking || !navigator.wakeLock || document.visibilityState !== 'visible') return;
+    asking = true;
+    try {
+      const got = await navigator.wakeLock.request('screen');
+      got.addEventListener('release', () => { if (lock === got) lock = null; });
+      if (holds) lock = got; else got.release();
+    } catch (e) {}  // refused (battery saver, policy): uploads run as before
+    asking = false;
+  }
+  document.addEventListener('visibilitychange', acquire);
+  return {
+    hold() {
+      holds++;
+      clearTimeout(letGo);
+      acquire();
+      let done = false;
+      return () => {
+        if (done) return;
+        done = true;
+        if (--holds) return;
+        letGo = setTimeout(() => { if (!holds && lock) { lock.release(); lock = null; } }, 2000);
+      };
+    },
+  };
+})();
+
 // Dates and times: stored times are UTC; pages show them in the browser's time zone, or in UTC when the
 // Times switch in the name menu says so (localStorage logdbTimes = 'utc'). One formatter for every page:
 //   Times.date(t)      2026-12-14         (the day in the zone in use: a flight's day, group by day, filters)

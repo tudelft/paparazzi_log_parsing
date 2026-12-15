@@ -147,7 +147,7 @@
     el.hidden = false;
     if (sendActive)
       el.innerHTML = `<strong>Uploading… ${sendDone} of ${sendTotal} logs sent</strong> <progress max="${sendTotal}" value="${sendDone}"></progress>
-        <span class="mute">Keep this page open until it is finished.</span>`;
+        <span class="mute">Keep this page open until it is finished; the screen stays on meanwhile.</span>`;
     else
       el.innerHTML = `<strong>Upload finished: ${sendDone} of ${sendTotal} logs sent.</strong>
         <span class="mute">Checking and parsing continue on the server; you can close this dialog.</span>`
@@ -189,6 +189,7 @@
     let arrived = 0;
     return new Promise(resolve => {
       const xhr = new XMLHttpRequest();
+      xhr.addEventListener('loadend', KeepAwake.hold());
       xhr.open('POST', '/api/upload');
       xhr.onload = () => {
         if (xhr.status === 401) { location.href = '/login'; return; }
