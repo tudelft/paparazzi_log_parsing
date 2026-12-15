@@ -166,7 +166,7 @@ function safeNext() {
     const items = opts.departments.filter(x => (x.grp || '') === grp).map(x => `<option value="${x.id}">${esc(x.name)}</option>`).join('');
     return grp ? `<optgroup label="${esc(grp)}">${items}</optgroup>` : items;
   }).join('') + '<option value="other">Other… (type it)</option>';
-  $('supList').innerHTML = opts.supervisors.map(s => datalistOption(s.name, s.role)).join('');
+  $('supList').innerHTML = opts.supervisors.map(s => datalistOption(s.name)).join('');
   $('role').value = p.role_id || '';
   $('dept').value = p.department_id || (p.department_text ? 'other' : '');
   $('deptText').value = p.department_text || '';

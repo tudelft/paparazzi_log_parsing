@@ -563,7 +563,7 @@ window.fileLink = function ({name, view, download, viewable, attrs = '', filenam
     + '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M8 2v8m-3.5-3.5L8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg></a>';
 };
 
-// ---- A <datalist> option whose value is completed into the input, with a hint (role, username) next to it. Phone
+// ---- A <datalist> option whose value is completed into the input, with an optional hint (username) next to it. Phone
 // browsers show only an option's label, never its value, so the label repeats the value: "Name · hint".
 window.datalistOption = (value, hint) => {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));

@@ -621,7 +621,7 @@
         <span class="panel-row" style="margin:4px 0 0"><input id="pfSupInput" list="pfSupList" maxlength="120" placeholder="Type a name and pick it from the list"
           onchange="PD.addProfileSup()" onkeydown="if(event.key==='Enter'){event.preventDefault();PD.addProfileSup()}">
         <button type="button" class="sec" onclick="PD.addProfileSup(true)" title="Add the typed name as a supervisor without an account here">Add external</button></span>
-        <datalist id="pfSupList">${o.supervisors.map(s => datalistOption(s.name, s.role)).join('')}</datalist></div>
+        <datalist id="pfSupList">${o.supervisors.map(s => datalistOption(s.name)).join('')}</datalist></div>
       <span class="field-error wide" data-error="profile"></span></div>`;
   }
   function renderProfileSups() {
