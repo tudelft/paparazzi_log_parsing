@@ -66,6 +66,12 @@ def model3d_js():
     return send_from_directory(web.PAGES_DIR, "model3d.js")
 
 
+@routes.get("/world3d.js")
+def world3d_js():
+    """The sky, ground and buildings of the flight page's 3D view."""
+    return send_from_directory(web.PAGES_DIR, "world3d.js")
+
+
 @routes.get("/model-editor.js")
 def model_editor_js():
     """The 3D model dialog of Edit aircraft: model file, axes and moving parts."""

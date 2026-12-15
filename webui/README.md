@@ -119,15 +119,17 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   When other aircraft flew at the same time (formation flights, docking), **Overlapping flights ▾** lists them:
   tick one to draw its path in its own colour, with a marker that moves with this flight's time slider, and its
   values as dashed lines in the charts (hover for both aircraft's values at that moment).
-  The path opens in **3D** over a flat map (switch to **Map** for the 2D map), with the ticked overlapping flights (each as its
-  own aircraft's model, in its colour), the flight-plan waypoints (**Show flight plan**) and a marker that follows the time slider; **Height ×2–×10** stretches heights;
-  **Height lines** shows lines down to the ground and the paths' shadows (off by default).
-  **▶** plays the flight (1×–30×), **Follow** keeps the aircraft in view on the map or in 3D, **Show ▾** turns on
-  subtitles, events (mode changes, setting changes and messages) in the view and their ticks on the time slider,
-  **Light** lights the 3D view by the sun at the flight's time and place or brightly, and in 3D the aircraft
-  is a small quad or plane turned by its logged attitude (**Model**: auto picks a plane when the flight keeps an
-  airspeed), or the aircraft's own model when one was uploaded in **Edit aircraft → Edit model…**, with control surfaces and rotors moved by the logged actuators ([details](TECHNICAL.md#aircraft-3d-model)); **Setpoint** adds an orange outline on the aircraft at the requested attitude and an orange dot at the position target, when the log has them
-  ([details](TECHNICAL.md#setpoint)). **Copy link** copies a link to exactly this view (charts, zoom, time, 3D camera) to send to someone.
+  The path opens in **3D** (switch to **Map** for the 2D map): the flight over the map or, in the Netherlands, the aerial
+  photo, with buildings, sky and the sun where it was, the ticked overlapping flights (each as its own aircraft's model,
+  in its colour), the flight-plan waypoints and a marker that follows the time slider.
+  The play bar under the view has **▶** (1×–30×), the time slider and **Follow** (on: the view moves with the aircraft).
+  **View ▾** holds the rest: flight plan, the 3D model (**Model**: auto picks a plane when the flight keeps an airspeed,
+  or the aircraft's own model uploaded in **Edit aircraft → Edit model…**, with control surfaces and rotors moved by
+  the logged actuators, [details](TECHNICAL.md#aircraft-3d-model)), **Light** (sun or bright), **Ground** (map or
+  aerial photo), **Buildings**, **Height ×2–×10**, **Height lines**, **Setpoint** (an orange copy of the aircraft at the
+  requested attitude and a dot at the position target, [details](TECHNICAL.md#setpoint)), and speech and events
+  (subtitles, mode and setting changes, messages, their ticks on the time slider, audio; [details](TECHNICAL.md#3d-world)).
+  **🔗 Link to this view** copies a link that opens the page exactly as you see it: time, camera or map, options and charts.
   Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
   (see "INS path" in the [technical guide](TECHNICAL.md)). **Location** in Edit flight (or **Change…** for
   ticked entries) sets where a flight took off and landed, also over GPS; without GPS the project's default location

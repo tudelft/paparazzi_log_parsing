@@ -87,6 +87,7 @@ from accounts import people
 from fleet import places
 from catalogs import projects
 from logbook import records
+from logbook import world
 from accounts.accounts import SSO_CHECKED, user_for_key, view_as_target
 from web import admin_required, session_required
 from core.config import env, env_bool, env_float, env_int, env_path, parse_categories
@@ -843,7 +844,7 @@ def no_cache_pages(resp):
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
                           "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/download.js", "/area_editor.js", "/uas_zones.js",
-                          "/edit-dialogs.js", "/person-dialog.js", "/model3d.js", "/messages-edit.js",
+                          "/edit-dialogs.js", "/person-dialog.js", "/model3d.js", "/world3d.js", "/messages-edit.js",
                           "/model-editor.js"):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
@@ -3560,6 +3561,7 @@ projects.routes.register(app)
 places.routes.register(app)
 fleet.routes.register(app)
 catalogs.routes.register(app)
+world.routes.register(app)
 chunked.routes.register(app)
 pages.routes.register(app)
 records.routes.register(app)
