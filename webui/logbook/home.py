@@ -7,7 +7,7 @@ from collections import Counter
 from core.storage import VIEWABLE, view_type
 
 RECENT_FLIGHTS = 5
-MEDIA_ITEMS = 8
+MEDIA_ITEMS = 32         # shown 8 per page on Home
 MEDIA_SCAN = 400          # newest attachments looked at to find MEDIA_ITEMS the user may see
 PLACE_DAYS = 365          # the default weather place: most flights in this many days
 QUAL_SOON_DAYS = 30       # qualifications expiring within this many days need attention
