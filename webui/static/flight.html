@@ -1547,11 +1547,6 @@ function addGround(scene, box, ref, at, render) {
   plane.rotation.x = -Math.PI / 2;
   plane.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
   scene.add(plane);
-  const shadows = new THREE.Mesh(plane.geometry, new THREE.ShadowMaterial({opacity: .3, depthWrite: false}));  // the aircraft's
-  shadows.rotation.x = -Math.PI / 2;
-  shadows.position.set(plane.position.x, .02, plane.position.z);
-  shadows.receiveShadow = true;
-  scene.add(shadows);
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -1771,12 +1766,10 @@ function update3d(i, t = D.path[i]?.time_s) {
   view3d.render();
 }
 
-// The sun's shadow follows the aircraft: aimed at the ground where its shadow falls.
+// The sun follows the aircraft, so its parts shade each other (no shadow on the ground).
 function aimSun() {
-  const {marker, light, reach} = view3d, d = light.sun.userData.dir, p = marker.position;
-  if (!d || !marker.visible) return;
-  const down = Math.max(p.y, 0) / d.y;
-  light.aim(new THREE.Vector3(p.x - d.x * down, 0, p.z - d.z * down), reach, down);
+  const {marker, light, reach} = view3d;
+  if (marker.visible) light.aim(marker.position, reach);
 }
 // Light in 3D (?light=bright): the sun at the flight's time and place (shadow on the ground), or bright even light.
 const lightMode = () => new URLSearchParams(location.search).get('light') === 'bright' ? 'bright' : 'sun';
