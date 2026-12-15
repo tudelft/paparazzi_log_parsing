@@ -1439,7 +1439,7 @@ plays the actuators of one of the aircraft's last 20 flights. Save sends everyth
 (`POST /api/drones/<id>/model`: optional `file`, `axes`, `parts`, part files as `part:<key>` named by the part's
 `upload`; 30 MB together). Files are stored by content as `LOG_DIR/models/<sha256>.<ext>` (removed once no aircraft
 uses them) and served to signed-in browsers from `GET /api/drones/<id>/model[/<file>]`; **Remove** (`DELETE`) goes back
-to Auto. Moving parts follow the flight's path points, so they move at its path rate (`LOGDB_PATH_RATE`, 5 per second).
+to Auto. Moving parts follow the flight's path points, so they move at its path rate (`LOGDB_PATH_RATE`, 5 per second); rotors turn smoothly in real time at the speed of the current command, also while paused.
 A failed part shows its error at the field and the dialog stays open with what was typed. **⋯** in the dialog
 (admins): *Mark an alias as shared…*, *Stop matching a board…*, *Discard aircraft…* / *Restore aircraft…*,
 *Delete aircraft…*; admins have the same items in a **⋯** after each row's Edit button.
