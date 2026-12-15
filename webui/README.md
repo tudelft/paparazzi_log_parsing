@@ -46,6 +46,8 @@ original recording can still be opened or downloaded.
 
 The **Transcript** tab, shown when the GCS uploaded one, lists what was said around the flight next to takeoff,
 landing, mode and setting changes. Click a line to play its audio, or its time to see that moment on **Path & charts**.
+On **Path & charts** the transcript shows as subtitles while the flight plays (with the audio at 1×), as ticks above
+the time slider (click one to go there) and as dashed lines on the charts (**Speech**; hover to read the line).
 
 The **Checklist** tab shows all recorded checklist answers (item, answer, time), including crew and flight goal.
 For Paparazzi logs with embedded checklist definitions, full descriptions replace abbreviations;

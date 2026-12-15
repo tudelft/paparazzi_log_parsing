@@ -48,7 +48,17 @@
   .view-switch button[aria-pressed="true"] { background:var(--acc); color:#fff; }
   #readout { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:4px 16px; margin-top:8px; font-size:13px; }
   #readout b { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; font-weight:600; }
-  #scrub { width:100%; min-width:0; flex:1; }
+  #scrub { width:100%; min-width:0; margin:0; display:block; }
+  .scrubwrap { position:relative; flex:1; min-width:0; }
+  .speech-ticks { position:absolute; left:8px; right:8px; top:-7px; height:7px; }
+  .speech-ticks button { position:absolute; top:0; width:3px; height:7px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
+    background:hsl(var(--h) 60% 45%); cursor:pointer; }
+  .mapwrap { position:relative; }
+  .tip-speech { max-width:320px; white-space:normal; font-style:italic; }
+  .subtitle { position:absolute; left:50%; bottom:32px; transform:translateX(-50%); max-width:calc(100% - 40px); z-index:500;
+    background:rgba(20,25,35,.82); color:#fff; padding:5px 12px; border-radius:6px; font-size:14px; line-height:1.35;
+    pointer-events:none; text-align:center; }
+  .subtitle b { color:hsl(var(--h) 80% 78%); }
   .playbar { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:13px; }
   .playbar #play { min-width:34px; padding:2px 8px; }
   .playbar select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
@@ -168,7 +178,7 @@
     #map, #map3d { height:360px; }
     .playbar { flex-wrap:wrap; row-gap:6px; }
     #panel-messages table { width:100%; } #msgs td + td { overflow-wrap:anywhere; }  /* messages wrap instead of scrolling sideways */
-    .playbar #scrub { flex:1 1 calc(100% - 50px); }  /* play and the time slider on their own row, the options below */
+    .playbar .scrubwrap { flex:1 1 calc(100% - 50px); }  /* play and the time slider on their own row, the options below */
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
@@ -236,8 +246,9 @@
       <button type="button" class="sec" id="copyLink" title="Copy a link to exactly this view (path, overlapping flights, charts, zoom, time and 3D camera) to send to someone">Copy link</button>
       <span class="mute" id="mapMsg"></span>
     </div>
-    <div id="map" hidden></div>
+    <div class="mapwrap"><div id="map" hidden></div>
     <div id="map3d"><span class="hint">Loading 3D view…</span></div>
+    <div class="subtitle" id="subtitle" aria-live="polite" hidden></div></div>
     <script>  // 3D is the default: show the map first only when the link asks for it (no 2D map flashing before 3D)
       if (new URLSearchParams(location.search).get('view') === 'map') {
         document.getElementById('map').hidden = false; document.getElementById('map3d').hidden = true;
@@ -247,18 +258,21 @@
     </script>
     <div class="playbar">
       <button type="button" class="sec" id="play" aria-label="Play" title="Play the flight">▶</button>
-      <input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time">
+      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time"></span>
       <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
         <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
       <label title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow"> Follow</label>
       <select id="model3d" hidden aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
         <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
+      <label id="subtitlesBox" hidden title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" checked> Subtitles</label>
+      <label id="speechAudioBox" hidden title="Play the recorded audio with the flight (at 1× only), the microphone chosen in the Transcript tab"><input type="checkbox" id="speechAudio" checked> Audio</label>
       <label id="ghostBox" hidden title="An orange outline on the aircraft at the requested attitude, and an orange dot at the position target, when they were logged"><input type="checkbox" id="ghost"> Setpoint</label>
     </div>
     <div id="charts"></div>
     <div class="bar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" id="resetZoom" disabled>Show all</button>
+      <label id="speechMarksBox" hidden title="A dashed line on the charts where someone spoke (from the transcript); hover the chart to read it"><input type="checkbox" id="speechMarks" checked> Speech</label>
       <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
     </div>
     <div id="readout"></div>
@@ -1727,6 +1741,7 @@ function stopPlay() {
   if (!playing) return;
   cancelAnimationFrame(playing.frame);
   playing = null;
+  if (speechPlayer()) $('transcriptPlayer').pause();
   $('play').textContent = '▶';
   $('play').setAttribute('aria-label', 'Play');
 }
@@ -1745,6 +1760,8 @@ function startPlay() {
     const t = Math.min(playing.t, end), j = nearestIndex(t);
     if (j !== +$('scrub').value) show(j, t);
     else if (estimate || estimateAt(t)) placeMarkers(j, t);  // moving along an estimated part
+    else showSpeech(t);
+    syncSpeechAudio(t);
     if (playing.t >= end) { stopPlay(); return; }
     playing.frame = requestAnimationFrame(step);
   };
@@ -1889,6 +1906,7 @@ function show(i, t) {
   moveOverlapMarkers(i);
   placeMarkers(i, t);
   $('scrub').value = i;
+  showSpeech(t ?? p.time_s);
   const a = alt(p), g = gs(p), m = p.flight_mode, n = p.nav, at = p.attitude?.euler_deg;
   const cell = (k, v) => v == null || v === '' ? '' : `<div><b>${k}</b>${v}</div>`;
   $('readout').innerHTML = cell('Time', rel(p.time_s) + ' · ' + esc(Times.time(p.utc, {seconds: true})))
@@ -1965,6 +1983,11 @@ function bindChartHover(ch, hover, tip) {
       if (Math.abs(q.time_s - p.time_s) > 2) continue;
       rows.push(...keys.map(k => [SERIES[k], SERIES[k].val(q)]).filter(([, v]) => v != null)
         .map(([s, v]) => row(o.color, `${esc(o.info.aircraft || 'Unknown aircraft')} · ${esc(s.label)}`, s, v, true)));
+    }
+    if (transcript && $('speechMarks').checked) {  // what was said at that moment (within 6 pixels)
+      const near = 6 / (g.W - g.L - g.R) * (g.t1 - g.t0);
+      for (const l of transcript.lines) if (Math.abs(l.time_s - p.time_s) <= near) rows.push(`<div class="tip-speech">${
+        l.speaker ? `<b style="color:hsl(${speakerHue(l.speaker)} 60% 45%)">${esc(l.speaker)}:</b> ` : ''}${esc(l.text.length > 90 ? l.text.slice(0, 89) + '…' : l.text)}</div>`);
     }
     if (!rows.length) return hide();
     tip.innerHTML = `<div class="mute">${rel(p.time_s)}${p.utc ? ' · ' + esc(Times.time(p.utc, {seconds: true})) : ''}</div>` + rows.join('');
@@ -2138,6 +2161,15 @@ function drawSeriesChart(c, keys, cursor) {
   const ink = getComputedStyle(document.documentElement);
   x.fillStyle = ink.getPropertyValue('--mute').trim() || '#6b7785'; x.textAlign = 'center';
   for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; x.fillText(rel(t), L + (W - L - R) * k / 4, H - 6); }
+  if (transcript && $('speechMarks').checked) {
+    x.setLineDash([3, 3]); x.lineWidth = 1;
+    for (const l of transcript.lines) {
+      if (l.time_s < t0 || l.time_s > t1) continue;
+      const px = Math.round(L + (l.time_s - t0) / (t1 - t0 || 1) * (W - L - R)) + .5;
+      x.strokeStyle = `hsl(${speakerHue(l.speaker)} 60% 50%)`; x.beginPath(); x.moveTo(px, T); x.lineTo(px, H - B); x.stroke();
+    }
+    x.setLineDash([]);
+  }
   if (cursor != null) {
     const t = D.path[cursor].time_s;
     if (t >= t0 && t <= t1) {
@@ -2458,7 +2490,7 @@ async function loadTranscript() {
   const seen = new Set(), lines = [];
   for (const doc of docs) for (const l of doc.lines) {
     const key = `${l.start.toFixed(1)}|${l.speaker}|${l.text}`;
-    if (!seen.has(key)) { seen.add(key); lines.push({...l, time_s: l.start - base}); }
+    if (!seen.has(key)) { seen.add(key); lines.push({...l, time_s: l.start - base, end_s: l.end - base}); }
   }
   lines.sort((a, b) => a.start - b.start);
   if (!lines.length || !Number.isFinite(base)) return;
@@ -2496,6 +2528,7 @@ async function loadTranscript() {
     if (transcript.audio.length) seekAudio(line.start, true);
   };
   renderTranscript();
+  setupPathSpeech();
   if (location.hash === '#transcript') selectTab('transcript');  // opened at the tab before it was shown
 }
 function speakerHue(name) {
@@ -2562,6 +2595,43 @@ function markPlaying() {
     row.classList.add('now');
     if ($('transcriptFollow').checked && !player.paused) row.scrollIntoView({block: 'nearest'});
   }
+}
+// Path & charts: the transcript as subtitles, ticks above the time slider where someone spoke, dashed lines on the
+// charts, and the audio along while the flight plays at 1×.
+function setupPathSpeech() {
+  $('subtitlesBox').hidden = $('speechMarksBox').hidden = false;
+  $('speechAudioBox').hidden = !transcript.audio.length;
+  const n = D.path.length, last = Math.max(n - 1, 1);
+  $('speechTicks').innerHTML = n ? transcript.lines.map((l, i) => `<button type="button" data-i="${i}" tabindex="-1"
+    style="left:${(nearestIndex(l.time_s) / last * 100).toFixed(2)}%;--h:${speakerHue(l.speaker)}"
+    title="${esc(rel(l.time_s))} ${esc(l.speaker ? l.speaker + ': ' : '')}${esc(l.text)}"></button>`).join('') : '';
+  $('speechTicks').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const t = transcript.lines[+b.dataset.i].time_s;
+    show(nearestIndex(t), t);
+    if (playing) playing.t = t;
+  };
+  $('subtitles').onchange = () => showSpeech(D.path[+$('scrub').value]?.time_s);
+  $('speechMarks').onchange = () => drawChart(+$('scrub').value);
+  $('speechAudio').onchange = () => { if (!$('speechAudio').checked) $('transcriptPlayer').pause(); };
+  if (map) { showSpeech(D.path[+$('scrub').value]?.time_s); drawChart(+$('scrub').value); }
+}
+function showSpeech(t) {
+  const box = $('subtitle');
+  if (!transcript || !$('subtitles').checked || t == null) { box.hidden = true; return; }
+  let line = null;  // the last line started by t, shown until 1.5 s after it ends (at least 3 s)
+  for (const l of transcript.lines) { if (l.time_s > t) break; if (t <= Math.max(l.end_s, l.time_s + 1.5) + 1.5) line = l; }
+  box.hidden = !line;
+  if (line) box.innerHTML = (line.speaker ? `<b style="--h:${speakerHue(line.speaker)}">${esc(line.speaker)}:</b> ` : '') + esc(line.text);
+}
+const speechPlayer = () => transcript?.current && !$('speechAudioBox').hidden;
+function syncSpeechAudio(t) {  // the audio at the flight's time t, only at 1× and inside the recording
+  if (!speechPlayer()) return;
+  const player = $('transcriptPlayer'), at = t + transcript.base - transcript.current.start;
+  const on = $('speechAudio').checked && +$('playSpeed').value === 1 && at >= 0 && (!player.duration || at < player.duration);
+  if (!on) { if (!player.paused) player.pause(); return; }
+  if (Math.abs(player.currentTime - at) > .5) player.currentTime = at;
+  if (player.paused) player.play().catch(() => {});
 }
 function showOnPath(time_s) {
   location.hash = 'path';
