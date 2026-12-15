@@ -122,8 +122,9 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   The path opens in **3D** over a flat map (switch to **Map** for the 2D map), with the ticked overlapping flights (each as its
   own aircraft's model, in its colour), the flight-plan waypoints (**Show flight plan**) and a marker that follows the time slider; **Height ×2–×10** stretches heights;
   **Height lines** shows lines down to the ground and the paths' shadows (off by default).
-  **▶** plays the flight (1×–30×), **Follow** keeps the aircraft in view on the map or in 3D, **Events** shows mode
-  changes, setting changes and messages at the top of the view as they happen, and in 3D the aircraft
+  **▶** plays the flight (1×–30×), **Follow** keeps the aircraft in view on the map or in 3D, **Show ▾** turns on
+  subtitles, events (mode changes, setting changes and messages) in the view and their ticks on the time slider,
+  **Light** lights the 3D view by the sun at the flight's time and place (with the aircraft's shadow) or brightly, and in 3D the aircraft
   is a small quad or plane turned by its logged attitude (**Model**: auto picks a plane when the flight keeps an
   airspeed), or the aircraft's own model when one was uploaded in **Edit aircraft → Edit model…**, with control surfaces and rotors moved by the logged actuators ([details](TECHNICAL.md#aircraft-3d-model)); **Setpoint** adds an orange outline on the aircraft at the requested attitude and an orange dot at the position target, when the log has them
   ([details](TECHNICAL.md#setpoint)). **Copy link** copies a link to exactly this view (charts, zoom, time, 3D camera) to send to someone.

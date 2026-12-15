@@ -829,7 +829,16 @@ moved back in step when it drifts more than 0.5 s from the flight's time.
 
 **Events** (Path & charts, shown when the flight has any) puts mode changes, setting changes (and invalid setting
 reports) and messages at the top of the map or 3D view from the moment they happen: the last 3 of the past 4 s of
-flight time, times the play speed while playing (at most 60 s).
+flight time, times the play speed while playing (at most 60 s). **Show ▾** in the play bar has both groups (each shown when the flight has
+it): speech subtitles and its ticks above the time slider (a colour per speaker), and events in the view and their ticks
+below the time slider (coloured by kind, legend in the menu); a tick's tooltip names it and a click goes there. The
+choice is kept in the browser (`localStorage` `logbook.flight.show`).
+
+**3D light** (`static/model3d.js`, also the model editor): colours are sRGB in and out, materials are physically based,
+with a sky light, room-environment reflections (GLB metals and gloss) and a sun that casts the aircraft's shadow on the
+ground (following the aircraft). **Light: sun** puts the sun where it was at the flight's first UTC time and position (a
+low-precision solar position, about 1°), dimmer at dusk and night; **Light: bright** (`?light=bright`) lights evenly
+from above, for dark models or night flights.
 
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
 at most 1000 in all) streams one ZIP of the whole logs (named and of the flights; one log at the top, several in a

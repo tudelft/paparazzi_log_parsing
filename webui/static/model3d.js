@@ -70,7 +70,7 @@ window.Model3d = (() => {
   // colours unless a colour is given (other flights); STL and OBJ have none, so take the colour.
   function instance(template, model, r, color, keepOwn = true, partOf = p => ready.get(p.url)) {
     const [nose, up] = (model?.axes || '+z,+y').split(',').map(axis);
-    const body = new THREE.MeshLambertMaterial({color: color || '#ffd33d'});
+    const body = new THREE.MeshStandardMaterial({color: color || '#ffd33d', roughness: .55, metalness: 0});
     const root = template.clone(true);
     const objects = (model?.parts || []).map(p => {
       if (!p.url && !p.key) return root.getObjectByName(p.node) || null;
@@ -140,6 +140,69 @@ window.Model3d = (() => {
       } else if (move != null) m.hinge.quaternion.setFromAxisAngle(m.axis, move * Math.PI / 180);
     }
   }
+  // ---- Light for the 3D views: sky (hemisphere) and reflections (a room environment) and a sun with a soft shadow ----
+  // Colours are sRGB in and out (as in GLB files), so uploaded models look as in other viewers. Call prepare() once
+  // three.js is loaded and before making colours and materials. Modes: 'sun' (direction given, e.g. the real sun),
+  // 'bright' (even light from above, for dark models or night flights).
+  async function prepare() {
+    await three();
+    if (!THREE.RoomEnvironment) await script(BASE + 'examples/js/environments/RoomEnvironment.js');
+    if (THREE.ColorManagement) THREE.ColorManagement.legacyMode = false;
+  }
+  function lights(renderer, scene) {
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    const pmrem = new THREE.PMREMGenerator(renderer), env = pmrem.fromScene(new THREE.RoomEnvironment(), .04).texture;
+    pmrem.dispose();
+    scene.environment = env;
+    const hemi = new THREE.HemisphereLight(0xe8f1ff, 0x9a917f, 1), sun = new THREE.DirectionalLight(0xfff3df, 1);
+    sun.castShadow = true;
+    sun.shadow.mapSize.set(2048, 2048);
+    sun.shadow.bias = -.0005;
+    sun.shadow.normalBias = .02;
+    scene.add(hemi, sun, sun.target);
+    const dir = new THREE.Vector3(.4, .8, .45).normalize();
+    // mode, and the direction towards the sun (x east, y up, z south; below the horizon: night)
+    function set(mode, towards) {
+      if (towards) dir.copy(towards).normalize();
+      const day = mode === 'bright' ? 1 : Math.max(0, Math.min(1, (dir.y + .05) / .2));  // dusk over ~10° of elevation
+      hemi.intensity = mode === 'bright' ? .9 : .2 + .3 * day;
+      sun.intensity = mode === 'bright' ? .6 : 1.1 * day;
+      sun.userData.dir = mode === 'bright' ? new THREE.Vector3(.25, 1, .35).normalize() : new THREE.Vector3(dir.x, Math.max(dir.y, .1), dir.z).normalize();
+      for (const m of materials(scene)) m.envMapIntensity = mode === 'bright' ? .5 : .15 + .25 * day;
+    }
+    // The sun's shadow falls around point (a Vector3), from objects within `reach` of the line to the sun, up to
+    // `depth` towards it (an aircraft that high above its shadow).
+    function aim(point, reach, depth = 0) {
+      const d = sun.userData.dir || dir, far = depth + reach * 4;
+      sun.target.position.copy(point);
+      sun.position.copy(point).addScaledVector(d, far);
+      const c = sun.shadow.camera;
+      c.left = c.bottom = -reach; c.right = c.top = reach; c.near = .1; c.far = far + reach * 4;
+      c.updateProjectionMatrix();
+      sun.target.updateMatrixWorld();
+    }
+    set('sun');
+    return {hemi, sun, set, aim, dispose: () => env.dispose()};
+  }
+  const materials = root => {
+    const out = new Set();
+    root.traverse(o => { for (const m of [o.material].flat()) if (m && 'envMapIntensity' in m) out.add(m); });
+    return out;
+  };
+  // The direction towards the sun at time utc (ms) seen from lat/lon (degrees), in the 3D frame (x east, y up,
+  // z south); about 1° accurate (a low-precision solar position, enough for light and shadows).
+  function sunDirection(utc, lat, lon) {
+    const rad = Math.PI / 180, d = utc / 864e5 - 10957.5;  // days since J2000
+    const g = (357.529 + .98560028 * d) * rad, q = 280.459 + .98564736 * d;
+    const L = (q + 1.915 * Math.sin(g) + .02 * Math.sin(2 * g)) * rad, e = (23.439 - 3.6e-7 * d) * rad;
+    const ra = Math.atan2(Math.cos(e) * Math.sin(L), Math.cos(L)), dec = Math.asin(Math.sin(e) * Math.sin(L));
+    const h = ((18.697374558 + 24.06570982441908 * d) * 15 + lon) * rad - ra, phi = lat * rad;
+    const el = Math.asin(Math.sin(phi) * Math.sin(dec) + Math.cos(phi) * Math.cos(dec) * Math.cos(h));
+    const az = Math.atan2(-Math.sin(h), Math.tan(dec) * Math.cos(phi) - Math.sin(phi) * Math.cos(h));  // from north, clockwise
+    return new THREE.Vector3(Math.cos(el) * Math.sin(az), Math.sin(el), -Math.cos(el) * Math.cos(az));
+  }
   function load(entry) {
     if (!entry?.url) return Promise.resolve(null);
     if (!parsed.has(entry.url)) parsed.set(entry.url, fetch(entry.url)
@@ -153,7 +216,7 @@ window.Model3d = (() => {
     load: model => Promise.all([load(model), ...(model?.parts || []).filter(p => p.url).map(load)]).then(([main]) => main),
     // The loaded model of this {url}, or null (not loaded or unreadable).
     loaded: model => ready.get(model?.url) || null,
-    parse, names, instance, pose, movement, three,
+    parse, names, instance, pose, movement, three, prepare, lights, sunDirection,
     formatOf: name => (/\.(glb|stl|obj)$/i.exec(name || '') || [])[1]?.toLowerCase() || null,
     defaultAxes: format => format === 'glb' ? '+z,+y' : '+x,+z',  // glTF: +z forward, y up; CAD: often x forward, z up
   };

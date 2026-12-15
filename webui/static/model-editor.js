@@ -323,7 +323,7 @@ window.ModelEditor = (() => {
 
   // ---- the preview ----
   async function startView() {
-    await Model3d.three();
+    await Model3d.prepare();
     if (!THREE.OrbitControls) await new Promise((ok, fail) => document.head.append(Object.assign(document.createElement('script'),
       {src: BASE + 'examples/js/controls/OrbitControls.js', onload: ok, onerror: fail})));
     if (!st) return;
@@ -332,9 +332,9 @@ window.ModelEditor = (() => {
     view.prepend(renderer.domElement);
     const scene = new THREE.Scene(), camera = new THREE.PerspectiveCamera(40, 1, .01, 100);
     scene.background = new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue('--bg').trim() || '#f6f8fa');
-    scene.add(new THREE.AmbientLight(0xffffff, .6));
-    const sun = new THREE.DirectionalLight(0xffffff, .7); sun.position.set(2, 4, 3); scene.add(sun);
-    const back = new THREE.DirectionalLight(0xffffff, .25); back.position.set(-3, -1, -2); scene.add(back);
+    const light = Model3d.lights(renderer, scene);  // as in the flight's 3D view, the sun high on the right
+    const floor = new THREE.Mesh(new THREE.PlaneGeometry(6, 6), new THREE.ShadowMaterial({opacity: .25}));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -1.6; floor.receiveShadow = true; scene.add(floor);
     const grid = new THREE.GridHelper(6, 12, 0x8c959f, 0xd0d7de); grid.position.y = -1.6; scene.add(grid);
     scene.add(new THREE.ArrowHelper(new THREE.Vector3(0, 0, -1), new THREE.Vector3(0, 0, -1.5), .9, 0xcf222e, .28, .18));
     camera.position.set(3.4, 2.2, 3.6);
@@ -345,7 +345,7 @@ window.ModelEditor = (() => {
       new THREE.MeshBasicMaterial({color: 0xcf222e, depthTest: false}));
     const axisLine = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), .6, 0xcf222e, .12, .07);
     for (const o of [box, pivot, axisLine]) { o.visible = false; o.renderOrder = 2; scene.add(o); }
-    st.view = {renderer, scene, camera, controls, box, pivot, axisLine, model: null};
+    st.view = {renderer, scene, camera, controls, box, pivot, axisLine, light, model: null};
     const resize = () => {
       const w = view.clientWidth, h = view.clientHeight;
       if (!w || !h) return;
@@ -369,6 +369,7 @@ window.ModelEditor = (() => {
     if (!st?.view) return;
     cancelAnimationFrame(st.view.frame);
     st.view.resize.disconnect();
+    st.view.light.dispose();
     st.view.renderer.dispose();
     st.view.renderer.domElement.remove();
     st.view = null;
@@ -379,7 +380,12 @@ window.ModelEditor = (() => {
     if (!v) return;
     if (v.model) v.scene.remove(v.model);
     v.model = st.template ? Model3d.instance(st.template, {axes: st.axes, parts: st.parts}, 1, null, true, partOf) : null;
-    if (v.model) v.scene.add(v.model);
+    if (v.model) {
+      v.model.traverse(o => { o.castShadow = o.isMesh; });
+      v.scene.add(v.model);
+    }
+    v.light.set('sun');  // also for the model's new materials
+    v.light.aim(new THREE.Vector3(0, -1.6, 0), 2.2, 2);
     highlight(st.focus);
   }
   // The part under the pointer or in focus: a blue box around it, its pivot and axis in red.
