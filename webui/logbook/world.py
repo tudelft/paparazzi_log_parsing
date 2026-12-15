@@ -38,7 +38,8 @@ BUILDING_ZOOM = 15           # buildings are fetched and cached per map tile of 
 BAG_URL = "https://data.3dbag.nl/api/BAG3D/wfs"
 BAG_PAGE, BAG_PAGES = 3000, 5
 GUESS_HEIGHT_M = 6.0
-_fetching = threading.BoundedSemaphore(4)  # at most this many requests to the services at once
+# at most this many requests to the services at once; buildings apart, so a slow Overpass never holds up the map
+_fetching = {"tiles": threading.BoundedSemaphore(4), "buildings": threading.BoundedSemaphore(2)}
 _sweep = {"at": 0.0, "lock": threading.Lock()}
 
 
@@ -72,11 +73,11 @@ def _valid_tile(z, x, y, top):
     return 0 <= z <= top and 0 <= x < 2 ** z and 0 <= y < 2 ** z
 
 
-def _get(url, timeout=20, accept=None):
+def _get(url, timeout=20, accept=None, slots="tiles"):
     headers = {"User-Agent": USER_AGENT}
     if accept:
         headers["Accept"] = accept
-    with _fetching, urlopen(Request(url, headers=headers), timeout=timeout) as response:
+    with _fetching[slots], urlopen(Request(url, headers=headers), timeout=timeout) as response:
         return response.read()
 
 
@@ -180,7 +181,7 @@ def bag_buildings(south, west, north, east):
                   "outputFormat": "application/json", "srsName": "EPSG:4326", "count": BAG_PAGE,
                   "startIndex": page * BAG_PAGE, "propertyName": "geom,identificatie,b3_h_70p,b3_h_maaiveld",
                   "bbox": f"{south},{west},{north},{east},urn:ogc:def:crs:EPSG::4326"}
-        features = json.loads(_get(BAG_URL + "?" + urlencode(params), timeout=40)).get("features") or []
+        features = json.loads(_get(BAG_URL + "?" + urlencode(params), timeout=40, slots="buildings")).get("features") or []
         for f in features:
             p, geometry = f.get("properties") or {}, f.get("geometry") or {}
             try:
@@ -203,7 +204,7 @@ def osm_buildings(south, west, north, east):
     """OpenStreetMap buildings (ways) touching the box, from Overpass."""
     query = f"[out:json][timeout:40];way[building]({south},{west},{north},{east});out geom;"
     url = config.env("OVERPASS_URL", "https://overpass-api.de/api/interpreter") + "?" + urlencode({"data": query})
-    data = json.loads(_get(url, timeout=60, accept="application/json"))
+    data = json.loads(_get(url, timeout=60, accept="application/json", slots="buildings"))
     out = []
     for w in data.get("elements") or []:
         tags = w.get("tags") or {}

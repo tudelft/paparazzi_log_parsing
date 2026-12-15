@@ -880,7 +880,10 @@ copy. `web.SessionInterface` therefore leaves the cookie alone on answers meant 
 sign-out) always saves it, and pages and API answers keep refreshing it. The server needs outgoing https to `tile.openstreetmap.org`,
 `service.pdok.nl`, `data.3dbag.nl` and the Overpass server (`LOGDB_OVERPASS_URL`).
 
-**Play bar and View ▾.** The play bar under the view has ▶, the time from takeoff, the time slider (speech ticks
+**Play bar and View ▾.** **Setpoint** is a toggle next to the title (3D, when the flight has setpoints); the
+path source (GPS or OptiTrack/INS) is in View ▾. Changing a View ▾ option changes only that part of the 3D scene
+(ground, buildings, waypoints, aircraft); **Height ×**, the path source and overlapping flights rebuild it, keeping
+the camera. The play bar under the view has ▶, the time from takeoff, the time slider (speech ticks
 above, event ticks below), the end time, the speed and **Follow** (on by default; a link turns it off with
 `follow=0`). **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
@@ -1493,8 +1496,9 @@ a part file in the same coordinates as the model (**Part file…**), moved by on
 **Pivot** (file coordinates; empty: an object's origin, a part file's middle; **⌖** picks it on the model): the angle
 goes linearly from 0° at the neutral value to the angle at the lowest or highest value, or with **Curve** straight
 between points of value and angle (`curve`, 2 to 20 `[value, angle]`, typed as `1000:-30, 1500:0, 2000:45`; the end
-angles beyond them), for a non-linear linkage. **Spin** turns it at up to two
-turns per second at the highest value (a visual hint, not the real rotor speed). A part inside another moving part (a
+angles beyond them), for a non-linear linkage. **Spin** turns it at up to five
+turns per second at the highest value, along a curve (command fraction ^1.5: half command 35 %) so faster and slower
+rotors differ clearly (a visual hint, not the real rotor speed; faster would alias at normal frame rates). A part inside another moving part (a
 rotor in a tilting motor) follows it; so does a part set to **Moves with** another (`on`, that part's index), for
 objects side by side in the file and part files (an aileron on a tilting wing; no circles). A new part guesses its actuator from its name and starts with that servo's
 `min`/`neutral`/`max` from the newest airframe of the aircraft's logs (Paparazzi, `GET /api/drones/<id>/actuators`),

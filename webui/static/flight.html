@@ -88,7 +88,7 @@
   .playbar select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   .playbar label { white-space:nowrap; }
   .playbar .time { font-size:12px; min-width:52px; text-align:center; font-variant-numeric:tabular-nums; }
-  .playbar .toggle { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 4px; border:1px solid var(--line); border-radius:12px; }
+  .playbar .toggle, .bar .toggle { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 4px; border:1px solid var(--line); border-radius:12px; }
   .copied { position:absolute; right:10px; top:10px; z-index:600; background:rgba(20,25,35,.85); color:#fff; padding:5px 10px; border-radius:6px; font-size:13px; pointer-events:none; }
   .copied[hidden] { display:none; }
   .chartCanvas { position: relative; }
@@ -261,13 +261,15 @@
     <div class="bar">
       <h2 style="margin:0">Flight path</h2>
       <span class="view-switch" role="group" aria-label="Map view"><button type="button" id="view2d" aria-pressed="false">Map</button><button type="button" id="view3d" aria-pressed="true" title="3D view of the path: drag to rotate, right-drag to pan, scroll to zoom">3D</button></span>
-      <select id="pathSource" hidden title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
-        <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select>
       <button type="button" class="sec" id="overlapBtn" hidden aria-haspopup="true" aria-expanded="false"
         title="Other aircraft in the air during this flight: show their paths on the map, moving with this flight's time">Overlapping flights ▾</button>
+      <label class="toggle" id="ghostBox" hidden title="An orange copy of the aircraft at the requested attitude, and an orange dot at the position target (logged setpoints)"><input type="checkbox" id="ghost"> Setpoint</label>
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
         title="What the map or 3D view shows: flight plan, model, light, ground, buildings, setpoint, speech and events">View ▾</button>
         <div class="menu-pop" id="showMenu" hidden>
+          <div class="group" id="pathSourceBox" hidden><b>Path</b>
+            <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
+        <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
           <div class="group"><b>Flight plan</b>
             <label><input type="checkbox" id="showPlan" checked> Waypoints and sectors</label>
             <label id="hiddenWaypointsBox"><input type="checkbox" id="showHiddenWaypoints"> Hidden waypoints</label>
@@ -283,7 +285,7 @@
               <option value="1">Height ×1</option><option value="2">Height ×2</option><option value="5">Height ×5</option><option value="10">Height ×10</option></select></span>
             <label title="Buildings around the flight: measured heights (3D BAG) in the Netherlands, else OpenStreetMap"><input type="checkbox" id="buildings3d" checked> Buildings</label>
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
-            <label id="ghostBox" hidden title="An orange outline on the aircraft at the requested attitude, and an orange dot at the position target, when they were logged"><input type="checkbox" id="ghost"> Setpoint (orange)</label></div>
+</div>
           <div class="group" id="subtitlesBox" hidden><b>Speech</b>
             <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
             <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label>
@@ -1396,7 +1398,7 @@ function setView3d(on) {
   $('model3d').options[0].textContent = D?.aircraft_model_3d === 'custom' && D.aircraft_model_file ? 'Model: uploaded (aircraft)'
     : D?.aircraft_model_3d && D.aircraft_model_3d !== 'custom' ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
-  $('ghostBox').hidden = !(D?.path || []).some(p => p.setpoint);
+  $('ghostBox').hidden = !on || !(D?.path || []).some(p => p.setpoint);  // 3D only
   const ref = (D?.path || []).map(mapPos).find(geographicPosition);
   $('ground3d').hidden = !(ref && World3d.inNL(ref.lat, ref.lon));  // the aerial photo: the Netherlands only
   $('ground3d').value = !$('ground3d').hidden && new URLSearchParams(location.search).get('ground') === 'aerial' ? 'aerial' : 'map';
@@ -1430,20 +1432,20 @@ $('ground3d').onchange = () => {
   const url = new URL(location.href);
   $('ground3d').value === 'aerial' ? url.searchParams.set('ground', 'aerial') : url.searchParams.delete('ground');
   history.replaceState(history.state, '', url);
-  build3d();
+  setGround3d();
 };
 $('buildings3d').onchange = () => {
   const url = new URL(location.href);
   $('buildings3d').checked ? url.searchParams.delete('buildings') : url.searchParams.set('buildings', '0');
   history.replaceState(history.state, '', url);
-  build3d();
+  setBuildings3d();
 };
 // Aircraft model in 3D (?model=quad|plane|dot; default: a plane when the flight keeps an airspeed, else a quad).
 $('model3d').onchange = () => {
   const url = new URL(location.href);
   $('model3d').value ? url.searchParams.set('model', $('model3d').value) : url.searchParams.delete('model');
   history.replaceState(history.state, '', url);
-  build3d();
+  setModels3d();
 };
 // Setpoint ghost, off by default (?ghost=1): the requested attitude and position target, from the parser's setpoint.
 $('ghost').onchange = () => {
@@ -1523,7 +1525,7 @@ function aircraftModel(kind, r, color, file) {
   return g;
 }
 // Show flight plan also applies to the 3D view.
-$('showPlan').addEventListener('change', () => { if (view3d) build3d(); });
+$('showPlan').addEventListener('change', () => setPlan3d());
 function dispose3d() {
   if (!view3d) return;
   cancelAnimationFrame(view3d.spinFrame);
@@ -1638,8 +1640,8 @@ async function build3d() {
   controls.maxPolarAngle = Math.PI / 2 - 0.02;  // stay above the ground
   const render = () => {
     if (view3d?.renderer !== renderer) return;
-    if (view3d.ghost.visible) view3d.ghost.userData.sync();  // its moving parts as the aircraft's
-    view3d.land.near(controls.target, camera.position.distanceTo(controls.target));  // sharp ground where looked at
+    if (view3d.ghost?.visible) view3d.ghost.userData.sync();  // its moving parts as the aircraft's
+    view3d.land?.near(controls.target, camera.position.distanceTo(controls.target));  // sharp ground where looked at
     renderer.render(scene, camera);
   };
   controls.addEventListener('change', render);
@@ -1652,9 +1654,9 @@ async function build3d() {
   });
   const box = new THREE.Box3().setFromPoints([...main.samples, ...others.flatMap(o => o.track.samples)].map(s => s.v));
   const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, box.max.y, 40);
-  // The ground covers the paths and the shown waypoints, with a wide margin around them (at least 300 m).
+  // The ground covers the paths and the waypoints, with a wide margin around them (at least 300 m).
   const ground = box.clone();
-  if ($('showPlan').checked) for (const w of (D.flight_plan?.waypoints || []).filter(geographicPosition)) {
+  for (const w of (D.flight_plan?.waypoints || []).filter(geographicPosition)) {
     if (!(typeof w.name === 'string' && w.name.startsWith('_'))) ground.expandByPoint(at(w.lat, w.lon, 0));
   }
   const bridges = main.pieces.slice(1).flatMap((piece, k) => [main.pieces[k][main.pieces[k].length - 1], piece[0]]);
@@ -1667,37 +1669,15 @@ async function build3d() {
   const margin = Math.max(size * 1.5, 300);  // the detailed ground reaches past the camera
   ground.expandByVector(new THREE.Vector3(margin, 0, margin));
   const sky = World3d.sky(scene, size);
-  const land = World3d.ground(scene, ground, ref, at, render, $('ground3d').value === 'aerial' && !$('ground3d').hidden ? 'aerial' : 'map');
-  if ($('buildings3d').checked) {  // not around an indoor flight (OptiTrack): the flight is inside that building
-    const within = D.path.filter((p, i) => i % Math.max(1, Math.floor(D.path.length / 50)) === 0).map(mapPos)
-      .filter(geographicPosition).map(q => [q.lat, q.lon]);
-    World3d.buildings(scene, ground, ref, at, render, {scale: heightScale(), within, live: () => view3d?.scene === scene});
-  }
-  const ball = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
-  const kind = modelKind();
   // Aircraft a bit larger than life, so they show from further away (about 8 m on a 1 km flight, at least 1 m).
   const r = Math.max(size * .008, 1);
   for (const [s, color] of [[main.samples[0], '#1a7f37'], [main.samples[main.samples.length - 1], '#c62828']]) {
     if (!s) continue;  // takeoff and landing: small dots on the ground
-    const m = ball(color, Math.max(r * .2, .2)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
+    const m = ball3d(color, Math.max(r * .2, .2)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
   }
-  const marker = kind === 'dot' ? ball('#ffd33d', r * .9) : aircraftModel(kind, r, null, D.aircraft_model_file);
-  marker.userData.attitude = kind !== 'dot';
-  scene.add(marker);
-  const ghost = ghostOf(marker);
-  ghost.visible = false;
-  scene.add(ghost);
-  const carrot = ball('#f0a020', Math.max(size * .003, .2));  // the position target
+  const carrot = ball3d('#f0a020', Math.max(size * .003, .2));  // the position target
   carrot.visible = false;
   scene.add(carrot);
-  for (const o of others) {  // each in its own aircraft's model, body in its colour (all dots when dot is chosen)
-    o.marker = kind === 'dot' ? ball(o.color, r * .75) : aircraftModel(o.model, r, o.color, o.file);
-    o.marker.userData.attitude = kind !== 'dot';
-    scene.add(o.marker);
-  }
-  if ($('showPlan').checked) addWaypoints(scene, at, size, ball);
-  marker.traverse(o => { o.castShadow = o.isMesh; });
-  for (const o of others) o.marker.traverse(m => { m.castShadow = m.isMesh; });
   const light = Model3d.lights(renderer, scene), utc = D.path.find(p => p.utc)?.utc;
   const sunDir = utc ? Model3d.sunDirection(Date.parse(utc), ref.lat, ref.lon) : null;
   light.set(lightMode(), sunDir);
@@ -1726,8 +1706,84 @@ async function build3d() {
     scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
-  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, carrot, resize, light, sky, land, sunDir,
-    reach: r * 2.5};
+  view3d = {renderer, scene, camera, controls, render, main, others, carrot, resize, light, sky, sunDir, ref, at, size, r,
+    groundBox: ground, reach: r * 2.5};
+  setGround3d();
+  setBuildings3d();
+  setPlan3d();
+  setModels3d();
+}
+// The parts of the 3D view that View ▾ changes, each changed on its own (no rebuild of the rest, no flashing).
+const ball3d = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
+function disposeTree(root) {
+  root.traverse(o => {
+    o.geometry?.dispose();
+    for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); }
+  });
+}
+const groundSource = () => $('ground3d').value === 'aerial' && !$('ground3d').hidden ? 'aerial' : 'map';
+// The ground: map or aerial photo, replaced as a whole.
+function setGround3d() {
+  const v = view3d;
+  if (!v) return;
+  if (v.groundGroup) { v.scene.remove(v.groundGroup); disposeTree(v.groundGroup); }
+  v.groundGroup = new THREE.Group();
+  v.scene.add(v.groundGroup);
+  v.land = World3d.ground(v.groundGroup, v.groundBox, v.ref, v.at, v.render, groundSource());
+  v.render();
+}
+// Buildings: loaded once when first shown, then only shown or hidden. Not around an indoor flight (OptiTrack): the
+// flight is inside that building.
+function setBuildings3d() {
+  const v = view3d;
+  if (!v) return;
+  const on = $('buildings3d').checked;
+  if (v.buildings) v.buildings.visible = on;
+  else if (on) {
+    v.buildings = new THREE.Group();
+    v.scene.add(v.buildings);
+    const within = D.path.filter((p, i) => i % Math.max(1, Math.floor(D.path.length / 50)) === 0).map(mapPos)
+      .filter(geographicPosition).map(q => [q.lat, q.lon]);
+    World3d.buildings(v.buildings, v.groundBox, v.ref, v.at, v.render, {scale: heightScale(), within, live: () => view3d === v});
+  }
+  v.render();
+}
+// Flight-plan waypoints: made once when first shown, then only shown or hidden.
+function setPlan3d() {
+  const v = view3d;
+  if (!v) return;
+  const on = $('showPlan').checked;
+  if (v.plan) v.plan.visible = on;
+  else if (on) {
+    v.plan = new THREE.Group();
+    addWaypoints(v.plan, v.at, v.size, ball3d);
+    v.scene.add(v.plan);
+    scaleLabels(v.scene, v.camera, $('map3d').clientHeight);
+  }
+  v.render();
+}
+// The aircraft (this flight's and the overlapping ones') in the chosen model, and the setpoint ghost: replaced.
+async function setModels3d() {
+  const v = view3d;
+  if (!v) return;
+  const kind = modelKind();
+  if (kind === 'custom') await Model3d.load(D.aircraft_model_file);
+  if (view3d !== v) return;
+  for (const o of [v.marker, v.ghost, ...v.others.map(o => o.marker)]) if (o) { v.scene.remove(o); disposeTree(o); }
+  cancelAnimationFrame(v.spinFrame);
+  v.marker = kind === 'dot' ? ball3d('#ffd33d', v.r * .9) : aircraftModel(kind, v.r, null, D.aircraft_model_file);
+  v.marker.userData.attitude = kind !== 'dot';
+  v.scene.add(v.marker);
+  v.ghost = ghostOf(v.marker);
+  v.ghost.visible = false;
+  v.scene.add(v.ghost);
+  for (const o of v.others) {  // each in its own aircraft's model, body in its colour (all dots when dot is chosen)
+    o.marker = kind === 'dot' ? ball3d(o.color, v.r * .75) : aircraftModel(o.model, v.r, o.color, o.file);
+    o.marker.userData.attitude = kind !== 'dot';
+    v.scene.add(o.marker);
+  }
+  for (const m of [v.marker, ...v.others.map(o => o.marker)]) m.traverse(o => { o.castShadow = o.isMesh; });
+  v.light.set(lightMode(), v.sunDir);  // the light's reflections on the new materials
   spinRotors();
   update3d(+$('scrub').value);
 }
@@ -1753,7 +1809,7 @@ function spinRotors() {
 const SMOOTH_GAP = 3;
 // t: the time to show, between path points while playing (default: point i's own time).
 function update3d(i, t = D.path[i]?.time_s) {
-  if (!view3d) return;
+  if (!view3d?.marker) return;  // none yet (the models are being made)
   const around = samples => {  // the samples at both sides of t: {s: the nearest, a, b, f: t's fraction from a to b}
     if (t == null || !samples.length) return null;
     let lo = 0, hi = samples.length - 1;
@@ -1905,7 +1961,7 @@ function initMap() {
     attribution: '© OpenStreetMap contributors'}).addTo(map);
   UasZones.attach(map);
   const source = pathSource();
-  $('pathSource').hidden = !hasInsPath() || !hasGpsPath();
+  $('pathSourceBox').hidden = !hasInsPath() || !hasGpsPath();
   $('pathSource').value = source;
   $('pathSource').onchange = () => {
     const url = new URL(location.href);

@@ -6,7 +6,10 @@
 window.Model3d = (() => {
   const BASE = 'https://unpkg.com/three@0.147.0/';
   const LOADERS = {glb: 'GLTFLoader', stl: 'STLLoader', obj: 'OBJLoader'};
-  const SPIN_RPS = 2;  // revolutions per second at full command: only a visual hint, not the real rotor speed
+  // Rotor spin, only a visual hint (not the real rotor speed): revolutions per second at full command, and a curve
+  // that spreads the speeds (half command: 35 %), so faster and slower rotors are told apart at a glance. At most
+  // 5 rev/s: faster would seem to stand still or turn backwards at a normal frame rate (as wagon wheels on film).
+  const SPIN_RPS = 5, SPIN_CURVE = 1.5;
   const scripts = new Map(), parsed = new Map(), ready = new Map();
   const script = src => scripts.get(src) || scripts.set(src, new Promise((ok, fail) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s);
@@ -134,7 +137,7 @@ window.Model3d = (() => {
       const move = movement(m.part, v);
       if (m.part.motion === 'spin') {
         const dt = Number.isFinite(t) && Number.isFinite(m.t) ? t - m.t : 0;
-        if (move != null && dt > 0 && dt < 2) m.phase = (m.phase + dt * move * SPIN_RPS * 2 * Math.PI) % (2 * Math.PI);
+        if (move != null && dt > 0 && dt < 2) m.phase = (m.phase + dt * move ** SPIN_CURVE * SPIN_RPS * 2 * Math.PI) % (2 * Math.PI);
         m.t = t;
         m.hinge.quaternion.setFromAxisAngle(m.axis, m.phase);
       } else if (move != null) m.hinge.quaternion.setFromAxisAngle(m.axis, move * Math.PI / 180);
