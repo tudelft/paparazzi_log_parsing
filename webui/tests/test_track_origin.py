@@ -1,4 +1,5 @@
-"""Tracks without GPS (local position only, e.g. motion capture or simulation) drawn from a chosen location."""
+"""Locations set by hand on flights (Edit flight, Change…), projects' default locations for flights without GPS, and
+tracks without GPS (local position only, e.g. motion capture or simulation) drawn from that location."""
 import json
 import os
 
@@ -56,7 +57,7 @@ class TrackOriginTests(AppTests):
         self.assertFalse(has_local(own_origin))  # Paparazzi: placed from the logged origin already
 
     def test_project_default_and_flight_override(self):
-        path_url, url = f"/api/flights/{self.flight}/path", f"/api/flights/{self.flight}/track-origin"
+        path_url, url = f"/api/flights/{self.flight}/path", f"/api/flights/{self.flight}/location"
         self.sign_in(2)
         self.assertNotIn("lat", self.client.get(path_url).json[1]["ins"])  # no origin: no map track
         self.assertEqual(self.client.put("/api/admin/projects/1", json={"track_origin_place_id": 11}).status_code, 403)
@@ -86,7 +87,7 @@ class TrackOriginTests(AppTests):
         self.con.execute("INSERT INTO places(id,name,indoor,shape) VALUES (13,'Secret site',0,?)",
                          (json.dumps({"type": "circle", "center": [10, 10], "radius_m": 50}),))
         self.con.commit()
-        listed = lambda: [p["name"] for p in self.client.get(f"/api/flights/{self.flight}/detail").json["track_origin"]["places"]]  # noqa: E731
+        listed = lambda: [p["name"] for p in self.client.get(f"/api/flights/{self.flight}/detail").json["location"]["places"]]  # noqa: E731
         self.sign_in(1)
         self.assertEqual(listed(), ["Arena", "Field", "Hall", "Secret site"])  # administrators: every location
         self.sign_in(2)
@@ -116,6 +117,44 @@ class TrackOriginTests(AppTests):
         self.assertEqual(self.client.put("/api/admin/projects/1", json={"name": "Renamed"}).status_code, 403)
         self.sign_in(1)
         self.assertEqual(self.client.put(url, json={"place_id": 11}).status_code, 200)  # administrators: any location
+
+    def entry(self, flight_id=None):
+        rows = self.client.get("/api/logbook").json
+        return next(r for r in rows if r.get("flight_id") == (flight_id or self.flight))
+
+    def test_location_in_the_logbook(self):
+        self.sign_in(1)
+        row = self.entry()  # no GPS, no location: indoor / no GPS
+        self.assertEqual((row["takeoff_place"], row["location_source"], row["indoor_no_gps"]), (None, None, True))
+        self.assertEqual(self.client.put("/api/admin/projects/1", json={"track_origin_place_id": 12}).status_code, 200)
+        row = self.entry()  # the project's default location
+        self.assertEqual((row["takeoff_place"], row["landing_place_id"], row["location_source"]), ("Hall", 12, "project"))
+        self.assertEqual((row["indoor"], row["indoor_no_gps"]), (True, False))  # Hall is an indoor location
+        self.assertAlmostEqual(row["takeoff_lat"], 53.001)  # its centre
+        self.con.execute("INSERT INTO places(id,name,indoor,shape) VALUES (14,'Outdoor field',0,?)",
+                         (json.dumps({"type": "circle", "center": [51.5, 4.5], "radius_m": 200}),))
+        self.con.commit()
+        url = f"/api/flights/{self.flight}/location"
+        self.assertEqual(self.client.put(url, json={"place_id": 14}).status_code, 200)
+        row = self.entry()  # set by hand: an outdoor location
+        self.assertEqual((row["takeoff_place"], row["location_source"], row["indoor"]), ("Outdoor field", "flight", False))
+        self.flown_at_hall()  # a flight with GPS keeps its GPS location, also with a project default ...
+        gps_flight = self.con.execute("SELECT id FROM flights WHERE idx=1").fetchone()[0]
+        row = self.entry(gps_flight)
+        self.assertEqual((row["takeoff_place"], row["location_source"], row["location_gps"]), ("Hall", "gps", True))
+        # ... unless set by hand: then the location replaces the GPS one (Change… in the logbook)
+        response = self.client.put("/api/logbook/records", json={"record_keys": [f"log:{gps_flight}"], "place_id": 14})
+        self.assertEqual(response.status_code, 200)
+        row = self.entry(gps_flight)
+        self.assertEqual((row["takeoff_place"], row["landing_place"], row["location_source"], row["indoor"]),
+                         ("Outdoor field", "Outdoor field", "flight", False))
+        self.assertEqual(self.client.put("/api/logbook/records", json={"record_keys": [f"log:{gps_flight}"],
+                                                                        "place_id": 99}).status_code, 400)
+        self.assertEqual(self.client.put("/api/logbook/records", json={"record_keys": [f"log:{gps_flight}"],
+                                                                        "place_id": None}).status_code, 200)
+        self.assertEqual(self.entry(gps_flight)["location_source"], "gps")
+        names = [p["name"] for p in self.client.get("/api/flights/location-choices").json["places"]]
+        self.assertIn("Outdoor field", names)
 
 
 if __name__ == "__main__":

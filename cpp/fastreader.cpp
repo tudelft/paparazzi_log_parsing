@@ -273,7 +273,8 @@ struct Flight {
   }
 
   static bool plausible_ll(double lat, double lon) {
-    return !(lat == 0.0 && lon == 0.0) && lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
+    // near 0,0 (about 1 km, webui/logbook/gps_quality.py NULL_ISLAND_DEG): an unset origin, not a position
+    return !(std::fabs(lat) < 0.01 && std::fabs(lon) < 0.01) && lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
   }
 
   // GPS/GPS_INT with a 3D fix. Horizontal jumps over 500 m are ignored (glitches).

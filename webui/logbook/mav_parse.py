@@ -23,7 +23,7 @@ from logbook import gps_quality
 PARSER_NAME = "mav-log"
 PARSER_VERSION = "1.3.0"
 BLACKBOX_PARSER_NAME = "blackbox"
-BLACKBOX_PARSER_VERSION = "1.0.2"
+BLACKBOX_PARSER_VERSION = "1.0.3"
 BLACKBOX_DECODE_TIMEOUT_S = 300
 
 LOG_PX4 = "px4_ulog"
@@ -974,7 +974,7 @@ def _parse_ulog(path, digest, size, path_rate):
     def position_valid(lat, lon, data, i):
         if lat is None or lon is None or not (-90 <= lat <= 90 and -180 <= lon <= 180):
             return False
-        if lat == 0 and lon == 0:
+        if gps_quality.near_null_island(lat, lon):
             return False
         for field, limit in (("eph", 10), ("epv", 15)):
             if field in data:
@@ -1905,7 +1905,7 @@ def _gps_point(row):
     sats = _csv_num(row, "GPS_numSat")
     if sats is not None and sats < 5:
         return None, None, None, None
-    if not -90 <= lat <= 90 or not -180 <= lon <= 180 or (lat == 0 and lon == 0):
+    if not -90 <= lat <= 90 or not -180 <= lon <= 180 or gps_quality.near_null_island(lat, lon):
         return None, None, None, None
     alt = _int32(_csv_num(row, "GPS_altitude"))
     if alt is not None and not -500 <= alt <= 20000:

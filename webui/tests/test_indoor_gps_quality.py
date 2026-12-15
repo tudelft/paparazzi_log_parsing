@@ -51,6 +51,17 @@ class QualityRuleTests(unittest.TestCase):
         self.assertEqual(position({"gps": raw}, None, None), (None, None))
         self.assertEqual(position({"gps": dict(raw, satellites=8, hdop=1)}, None, None), (52, 4))
 
+    def test_near_null_island_is_no_position(self):
+        """Blackbox GPS relative to a GPS home logged as 0,0 (INDIFlight): offsets of tens of metres around 0,0."""
+        from core import db
+        self.assertFalse(db.valid_gps_location(4.75e-05, 0.000261))
+        self.assertFalse(db.valid_gps_location(0, 0))
+        self.assertTrue(db.valid_gps_location(52.1681735, 4.4128091))
+        self.assertTrue(db.valid_gps_location(0.5, 0.0))  # a real place on the equator stays
+        row = {"GPS_coord[0]": "0.0000475", "GPS_coord[1]": "0.0002610", "GPS_numSat": "32"}
+        self.assertEqual(mav_parse._gps_point(row)[:2], (None, None))
+        self.assertEqual(mav_parse._gps_point(dict(row, **{"GPS_coord[0]": "52.1681735"}))[0], 52.1681735)
+
 
 class ArduPilotSelectionTests(unittest.TestCase):
     def test_unconverged_first_fix_is_skipped(self):

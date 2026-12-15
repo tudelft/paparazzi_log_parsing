@@ -121,9 +121,10 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   airspeed); **Setpoint** adds an orange outline at the requested attitude and position target, when the log has them
   ([details](TECHNICAL.md#setpoint)). **Copy link** copies a link to exactly this view (charts, zoom, time, 3D camera) to send to someone.
   Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
-  (see "INS path" in the [technical guide](TECHNICAL.md)). Logs without GPS but with a local position (motion
-  capture, simulation) are drawn from a location: the project's default (Edit project) or **Track origin** in Edit
-  flight ([details](TECHNICAL.md#track-origin)).
+  (see "INS path" in the [technical guide](TECHNICAL.md)). **Location** in Edit flight (or **Change…** for
+  ticked entries) sets where a flight took off and landed, also over GPS; without GPS the project's default location
+  (Edit project) applies, and a local position (motion capture, simulation) is drawn from there
+  ([details](TECHNICAL.md#flight-location)).
 - Logs has a **Status** filter: **Parser errors**, **Unfinished logs** (queued, parsing or
   error), or **All failures** (also failed/rejected upload receipts). Filters cover all pages.
 - Statistics uses the shared flight filters. **Total log data (GB)** sums original telemetry sizes for logs contributing to
@@ -299,9 +300,9 @@ and the **API keys** tab to inspect, narrow or revoke their API keys (not retrie
 - Admins manage project access on **Projects** and named takeoff areas on **Locations**. **Projects** is a table
   (project with its operator and category as small tags, members, managers for admins or your role for others, logs and
   the month of the last log); a row opens the project page.
-  **Edit project** (in the row, or on that page) changes the name, operator, category, track origin and members in one dialog
+  **Edit project** (in the row, or on that page) changes the name, operator, category, default location and members in one dialog
   (access per member: See, upload, edit, delete or Manager); **Delete…** in that dialog deletes the project. Admins can make a member
-  **Manager** of a project; a manager changes its members and track origin with Edit project, but only admins appoint managers
+  **Manager** of a project; a manager changes its members and default location with Edit project, but only admins appoint managers
   ([details](TECHNICAL.md#accounts-and-tu-delft-login)).
   **Manage ▾ → Import CSV…** on Projects takes `project,person,role`; blank roles mean view/upload.
   Reimports replace all members of included projects. For initial setup, import qualifications first,

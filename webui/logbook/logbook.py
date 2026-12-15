@@ -74,7 +74,7 @@ def update_logbook_records():
             return jsonify(error="Invalid record key."), 400
         targets.add((kind, int(identity)))
     changes = {k: body[k] for k in ("project_id", "pic_user_id", "pac_user_id", "gcs_user_id", "operator_id", "hidden",
-                                    "verdict", "preflight", "tags_add", "tags_remove") if k in body}
+                                    "verdict", "preflight", "tags_add", "tags_remove", "place_id") if k in body}
     if "category" in body or "authorisation_id" in body:
         changes["category"] = {k: body.get(k) for k in ("category", "authorisation_id")}
     if not changes:
@@ -118,6 +118,12 @@ def update_logbook_records():
                 if pid is not None and not web.app_py.live_project(con, pid):
                     raise historical.RecordError("Choose an existing project.")
                 changes["project_id"] = pid
+            if "place_id" in changes:  # null: from GPS, or without GPS the project's default location
+                place_id = web.app_py.parse_place_id(con, changes["place_id"])
+                if place_id is False or (place_id is not None and place_id not in
+                                         {p["id"] for p in web.app_py.origin_places(con)}):
+                    raise historical.RecordError("Choose an existing location.")
+                changes["place_id"] = place_id
             if "operator_id" in changes:  # null: back to the operator of the project, place or our own
                 changes["operator_id"] = operators.parse_id(con, changes["operator_id"])
                 if changes["operator_id"] is False:
@@ -174,6 +180,8 @@ def update_logbook_records():
                         msg, code = flights.apply_flight_crew(con, identity, changes)
                         if msg:
                             raise historical.RecordError(msg, code)
+                    if "place_id" in changes:
+                        con.execute("UPDATE flights SET track_origin_place_id=? WHERE id=?", (changes["place_id"], identity))
                     if "operator_id" in changes:
                         con.execute("UPDATE flights SET operator_id=? WHERE id=?", (changes["operator_id"], identity))
                         log_flights.add(identity)
@@ -232,7 +240,7 @@ LOGBOOK_OVERVIEW_KEYS = (
     "record_kind", "reference", "takeoff_utc", "landing_utc", "duration_s",
     "distance_m", "from_takeoff_m", "max_from_takeoff_m", "aircraft", "aircraft_uid", "drone_id",
     "project_id", "project_name", "takeoff_place", "takeoff_place_id", "takeoff_lat", "takeoff_lon",
-    "landing_place", "landing_place_id", "landing_lat", "landing_lon",
+    "landing_place", "landing_place_id", "landing_lat", "landing_lon", "location_source",
     "pic", "pac", "gcs", "goal", "comment", "verdict", "verdict_auto", "verdict_override", "indoor", "optitrack", "external_positioning", "link_warning",
     "date_ok", "date_override", "date_estimated", "hidden", "can_edit_record", "can_edit_crew",
     "source_selection_reason",

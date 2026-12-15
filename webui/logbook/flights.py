@@ -36,7 +36,8 @@ EARTH_RADIUS_M = 6378137.0
 
 
 def track_origin(con, flight_id):
-    """Where a track without GPS starts on the map: the location set on the flight, else its project's default.
+    """Where a track without GPS starts on the map: the location set on the flight, else its project's default
+    location.
     {place_id, name, source: flight | project, lat, lon, project_place: {id, name} | None}, or None when neither is
     set."""
     row = con.execute(
@@ -54,6 +55,11 @@ def track_origin(con, flight_id):
     project = found.get("project")
     return dict(place_id=place["id"], name=place["name"], source=source, lat=lat, lon=lon,
                 project_place=dict(id=project["id"], name=project["name"]) if project is not None else None)
+
+
+def project_place(con, place_id):
+    row = con.execute("SELECT id, name FROM places WHERE id=?", (place_id,)).fetchone() if place_id else None
+    return dict(id=row["id"], name=row["name"]) if row else None
 
 
 def origin_ids(con, flight_id):
@@ -323,16 +329,17 @@ def set_flight_goal(flight_id):
     return jsonify(ok=True, goal=goal)
 
 
-@routes.put("/api/flights/<int:flight_id>/track-origin")
-def set_flight_track_origin(flight_id):
-    """Set the location where this flight's track without GPS starts on the map ({"place_id": id}; null = the
-    project's default). Same rights as the goal; kept across a re-parse."""
+@routes.put("/api/flights/<int:flight_id>/location")
+def set_flight_location(flight_id):
+    """Set this flight's location by hand ({"place_id": id}; null = from GPS, or without GPS the project's default):
+    its takeoff and landing location in the logbook, and where a track without GPS is drawn. Same rights as the goal;
+    kept across a re-parse."""
     con = web.conn()
     _, err = web.app_py.visible_editable_flight(con, flight_id)
     if err == "missing":
         abort(404)
     if err == "forbidden":
-        return jsonify(error="you cannot change the track origin of this flight"), 403
+        return jsonify(error="you cannot change the location of this flight"), 403
     place_id = web.app_py.parse_place_id(con, (request.get_json(silent=True) or {}).get("place_id"))
     if place_id is False or (place_id is not None and place_id not in
                              {p["id"] for p in web.app_py.origin_places(con, *origin_ids(con, flight_id))}):
@@ -340,6 +347,12 @@ def set_flight_track_origin(flight_id):
     con.execute("UPDATE flights SET track_origin_place_id=? WHERE id=?", (place_id, flight_id))
     con.commit()
     return jsonify(ok=True)
+
+
+@routes.get("/api/flights/location-choices")
+def flight_location_choices():
+    """The locations this person may set on flights (Change… in the logbook): [{id, name, indoor}]."""
+    return jsonify(places=web.app_py.origin_places(web.conn()))
 
 
 @routes.put("/api/flights/<int:flight_id>/tags")
@@ -549,12 +562,15 @@ def flight_detail(flight_id):
     web.app_py.apply_clock_to_obj(invalid_reports, days)
     versions, from_gcs = web.app_py.with_gcs_autopilot_fallback(json.loads(row["autopilot_versions"] or "[]"), row["log_path"])
     origin = None
-    if has_local_track(path):  # no GPS, only a local position: drawn from a chosen location (Edit flight)
+    if has_local_track(path):  # no GPS, only a local position: drawn from the flight's or project's location
         origin = track_origin(con, flight_id)
         path = place_local_track(path, origin)
-        origin = dict(origin or {}, places=web.app_py.origin_places(con, *origin_ids(con, flight_id)))
+        origin = origin or {}  # a track without GPS, drawn nowhere yet
+    own, project = origin_ids(con, flight_id)
+    location = dict(place_id=own, project_place=project_place(con, project), local_track=origin is not None,
+                    places=web.app_py.origin_places(con, own, project)) if entry.get("can_edit_comment") else None
     return web.app_py.gzip_json(jsonify(
-        track_origin=origin,
+        track_origin=origin, location=location,
         entry=entry, flight_id=flight_id, log_id=row["log_id"], log_type=web.app_py._type_of(dict(row)),
         **{"operation": None, "time_zone": local_zone().key, **web.MODULES.extend("flight", con, entry)},
         previous_flight_id=previous_flight_id, next_flight_id=next_flight_id,
