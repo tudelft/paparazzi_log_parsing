@@ -818,6 +818,9 @@ review. Uploading a transcript with the same name again (after another review) r
 deletes the older file once nothing links it, instead of keeping it as an earlier version, so removed lines do not
 stay readable. Older readable `<time>__transcript.txt` files are shown too when the flight has no JSON transcript;
 their local clock times are placed in UTC from their `Takeoff` line and the flight's takeoff.
+On Path & charts the same lines give the subtitles (a line stays until 1.5 s after it ends, at least 3 s), the ticks
+above the time slider and the chart markers; the audio chosen in the Transcript tab plays along only at 1× and is
+moved back in step when it drifts more than 0.5 s from the flight's time.
 
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
 at most 1000 in all) streams one ZIP of the whole logs (named and of the flights; one log at the top, several in a
