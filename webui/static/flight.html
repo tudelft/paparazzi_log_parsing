@@ -59,6 +59,12 @@
     background:rgba(20,25,35,.82); color:#fff; padding:5px 12px; border-radius:6px; font-size:14px; line-height:1.35;
     pointer-events:none; text-align:center; }
   .subtitle b { color:hsl(var(--h) 80% 78%); }
+  .events { position:absolute; left:50%; top:10px; transform:translateX(-50%); max-width:calc(100% - 120px); z-index:500;
+    display:flex; flex-direction:column; gap:3px; align-items:center; pointer-events:none; }
+  .events div { background:rgba(20,25,35,.78); color:#fff; padding:3px 10px; border-radius:6px; font-size:13px; line-height:1.35;
+    max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .events .mono { font-size:12px; }
+  .events .warn { color:#ffb86b; }
   .playbar { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:13px; }
   .playbar #play { min-width:34px; padding:2px 8px; }
   .playbar select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
@@ -248,7 +254,7 @@
     </div>
     <div class="mapwrap"><div id="map" hidden></div>
     <div id="map3d"><span class="hint">Loading 3D view…</span></div>
-    <div class="subtitle" id="subtitle" aria-live="polite" hidden></div></div>
+    <div class="subtitle" id="subtitle" aria-live="polite" hidden></div><div class="events" id="eventLines" hidden></div></div>
     <script>  // 3D is the default: show the map first only when the link asks for it (no 2D map flashing before 3D)
       if (new URLSearchParams(location.search).get('view') === 'map') {
         document.getElementById('map').hidden = false; document.getElementById('map3d').hidden = true;
@@ -265,6 +271,7 @@
       <select id="model3d" hidden aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
         <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
       <label id="subtitlesBox" hidden title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" checked> Subtitles</label>
+      <label id="eventsBox" hidden title="Mode changes, setting changes and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" checked> Events</label>
       <label id="speechAudioBox" hidden title="Play the recorded audio with the flight (at 1× only), the microphone chosen in the Transcript tab"><input type="checkbox" id="speechAudio" checked> Audio</label>
       <label id="ghostBox" hidden title="An orange outline on the aircraft at the requested attitude, and an orange dot at the position target, when they were logged"><input type="checkbox" id="ghost"> Setpoint</label>
     </div>
@@ -1302,8 +1309,9 @@ async function drawOverlaps(added) {
 // The chosen overlapping flights that are loaded, for the charts.
 const shownOverlaps = () => [...overlapShown()].map(id => overlapData.get(id)).filter(item => item?.samples.length);
 // Place each overlapping flight's marker at the time of this flight's point i (hidden outside its recorded path).
-function moveOverlapMarkers(i) {
-  const p = D.path?.[i], t = p?.utc ? Date.parse(p.utc) / 1000 : NaN;
+// at: this flight's time (s) to show, between path points while playing (default: point i's own time).
+function moveOverlapMarkers(i, at) {
+  const p = D.path?.[i], t = p?.utc ? Date.parse(p.utc) / 1000 + (at != null ? at - p.time_s : 0) : NaN;
   for (const id of overlapShown()) {
     const item = overlapData.get(id);
     if (!item?.marker || !overlapLayer) continue;
@@ -1313,7 +1321,9 @@ function moveOverlapMarkers(i) {
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; pts[mid].t < t ? lo = mid : hi = mid; }
     const q = Math.abs(pts[hi].t - t) < Math.abs(pts[lo].t - t) ? pts[hi] : pts[lo];
     if (Math.abs(q.t - t) > 5) { item.marker.remove(); continue; }
-    item.marker.setLatLng([q.lat, q.lon]).addTo(overlapLayer);
+    const a = pts[lo], b = pts[hi], f = (t - a.t) / (b.t - a.t);  // between two points (smooth play)
+    item.marker.setLatLng(f > 0 && f < 1 && b.t - a.t <= SMOOTH_GAP ? [a.lat + (b.lat - a.lat) * f, a.lon + (b.lon - a.lon) * f]
+      : [q.lat, q.lon]).addTo(overlapLayer);
   }
 }
 
@@ -1799,7 +1809,7 @@ function startPlay() {
     playing.last = now;
     const t = Math.min(playing.t, end), j = nearestIndex(t);
     if (j !== +$('scrub').value) show(j, t);
-    else { placeMarkers(j, t); showSpeech(t); }  // between path points (smooth), or along an estimated part
+    else { moveOverlapMarkers(j, t); placeMarkers(j, t); showSpeech(t); }  // between path points (smooth), or along an estimated part
     syncSpeechAudio(t);
     if (playing.t >= end) { stopPlay(); return; }
     playing.frame = requestAnimationFrame(step);
@@ -1950,7 +1960,7 @@ function betweenLatLng(i, t) {
 function show(i, t) {
   const p = pt(i);
   if (!p) { $('readout').innerHTML = ''; return; }
-  moveOverlapMarkers(i);
+  moveOverlapMarkers(i, t);
   placeMarkers(i, t);
   $('scrub').value = i;
   showSpeech(t ?? p.time_s);
@@ -2669,12 +2679,36 @@ function setupPathSpeech() {
   if (map) { showSpeech(D.path[+$('scrub').value]?.time_s); drawChart(+$('scrub').value); }
 }
 function showSpeech(t) {
+  showEvents(t);
   const box = $('subtitle');
   if (!transcript || !$('subtitles').checked || t == null) { box.hidden = true; return; }
   let line = null;  // the last line started by t, shown until 1.5 s after it ends (at least 3 s)
   for (const l of transcript.lines) { if (l.time_s > t) break; if (t <= Math.max(l.end_s, l.time_s + 1.5) + 1.5) line = l; }
   box.hidden = !line;
   if (line) box.innerHTML = (line.speaker ? `<b style="--h:${speakerHue(line.speaker)}">${esc(line.speaker)}:</b> ` : '') + esc(line.text);
+}
+// Path: mode changes, setting changes and messages (D.setting_changes, invalid setting reports, D.info_messages) at the top of the
+// map or 3D view for a few seconds after they happen (longer in flight time when playing faster), at most 3.
+let playEvents = null;
+function setupEvents() {
+  const n = D.path?.length, first = n && D.path[0].time_s - 1, last = n && D.path[n - 1].time_s + 1;
+  playEvents = [
+    ...(D.setting_changes || []).map(c => ({t: c.time_s, html: `⚙ ${esc(c.var || 'setting #' + c.idx)}: <span class="mono">${esc(c.from_value)} → ${esc(c.to_value)}</span>`})),
+    ...(D.invalid_setting_reports || []).map(r => ({t: r.time_s, html: `<span class="warn">⚠ ${esc(r.var || 'setting #' + r.index)}: invalid value <span class="mono">${esc(r.invalid_value)}</span></span>`})),
+    ...(D.info_messages || []).map(m => ({t: m.time_s, html: `✉ ${esc(m.text)}`})),
+    ...(D.path || []).filter((p, i) => i && p.flight_mode?.ap_mode && D.path[i - 1].flight_mode?.ap_mode
+      && p.flight_mode.ap_mode !== D.path[i - 1].flight_mode.ap_mode).map(p => ({t: p.time_s, html: `▸ Mode ${esc(p.flight_mode.ap_mode)}`}))]
+    .filter(e => Number.isFinite(e.t) && n && e.t >= first && e.t <= last).sort((a, b) => a.t - b.t);
+  $('eventsBox').hidden = !playEvents.length;
+  $('events').onchange = () => showEvents(D.path[+$('scrub').value]?.time_s);
+}
+function showEvents(t) {
+  const box = $('eventLines');
+  if (!playEvents?.length || !$('events').checked || t == null) { box.hidden = true; return; }
+  const window = Math.min(60, 4 * (playing ? +$('playSpeed').value : 1));
+  const lines = playEvents.filter(e => e.t <= t && e.t > t - window).slice(-3);
+  box.hidden = !lines.length;
+  box.innerHTML = lines.map(e => `<div title="${esc(rel(e.t))}">${e.html}</div>`).join('');
 }
 const speechPlayer = () => transcript?.current && !$('speechAudioBox').hidden;
 function syncSpeechAudio(t) {  // the audio at the flight's time t, only at 1× and inside the recording
@@ -2696,6 +2730,7 @@ fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.rej
   deriveGroundspeed(D.path || []);
   runBattery();
   $('matlabMenu').innerHTML = logDownloadButtons(D.entry.sources) + IndiflightOpen.button(D.entry.sources) + MatlabExport.button(D.entry.sources);
+  setupEvents();
   setAvailableSeries(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
   paintEditButton(); paintMore(); loadLogInfo(); loadTranscript();
   $('allChanges').onchange = () => { listPages.changes = 0; renderLists(); };
