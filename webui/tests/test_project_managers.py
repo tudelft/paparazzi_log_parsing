@@ -208,6 +208,37 @@ class ProjectManagerTests(AppTests):
         self.sign_in(3)
         self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "quad"}).status_code, 403)
 
+    def test_manager_uploads_3d_model(self):
+        import io
+        stl = b"\0" * 80 + (1).to_bytes(4, "little") + b"\0" * 50  # binary STL with one triangle
+        upload = lambda data, name, axes="+x,+z": self.client.post(  # noqa: E731
+            "/api/drones/1/model", data={"file": (io.BytesIO(data), name), "axes": axes},
+            content_type="multipart/form-data")
+        self.sign_in(3)
+        self.assertEqual(upload(stl, "wing.stl").status_code, 403)
+        self.sign_in(4)
+        self.assertEqual(upload(b"not a model", "wing.stl").status_code, 400)
+        self.assertEqual(upload(stl, "wing.step").status_code, 400)
+        self.assertEqual(upload(stl, "wing.stl", "+x,-x").status_code, 400)
+        self.assertEqual(upload(stl, "wing.stl").status_code, 200)
+        drone = next(d for d in self.client.get("/api/drones").json["drones"] if d["id"] == 1)
+        self.assertEqual((drone["model_3d"], drone["model"]["format"], drone["model"]["axes"], drone["model"]["name"]),
+                         ("custom", "stl", "+x,+z", "wing.stl"))
+        with self.client.get(drone["model"]["url"]) as response:
+            self.assertEqual(response.data, stl)
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_axes": "-y,+z"}).status_code, 200)
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_axes": "+z,+z"}).status_code, 400)
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "plane"}).status_code, 200)
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "custom"}).status_code, 200)
+        glb = b"glTF" + b"\0" * 20
+        self.assertEqual(upload(glb, "quad.glb", "+z,+y").status_code, 200)  # replaces it: the STL goes
+        rel = self.con.execute("SELECT model_file FROM drones WHERE id=1").fetchone()[0]
+        self.assertEqual(sorted(p.name for p in (self.ns["STORAGE_DIR"] / "models").iterdir()), [rel.split("/")[1]])
+        self.assertEqual(self.client.delete("/api/drones/1/model").status_code, 200)
+        self.assertEqual(tuple(self.con.execute("SELECT model_3d, model_file FROM drones WHERE id=1").fetchone()), (None, None))
+        self.assertFalse((self.ns["STORAGE_DIR"] / rel).exists())
+        self.assertEqual(self.client.put("/api/drones/1", json={"model_3d": "custom"}).status_code, 400)  # none uploaded
+
     def test_manager_is_always_a_person(self):
         self.sign_in(1)
         self.assertEqual(self.client.put("/api/drones/1", json={"comments": "no manager yet"}).status_code, 200)

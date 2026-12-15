@@ -4,6 +4,8 @@ import, aircraft requests, and the aliases and autopilot boards that match uploa
 Uploaded-log `aircraft` rows stay apart from these fleet identities (AGENTS.md). app.py adds the routes (web.Routes).
 """
 import csv
+import hashlib
+import os
 from datetime import datetime, timedelta
 import json
 import re
@@ -15,6 +17,7 @@ from core import db
 from logbook import historical
 from core import mail
 from core import retention
+from core import storage
 import web
 from core.config import env_bool
 
@@ -570,10 +573,118 @@ def admin_add_drone():
 
 
 # What a project manager (or the aircraft's linked manager) may change; name, serial, projects stay with admins.
-DRONE_DETAIL_FIELDS = {"status", "current_user", "comments", "manager", "manager_id", "model_3d"}
+DRONE_DETAIL_FIELDS = {"status", "current_user", "comments", "manager", "manager_id", "model_3d", "model_axes"}
 
 
-DRONE_MODELS_3D = ("quad", "plane")  # the aircraft drawn in a flight's 3D view
+DRONE_MODELS_3D = ("quad", "plane", "custom")  # the aircraft drawn in a flight's 3D view; custom: its uploaded model
+MODEL_FORMATS = {"glb": "model/gltf-binary", "stl": "model/stl", "obj": "model/obj"}
+MODEL_MAX_BYTES = 10 << 20
+MODEL_AXES = re.compile(r"[+-][xyz],[+-][xyz]")  # nose,up
+
+
+def parse_model_axes(value):
+    """ "+z,+y" (nose, then up; two different axes), or None when not valid."""
+    value = (value or "").strip().lower() if isinstance(value, str) else ""
+    return value if MODEL_AXES.fullmatch(value) and value[1] != value[4] else None
+
+
+def model_format(name, data):
+    """The format of an uploaded 3D model (glb, stl or obj), from its extension, checked against its content."""
+    ext = name.rsplit(".", 1)[-1].lower() if "." in name else ""
+    if ext == "glb":
+        return ext if data[:4] == b"glTF" else None
+    if ext == "stl":
+        binary = len(data) >= 84 and len(data) == 84 + 50 * int.from_bytes(data[80:84], "little")
+        return ext if binary or (data[:5].lower() == b"solid" and b"facet" in data[:4096]) else None
+    if ext == "obj":
+        try:
+            text = data.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+        return ext if re.search(r"^\s*v\s", text, re.M) and re.search(r"^\s*f\s", text, re.M) else None
+    return None
+
+
+def drop_model_file(con, rel, drone_id):
+    """Remove a stored model no other aircraft uses (files are named by content, so aircraft can share one)."""
+    if rel and not con.execute("SELECT 1 FROM drones WHERE model_file=? AND id<>?", (rel, drone_id)).fetchone():
+        (web.STORAGE_DIR / rel).unlink(missing_ok=True)
+
+
+def model_payload(d):
+    """What a 3D view needs to load an aircraft's uploaded model, or None."""
+    if not d or not d["model_file"]:
+        return None
+    rel = d["model_file"]
+    return dict(url=f"/api/drones/{d['id']}/model?v={rel.rsplit('/', 1)[-1][:12]}",
+                format=rel.rsplit(".", 1)[-1], axes=d["model_axes"] or "+z,+y", name=d["model_file_name"])
+
+
+@routes.post("/api/drones/<int:drone_id>/model")
+def upload_drone_model(drone_id):
+    """Upload the aircraft's own 3D model (GLB, STL or OBJ, at most 10 MB) with its axes; it becomes its 3D model."""
+    web.session_required()
+    con = web.conn()
+    row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None:
+        return jsonify(error="no such aircraft"), 404
+    if not web.app_py.can_edit_drone_details(con, row):
+        abort(403)
+    upload = request.files.get("file")
+    if upload is None or not upload.filename:
+        return jsonify(error="choose a 3D model file (.glb, .stl or .obj)"), 400
+    data = upload.stream.read(MODEL_MAX_BYTES + 1)
+    if len(data) > MODEL_MAX_BYTES:
+        return jsonify(error="the 3D model is larger than 10 MB"), 413
+    fmt = model_format(upload.filename, data)
+    if fmt is None:
+        return jsonify(error="not a 3D model this server reads: upload a .glb, .stl or .obj file"), 400
+    axes = parse_model_axes(request.form.get("axes") or ("+z,+y" if fmt == "glb" else "+x,+z"))
+    if axes is None:
+        return jsonify(error="choose two different axes for the nose and up"), 400
+    rel = f"models/{hashlib.sha256(data).hexdigest()}.{fmt}"
+    path = web.STORAGE_DIR / rel
+    if not path.is_file():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        web.app_py.write_atomic(path, data)
+    name = os.path.basename(upload.filename.replace("\\", "/"))[:120]
+    con.execute("UPDATE drones SET model_3d='custom', model_file=?, model_file_name=?, model_axes=? WHERE id=?",
+                (rel, name, axes, drone_id))
+    if row["model_file"] != rel:
+        drop_model_file(con, row["model_file"], drone_id)
+    con.commit()
+    return jsonify(ok=True, model=model_payload(con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()))
+
+
+@routes.delete("/api/drones/<int:drone_id>/model")
+def delete_drone_model(drone_id):
+    """Remove the aircraft's uploaded 3D model; when it was the 3D model, the model is guessed per flight again."""
+    web.session_required()
+    con = web.conn()
+    row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None:
+        return jsonify(error="no such aircraft"), 404
+    if not web.app_py.can_edit_drone_details(con, row):
+        abort(403)
+    con.execute("UPDATE drones SET model_file=NULL, model_file_name=NULL, model_axes=NULL,"
+                " model_3d=CASE model_3d WHEN 'custom' THEN NULL ELSE model_3d END WHERE id=?", (drone_id,))
+    drop_model_file(con, row["model_file"], drone_id)
+    con.commit()
+    return jsonify(ok=True)
+
+
+@routes.get("/api/drones/<int:drone_id>/model")
+def get_drone_model(drone_id):
+    """The aircraft's uploaded 3D model, for the 3D view of its flights (any signed-in browser)."""
+    web.session_required()
+    row = web.conn().execute("SELECT model_file FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None or not row["model_file"] or not (web.STORAGE_DIR / row["model_file"]).is_file():
+        abort(404)
+    response = storage.send_stored(web.STORAGE_DIR / row["model_file"], False,
+                                   MODEL_FORMATS[row["model_file"].rsplit(".", 1)[-1]])
+    if request.args.get("v"):  # the URL names the content
+        response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    return response
 
 
 @routes.put("/api/admin/drones/<int:drone_id>")
@@ -628,16 +739,23 @@ def admin_update_drone(drone_id):
     if "model_3d" in body:
         model_3d = body.get("model_3d") or None
         if model_3d not in (None, *DRONE_MODELS_3D):
-            return jsonify(error="the 3D model must be quad, plane or empty (guessed per flight)"), 400
+            return jsonify(error="the 3D model must be quad, plane, custom or empty (guessed per flight)"), 400
+        if model_3d == "custom" and not row["model_file"]:
+            return jsonify(error="upload a 3D model first"), 400
+    model_axes = row["model_axes"]
+    if "model_axes" in body:
+        model_axes = parse_model_axes(body.get("model_axes"))
+        if model_axes is None or not row["model_file"]:
+            return jsonify(error="choose two different axes for the nose and up of the uploaded model"), 400
     old_name = row["name"]
     try:
         if name.casefold() != (old_name or "").casefold():
             con.execute("DELETE FROM drone_aliases WHERE drone_id=? AND alias=?", (drone_id, name))
         con.execute(
             "UPDATE drones SET name=?, unique_id=?, default_project_id=?, manager_id=?, current_user=?,"
-            " status=?, bought_on=?, inventory_project=?, comments=?, model_3d=? WHERE id=?",
+            " status=?, bought_on=?, inventory_project=?, comments=?, model_3d=?, model_axes=? WHERE id=?",
             (name, uid, project_id, manager_id, current_user, status, bought_on, inventory_project, comments,
-             model_3d, drone_id))
+             model_3d, model_axes, drone_id))
         if name.casefold() != (old_name or "").casefold() and old_name and not web.app_py.name_taken(con, old_name, drone_id):
             try:
                 con.execute("INSERT INTO drone_aliases (drone_id, alias) VALUES (?,?)", (drone_id, old_name))
@@ -808,6 +926,7 @@ def admin_delete_drone(drone_id):
     with con:
         retention.record_deletion(con, "aircraft", drone_id, label, snapshot, reason, g.user, web.now())
         con.execute("DELETE FROM drones WHERE id=?", (drone_id,))
+        drop_model_file(con, row["model_file"], drone_id)
     return jsonify(ok=True)
 
 

@@ -915,7 +915,8 @@ uncompressed (photos, video) still do. Scripts that send `Accept-Encoding: gzip`
 Uncompressed legacy log storage is **not supported** by this test-environment change: delete those
 test uploads and re-upload their originals. There is no automatic conversion or destructive reset.
 The database, accounts and paper records do not need to be deleted. Attachments live under
-`LOG_DIR/attachments`; include them in the log-directory backup, alongside the compressed source logs.
+`LOG_DIR/attachments` and uploaded aircraft 3D models under `LOG_DIR/models`; include them in the log-directory
+backup, alongside the compressed source logs.
 
 **Local cache** (`local_cache.py`). When `LOG_DIR` is on another disk than `WEB_DATA` (a share), the server keeps
 copies under `WEB_DATA/cache`, so pages need not wait for the share:
@@ -1379,6 +1380,15 @@ on the aircraft page opens the same dialog of `static/edit-dialogs.js` (Save rel
 list): name and serial (admins), status, manager, current user, comments and 3D model, and for admins its aliases (one
 per line; removed and added ones go through `DELETE`/`POST /api/admin/drone-aliases`) and project periods
 (`PUT /api/admin/drones/<id>/projects`); the details are one `PUT /api/drones/<id>` with only the changed fields.
+<a id="aircraft-3d-model"></a>**3D model.** Built-in quad or plane, Auto (guessed per flight from the airspeed), or an
+uploaded model (`model_3d` `custom`): **Upload…** takes one `.glb`, `.stl` or `.obj` file of at most 10 MB, checked by
+extension and content (`POST /api/drones/<id>/model`, form fields `file` and `axes`). OBJ is read without its `.mtl`
+materials, so STL and OBJ models are drawn in the body colour; a GLB keeps its own. **Nose** and **Up** name the
+file's axes that point forward and up (`model_axes`, e.g. `+x,+z`; default `+z,+y` for GLB, the glTF convention, and
+`+x,+z` for STL/OBJ), checked in a preview with a red arrow at the nose. The 3D view turns the model to those axes,
+centres it and scales its largest size to the built-in models' size, so units do not matter. Other flights show it in
+their colour. Files are stored by content as `LOG_DIR/models/<sha256>.<ext>` (removed once no aircraft uses
+them) and served to signed-in browsers from `GET /api/drones/<id>/model`; **Remove** (`DELETE`) goes back to Auto.
 A failed part shows its error at the field and the dialog stays open with what was typed. **⋯** in the dialog
 (admins): *Mark an alias as shared…*, *Stop matching a board…*, *Discard aircraft…* / *Restore aircraft…*,
 *Delete aircraft…*; admins have the same items in a **⋯** after each row's Edit button.

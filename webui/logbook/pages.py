@@ -60,6 +60,12 @@ def uas_zones_js():
     return send_from_directory(web.PAGES_DIR, "uas_zones.js")
 
 
+@routes.get("/model3d.js")
+def model3d_js():
+    """Uploaded aircraft models in the 3D views (flight page, Edit aircraft)."""
+    return send_from_directory(web.PAGES_DIR, "model3d.js")
+
+
 @routes.get("/edit-dialogs.js")
 def edit_dialogs_js():
     """The Edit <item> dialogs of the list pages and the item pages."""

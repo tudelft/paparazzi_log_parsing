@@ -9,6 +9,7 @@
 <script src="/matlab.js"></script>
 <script src="/indiflight.js"></script>
 <script src="/battery.js"></script>
+<script src="/model3d.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -1220,7 +1221,7 @@ async function loadOverlap(id) {
     .filter(p => Number.isFinite(p.time_s)).sort((a, b) => a.time_s - b.time_s);
   const index = D.overlapping_flights.findIndex(f => f.flight_id === id);
   const item = {points, samples, color: OVERLAP_COLORS[index % OVERLAP_COLORS.length], info: D.overlapping_flights[index],
-    model: d?.aircraft_model_3d || autoModel(d)};
+    model: aircraftKind(d), file: d?.aircraft_model_file};
   overlapData.set(id, item);
   return item;
 }
@@ -1303,7 +1304,8 @@ function setView3d(on) {
   $('heightLinesBox').hidden = !on;
   $('model3d').hidden = !on;
   $('model3d').value = new URLSearchParams(location.search).get('model') || '';
-  $('model3d').options[0].textContent = D?.aircraft_model_3d ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
+  $('model3d').options[0].textContent = D?.aircraft_model_3d === 'custom' && D.aircraft_model_file ? 'Model: uploaded (aircraft)'
+    : D?.aircraft_model_3d && D.aircraft_model_3d !== 'custom' ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
   $('ghostBox').hidden = !on || !(D?.path || []).some(p => p.setpoint);
   $('ghost').checked = new URLSearchParams(location.search).get('ghost') === '1';
@@ -1350,7 +1352,7 @@ function ghostOf(model) {
   model.updateMatrixWorld(true);
   model.traverse(o => {
     if (!o.isMesh) return;
-    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry), new THREE.LineBasicMaterial({color, depthTest: false}));
+    const edges = new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, model.userData.uploaded ? 30 : 1), new THREE.LineBasicMaterial({color, depthTest: false}));
     const face = new THREE.Mesh(o.geometry, new THREE.MeshBasicMaterial({color, transparent: true, opacity: .15, depthWrite: false}));
     for (const part of [edges, face]) { part.position.copy(o.position); part.rotation.copy(o.rotation); g.add(part); }
   });
@@ -1358,7 +1360,12 @@ function ghostOf(model) {
   return g;
 }
 function modelKind() {
-  return $('model3d').value || D.aircraft_model_3d || autoModel(D);  // chosen here, else set on the aircraft (Edit aircraft)
+  return $('model3d').value || aircraftKind(D);  // chosen here, else set on the aircraft (Edit aircraft)
+}
+// The model set on a flight's aircraft (its uploaded one: custom), else guessed.
+function aircraftKind(d) {
+  const kind = d?.aircraft_model_3d;
+  return kind === 'custom' ? (d.aircraft_model_file ? kind : autoModel(d)) : kind || autoModel(d);
 }
 // A plane when the flight keeps an airspeed, else a quad.
 function autoModel(d) {
@@ -1367,7 +1374,13 @@ function autoModel(d) {
   return as.length > 20 && as[as.length >> 1] > 8 ? 'plane' : 'quad';
 }
 // A small aircraft (nose along -z, right wing +x, up +y), size r, body in color; the nose and front arms are red.
-function aircraftModel(kind, r, color = '#ffd33d') {
+// custom: the aircraft's uploaded model (file, loaded by build3d), in its own colours unless a colour is given;
+// a quad when it could not be read.
+function aircraftModel(kind, r, color, file) {
+  const uploaded = kind === 'custom' && Model3d.loaded(file);
+  if (uploaded) return Model3d.instance(uploaded, file.axes, r, color, !color);
+  if (kind === 'custom') kind = 'quad';
+  color ||= '#ffd33d';
   const dark = '#' + new THREE.Color(color).multiplyScalar(.85).getHexString();
   const g = new THREE.Group(), mat = color => new THREE.MeshLambertMaterial({color});
   const box = (w, h, d, color, x = 0, y = 0, z = 0) => {
@@ -1512,6 +1525,8 @@ async function build3d() {
   const run = ++build3dRun;
   try { await loadThree(); } catch { fallbackToMap(); return; }
   const items = await Promise.all([...overlapShown()].map(loadOverlap));
+  await Promise.all([...(modelKind() === 'custom' ? [D.aircraft_model_file] : []),
+    ...items.filter(item => item.model === 'custom').map(item => item.file)].map(Model3d.load));
   if (run !== build3dRun || !is3d()) return;
   const saved = view3d && {position: view3d.camera.position.clone(), target: view3d.controls.target.clone()};
   dispose3d();
@@ -1537,7 +1552,7 @@ async function build3d() {
   const others = items.filter(item => item.samples.length).map(item => {
     const track = localTrack(item.samples, p => geographicPosition(p.ins) ? p.ins : p.position, at);
     addTrack(scene, track, item.color, .9);
-    return {track, color: item.color, model: item.model};
+    return {track, color: item.color, model: item.model, file: item.file};
   });
   const box = new THREE.Box3().setFromPoints([...main.samples, ...others.flatMap(o => o.track.samples)].map(s => s.v));
   const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, box.max.y, 40);
@@ -1566,7 +1581,7 @@ async function build3d() {
   sun.position.set(1, 2, 1);
   scene.add(sun);
   const kind = modelKind();
-  const marker = kind === 'dot' ? ball('#ffd33d', size * .018) : aircraftModel(kind, Math.max(size * .02, 1));
+  const marker = kind === 'dot' ? ball('#ffd33d', size * .018) : aircraftModel(kind, Math.max(size * .02, 1), null, D.aircraft_model_file);
   marker.userData.attitude = kind !== 'dot';
   scene.add(marker);
   const ghost = ghostOf(marker);
@@ -1577,7 +1592,7 @@ async function build3d() {
   ghostLine.visible = false;
   scene.add(ghostLine);
   for (const o of others) {  // each in its own aircraft's model, body in its colour (all dots when dot is chosen)
-    o.marker = kind === 'dot' ? ball(o.color, size * .015) : aircraftModel(o.model, Math.max(size * .02, 1), o.color);
+    o.marker = kind === 'dot' ? ball(o.color, size * .015) : aircraftModel(o.model, Math.max(size * .02, 1), o.color, o.file);
     o.marker.userData.attitude = kind !== 'dot';
     scene.add(o.marker);
   }

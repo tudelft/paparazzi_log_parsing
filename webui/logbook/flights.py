@@ -18,6 +18,7 @@ from logbook import home
 from logbook import links
 from logbook import tags
 from logbook import weather
+from fleet import fleet
 import web
 from core.config import env
 
@@ -567,6 +568,7 @@ def flight_detail(flight_id):
         path = place_local_track(path, origin)
         origin = origin or {}  # a track without GPS, drawn nowhere yet
     own, project = origin_ids(con, flight_id)
+    drone = con.execute("SELECT * FROM drones WHERE id=?", (entry["drone_id"],)).fetchone() if entry.get("drone_id") else None
     location = dict(place_id=own, project_place=project_place(con, project), local_track=origin is not None,
                     places=web.app_py.origin_places(con, own, project)) if entry.get("can_edit_comment") else None
     return web.app_py.gzip_json(jsonify(
@@ -575,8 +577,8 @@ def flight_detail(flight_id):
         **{"operation": None, "time_zone": local_zone().key, **web.MODULES.extend("flight", con, entry)},
         previous_flight_id=previous_flight_id, next_flight_id=next_flight_id,
         overlapping_flights=overlapping_flights(rows, entry),
-        aircraft_model_3d=(con.execute("SELECT model_3d FROM drones WHERE id=?", (entry["drone_id"],)).fetchone()
-                           or [None])[0] if entry.get("drone_id") else None,
+        aircraft_model_3d=drone["model_3d"] if drone else None,
+        aircraft_model_file=fleet.model_payload(drone),
         aircraft_pk=row["aircraft_pk"],
         timing=web.app_py.log_timing(row),
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],

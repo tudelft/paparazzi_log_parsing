@@ -558,7 +558,8 @@ function renderInfo() {
       + kv('Aircraft IDs (ac_id)', esc(it.ac_ids.join(', ')))
       + kv('Manager', esc(it.manager)) + kv('Current user', esc(it.current_user))
       + kv('Bought on', esc(it.bought_on)) + kv('Inventory project', esc(it.inventory_project))
-      + kv('3D model', esc({quad: 'Multirotor (quad)', plane: 'Fixed-wing (plane)'}[it.model_3d] || it.model_3d))
+      + kv('3D model', it.model_3d === 'custom' && it.model ? `Uploaded: <a href="${esc(it.model.url)}" download="${esc(it.model.name)}">${esc(it.model.name)}</a>`
+        : esc({quad: 'Multirotor (quad)', plane: 'Fixed-wing (plane)'}[it.model_3d] || it.model_3d))
       + kv('Comments', esc(it.comments))
       // administrators: the autopilot boards learned from logs whose name clearly matched this aircraft
       + (D.all && (it.boards || []).length ? kv('Autopilot boards', it.boards.map(b => `<span class="chip" title="${b.source === 'manual' ? 'From a hand assignment' : 'Learned automatically'} · ${b.log_count} log${b.log_count === 1 ? '' : 's'}${b.other_count ? ` · ${b.other_count} linked to another aircraft by name` : ''}"><span class="mono">${esc(b.mcu_uid)}</span>${b.other_count ? ' <span class="mute">also on another aircraft</span>' : ''}</span>`).join(' ')) : '');
