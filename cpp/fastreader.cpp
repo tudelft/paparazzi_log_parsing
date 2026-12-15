@@ -1025,7 +1025,7 @@ std::string attr_json(const XmlAttrs &at, const char *k)
 }
 
 struct SettingInfo {
-  std::string var, shortname, unit, parent;
+  std::string var, shortname, unit, parent, min, values;  // values: names of min, min + 1, ... ("KILL|FAILSAFE|...")
   bool has_unit = false;
 };
 
@@ -1049,6 +1049,8 @@ std::vector<SettingInfo> settings_entries(const std::string &x)
       si.shortname = attr_ci(at, "shortname");
       si.unit = attr_ci(at, "unit");
       si.has_unit = has_attr_ci(at, "unit");
+      si.min = attr_ci(at, "min");
+      si.values = attr_ci(at, "values");
       out.push_back(std::move(si));
     }
     if (!selfclose) {
@@ -1061,16 +1063,29 @@ std::vector<SettingInfo> settings_entries(const std::string &x)
 
 std::vector<SettingInfo> merge_settings_entries(const std::string &x);
 
-// Flat list of the settings: index, var, shortname, unit and parent group name.
+// Flat list of the settings: index, var, shortname, unit, parent group name, and for settings with named values
+// (values="KILL|FAILSAFE|..."): min and the names of min, min + 1, ... (parser 1.21.0).
 std::string settings_list_json(const std::string &x)
 {
   std::string out;
   int index = 0;
   for (const auto &si : merge_settings_entries(x)) {
+    std::string named;
+    char *end = nullptr;
+    const double min = strtod(si.min.c_str(), &end);
+    if (!si.values.empty() && end && end != si.min.c_str() && *end == '\0' && std::isfinite(min)) {
+      std::string list;
+      std::stringstream ss(si.values);
+      std::string item;
+      while (std::getline(ss, item, '|')) { list += std::string(list.empty() ? "" : ", ") + json_escape(item); }
+      std::ostringstream m;
+      m << min;
+      named = ", \"min\": " + m.str() + ", \"values\": [" + list + "]";
+    }
     out += std::string(out.empty() ? "" : ",") + "\n        {\"index\": " + std::to_string(index++) + ", \"var\": " +
            json_escape(si.var) + ", \"shortname\": " + json_escape(si.shortname) + ", \"unit\": " +
            (si.has_unit ? json_escape(si.unit) : "null") + ", \"parent\": " +
-           (si.parent.empty() ? "null" : json_escape(si.parent)) + "}";
+           (si.parent.empty() ? "null" : json_escape(si.parent)) + named + "}";
   }
   return out.empty() ? "[]" : "[" + out + "\n      ]";
 }
@@ -1346,7 +1361,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.20.0";
+constexpr const char *PARSER_VERSION = "1.21.0";
 
 struct GpsClock {
   size_t count = 0;

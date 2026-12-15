@@ -329,6 +329,12 @@ resume after two consecutive finite reports; defaults/finals can be null. Flight
 show these reports as **Invalid value (...)**, using the existing flight/all-recording filter.
 Original uploads remain unchanged; reparse failed logs to recover affected recordings.
 
+**Named setting values.** A setting with `values="KILL|FAILSAFE|NAV"` in the settings XML names its values from `min`
+upwards. Parser 1.21.0 keeps `min` and `values` in each aircraft's `settings` list; the flight and log pages then show
+a change of such a setting by name (`autopilot.mode: KILL → NAV`, the number on hover) in the settings lists, Events
+and the transcript (`from_name`/`to_name` in the API, matched by the setting's `var`). Logs parsed before show numbers
+until **Re-parse outdated…**.
+
 **Paparazzi simulation metadata.** Parser 1.7.0 adds a `simulation` object to each aircraft in its
 JSON output, for example `{"detected": true, "evidence": ["telemetry:NPS_WIND"]}`.
 It detects recorded `NPS_RATE_ATTITUDE`, `NPS_POS_LLH`, `NPS_SPEED_POS`, `NPS_GYRO_BIAS`,

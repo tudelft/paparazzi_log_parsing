@@ -559,6 +559,7 @@ def flight_detail(flight_id):
     path, messages, changes, from_other = web.app_py.combine_other_logs(
         con, own, path, db.info_messages(row), changes,
         [s["flight_id"] for s in entry["sources"] if s["flight_id"] != flight_id])
+    name_setting_values(changes, config.get("settings"))
     invalid_reports = config.get("invalid_setting_reports") or []
     web.app_py.apply_clock_to_obj(invalid_reports, days)
     versions, from_gcs = web.app_py.with_gcs_autopilot_fallback(json.loads(row["autopilot_versions"] or "[]"), row["log_path"])
@@ -588,6 +589,27 @@ def flight_detail(flight_id):
         info_messages=messages, path_points_from_other_log=from_other,
         preflight_checks=json.loads(row["preflight_checks"] or "[]"),
         autopilot_versions=versions, autopilot_versions_from_gcs=from_gcs))
+
+
+def name_setting_values(changes, settings):
+    """Names of the values of settings that have them (values="KILL|FAILSAFE|...", parser 1.21.0) as from_name and
+    to_name of each change, by the setting's var (also for changes merged from the flight's other log)."""
+    named = {s["var"]: s for s in settings or [] if s.get("var") and s.get("values") and s.get("min") is not None}
+    for change in changes:
+        setting = named.get(change.get("var"))
+        if setting:
+            change["from_name"] = setting_value_name(setting, change.get("from_value"))
+            change["to_name"] = setting_value_name(setting, change.get("to_value"))
+
+
+def setting_value_name(setting, value):
+    """The name of a setting's value (values are the names of min, min + 1, ...), or None."""
+    try:
+        k = float(value) - float(setting["min"])
+    except (TypeError, ValueError):
+        return None
+    names = setting["values"]
+    return names[int(k)] if k == int(k) and 0 <= k < len(names) else None
 
 
 @routes.get("/api/flights/<int:flight_id>/path")

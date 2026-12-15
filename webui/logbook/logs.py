@@ -18,6 +18,7 @@ from flask import Response, abort, current_app, g, jsonify, request, send_from_d
 from logbook import attachments
 from logbook import chunked
 from logbook import date_suggest
+from logbook import flights as flights_page
 from core import db
 from logbook import historical
 from logbook import links
@@ -709,6 +710,7 @@ def get_log(log_id):
             " FROM setting_changes WHERE aircraft_id=? ORDER BY time_s", (a["id"],))]
         if days:
             web.app_py.apply_clock_to_obj(ad["setting_changes"], days)
+        flights_page.name_setting_values(ad["setting_changes"], (db.unpack(a["config_gz"]) or {}).get("settings"))
         out["aircraft"].append(ad)
     return jsonify(out)
 

@@ -2508,6 +2508,9 @@ function pageRows(rows, key) {
   return rows.slice(start, start + LIST_PAGE_SIZE);
 }
 // Messages and setting changes merged from the flight's other recording (SD or GCS log) say where they come from.
+// A setting's value: its name when the setting has named values (parser 1.21.0; the number on hover), else the number.
+const settingValue = (c, k) => c[k + '_name'] != null ? `<span title="${esc(c[k + '_value'])}">${esc(c[k + '_name'])}</span>` : esc(c[k + '_value']);
+const settingText = (c, k) => c[k + '_name'] ?? c[k + '_value'] ?? '';
 const fromLog = x => x.log ? ` <span class="mute" title="Only in the ${esc(x.log)} of this flight">(${esc(x.log)})</span>` : '';
 function renderLists() {
   const t0 = D.takeoff_time_s, t1 = D.landing_time_s ?? Infinity;
@@ -2521,7 +2524,7 @@ function renderLists() {
   $('settingsBadge').textContent = reports.filter(c => inFlight(c.time_s)).length;
   $('changeCount').textContent = `${ch.length} of ${reports.length} changes / invalid reports`;
   $('changes').innerHTML = pageRows(ch, 'changes').map(c => `<tr class="${inFlight(c.time_s) ? '' : 'out'}"><td class="mono">${rel(c.time_s)}</td><td>${esc(c.var || 'setting')} <span class="mute">#${c.idx}</span>${fromLog(c)}</td>
-    <td class="mono">${esc(c.from_value)}</td><td class="mono">${c.invalid_value ? 'Invalid value (' + esc(c.invalid_value) + ')' : esc(c.to_value)}</td><td>${inFlight(c.time_s) ? '<span class="tag">in flight</span>' : ''}</td></tr>`).join('')
+    <td class="mono">${settingValue(c, 'from')}</td><td class="mono">${c.invalid_value ? 'Invalid value (' + esc(c.invalid_value) + ')' : settingValue(c, 'to')}</td><td>${inFlight(c.time_s) ? '<span class="tag">in flight</span>' : ''}</td></tr>`).join('')
     || '<tr><td colspan="5" class="mute">No setting changed during this flight.</td></tr>';
 
   const ms = D.info_messages.filter(m => allM || near(m.time_s));
@@ -2655,7 +2658,7 @@ function flightEvents() {
     if (m && m !== mode) { if (mode && p.time_s >= t0 - 60 && p.time_s <= t1 + 60) ev.push({time_s: p.time_s, text: `Mode ${m}`}); mode = m; }
   }
   for (const c of D.setting_changes || []) if (c.time_s >= t0 && c.time_s <= t1)
-    ev.push({time_s: c.time_s, text: `Setting ${c.var || '#' + c.idx}: ${c.from_value ?? ''} → ${c.to_value ?? ''}`});
+    ev.push({time_s: c.time_s, text: `Setting ${c.var || '#' + c.idx}: ${settingText(c, 'from')} → ${settingText(c, 'to')}`});
   return ev;
 }
 function renderTranscript() {
@@ -2742,8 +2745,8 @@ function setupEvents() {
   const n = D.path?.length, first = n && D.path[0].time_s - 1, last = n && D.path[n - 1].time_s + 1;
   const setting = c => c.var || 'setting #' + (c.idx ?? c.index);
   playEvents = [
-    ...(D.setting_changes || []).map(c => ({t: c.time_s, kind: 'setting', text: `${setting(c)}: ${c.from_value ?? ''} → ${c.to_value ?? ''}`,
-      html: `⚙ ${esc(setting(c))}: <span class="mono">${esc(c.from_value)} → ${esc(c.to_value)}</span>`})),
+    ...(D.setting_changes || []).map(c => ({t: c.time_s, kind: 'setting', text: `${setting(c)}: ${settingText(c, 'from')} → ${settingText(c, 'to')}`,
+      html: `⚙ ${esc(setting(c))}: <span class="mono">${esc(settingText(c, 'from'))} → ${esc(settingText(c, 'to'))}</span>`})),
     ...(D.invalid_setting_reports || []).map(r => ({t: r.time_s, kind: 'invalid', text: `${setting(r)}: invalid value ${r.invalid_value ?? ''}`,
       html: `<span class="warn">⚠ ${esc(setting(r))}: invalid value <span class="mono">${esc(r.invalid_value)}</span></span>`})),
     ...(D.info_messages || []).map(m => ({t: m.time_s, kind: 'message', text: m.text, html: `✉ ${esc(m.text)}`})),

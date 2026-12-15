@@ -464,7 +464,7 @@ async function loadDetail(id) {
       const changes = a.setting_changes, inFlight = changes.filter(c => c.in_flight).length, LIMIT = 50;
       h += `<details class="settings-changes" onclick="event.stopPropagation()"><summary>Settings changed from default <span class="mute">(${changes.length}${inFlight ? `, ${inFlight} in flight` : ''})</span></summary>
         <table><thead><tr><th>${Times.head('Time')}</th><th>Setting</th><th>From</th><th>To</th><th>In flight</th></tr></thead><tbody>
-        ${changes.map((c, i) => `<tr${i >= LIMIT ? ' class="more" hidden' : ''}><td>${esc(Times.dateTime(c.utc, {seconds: true}))}</td><td>${esc(c.var || 'setting')} <span class="mute">#${c.idx}</span></td><td>${c.from_value}</td><td>${c.to_value}</td><td>${c.in_flight ? 'yes' : ''}</td></tr>`).join('')}</tbody></table>
+        ${changes.map((c, i) => `<tr${i >= LIMIT ? ' class="more" hidden' : ''}><td>${esc(Times.dateTime(c.utc, {seconds: true}))}</td><td>${esc(c.var || 'setting')} <span class="mute">#${c.idx}</span></td><td${c.from_name != null ? ` title="${esc(c.from_value)}"` : ''}>${esc(c.from_name ?? c.from_value)}</td><td${c.to_name != null ? ` title="${esc(c.to_value)}"` : ''}>${esc(c.to_name ?? c.to_value)}</td><td>${c.in_flight ? 'yes' : ''}</td></tr>`).join('')}</tbody></table>
         ${changes.length > LIMIT ? `<button type="button" class="sec" onclick="event.stopPropagation(); this.previousElementSibling.querySelectorAll('tr.more').forEach(r => { r.hidden = false; }); this.remove()">Show all ${changes.length}</button>` : ''}
         <p class="mute" style="font-size:12px;margin:6px 0 0">The flight page's Settings tab shows the changes of one flight.</p></details>`;
     }
