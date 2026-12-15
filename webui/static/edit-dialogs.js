@@ -166,12 +166,12 @@
   const val = name => $('edFields').querySelector(`[name=${name}]`);
   const done = (opts, key) => { try { opts[key]?.(); } catch (e) { console.error(e); } };
 
-  // ---- Edit project: admins: name, operator, category, track origin and members, and Delete…; managers: the track
-  // origin and the members (only administrators appoint managers) ----
+  // ---- Edit project: admins: name, operator, category, default location and members, and Delete…; managers: the
+  // default location and the members (only administrators appoint managers) ----
   const ACCESS = [['view', 'See'], ['add', 'See, upload'], ['edit', 'See, upload, edit'], ['full', 'See, upload, edit, delete'],
     ['manager', 'Manager']];
   const ACCESS_HELP = 'Edit: change comments, crew and other details of the flights, logs and paper records of this project. Delete: also delete them. Manager: also manages the members and decides on aircraft requests of this project, and edits the details of its aircraft (only administrators appoint managers).';
-  const ORIGIN_HELP = 'Logs without GPS but with a local position (motion capture, simulation) are drawn on the map from the centre of this location, without rotation. A flight can choose another one (Edit flight).';
+  const ORIGIN_HELP = 'Flights of this project without GPS take off and land here in the logbook, and their local position (motion capture, simulation) is drawn on the map from the centre of this location, without rotation. A flight can choose another location (Edit flight).';
   async function openProject(id, opts) {
     const user = await me(), admin = !!user.is_admin;
     let projects, places = [], users, operators, authorisations, origin = null;
@@ -187,9 +187,9 @@
     ({authorisations} = await read('/api/authorisations'));
     const p = projects.find(x => x.id === id && (admin || x.can_manage));
     if (!p) throw new Error('You cannot edit this project.');
-    // a manager sets the project's track origin from the locations they may see (admins: every location)
+    // a manager sets the project's default location from the locations they may see (admins: every location)
     if (!admin) origin = await read(`/api/projects/${p.id}/track-origin`);
-    const originField = (choices, value) => field('origin', 'Track origin (no GPS)', `<select name="origin" title="${esc(ORIGIN_HELP)}"><option value="">None</option>${choices.map(l =>
+    const originField = (choices, value) => field('origin', 'Default location (no GPS)', `<select name="origin" title="${esc(ORIGIN_HELP)}"><option value="">None</option>${choices.map(l =>
       `<option value="${l.id}"${l.id === value ? ' selected' : ''}>${esc(l.name)}${l.indoor ? ' (indoor)' : ''}</option>`).join('')}</select>`);
     const rows = (p.members || []).map(m => ({user_id: m.user_id, name: m.display_name || m.username, role: m.role, was: m.role}));
     const operatorOptions = () => `<option value="">No preference: the location's, else our own</option>${operators.map(o =>
@@ -214,7 +214,7 @@
     }
     editDialog({
       title: `Edit project ${p.name}`,
-      what: admin ? '' : 'You manage this project: you change its track origin and members (only administrators appoint managers).',
+      what: admin ? '' : 'You manage this project: you change its default location and members (only administrators appoint managers).',
       fields: `${admin ? `<div class="edit-grid two">
         ${field('name', 'Name', `<input name="name" required maxlength="80" value="${esc(p.name)}">`, true)}
         ${field('operator', 'Operator of its flights', `<select name="operator">${operatorOptions()}</select>`)}

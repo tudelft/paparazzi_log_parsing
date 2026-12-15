@@ -76,6 +76,7 @@ from catalogs import catalogs
 from logbook import downloads
 from fleet import fleet
 from logbook import flights
+from logbook import home
 from logbook import logbook
 from logbook import logs
 from logbook import overview
@@ -2868,6 +2869,39 @@ def logbook_rows(hidden=False, hide_unlinked=False, copy=True):
     return [dict(r) for r in rows] if copy else rows
 
 
+def location_choices(con):
+    """What apply_chosen_location needs: {"places": {id: (name, indoor, lat, lon)}, "projects": {id: place id}}."""
+    places = {}
+    for r in con.execute("SELECT id, name, indoor, shape FROM places"):
+        try:
+            lat, lon = home.place_centre(r["shape"])
+        except (ValueError, KeyError, TypeError):
+            lat = lon = None
+        places[r["id"]] = (r["name"], bool(r["indoor"]), lat, lon)
+    projects = {r["id"]: r["track_origin_place_id"] for r in con.execute(
+        "SELECT id, track_origin_place_id FROM projects WHERE track_origin_place_id IS NOT NULL")}
+    return {"places": places, "projects": projects}
+
+
+def apply_chosen_location(r, chosen, has_gps, set_ids):
+    """A location set by hand on the flight (any of its recordings; Edit flight) replaces the GPS one; a flight
+    without a GPS location takes its project's default location. Both endpoints get that location and its centre
+    (weather, maps), and indoor follows the location. The GPS path, distance and ranges stay as logged.
+    r["location_source"]: gps | flight | project | None; r["location_gps"]: whether GPS gave a location."""
+    r["location_gps"] = bool(has_gps)
+    own = next((i for i in set_ids if i in chosen["places"]), None)
+    pid = own if own is not None else None if has_gps else chosen["projects"].get(r.get("project_id"))
+    if pid not in chosen["places"]:
+        r["location_source"] = "gps" if has_gps else None
+        return
+    name, indoor, lat, lon = chosen["places"][pid]
+    r["location_source"] = "flight" if own is not None else "project"
+    for end in ("takeoff", "landing"):
+        r[end + "_place"], r[end + "_place_id"], r[end + "_lat"], r[end + "_lon"] = name, pid, lat, lon
+    r["indoor_no_gps"] = False
+    r["indoor"] = bool(indoor or r["optitrack"])
+
+
 def build_logbook_rows(hidden=False, hide_unlinked=False):
     where, params = flight_list_clause()
     con = conn()
@@ -2884,7 +2918,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         " EXISTS(SELECT 1 FROM ambiguous_drone_names n WHERE n.name=TRIM(a.name) COLLATE NOCASE) AS aircraft_ambiguous,"
         " COALESCE(f.verdict_override, f.verdict) AS verdict, f.verdict AS verdict_auto, f.verdict_override,"
         " f.assessment_json, f.takeoff_voltage_v, f.landing_voltage_v, f.num_points, f.takeoff_json, f.landing_json,"
-        " f.preflight_by, f.preflight_at, f.preflight_special, f.tags, l.parser_name,"
+        " f.preflight_by, f.preflight_at, f.preflight_special, f.tags, f.track_origin_place_id, l.parser_name,"
         " COALESCE(a.preflight_checks, '[]') NOT IN ('', '[]') AS has_pfc,"
         # the last answer to the checklist item "special" (special conditions of the location, airspace or weather)
         " (SELECT json_extract(j.value, '$.text') FROM json_each(CASE WHEN json_valid(a.preflight_checks)"
@@ -2918,6 +2952,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
     for r in out:
         r.update(record_key=f"log:{r['flight_id']}", source_type="telemetry", flight_count=1, hidden=hidden)
     place = place_resolver(con)
+    chosen_places = location_choices(con)
     source_rows = {r["flight_id"]: r for r in prepared}
     for r in out:
         for end in ("takeoff", "landing"):
@@ -2945,11 +2980,13 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
             abort(503, description="GPS summaries are incomplete; run app.py backfill-gps-positions.")
         r["indoor_no_gps"] = not has_endpoint
         r["indoor"] = bool(takeoff_indoor or landing_indoor or r["optitrack"] or r["indoor_no_gps"])
-        if r["optitrack"] and not r["takeoff_place"]:
-            r["takeoff_place"] = r["external_positioning"]
         pid = effective_flight_project(r)
         r["project_id"] = pid
         r["project_name"] = names.get(pid)
+        apply_chosen_location(r, chosen_places, has_endpoint,
+                              [source_rows[s["flight_id"]]["track_origin_place_id"] for s in r["sources"]])
+        if r["optitrack"] and not r["takeoff_place"]:
+            r["takeoff_place"] = r["external_positioning"]
         r["can_edit_project"] = can_edit_flight_project(con, r)
         r["can_edit_crew"] = r["can_edit_project"]
         r["can_edit_comment"] = r["can_edit_project"]

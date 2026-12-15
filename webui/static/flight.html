@@ -395,7 +395,7 @@ function editable(e = D.entry) {
     category: !!e.can_edit_crew, verdict: !!e.can_edit_crew && !e.manual_id, comment: !!e.can_edit_comment,
     preflight: !!e.can_edit_comment && (e.preflight == null || e.preflight === 'confirmed'),
     special: !!e.can_edit_comment && (e.preflight == null || e.preflight === 'confirmed'), tags: !!e.can_edit_comment,
-    origin: !!e.can_edit_comment && !!D?.track_origin};
+    location: !!e.can_edit_comment && !!D?.location};
 }
 const mayEdit = key => !!D && editable()[key];
 function paintEditButton() { $('editFlight').hidden = !Object.values(editable()).some(Boolean); }
@@ -458,7 +458,7 @@ async function openEdit(focus) {
     project: String(e.project_id ?? ''), operator: String(e.operator_source === 'flight' ? e.operator_id ?? '' : ''),
     category: e.category_source === 'flight' ? categoryValue(e) : '', verdict: e.verdict_override || '', comment: e.comment || '',
     preflight: e.preflight === 'confirmed' ? '1' : '', special: e.preflight === 'confirmed' ? e.preflight_special || '' : '',
-    tags: (e.tags || []).join('\n'), origin: D.track_origin?.source === 'flight' ? String(D.track_origin.place_id) : ''};
+    tags: (e.tags || []).join('\n'), location: String(D.location?.place_id ?? '')};
   const projectList = projects.filter(p => me && (me.is_admin || p.can_add || p.id === e.project_id)).map(p => [p.id, p.name]);
   $('editTitle').textContent = `Edit flight ${flightId}`;
   $('editWhat').textContent = `${e.aircraft || 'Flight'} · ${fmtTime(e.takeoff_utc)}${sourceIds(e).length > 1 ? ' · saved on all its recordings' : ''}`;
@@ -476,8 +476,8 @@ async function openEdit(focus) {
     row(f('project', 'Project', `<select name="project">${options([['', 'No project'], ...projectList], editStart.project)}</select>`),
       f('operator', 'Operator', `<select name="operator">${may.operator ? operatorOptions(editStart.operator) : ''}</select>`),
       f('category', 'Category', `<select name="category"><option value="">${esc(categoryDefault)}</option>${may.category ? categoryOptions(authorisations, editStart.category, mayCategory) : ''}</select>`)),
-    row(f('origin', 'Track origin (no GPS)', `<select name="origin" title="Where the local position (motion capture, simulation) starts on the map: the centre of this location, without rotation">${may.origin
-        ? options([['', `Project default: ${D.track_origin.project_place?.name || 'none'}`], ...D.track_origin.places.map(p => [p.id, p.name + (p.indoor ? ' (indoor)' : '')])], editStart.origin) : ''}</select>`, true)),
+    row(f('location', 'Location', `<select name="location" title="${esc(LOCATION_HELP)}">${may.location
+        ? options([['', locationDefault(e)], ...D.location.places.map(p => [p.id, p.name + (p.indoor ? ' (indoor)' : '')])], editStart.location) : ''}</select>`, true)),
     row(f('tags', 'Tags', '<div id="editTags"></div>', true)),
     row(f('special', LMRA_LABEL, `<textarea class="comment" name="special" maxlength="1000" rows="2" title="${esc(PREFLIGHT_SPECIAL_HELP)}" placeholder="Nothing special">${esc(editStart.special)}</textarea>`, true)),
     row(f('comment', 'Comment', `<textarea class="comment" name="comment" maxlength="4000" rows="3">${esc(editStart.comment)}</textarea>`, true)),
@@ -512,7 +512,7 @@ async function saveEdit(event) {
     ['goal', each('goal', {goal: value('goal').trim()}), 'Could not save the goal'],
     ['comment', each('comment', {comment: value('comment').trim()}), 'Could not save the comment'],
     ['tags', each('tags', {tags: value('tags') ? value('tags').split('\n') : []}), 'Could not save the tags'],
-    ['origin', (out, fallback) => send(`/api/flights/${flightId}/track-origin`, 'PUT', {place_id: id('origin')}, out, fallback), 'Could not save the track origin'],
+    ['location', each('location', {place_id: id('location')}), 'Could not save the location'],
     [Object.keys(crew).length ? Object.keys(crew)[0].replace('_user_id', '') : null,
       (out, fallback) => send('/api/flights/crew', 'PUT', {flight_ids: sourceIds(e), ...crew}, out, fallback), 'Could not save the crew'],
     ['project', each('project', {project_id: id('project')}), 'Could not save the project'],
@@ -538,8 +538,8 @@ async function saveEdit(event) {
   } finally { $('editSave').disabled = false; }
   if (failed) { $('editError').textContent = `${failed} change${failed > 1 ? 's were' : ' was'} not saved; see above.`; await reloadEntry(); return; }
   if (changed.includes('tags')) tagCatalog(true);  // a new tag is in the list next time
-  // times or aircraft move, or the track without GPS is placed elsewhere (its origin, or its project's default)
-  if (['date', 'aircraft', ...(D.track_origin ? ['origin', 'project'] : [])].some(key => changed.includes(key))) { location.reload(); return; }
+  // times or aircraft move, or the track without GPS is drawn elsewhere (its location, or its project's default)
+  if (['date', 'aircraft', ...(D.track_origin ? ['location', 'project'] : [])].some(key => changed.includes(key))) { location.reload(); return; }
   $('editDialog').close();
   await reloadEntry();
 }
@@ -624,10 +624,14 @@ const person = (f, role) => {
 const ekv = (key, label, value) => mayEdit(key)
   ? `<span class="mute edit-key" data-edit-field="${key}" title="Click to change">${label}</span><span class="edit-val" data-edit-field="${key}" title="Click to change">${value || '<span class="mute">—</span>'}</span>`
   : kv(label, value);
-// Where a track without GPS starts on the map: set on the flight, or the project's default.
-const originHTML = o => o.place_id != null
-  ? `<a href="/locations/${o.place_id}">${esc(o.name)}</a>${o.source === 'project' ? ' <span class="mute">project default</span>' : ''}`
-  : '<span class="mute">Not set (no map track)</span>';
+// A location set on the flight (Edit flight) replaces the GPS one; without GPS the project's default location applies.
+const LOCATION_HELP = 'Where this flight took off and landed in the logbook, on the location pages and for the weather. '
+  + 'Empty: from GPS, or without GPS the project\'s default location. The GPS track, distance and charts stay as logged; '
+  + 'a local position without GPS (motion capture, simulation) is drawn from the centre of this location, without rotation.';
+const locationDefault = e => e.location_gps ? 'From GPS'
+  : D.location?.project_place ? `Project default: ${D.location.project_place.name}` : 'None (no GPS)';
+const LOCATION_SOURCE = {flight: 'Location set by hand (Edit flight)', project: 'No GPS: the default location of the project'};
+const chosenPlace = (e, html) => `<span class="chosen-place" title="${LOCATION_SOURCE[e.location_source]}">${html}</span>`;
 const projectLink = e => e.project_id != null ? `<a href="/projects/${e.project_id}">${esc(e.project_name || '')}</a>` : '';
 const coord = (p, name) => p ? `${name ? esc(name) + ' · ' : ''}${p.lat.toFixed(6)}, ${p.lon.toFixed(6)}${p.alt_m != null ? ' · ' + p.alt_m + ' m' : ''}` : '';
 const windTxt = w => w ? `${w.speed_ms} m/s from ${w.from_deg}°${w.temperature_c != null ? ', ' + w.temperature_c + ' °C' : ''}` : '';
@@ -671,7 +675,7 @@ $('fetchWeather').onclick = () => loadWeather(true);
 const ned = v => v ? `N ${v.north}, E ${v.east}, D ${v.down}` : '';
 
 // Map position of a path point: the GPS position, or the INS estimate (OptiTrack indoors) when chosen. Without GPS
-// the INS estimate is shown; a local position without its own origin is placed at the track origin (D.track_origin).
+// the INS estimate is shown; a local position without its own origin is placed at the flight's or project's location (D.track_origin).
 const hasInsPath = () => (D.path || []).some(p => geographicPosition(p.ins));
 const hasGpsPath = () => (D.path || []).some(p => geographicPosition(p.position));
 const placedTrack = () => (D.path || []).some(p => p.ins?.placed);
@@ -823,11 +827,10 @@ function renderSummary() {
     <div class="summary-body"><div class="summary-main"><div class="summary-groups">
       <div><h3>When and where</h3><div class="kv">
         ${ekv('date', Times.head('Date'), esc(day(e.takeoff_utc)) + estimatedDateBadge(e))}
-        ${kv('Takeoff', esc(clock(e.takeoff_utc)) + localTime(e.takeoff_utc) + ' · ' + place(e.takeoff_place, e.takeoff_lat, e.takeoff_lon, e.takeoff_place_id, e.takeoff)
+        ${ekv('location', 'Takeoff', esc(clock(e.takeoff_utc)) + localTime(e.takeoff_utc) + ' · ' + (LOCATION_SOURCE[e.location_source] ? chosenPlace(e, place(e.takeoff_place, null, null, e.takeoff_place_id)) : place(e.takeoff_place, e.takeoff_lat, e.takeoff_lon, e.takeoff_place_id, e.takeoff))
           + (e.takeoff_location_inferred ? ' <span class="mute">(location inferred from landing)</span>' : ''))}
-        ${kv('Landing', (landingTime ? esc(landingTime) + localTime(e.landing_utc) + ' · ' : '') + place(e.landing_place, e.landing_lat, e.landing_lon, e.landing_place_id, e.landing)
+        ${kv('Landing', (landingTime ? esc(landingTime) + localTime(e.landing_utc) + ' · ' : '') + (LOCATION_SOURCE[e.location_source] ? chosenPlace(e, place(e.landing_place, null, null, e.landing_place_id)) : place(e.landing_place, e.landing_lat, e.landing_lon, e.landing_place_id, e.landing))
           + (e.landing_location_inferred ? ' <span class="mute">(location inferred from takeoff)</span>' : ''))}
-        ${D.track_origin ? ekv('origin', '<span title="This log has no GPS: its local position (motion capture, simulation) is drawn on the map from the centre of this location, without rotation">Track origin</span>', originHTML(D.track_origin)) : ''}
         ${kv('Distance flown', fmtDist(e.distance_m))}${kv('Max from takeoff', fmtDist(e.max_from_takeoff_m))}${kv('At landing', fmtDist(e.from_takeoff_m))}
         ${kv('Battery', pair(e, volts))}${kv('Wind (logged)', pair(e, wind))}${kv('Datalink', linkShort(e))}
       </div></div>
@@ -1689,7 +1692,7 @@ function initMap() {
     if (recovered) $('mapMsg').textContent += `${$('mapMsg').textContent ? ' ' : ''}Includes ${recovered} GPS-validated navigation positions; these have no GPS altitude.`;
   } else {
     $('mapMsg').textContent = D.path.length
-      ? D.track_origin ? 'No GPS, but a local position: choose a Track origin (Edit flight), or a default for the project (Projects page), to draw it on the map.'
+      ? D.track_origin ? 'No GPS, but a local position: choose a Location (Edit flight), or a default location for the project (Edit project), to draw it on the map.'
         : 'No valid geographic positions in the stored path. Sensor data may still be available in the charts.'
       : 'No path samples stored for this flight.';
   }

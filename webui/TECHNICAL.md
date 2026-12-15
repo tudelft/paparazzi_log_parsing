@@ -164,21 +164,28 @@ roll/pitch/course. Position: `ROTORCRAFT_FP` `carrot_*` minus `east/north/up`; f
 `NAVIGATION` `pos_x/pos_y`, `altitude` minus the GPS altitude. Older logs get it after **Re-parse outdated…**.
 The 3D view draws it as an orange outline (**Setpoint**, `?ghost=1`), shown only when the flight has setpoints.
 
-<a id="track-origin"></a>**Track origin (tracks without GPS).** A flight whose path has no GPS position but a local
-north/east position without map coordinates of its own (e.g. Blackbox/INDIFlight, PX4, ArduPilot or MAVLink logs flown
-with motion capture, or simulations) is drawn from a location: the one set on the flight (Edit flight → *Track
-origin*, `PUT /api/flights/<id>/track-origin` with `place_id`, null = the project's; same rights as the goal, `logs:edit` for
-keys; kept
-across a re-parse), else the project's default (Edit project, admins and the project's managers,
-`track_origin_place_id`). Both offer and accept only the locations that person may see: administrators every
+<a id="flight-location"></a>**Location set by hand, project default location, tracks without GPS.** A flight's
+location can be set by hand (Edit flight → *Location*, `PUT /api/flights/<id>/location` with `place_id`, null = back
+to GPS; for several entries the logbook's **Change…**, `place_id` in `PUT /api/logbook/records`, which also sets a
+paper record's location; same rights as the goal, `logs:edit` for keys; stored in `flights.track_origin_place_id` and
+kept across a re-parse). It replaces the GPS location of both endpoints in the read model (`apply_chosen_location`
+in `app.py`): the logbook columns and filters, the location pages and their counts, indoor (from the location, or
+motion capture) and the weather, which uses the location's centre. The GPS path, distance, ranges and GPS quality stay
+as logged. A flight without a GPS location takes its project's default location (Edit project, admins and the
+project's managers, `projects.track_origin_place_id`). `location_source` says which applies: `gps`, `flight`,
+`project` or null; the Logbook mutes such a location with the reason on hover, the flight page adds *(set by hand)* or
+*(project default)*. Both dialogs offer and accept only the locations that person may see: administrators every
 location, others those of the Locations page (where a flight they can see took off or landed), plus the current values
-(`origin_places`; another id answers 400 "no such location"), so the list does not reveal other locations. Local north/east are
-added to the centre of that location (flat earth, no rotation: a rough location only). The server does this when it
-serves the path (`/api/flights/<id>/path` and the flight page's `/detail`), into each point's `ins` `lat`/`lon`
-(marked `placed`), so a new origin needs no reparse. GPS `position`, the logbook places, distances, weather and GPS
-quality never use these coordinates. Without GPS the flight page shows the INS path (no GPS/INS select) and the
-Logbook's mini-map falls back to it; with no origin set, the map says how to choose one. Deleting a location clears it
-as origin.
+(`origin_places`; `GET /api/flights/location-choices` for Change…; another id answers 400), so the list does not reveal
+other locations. Deleting a location clears it on flights and projects.
+
+A path without GPS but with a local north/east position without map coordinates of its own (e.g. Blackbox/INDIFlight,
+PX4, ArduPilot or MAVLink logs flown with motion capture, or simulations) is drawn from that location: local
+north/east are added to its centre (flat earth, no rotation: a rough location only). The server does this when it
+serves the path (`/api/flights/<id>/path` and the flight page's `/detail`, `track_origin`), into each point's `ins`
+`lat`/`lon` (marked `placed`), so a new location needs no reparse. GPS `position`, distances and GPS quality never use
+these coordinates. Without GPS the flight page shows the INS path (no GPS/INS select) and the Logbook's mini-map falls
+back to it; with no location, the map says how to choose one.
 
 **Fixed-wing navigation fallback.** Parser 1.7.9 can fill gaps in direct GPS using recorded
 `NAVIGATION.pos_x/pos_y` (metres east/north) and the latest received `NAVIGATION_REF`
@@ -680,7 +687,7 @@ flight no longer exists, its file links move to the parent log instead of losing
 it may do on top of its user's rights: `read` (every GET and HEAD, plus the MATLAB export requests
 `POST /api/logs/<id>/matlab` and `POST /api/flights/<id>/matlab`, which only read), `logs:upload` (log upload and
 reservations, `logs/check`, attachments: upload and share, paper records: single and CSV), `logs:edit` (project, date,
-crew, comment, pre-flight inspection, tags and track origin of logs and flights, date suggestions, conflicts, reparse), and for administrators `documents:upload`
+crew, comment, pre-flight inspection, tags and location of logs and flights, date suggestions, conflicts, reparse), and for administrators `documents:upload`
 (add a document, replace its file), `documents:manage` (edit and delete documents, groups and the intro) and `admin`
 (places, operators, authorisations, who may choose a category, projects, aircraft, aliases, tags, date suggestions,
 deleting accounts, reparse: each
@@ -1142,8 +1149,8 @@ otherwise). The rest of the row opens the project page `/projects/<id>` for ever
 page (20 by default) are in the URL (`q`, `sort`, `page`, `size`); an old `open=<id>` or `edit_project=<id>` link goes
 to that project page. **Edit project** (the row's Edit over the list, Save reloads the list; or **Edit project** on the
 project page, Save reloads the page) is one dialog of `static/edit-dialogs.js`: admins change the name, operator (also
-**New operator…**), category and [track origin](#track-origin) (`PUT /api/admin/projects/<id>` with only what changed;
-`/api/admin/projects` lists the locations for it) and the members; a manager the track origin
+**New operator…**), category and [default location](#flight-location) (`track_origin_place_id`; `PUT /api/admin/projects/<id>` with only
+what changed; `/api/admin/projects` lists the locations for it) and the members; a manager the default location
 (`GET`/`PUT /api/projects/<id>/track-origin`: `{place_id, places}` / `{"place_id": id or null}`, from the locations
 they may see) and the members. Each member has one access select (See / See, upload / … edit / … delete / Manager) and × to remove
 (↺ undoes); a search adds an enabled, non-external person with See. Save sends one `PUT /api/projects/<id>/members` per

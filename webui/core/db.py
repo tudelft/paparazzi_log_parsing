@@ -297,8 +297,9 @@ CREATE TABLE IF NOT EXISTS flights (
     preflight_at TEXT,                 -- when confirmed; NULL = not confirmed (a checklist in the log needs none)
     preflight_special TEXT,            -- special conditions noted with the confirmation (the log's own: checklist "special")
     tags TEXT,                         -- JSON list of tags.id (tags.py); kept across a re-parse
-    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL  -- where a track without GPS starts on the
-                                       -- map (its local position from there); NULL: the project's; kept across a re-parse
+    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL  -- location set by hand (Edit flight): replaces
+                                       -- the GPS one in the logbook, and a track without GPS is drawn from it; NULL: from
+                                       -- GPS, else the project's default location; kept across a re-parse
 );
 CREATE TABLE IF NOT EXISTS setting_changes (
     id INTEGER PRIMARY KEY,
@@ -321,7 +322,7 @@ CREATE TABLE IF NOT EXISTS projects (
     operator_id INTEGER,                -- operators.id its flights are flown under, unless set on the flight
     category TEXT,                      -- default operation category of its flights (categories.py)
     authorisation_id INTEGER,
-    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL  -- default map origin of its tracks without GPS
+    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL  -- default location of its flights without GPS
 );
 CREATE TABLE IF NOT EXISTS project_members (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
