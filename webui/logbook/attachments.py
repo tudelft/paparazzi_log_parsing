@@ -1,5 +1,6 @@
 """Shared files linked to telemetry flights, uploaded logs, and paper records."""
 import contextlib
+import hashlib
 import json
 import os
 import re
@@ -357,6 +358,84 @@ def merge_duplicates(con, root):
     return removed
 
 
+def cut_off_copies(con, root):
+    """Video and audio that is only the first part of a larger file with the same name on all of its targets: what an
+    upload left when its connection dropped. Proven by content (the larger file's first bytes have the copy's SHA-256).
+    Returns ([(cut-off id, complete id)], whether every file could be read)."""
+    pairs = {}
+    for row in con.execute(
+            "SELECT c.id AS cut,c.filename,c.size_bytes,c.sha256,w.id AS whole,w.path FROM attachments c"
+            " JOIN attachments w ON w.filename=c.filename COLLATE NOCASE AND w.size_bytes>c.size_bytes"
+            " WHERE c.compressed=0 AND w.compressed=0 AND NOT EXISTS (SELECT 1 FROM attachment_links x"
+            "  WHERE x.attachment_id=c.id AND NOT EXISTS (SELECT 1 FROM attachment_links y WHERE y.attachment_id=w.id"
+            "   AND y.flight_id IS x.flight_id AND y.log_id IS x.log_id AND y.record_id IS x.record_id))"
+            " ORDER BY w.size_bytes DESC,w.id,c.size_bytes").fetchall():
+        if playable(row["filename"]):
+            pairs.setdefault((row["whole"], row["path"]), []).append(row)
+    found, complete = {}, True
+    for (whole, path), copies in pairs.items():  # the largest first, each read once
+        copies = [c for c in copies if c["cut"] not in found]
+        if whole in found or not copies:
+            continue
+        try:
+            with open(root / path, "rb") as src:
+                digest, position = hashlib.sha256(), 0
+                for copy in copies:
+                    while position < copy["size_bytes"]:
+                        block = src.read(min(storage.CHUNK, copy["size_bytes"] - position))
+                        if not block:
+                            raise OSError(f"{path} is shorter than recorded")
+                        digest.update(block)
+                        position += len(block)
+                    if digest.hexdigest() == copy["sha256"]:
+                        found[copy["cut"]] = whole
+        except OSError:
+            complete = False
+    return list(found.items()), complete
+
+
+def repair_versions(con, root):
+    """Once per database: delete the cut-off copies that dropped uploads left (`cut_off_copies`), and mark earlier
+    versions as such again where a re-parse had lost that (the newest upload per target and name is the current one;
+    of a transcript only that one stays, as in `supersede`). Returns (deleted copies, earlier versions), or None when
+    already done. Runs again at the next start when a file could not be read."""
+    name = "repair_attachment_versions"
+    if con.execute("SELECT 1 FROM data_migrations WHERE name=?", (name,)).fetchone():
+        return None
+    cut, complete = cut_off_copies(con, root)  # reads whole videos: outside the write lock
+    marked = 0
+    with db.write_lock:
+        with con:
+            con.execute("BEGIN IMMEDIATE")
+            for copy, whole in cut:
+                if not con.execute("SELECT 1 FROM attachments WHERE id=?", (whole,)).fetchone():
+                    continue  # deleted meanwhile
+                con.execute("UPDATE attachment_links SET superseded_by=? WHERE superseded_by=?", (whole, copy))
+                con.execute("DELETE FROM attachment_links WHERE attachment_id=?", (copy,))
+            con.execute("UPDATE attachment_links SET superseded_by=NULL,superseded_at=NULL"
+                        " WHERE superseded_by=attachment_id")
+            current = {}
+            for row in con.execute(
+                    "SELECT x.id,x.attachment_id,x.flight_id,x.log_id,x.record_id,a.filename,a.uploaded_at"
+                    " FROM attachment_links x JOIN attachments a ON a.id=x.attachment_id WHERE x.superseded_by IS NULL"
+                    " ORDER BY a.uploaded_at DESC,a.id DESC").fetchall():
+                key = (row["flight_id"], row["log_id"], row["record_id"], row["filename"].lower())
+                newest = current.setdefault(key, row)
+                if newest is row:
+                    continue
+                if transcripts.kind(row["filename"]):
+                    con.execute("DELETE FROM attachment_links WHERE id=?", (row["id"],))
+                else:
+                    con.execute("UPDATE attachment_links SET superseded_by=?,superseded_at=? WHERE id=?",
+                                (newest["attachment_id"], newest["uploaded_at"], row["id"]))
+                marked += 1
+            if complete:
+                con.execute("INSERT INTO data_migrations(name,done_at) VALUES (?,strftime('%Y-%m-%dT%H:%M:%SZ','now'))",
+                            (name,))
+        prune(con, root)
+    return len(cut), marked
+
+
 def prune(con, root):
     """Called under the write lock after commit; cleanup errors propagate for logging."""
     rows = con.execute("SELECT id,path,sha256 FROM attachments WHERE NOT EXISTS"
@@ -376,7 +455,7 @@ def prune(con, root):
 
 def snapshot(con, log_id):
     return [dict(r) for r in con.execute(
-        "SELECT x.attachment_id,a.ac_id,f.idx,f.takeoff_time_s FROM attachment_links x"
+        "SELECT x.attachment_id,x.superseded_by,x.superseded_at,a.ac_id,f.idx,f.takeoff_time_s FROM attachment_links x"
         " JOIN flights f ON f.id=x.flight_id JOIN aircraft a ON a.id=f.aircraft_id WHERE a.log_id=?", (log_id,))]
 
 
@@ -386,8 +465,12 @@ def restore(con, log_id, saved):
             "SELECT f.id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
             " WHERE a.log_id=? AND a.ac_id IS ? AND f.idx IS ? AND f.takeoff_time_s IS ?",
             (log_id, old["ac_id"], old["idx"], old["takeoff_time_s"])).fetchone()
-        add_links(con, old["attachment_id"], [
-            dict(kind="flight", id=match["id"]) if match else dict(kind="log", id=log_id)])
+        kind, target_id = ("flight", match["id"]) if match else ("log", log_id)
+        add_links(con, old["attachment_id"], [dict(kind=kind, id=target_id)])
+        if old["superseded_by"] is not None:  # an earlier version stays one
+            con.execute(f"UPDATE attachment_links SET superseded_by=?,superseded_at=?"
+                        f" WHERE attachment_id=? AND {COLUMNS[kind]}=?",
+                        (old["superseded_by"], old["superseded_at"], old["attachment_id"], target_id))
 
 
 def register(app, connection, root, require_session, timestamp, max_bytes, office=None, categories=None,
@@ -612,6 +695,9 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                 with open(taken, "rb") if taken else contextlib.nullcontext(request.stream) as source:
                     staged, compressed, size, stored, sha = storage.save_attachment(
                         source, staging, limit, compress=not playable(filename))
+                # gunicorn ends the body without an error when the connection drops: never keep half a file
+                if not taken and request.content_length is not None and size != request.content_length:
+                    raise Error("The file did not arrive completely; send it again.")
             except ValueError as exc:
                 raise Error(str(exc), 413 if "exceeds" in str(exc) else 400) from exc
             except OSError as exc:
