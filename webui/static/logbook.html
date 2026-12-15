@@ -193,7 +193,7 @@
       <span id="selDownload"></span>
       <span id="selMatlab"></span>
       <button type="button" id="bulkTags" hidden onclick="openTags()" title="Add or remove tags of the ticked entries">Tags…</button>
-      <button type="button" id="bulkChange" hidden onclick="openBulk()" title="Project, crew or pre-flight inspection of the ticked entries (operator and category: per flight in Edit flight, or by project)">Change…</button>
+      <button type="button" id="bulkChange" hidden onclick="openBulk()" title="Project, crew, location or pre-flight inspection of the ticked entries (operator and category: per flight in Edit flight, or by project)">Change…</button>
       <button type="button" id="sameFlightBtn" hidden onclick="sameFlight()" title="The ticked entries are recordings of one flight: logged flights, optionally with one paper record">Same flight</button>
       <button type="button" id="hideSelected" hidden onclick="setHidden(true)">Hide</button>
       <button type="button" id="restoreSelected" hidden onclick="setHidden(false)">Restore</button>
@@ -235,6 +235,7 @@
     <label class="field">PIC<select id="bulkPic"></select></label>
     <label class="field">PAC<select id="bulkPac"></select></label>
     <label class="field">GCS<select id="bulkGcs"></select></label>
+    <label class="field" title="Where the flights took off and landed (also for flights with GPS). From GPS: back to the GPS location, or without GPS the project's default location">Location<select id="bulkPlace"><option value="__keep__">Keep</option></select></label>
     <label class="field" title="Confirm that the pre-flight inspection was completed (saved with your name and the time), or take that back; a checklist in the log needs no confirmation">Pre-flight inspection<select id="bulkPreflight"><option value="__keep__">Keep</option><option value="1">Completed</option><option value="">Not recorded</option></select></label>
     <p class="dialog-error" id="bulkError" role="alert"></p>
     <div class="row"><button type="submit" class="primary">Apply</button> <button type="button" class="sec" onclick="$('bulkDialog').close()">Cancel</button></div>
@@ -358,6 +359,10 @@ async function checkParsing() {
 const entityLink = (kind, id, name) => id != null ? `<a href="/${kind}/${id}">${esc(name)}</a>` : esc(name);
 const place = (lat, lon, name, id) => id != null ? entityLink('locations', id, name) : lat == null ? (name ? esc(name) : '<span class="mute" title="No GPS fix">no GPS</span>') :
   `<a ${name ? '' : 'class="mono" '}target="_blank" rel="noopener" title="${lat.toFixed(5)}, ${lon.toFixed(5)}" href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}">${esc(name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`)}</a>`;
+// A location set by hand (Edit flight, Change…) or the project's default for a flight without GPS: muted, with why.
+const LOCATION_SOURCE = {flight: 'Location set by hand', project: 'No GPS: the default location of the project'};
+const chosenPlace = (f, html) => LOCATION_SOURCE[f.location_source]
+  ? `<span class="chosen-place" title="${LOCATION_SOURCE[f.location_source]}">${html}</span>` : html;
 const person = (f, role) => {
   const u = f[role + '_user'], raw = f[role];
   if (u) return entityLink('people', u.id, u.display_name);
@@ -491,10 +496,20 @@ function openBulk() {
   const n = pickedFlights().length, logs = pickedLogs().length;
   $('bulkWhat').textContent = logMode() ? `${logs} ticked ${logs === 1 ? 'log' : 'logs'} without flights: only the project applies.`
     : `${n} ticked ${n === 1 ? 'entry' : 'entries'}; fields left on Keep stay as they are.`;
-  for (const id of ['bulkPic', 'bulkPac', 'bulkGcs', 'bulkPreflight']) $(id).closest('label').style.display = logMode() ? 'none' : '';
+  for (const id of ['bulkPic', 'bulkPac', 'bulkGcs', 'bulkPlace', 'bulkPreflight']) $(id).closest('label').style.display = logMode() ? 'none' : '';
   $('bulkError').textContent = '';
-  ['bulkProject', 'bulkPic', 'bulkPac', 'bulkGcs', 'bulkPreflight'].forEach(id => { $(id).value = '__keep__'; });
+  ['bulkProject', 'bulkPic', 'bulkPac', 'bulkGcs', 'bulkPlace', 'bulkPreflight'].forEach(id => { $(id).value = '__keep__'; });
   $('bulkDialog').showModal();
+  if (!placeChoices && !logMode()) fillPlaces();
+}
+// The locations this person may choose (all for administrators, else those of the Locations page), loaded once.
+let placeChoices = null;
+async function fillPlaces() {
+  placeChoices = await fetch('/api/flights/location-choices').then(r => r.ok ? r.json() : {places: []}).then(d => d.places);
+  const keep = $('bulkPlace').value;
+  $('bulkPlace').innerHTML = '<option value="__keep__">Keep</option><option value="">From GPS / project default</option>'
+    + placeChoices.map(p => `<option value="${p.id}">${esc(p.name)}${p.indoor ? ' (indoor)' : ''}</option>`).join('');
+  $('bulkPlace').value = keep || '__keep__';
 }
 async function applyBulk() {
   if (logMode()) {  // a log's project (PUT /api/logs/<id>/project, administrators)
@@ -517,10 +532,11 @@ async function applyBulk() {
     if (v !== '__keep__') body[key] = v ? +v : null;
   });
   if ($('bulkPreflight').value !== '__keep__') body.preflight = $('bulkPreflight').value === '1';
+  if ($('bulkPlace').value !== '__keep__') body.place_id = $('bulkPlace').value ? +$('bulkPlace').value : null;
   const projectV = $('bulkProject').value;
   const changeProject = projectV !== '__keep__';
   if (!Object.keys(body).length && !changeProject) {
-    $('bulkError').textContent = 'Choose a project, PIC, PAC, GCS or pre-flight inspection.';
+    $('bulkError').textContent = 'Choose a project, PIC, PAC, GCS, location or pre-flight inspection.';
     return;
   }
   if (changeProject) {
@@ -529,7 +545,7 @@ async function applyBulk() {
   if (!await updateRecords(ids, body, $('bulkError'))) return;
   $('bulkDialog').close();
   $('bulkMsg').textContent = 'Saved.';
-  ['bulkProject', 'bulkPic', 'bulkPac', 'bulkGcs', 'bulkPreflight'].forEach(id => { $(id).value = '__keep__'; });
+  ['bulkProject', 'bulkPic', 'bulkPac', 'bulkGcs', 'bulkPlace', 'bulkPreflight'].forEach(id => { $(id).value = '__keep__'; });
   loadFlights();
 }
 // Tags… for the ticked entries (#368): the union of their tags; Apply adds the new ones to all and removes the ✕ ones
@@ -1037,7 +1053,7 @@ function numberTd(f, o) {
 const cells = (f, o, landingPlaceId) => `<td class="exp">${o.group ? (o.open ? '▾' : '▸') : ''}</td>${chk(o.ids)}${numberTd(f, o)}${dateTd(f)}<td><span${timesTip(o)}>${esc(fmtHm(f.takeoff_utc))}</span></td><td><span${timesTip(o)}>${esc(fmtHm(o.landing_utc)) || '<span class="mute">–</span>'}</span></td>
     <td>${o.count}</td><td>${fmtDur(o.duration_s)}</td><td>${fmtDist(o.distance_m)}</td><td>${o.sources}</td><td><span${f.aircraft_uid ? ` title="${esc(f.aircraft_uid)}"` : ''}>${entityLink('aircraft', f.drone_id, f.aircraft)}</span>${verdictMark(f)}</td>
     <td>${o.project}</td><td>${o.tags}</td><td>${operatorCell(f)}</td><td>${categoryCell(f)}</td><td>${o.preflight}</td>
-    <td>${place(f.takeoff_lat, f.takeoff_lon, f.takeoff_place, f.takeoff_place_id)}</td><td>${place(o.landing_lat, o.landing_lon, o.landing_place, landingPlaceId)}</td>
+    <td>${chosenPlace(f, place(f.takeoff_lat, f.takeoff_lon, f.takeoff_place, f.takeoff_place_id))}</td><td>${chosenPlace(f, place(o.landing_lat, o.landing_lon, o.landing_place, landingPlaceId))}</td>
     <td>${person(f, 'pic')}</td><td>${person(f, 'pac')}</td><td>${person(f, 'gcs')}</td><td>${esc(o.goal)}</td><td>${esc(o.comment)}</td>`;
 
 function flightRows(f, cls = '') {

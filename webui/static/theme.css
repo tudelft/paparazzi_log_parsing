@@ -44,6 +44,8 @@ main table a:not(.btn):hover, main table a:not(.btn):focus-visible {
   color:var(--acc); text-decoration:underline; text-underline-offset:3px;
 }
 main table a:not(.btn):focus-visible { outline:2px solid var(--acc); outline-offset:3px; border-radius:2px; }
+/* a location set by hand or a project's default (Logbook, flight page): grey, still a link; why on hover */
+main .chosen-place, main .chosen-place a, main table .chosen-place a:not(.btn) { color:var(--mute); }
 body > header {
   display: flex;
   align-items: center;

@@ -240,9 +240,9 @@ function render() {
   const admin = isAdmin(), q = $('projectSearch').value.trim().toLocaleLowerCase();
   $('addProjectButton').hidden = $('manageWrap').hidden = !admin;
   $('hint').textContent = admin
-    ? 'A project is a separate set of flight logs. Click a row to open the project page. Edit (in the row, or on the project page) changes its name, operator, category, track origin and members in one dialog, and Delete… in that dialog deletes it (its logs stay). Manage ▾ → Import CSV sets the members of many projects at once. Categories and Operators are only shown to administrators.'
+    ? 'A project is a separate set of flight logs. Click a row to open the project page. Edit (in the row, or on the project page) changes its name, operator, category, default location and members in one dialog, and Delete… in that dialog deletes it (its logs stay). Manage ▾ → Import CSV sets the members of many projects at once. Categories and Operators are only shown to administrators.'
     : projects.some(p => p.can_manage)
-      ? 'Projects you belong to, with your role. Click a row to open the project page; on a project you manage, Edit (in the row, or on the project page) changes its members and track origin (only administrators appoint managers).'
+      ? 'Projects you belong to, with your role. Click a row to open the project page; on a project you manage, Edit (in the row, or on the project page) changes its members and default location (only administrators appoint managers).'
       : 'Projects you belong to, with your role. Click a row to open the project page with its flights.';
   const shown = projects.filter(p => !q || [p.name, ...memberNames(p)].some(v => v && v.toLocaleLowerCase().includes(q)));
   $('projectCount').textContent = shown.length === projects.length ? String(projects.length) : `${shown.length} of ${projects.length}`;

@@ -11,6 +11,12 @@ MIN_SATELLITES = 6
 MAX_HDOP = 2.5            # HDOP, or PDOP where only that is logged (Paparazzi)
 MAX_EPH_M = 5.0           # horizontal accuracy (eph_m), or Paparazzi's position accuracy (pacc_m), only without a DOP
 ENDPOINT_WINDOW_S = 30.0  # takeoff: first good fix at most this long after takeoff; landing: last good fix before
+NULL_ISLAND_DEG = 0.01    # a position this close to 0,0 (about 1 km) is no position: an unset origin or home, e.g.
+                          # Blackbox GPS logged relative to a GPS home that was logged as 0,0
+
+
+def near_null_island(lat, lon):
+    return abs(lat) < NULL_ISLAND_DEG and abs(lon) < NULL_ISLAND_DEG
 
 
 def quality(fix_type=None, satellites=None, hdop=None, eph_m=None):
