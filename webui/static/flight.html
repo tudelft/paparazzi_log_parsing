@@ -1634,11 +1634,8 @@ function update3d(i) {
     const s = nearest(samples);
     marker.visible = !!s;
     if (s) marker.position.copy(s.v);
-    const e = s?.p.attitude?.euler_deg;
-    if (marker.userData.attitude && e) {  // yaw from north clockwise, pitch nose up, roll right wing down
-      const rad = Math.PI / 180;
-      marker.rotation.set((e.pitch || 0) * rad, -(e.yaw || 0) * rad, -(e.roll || 0) * rad, 'YXZ');
-    }
+    const q = marker.userData.attitude && attitudeQuaternion(s?.p.attitude);
+    if (q) marker.quaternion.copy(q);
   }
   const a = estimate && view3d.main.byIndex.get(estimate.a), b = estimate && view3d.main.byIndex.get(estimate.b);
   if (a && b) {  // in a break: on the dashed estimate, faded, keeping the last known attitude
@@ -1656,6 +1653,22 @@ function update3d(i) {
   view3d.render();
 }
 
+// Attitude in the 3D frame (x east, y up, z south; the model's nose along -z, right wing +x, up +y). The logged
+// NED-to-body quaternion [qi qx qy qz] when there is one (exact, no gimbal lock near ±90° pitch, e.g. tailsitters),
+// else the ZYX Euler angles: yaw from north clockwise, pitch nose up, roll right wing down. Both map body/NED axes
+// x→-z, y→+x, z→-y, so the quaternion's vector part becomes (qy, -qz, -qx).
+function attitudeQuaternion(att) {
+  const q = att?.quaternion;
+  if (q && [q.qi, q.qx, q.qy, q.qz].every(Number.isFinite)) {
+    const n = Math.hypot(q.qi, q.qx, q.qy, q.qz);
+    if (n > .5 && n < 1.5) return new THREE.Quaternion(q.qy / n, -q.qz / n, -q.qx / n, q.qi / n);
+  }
+  return att?.euler_deg ? eulerQuaternion(att.euler_deg) : null;
+}
+function eulerQuaternion(e) {
+  const rad = Math.PI / 180;
+  return new THREE.Quaternion().setFromEuler(new THREE.Euler((e.pitch || 0) * rad, -(e.yaw || 0) * rad, -(e.roll || 0) * rad, 'YXZ'));
+}
 // The marker see-through (on an estimated part of the path) or back to normal.
 function fade(model, on) {
   if (!!model.userData.faded === on) return;
@@ -1674,7 +1687,7 @@ function placeGhost(s) {
   const {ghost, ghostLine, marker} = view3d, sp = s?.p.setpoint;
   ghost.visible = ghostLine.visible = false;
   if (!$('ghost').checked || !sp || !marker.visible) return;
-  const e = sp.euler_deg, m = s.p.attitude?.euler_deg, o = sp.offset_m, rad = Math.PI / 180;
+  const e = sp.euler_deg, m = s.p.attitude?.euler_deg, o = sp.offset_m;
   ghost.position.copy(s.v);
   if (o && Number.isFinite(o.east) && Number.isFinite(o.north)) {
     ghost.position.add(new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north));
@@ -1682,9 +1695,8 @@ function placeGhost(s) {
     ghostLine.computeLineDistances();
     ghostLine.visible = true;
   }
-  if (e && marker.userData.attitude) {
-    ghost.rotation.set((e.pitch ?? 0) * rad, -(e.yaw ?? m?.yaw ?? 0) * rad, -(e.roll ?? 0) * rad, 'YXZ');
-  } else ghost.rotation.copy(marker.rotation);
+  if (e && marker.userData.attitude) ghost.quaternion.copy(eulerQuaternion({...e, yaw: e.yaw ?? m?.yaw}));
+  else ghost.quaternion.copy(marker.quaternion);
   ghost.visible = true;
 }
 

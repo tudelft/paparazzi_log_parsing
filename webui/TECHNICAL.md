@@ -164,6 +164,8 @@ radians), `STAB_ATTITUDE_INT`/`_REF_INT`/`_REF_FLOAT` `sp_*`, `STAB_ATTITUDE_FLO
 roll/pitch/course. Position: `ROTORCRAFT_FP` `carrot_*` minus `east/north/up`; fixed-wing `DESIRED` `x/y` minus
 `NAVIGATION` `pos_x/pos_y`, `altitude` minus the GPS altitude. Older logs get it after **Re-parse outdated…**.
 The 3D view draws it as an orange outline (**Setpoint**, `?ghost=1`), shown only when the flight has setpoints.
+The aircraft in the 3D view is turned by the path point's `attitude.quaternion` (NED to body, `qi qx qy qz`) when the
+log has one, else by its ZYX `euler_deg` (yaw, pitch, roll); the setpoint outline by its `euler_deg`.
 
 <a id="flight-location"></a>**Location set by hand, project default location, tracks without GPS.** A flight's
 location can be set by hand (Edit flight → *Location*, `PUT /api/flights/<id>/location` with `place_id`, null = back
