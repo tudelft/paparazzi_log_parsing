@@ -1677,24 +1677,34 @@ function spinRotors() {
   view3d.spinFrame = requestAnimationFrame(frame);
 }
 // Move the 3D markers to the time of this flight's path point i (overlapping flights by the same clock).
-function update3d(i) {
+// Between two path points less than this apart (seconds), a time in between is drawn in between (smooth play).
+const SMOOTH_GAP = 3;
+// t: the time to show, between path points while playing (default: point i's own time).
+function update3d(i, t = D.path[i]?.time_s) {
   if (!view3d) return;
-  const t = D.path[i]?.time_s, nearest = samples => {
+  const around = samples => {  // the samples at both sides of t: {s: the nearest, a, b, f: t's fraction from a to b}
     if (t == null || !samples.length) return null;
     let lo = 0, hi = samples.length - 1;
     while (hi - lo > 1) { const mid = (lo + hi) >> 1; samples[mid].t < t ? lo = mid : hi = mid; }
     const s = Math.abs(samples[hi].t - t) < Math.abs(samples[lo].t - t) ? samples[hi] : samples[lo];
-    return Math.abs(s.t - t) <= 5 ? s : null;
+    if (Math.abs(s.t - t) > 5) return null;
+    const a = samples[lo], b = samples[hi], span = b.t - a.t;
+    return span > 0 && span <= SMOOTH_GAP && t > a.t && t < b.t ? {s, a, b, f: (t - a.t) / span} : {s};
   };
+  const nearest = samples => around(samples)?.s || null;
   for (const [marker, samples] of [[view3d.marker, view3d.main.samples], ...view3d.others.map(o => [o.marker, o.track.samples])]) {
-    const s = nearest(samples);
+    const at = around(samples), s = at?.s, {a, b, f} = at || {};
     marker.visible = !!s;
-    if (s) marker.position.copy(s.v);
-    const q = marker.userData.attitude && attitudeQuaternion(s?.p.attitude);
+    if (a) marker.position.lerpVectors(a.v, b.v, f);
+    else if (s) marker.position.copy(s.v);
+    let q = marker.userData.attitude && attitudeQuaternion((a || s)?.p.attitude);
+    const qb = q && a && attitudeQuaternion(b.p.attitude);
+    if (qb) q.slerp(qb, f);
     if (q) marker.quaternion.copy(q);
     if (s && marker.userData.moving?.length) {  // its moving parts; rotors turn in real time (spinRotors)
-      marker.userData.actuators = s.p.actuators;
-      Model3d.pose(marker, s.p.actuators, performance.now() / 1000);
+      const act = a ? blendActuators(a.p.actuators, b.p.actuators, f) : s.p.actuators;
+      marker.userData.actuators = act;
+      Model3d.pose(marker, act, performance.now() / 1000);
     }
   }
   const a = estimate && view3d.main.byIndex.get(estimate.a), b = estimate && view3d.main.byIndex.get(estimate.b);
@@ -1713,6 +1723,12 @@ function update3d(i) {
   view3d.render();
 }
 
+function blendActuators(a, b, f) {
+  if (!a || !b) return a || b;
+  const out = {...a};
+  for (const k in b) if (Number.isFinite(a[k]) && Number.isFinite(b[k])) out[k] = a[k] + (b[k] - a[k]) * f;
+  return out;
+}
 // Attitude in the 3D frame (x east, y up, z south; the model's nose along -z, right wing +x, up +y). The logged
 // NED-to-body quaternion [qi qx qy qz] when there is one (exact, no gimbal lock near ±90° pitch, e.g. tailsitters),
 // else the ZYX Euler angles: yaw from north clockwise, pitch nose up, roll right wing down. Both map body/NED axes
@@ -1749,13 +1765,13 @@ function placeGhost(s) {
   if (!$('ghost').checked || !sp || !marker.visible) return;
   const e = sp.euler_deg, m = s.p.attitude?.euler_deg, o = sp.offset_m;
   if (o && Number.isFinite(o.east) && Number.isFinite(o.north)) {  // the position target: a small dot
-    carrot.position.copy(s.v).add(new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north));
+    carrot.position.copy(marker.position).add(new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north));
     carrot.visible = true;
   }
   const q = marker.userData.attitude && (attitudeQuaternion({quaternion: sp.quaternion})
     || e && eulerQuaternion({...e, yaw: e.yaw ?? m?.yaw}));  // logged as a quaternion (parser 1.20.0), else Euler
   if (!q) return;
-  ghost.position.copy(s.v);  // the requested attitude, on the aircraft
+  ghost.position.copy(marker.position);  // the requested attitude, on the aircraft
   ghost.quaternion.copy(q);
   ghost.visible = true;
 }
@@ -1783,8 +1799,7 @@ function startPlay() {
     playing.last = now;
     const t = Math.min(playing.t, end), j = nearestIndex(t);
     if (j !== +$('scrub').value) show(j, t);
-    else if (estimate || estimateAt(t)) placeMarkers(j, t);  // moving along an estimated part
-    else showSpeech(t);
+    else { placeMarkers(j, t); showSpeech(t); }  // between path points (smooth), or along an estimated part
     syncSpeechAudio(t);
     if (playing.t >= end) { stopPlay(); return; }
     playing.frame = requestAnimationFrame(step);
@@ -1917,12 +1932,20 @@ function placeMarkers(i, t = pt(i).time_s) {
   estimate = estimateAt(t);
   if (marker) {
     if (estimate || geographicPosition(mapPos(p))) {
-      marker.setLatLng(estimate ? estimatedLatLng(estimate) : [mapPos(p).lat, mapPos(p).lon]).addTo(map)
+      marker.setLatLng(estimate ? estimatedLatLng(estimate) : betweenLatLng(i, t)).addTo(map)
         .setStyle(estimate ? {opacity: .45, fillOpacity: .3, dashArray: '3 3'} : {opacity: 1, fillOpacity: 1, dashArray: null});
       if ($('follow').checked && !view3d) map.panTo(marker.getLatLng(), {animate: false});
     } else marker.remove();
   }
-  update3d(i);
+  update3d(i, t);
+}
+// The map position at time t near path point i: between it and its neighbour while playing (see SMOOTH_GAP).
+function betweenLatLng(i, t) {
+  const p = pt(i), here = [mapPos(p).lat, mapPos(p).lon];
+  const q = pt(t > p.time_s ? i + 1 : i - 1), o = q && mapPos(q);
+  if (!q || t === p.time_s || !geographicPosition(o) || Math.abs(q.time_s - p.time_s) > SMOOTH_GAP) return here;
+  const f = Math.min(1, (t - p.time_s) / (q.time_s - p.time_s));
+  return [here[0] + (o.lat - here[0]) * f, here[1] + (o.lon - here[1]) * f];
 }
 function show(i, t) {
   const p = pt(i);
