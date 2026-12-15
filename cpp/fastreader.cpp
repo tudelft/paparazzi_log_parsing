@@ -267,7 +267,8 @@ struct Flight {
   }
 
   static bool plausible_ll(double lat, double lon) {
-    return !(lat == 0.0 && lon == 0.0) && lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
+    // near 0,0 (about 1 km, webui/logbook/gps_quality.py NULL_ISLAND_DEG): an unset origin, not a position
+    return !(std::fabs(lat) < 0.01 && std::fabs(lon) < 0.01) && lat >= -90.0 && lat <= 90.0 && lon >= -180.0 && lon <= 180.0;
   }
 
   // GPS/GPS_INT with a 3D fix. Horizontal jumps over 500 m are ignored (glitches).
@@ -1337,7 +1338,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.18.0";
+constexpr const char *PARSER_VERSION = "1.18.1";
 
 struct GpsClock {
   size_t count = 0;

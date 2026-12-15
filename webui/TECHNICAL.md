@@ -118,6 +118,9 @@ Paparazzi `GPS_INT` (`fix`, `numsv`, `pdop`/100, `pacc`) and `GPS` (mode, with `
 the last 5 s). A Paparazzi fix with 0 satellites is OptiTrack sent as GPS (`external`), a trusted position.
 Positions derived from GPS (Paparazzi INS frame, `NAVIGATION`) take the quality of the latest GPS message.
 Blackbox logs (satellite count only) keep their own rule (at least 5 satellites).
+A position within `NULL_ISLAND_DEG` (0.01°, about 1 km) of 0,0 is no position in every parser and in the web UI
+(Paparazzi parser 1.18.1, mav-log parser 1.2.1, Blackbox 1.0.3): an origin or home that was never set, e.g.
+INDIFlight Blackbox GPS logged relative to a GPS home logged as 0,0. Such flights count as flights without GPS.
 
 The takeoff location is the position at takeoff (a fix at most 5 s old), else the first good fix within 30 s after
 takeoff, which is also the origin of the range from takeoff; the landing location is the last good fix in the 30 s

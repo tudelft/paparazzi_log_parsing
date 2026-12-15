@@ -1,5 +1,6 @@
 """SQLite storage for parsed Paparazzi logs."""
 from core import countries
+from logbook import gps_quality
 import datetime
 import gzip
 import json
@@ -1412,7 +1413,7 @@ def flight_paths(doc):
 def valid_gps_location(lat, lon):
     return (isinstance(lat, (int, float)) and isinstance(lon, (int, float))
             and math.isfinite(lat) and math.isfinite(lon)
-            and -90 <= lat <= 90 and -180 <= lon <= 180 and (lat != 0 or lon != 0))
+            and -90 <= lat <= 90 and -180 <= lon <= 180 and not gps_quality.near_null_island(lat, lon))
 
 
 def path_has_gps_position(path):
