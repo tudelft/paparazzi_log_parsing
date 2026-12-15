@@ -439,8 +439,18 @@ def start_workers():
     if configure_cache():  # STORAGE_DIR exists now
         local_cache.start(lambda: conn())
     threading.Thread(target=compress_old_messages, daemon=True, name="compress-messages").start()
+    threading.Thread(target=repair_attachments, daemon=True, name="repair-attachments").start()
     for _ in range(max(1, INGEST_WORKERS)):
         threading.Thread(target=ingest_worker, daemon=True).start()
+
+
+def repair_attachments():
+    """Once after an update, in the background as it reads whole videos: see attachments.repair_versions."""
+    try:
+        if done := attachments.repair_versions(conn(), STORAGE_DIR):
+            app.logger.warning("deleted %d cut-off attachment upload(s); restored %d earlier version(s)", *done)
+    except Exception:
+        app.logger.exception("repairing attachment versions failed; it runs again at the next start")
 
 
 def compress_old_messages():

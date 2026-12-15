@@ -599,6 +599,64 @@ class AttachmentTests(test_historical.AppTests):
         self.assertEqual(self.con.execute("SELECT COUNT(*) FROM attachments").fetchone()[0], 0)
         self.assertEqual(list((self.ns["STORAGE_DIR"] / ".incoming-attachments").glob("*")), [])
 
+    def test_cut_off_upload_is_refused(self):
+        paper = self.paper()
+        metadata = quote(json.dumps({"filename": "a.mp4", "targets": [paper]}))
+        response = self.client.post("/api/attachments", input_stream=io.BytesIO(b"x" * 300),
+                                    headers={"X-Attachment-Metadata": metadata},
+                                    environ_overrides={"CONTENT_LENGTH": "1000",
+                                                       "wsgi.input_terminated": True})  # as gunicorn does
+        self.assertEqual(response.status_code, 400, response.json)
+        self.assertIn("completely", response.json["error"])
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM attachments").fetchone()[0], 0)
+
+    def test_reparse_keeps_earlier_versions(self):
+        log, flight = self.log()
+        old = self.upload_file([flight], b"one", "a.jpg").json["id"]
+        new = self.upload_file([flight], b"two", "a.jpg").json["id"]
+        saved = attachments.snapshot(self.con, log["id"])
+        doc = dict(aircraft=[dict(ac_id=7, name="Drone", flights=[dict(flight=1, takeoff=dict(time_s=12))])])
+        db.store_parsed(self.con, log["id"], doc, "paths.gz")
+        attachments.restore(self.con, log["id"], saved)
+        self.con.commit()
+        self.assertEqual({r[0]: r[1] for r in self.con.execute(
+            "SELECT attachment_id,superseded_by FROM attachment_links")}, {old: new, new: None})
+
+    def test_repair_versions(self):
+        root = self.ns["STORAGE_DIR"]
+        _, flight = self.log()
+        _, other = self.log(name="other.data")
+        whole = os.urandom(5000)
+        add = lambda data, name, *to: self.upload_file(list(to or [flight]), data, name).json["id"]
+        cut = [add(whole[:n], "v.mp4") for n in (700, 3000)]
+        elsewhere = add(whole[:900], "v.mp4", other)  # the complete file is not on that flight
+        different = add(os.urandom(800), "v.mp4")
+        full = add(whole, "v.mp4")
+        late = add(whole[:4000], "v.mp4")  # cut off after the complete one
+        notes = add(b"line 1\n", "n.txt"), add(b"line 1\nline 2\n", "n.txt")  # grown, not cut off
+        talk = "26_12_10__14_01_30__transcript.txt"
+        old_talk = add(b"first", talk)
+        self.con.execute("UPDATE attachment_links SET superseded_by=NULL,superseded_at=NULL")  # lost in a re-parse
+        self.con.commit()
+        new_talk = add(b"second", "x" + talk)
+        self.con.execute("UPDATE attachments SET filename=? WHERE id=?", (talk, new_talk))
+        self.con.execute("DELETE FROM data_migrations WHERE name='repair_attachment_versions'")
+        self.con.commit()
+        gone = [root / r[0] for r in self.con.execute(
+            f"SELECT path FROM attachments WHERE id IN ({','.join(map(str, [*cut, late, old_talk]))})")]
+        path = root / self.con.execute("SELECT path FROM attachments WHERE id=?", (full,)).fetchone()[0]
+        hidden = path.with_suffix(".away")
+        path.rename(hidden)  # unreadable: the longest cut-off copy stays (it holds the shorter ones), tried again later
+        self.assertEqual(attachments.repair_versions(self.con, root)[0], 2)
+        hidden.rename(path)
+        self.assertEqual(attachments.repair_versions(self.con, root)[0], 1)
+        self.assertIsNone(attachments.repair_versions(self.con, root))
+        self.assertEqual({r[0]: r[1] for r in self.con.execute(
+            "SELECT attachment_id,superseded_by FROM attachment_links")},
+            {elsewhere: None, different: full, full: None, notes[0]: notes[1], notes[1]: None, new_talk: None})
+        self.assertFalse(any(p.exists() for p in gone))
+        self.assertEqual(path.read_bytes(), whole)
+
     def test_reparse_preserves_matching_and_falls_back_to_log(self):
         log, flight = self.log()
         aid = self.upload_file([flight]).json["id"]

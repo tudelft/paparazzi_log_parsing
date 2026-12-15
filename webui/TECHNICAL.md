@@ -725,7 +725,10 @@ the old link stays with `superseded_by`/`superseded_at` set, the list returns it
 fold it under "Show earlier versions". Removing the newer file's link on that target makes the earlier version
 current again; other targets are unaffected. At startup, attachments stored more than once with the same name and
 content (for example an upload retried after a restart) are merged into the oldest copy and the extra stored files
-removed.
+removed. An upload whose connection drops is refused (fewer bytes than its `Content-Length`). Once after the update
+that added this check, in the background, `attachments.repair_versions` deletes the cut-off video and audio files stored
+before it (only when a larger file with the same name on the same targets starts with exactly those bytes) and marks
+earlier versions again where a re-parse had lost that; the app log says how many.
 
 **Categories.** Each file has one optional category (`attachments.category`, NULL = uncategorised), the same on every
 flight/log it is linked to. The list is `LOGDB_ATTACHMENT_CATEGORIES` (comma-separated, in display order; default
