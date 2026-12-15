@@ -63,7 +63,7 @@ class HomeTests(AppTests):
         self.assertEqual((d["flying"]["flights_90d"], d["flying"]["days_since"]), (1, 3))
         self.assertEqual(sum(m["flights"] for m in d["flying"]["months"]), 1)
         self.assertEqual((d["places"], d["place_id"]), ([{"id": 1, "name": "Field"}], 1))
-        self.assertEqual(d["projects"], ["Research"])
+        self.assertEqual([(p["name"], p["flights"], bool(p["last_day"])) for p in d["projects"]], [("Research", 1, True)])
         self.sign_in(4)  # in no project
         d = self.client.get("/api/home").json
         self.assertEqual((d["recent"], d["media"], d["places"], d["place_id"]), ([], [], [], None))
@@ -84,6 +84,7 @@ class HomeTests(AppTests):
         self.assertTrue(self.client.get("/api/home").json["aircraft"][0]["responsible"])
 
     def test_home_cards_are_saved_per_user(self):
+        self.flight(1, days_ago(3))  # something in the logbook: the usual default cards
         self.sign_in(2)
         cards = self.client.get("/api/home").json["cards"]
         self.assertEqual((cards["order"][0], cards["saved"]), ("flying", False))
@@ -120,6 +121,24 @@ class HomeTests(AppTests):
         self.assertEqual(self.client.put("/api/home/cards", json={"flying_mine": "yes"}).status_code, 400)
         self.assertEqual(self.client.put("/api/home/cards", json={"order": ["coming"], "off": []}).status_code, 400)
         self.assertNotIn("bookings", self.client.get("/api/home").json)
+
+    def test_empty_logbook(self):
+        """No log or paper record in the user's projects: Projects in the menu, and the other default cards."""
+        self.sign_in(2)
+        self.assertFalse(self.client.get("/api/me").json["logbook"])
+        d = self.client.get("/api/home").json
+        self.assertFalse(d["logbook"])
+        self.assertEqual((d["cards"]["off"], d["cards"]["saved"]), (["aircraft"], False))
+        self.assertEqual([(p["name"], p["flights"], p["last_day"]) for p in d["projects"]], [("Research", 0, None)])
+        self.flight(2, days_ago(1))  # another project's log does not count
+        self.assertFalse(self.client.get("/api/me").json["logbook"])
+        self.flight(1, days_ago(1))
+        self.assertTrue(self.client.get("/api/me").json["logbook"])
+        d = self.client.get("/api/home").json
+        self.assertTrue(d["logbook"])
+        self.assertEqual(set(d["cards"]["off"]), {"qualifications", "training", "aircraft", "documents"})
+        self.sign_in(1)  # an administrator sees every log
+        self.assertTrue(self.client.get("/api/me").json["logbook"])
 
     def test_signed_out_logbook_link_returns_to_the_logbook(self):
         anonymous = self.app.test_client()

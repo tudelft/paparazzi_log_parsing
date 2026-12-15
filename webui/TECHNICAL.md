@@ -1320,7 +1320,13 @@ browser), and `/api/documents` is asked for only when Your qualifications or Doc
 `overview.py`) come in the user's order: **Customize** (next to the greeting, for everyone) ticks and drags them and saves
 `{order, off}` in `users.home_cards` (`PUT /api/home/cards`; `{"default": true}` clears it; `/api/home` returns
 `cards`, with cards added in a later release appended, off when off by default). By default only Flying, Coming up,
-Today, Recent flights and Latest media are on; the other cards are added with Customize. The **Only mine** tick boxes of
+Today, Recent flights, Latest media and Your projects are on; the other cards are added with Customize. **Empty logbook:**
+when `has_logbook` (`app.py`: no log the user may see and no paper record of their projects; admins: none at all) is false,
+`/api/home` returns `logbook: false`, the default (nothing saved) has Your qualifications, Training and Documents on
+(`HOME_CARDS_OFF_NO_LOGBOOK`), and the page leaves out Flying, Recent flights and Latest media whatever was saved
+(Customize notes "once your projects have flights"); all of it returns with the first log or paper record. **Your
+projects** lists the user's memberships (also for admins) with role, members, flights and last flight day (as Flying
+counts them) and, for a manager, the waiting aircraft requests; it replaces the project names after the date. The **Only mine** tick boxes of
 Flying (`flying_mine`, default on) and Coming up (`coming_mine`, default off) are saved in the same setting at once
 (`PUT /api/home/cards` with only that key), so they stay in a new browser and on other devices. `layout()` packs the shown cards
 into rows of 12 columns (small a third, Recent flights and Latest media half; on a tablet small half, wide whole) and
@@ -1447,7 +1453,9 @@ stays listed. Non-admins only count qualifications they may see.
 Logbook has no top-level project filter and no longer applies a previously saved project filter.
 The menu (`theme.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, with `LOGDB_MODULES=agenda`), Training (`/training`, when
 `LOGDB_TRAINING=1`), Safety (`/safety`, when `LOGDB_SAFETY=1`) and **Directory ▾** (People, Aircraft, Projects, Locations,
-Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Times, Sign out). Menus close on a click elsewhere or Escape.
+Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters.
+With an empty logbook (`logbook: false` in `/api/me`, `has_logbook`; cached as localStorage `logdbLogbook`) the menu has
+Projects in Logbook's place, Logbook under Directory above Logs (`/` itself is unchanged) and no flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Times, Sign out). Menus close on a click elsewhere or Escape.
 
 Times: pages show stored UTC times in the browser's time zone, or in UTC when the user picks UTC under Times in the name menu (localStorage `logdbTimes`). One formatter, `window.Times` in `theme.js`, does it for every page: `Times.date`, `dateTime`, `time`, `format`, and `Times.head('Date')` for headers ("Date (local)" or "Date (UTC)"). A flight's day (group by day, flight filters, day counts, chart buckets) is its day in that zone. Calendar dates without a time (expiry dates, paper records without a time) stay as they are; inputs where a UTC time is typed keep saying UTC.
 The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the name

@@ -154,9 +154,8 @@ def home_data():
     return jsonify(
         user=dict(id=g.user["id"], display_name=g.user["display_name"] or g.user["username"],
                   is_admin=bool(g.user["is_admin"])),
-        projects=[r["name"] for r in con.execute(
-            "SELECT p.name FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=?"
-            " ORDER BY p.name COLLATE NOCASE", (g.user["id"],))],
+        projects=home.projects(con, rows, g.user["id"]),
+        logbook=web.app_py.has_logbook(con),  # without: the flight cards are left out (also when switched on)
         flying=home.flying(rows, g.user["id"], today),
         all_flying=home.flying(rows, None, today),
         recent=home.recent(rows),
@@ -195,20 +194,23 @@ def home_weather():
 
 # The cards of the Home page that each user may show, hide and order (Customize); the notices and Needs your attention
 # stay at the top for everyone. By default only the original cards are on (Flying, Today, Recent flights, Latest
-# media); the others are added with Customize. Flying has an Only mine tick box (flying_mine, default on), kept with
+# media) and Your projects; the others are added with Customize. Someone whose logbook is empty (has_logbook) gets
+# Your qualifications, Training and Documents on by default instead, and the page leaves out the flight cards
+# (Flying, Recent flights, Latest media) for them whatever they chose, until a log or paper record is there. Flying has an Only mine tick box (flying_mine, default on), kept with
 # the cards. Modules add their cards with the home_cards hook (the agenda: Coming up, with coming_mine).
-HOME_CARDS = ("flying", "weather", "recent", "media", "qualifications", "training", "aircraft", "documents")
+HOME_CARDS = ("flying", "weather", "recent", "media", "projects", "qualifications", "training", "aircraft", "documents")
 
 
 HOME_CARDS_OFF = ("qualifications", "training", "aircraft", "documents")
+HOME_CARDS_OFF_NO_LOGBOOK = ("aircraft",)
 
 
 HOME_OPTIONS = {"flying_mine": True}
 
 
-def home_card_set():
+def home_card_set(logbook=True):
     """(cards, off by default, Only mine options): the base cards with those of modules after the card they name."""
-    cards, off, options = list(HOME_CARDS), list(HOME_CARDS_OFF), dict(HOME_OPTIONS)
+    cards, off, options = list(HOME_CARDS), list(HOME_CARDS_OFF if logbook else HOME_CARDS_OFF_NO_LOGBOOK), dict(HOME_OPTIONS)
     for c in web.MODULES.collect("home_cards"):
         cards.insert(cards.index(c["after"]) + 1 if c.get("after") in cards else len(cards), c["key"])
         off += [c["key"]] if c.get("off") else []
@@ -232,6 +234,8 @@ def home_cards(con):
     cards, default_off, defaults = home_card_set()
     options = {k: bool(saved.get(k, v)) for k, v in defaults.items()}
     if not isinstance(saved.get("order"), list):
+        if not web.app_py.has_logbook(con):  # the default of someone with an empty logbook
+            default_off = home_card_set(logbook=False)[1]
         return dict(order=cards, off=default_off, saved=False, **options)
     order = [c for c in saved["order"] if c in cards]
     new = [c for c in cards if c not in order]

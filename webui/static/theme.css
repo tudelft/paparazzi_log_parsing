@@ -193,6 +193,7 @@ body > header .header-actions { display:flex; align-items:center; gap:8px; }
 .copy-btn.copied { color:var(--ok); }
 .upload-recent .ok { color:var(--ok); } .upload-recent .busy { color:var(--warn); } .upload-recent .bad { color:var(--err); }
 #flightFiltersMenu { flex:0 0 auto; }
+#flightFiltersMenu[hidden] { display:none; }
 #flightFiltersButton {
   font:inherit; font-size:12px; background:#263b54; color:#d6e6f6; border:1px solid #7299c2;
   border-radius:6px; padding:5px 8px; cursor:pointer; max-width:260px;

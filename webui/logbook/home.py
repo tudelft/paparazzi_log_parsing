@@ -71,6 +71,29 @@ def flying(rows, user_id, today):
     return out
 
 
+def projects(con, rows, user_id):
+    """The user's projects (memberships, also for admins) with their role, members, flights (in `rows`, as Flying
+    counts them) and last flight day; for a manager the aircraft requests waiting for a decision."""
+    flights, last = Counter(), {}
+    for r in rows:
+        pid, day = r.get("project_id"), row_day(r)
+        if pid is None or not real_flight(r):
+            continue
+        flights[pid] += int(r.get("flight_count") or 1)
+        if day:
+            last[pid] = max(last.get(pid, day), day)
+    out = []
+    for p in con.execute(
+            "SELECT p.id, p.name, m.role,"
+            " (SELECT COUNT(*) FROM project_members x WHERE x.project_id=p.id) AS members,"
+            " (SELECT COUNT(*) FROM drone_requests q WHERE q.project_id=p.id) AS requests"
+            " FROM projects p JOIN project_members m ON m.project_id=p.id WHERE m.user_id=?"
+            " ORDER BY p.name COLLATE NOCASE", (user_id,)):
+        out.append(dict(id=p["id"], name=p["name"], role=p["role"], members=p["members"], flights=flights[p["id"]],
+                        last_day=last.get(p["id"]), requests=p["requests"] if p["role"] == "manager" else 0))
+    return out
+
+
 def person(u, name):
     return (u or {}).get("display_name") or name or None
 

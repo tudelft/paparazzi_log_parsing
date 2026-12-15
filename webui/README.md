@@ -10,7 +10,7 @@ Upload flight logs and browse flights, crew, projects, aircraft and locations in
 All pages require sign-in; the records you can see depend on your access. Where TU Delft sign-in is set up, the
 sign-in page shows only that; **Sign in with a local account** opens the username/password form (`/login?local=1`).
 After signing in you land on **Home**; the logbook stays at `/`. The menu has Home, Logbook, Agenda, Training and
-Safety (when enabled) and **Directory ▾** (People, Aircraft, Projects, Locations, Documents, then Logs and Statistics). **⬇ Download logs** at the top right shows how to fetch logs from Python or MATLAB, **⬆ Upload** opens the upload dialog; your
+Safety (when enabled) and **Directory ▾** (People, Aircraft, Projects, Locations, Documents, then Logs and Statistics). While your projects have no logs yet, Projects takes the place of Logbook in the menu, Logbook moves under Directory and the flight filters are hidden; they come back with the first log. **⬇ Download logs** at the top right shows how to fetch logs from Python or MATLAB, **⬆ Upload** opens the upload dialog; your
 name opens My account, Night mode, Times (local or UTC) and Sign out. Existing `/logbook` links still work.
 
 ## Everyday use
@@ -18,8 +18,9 @@ name opens My account, Night mode, Times (local or UTC) and Sign out. Existing `
 **Home** (first in the menu, and where signing in lands) shows what needs your attention (expired
 trainings, qualifications that expire soon, logs without a date, approvals for admins), your flying
 as PIC (untick **Only mine** for all flying in your projects), the coming bookings, the weather at a flying site,
-the latest flights and the latest photos and videos of your projects, and, when you add them with **Customize**, your
-qualifications, trainings, aircraft and recent documents. **Customize** chooses and orders the cards for your
+the latest flights and the latest photos and videos of your projects, your projects (your role, members and flights), and,
+when you add them with **Customize**, your qualifications, trainings, aircraft and recent documents. While your projects have
+no flights, the flight cards are left out and your qualifications, trainings and recent documents are shown by default. **Customize** chooses and orders the cards for your
 account; the **Only mine** choices are saved too (notices and Needs your attention stay at the top). Choose the weather location
 under **My account**; the Logbook stays at `/`.
 

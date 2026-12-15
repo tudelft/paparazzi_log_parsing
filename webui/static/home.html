@@ -192,6 +192,10 @@
       <h3>Latest media <span class="count">your projects</span><span class="end pager" id="mediaPager" hidden><button type="button" id="mediaPrev" aria-label="Newer media" title="Newer">‹</button><span id="mediaPage"></span><button type="button" id="mediaNext" aria-label="Older media" title="Older">›</button></span></h3>
       <div class="media" id="media" data-media-group></div>
     </section>
+    <section class="card" id="projectsCard" data-card="projects" hidden>
+      <h3>Your projects <span class="count" id="projectsCount"></span><span class="end"><a href="/projects">Projects</a></span></h3>
+      <ul class="list" id="projectsList"></ul>
+    </section>
     <section class="card" id="qualificationsCard" data-card="qualifications" hidden>
       <h3>Your qualifications <span class="end"><a href="/account?tab=qualifications">My account</a></span></h3>
       <ul class="list" id="qualificationsList"></ul>
@@ -425,9 +429,12 @@ $('mediaNext').onclick = () => turnMedia(1);
 
 // ---- The customizable cards: order and on/off per user (data.cards from /api/home, PUT /api/home/cards) ----
 const CARD_LABELS = {flying: 'Flying (yours or all, Only mine)', weather: 'Today (weather)', recent: 'Recent flights',
-  media: 'Latest media', qualifications: 'Your qualifications', training: 'Training', aircraft: 'Your aircraft',
+  media: 'Latest media', projects: 'Your projects', qualifications: 'Your qualifications', training: 'Training', aircraft: 'Your aircraft',
   documents: 'Documents (recently updated)'};
 const CARD_NOTES = {weather: 'with outdoor places', media: 'when there is media', training: 'with trainings on'};
+// The flight cards, left out while the user's logbook is empty (data.logbook false), whatever Customize says
+const FLIGHT_CARDS = ['flying', 'recent', 'media'];
+const noLogbook = () => data && data.logbook === false;
 // Cards of modules (page hook home.cards): {key, label, note, html (the <section data-card=key>), paint(data, page)},
 // as the server's home_cards hook; the server's order places them.
 const MODULE_CARDS = Modules.call('home.cards').flat().filter(c => c && c.key && !CARD_LABELS[c.key]);
@@ -437,7 +444,7 @@ for (const c of MODULE_CARDS) {
   document.querySelector('.grid').insertAdjacentHTML('beforeend', c.html);
 }
 const paintModuleCards = () => MODULE_CARDS.forEach(c => c.paint && c.paint(data, {saveOption, dateBox, esc, layout}));
-// by default the original cards; the others are added with Customize (as HOME_CARDS_OFF in app.py)
+// by default the original cards and Your projects; the others are added with Customize (as HOME_CARDS_OFF in overview.py)
 const DEFAULT_CARDS = {order: Object.keys(CARD_LABELS), off: ['qualifications', 'training', 'aircraft', 'documents']};
 // Packs the shown cards into rows of 12 columns in the user's order (small cards a third, wide ones half; on a
 // tablet small half, wide whole) and stretches each row to the full width.
@@ -449,8 +456,9 @@ function layout() {
     const el = document.querySelector(`[data-card="${key}"]`);
     if (!el) continue;
     grid.append(el);
-    el.classList.toggle('off', cards.off.includes(key));
-    if (!el.hidden && !cards.off.includes(key)) shown.push(el);
+    const off = cards.off.includes(key) || noLogbook() && FLIGHT_CARDS.includes(key);
+    el.classList.toggle('off', off);
+    if (!el.hidden && !off) shown.push(el);
   }
   let row = [], used = 0;
   const flush = () => {
@@ -511,6 +519,16 @@ function paintAircraft() {
     [a.responsible ? 'You are responsible' : '', a.last_flown ? 'flown ' + shortDay(a.last_flown) : ''].filter(Boolean).join(' · '),
     a.status ? `<span class="chip">${esc(a.status)}</span>` : '')).join('');
 }
+// Your projects (/api/home): your role, members and flights per project; for a manager the aircraft requests waiting.
+const ROLES = {view: 'View', add: 'Upload', edit: 'Edit', full: 'Full', manager: 'Manager'};
+function paintProjects() {
+  const list = data.projects || [];
+  $('projectsCard').hidden = !list.length;
+  $('projectsCount').textContent = list.length > 1 ? list.length : '';
+  $('projectsList').innerHTML = list.map(p => li(`<a href="/projects/${p.id}">${esc(p.name)}</a> <span class="chip">${esc(ROLES[p.role] || p.role)}</span>`,
+    [plural(p.members, 'member'), p.requests ? `<a href="/aircraft">${plural(p.requests, 'aircraft request')}</a>` : ''].filter(Boolean).join(' · '),
+    p.flights ? `<span title="Last flight ${esc(p.last_day || '')}">${plural(p.flights, 'flight')}${p.last_day ? ' · last ' + shortDay(p.last_day) : ''}</span>` : '')).join('');
+}
 // Documents: the latest uploads you may see (off by default).
 async function paintDocuments() {
   const docs = flags.documents && cardOn('documents')
@@ -523,10 +541,11 @@ async function paintDocuments() {
 }
 
 // Customize: tick and drag the cards; Save stores them for the account.
+const cardNote = key => noLogbook() && FLIGHT_CARDS.includes(key) ? 'once your projects have flights' : CARD_NOTES[key];
 $('customizeBtn').onclick = () => {
   const cards = data?.cards || DEFAULT_CARDS;
   $('customizeList').innerHTML = cards.order.map(key => `<li data-key="${key}"><button type="button" class="drag-handle" aria-label="Drag to reorder">↕</button>
-    <label><input type="checkbox"${cards.off.includes(key) ? '' : ' checked'}> ${esc(CARD_LABELS[key])}</label>${CARD_NOTES[key] ? `<span class="end-val">${CARD_NOTES[key]}</span>` : ''}</li>`).join('');
+    <label><input type="checkbox"${cards.off.includes(key) ? '' : ' checked'}> ${esc(CARD_LABELS[key])}</label>${cardNote(key) ? `<span class="end-val">${cardNote(key)}</span>` : ''}</li>`).join('');
   $('customizeError').textContent = '';
   $('customizeDialog').showModal();
 };
@@ -569,8 +588,7 @@ async function load() {
   } catch (e) { $('err').textContent = e.message; return; }
   const hour = new Date().getHours();
   $('hello').textContent = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, ${data.user.display_name.split(' ')[0]}`;
-  const sub = Times.format(new Date(), {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'})
-    + (data.projects.length ? ' · Projects: ' + data.projects.join(', ') : '');
+  const sub = Times.format(new Date(), {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
   $('helloSub').textContent = sub;
   $('helloSub').title = sub;
   const wanted = +new URLSearchParams(location.search).get('place');
@@ -583,6 +601,7 @@ async function load() {
   paintToday();
   paintWeather();
   paintAircraft();
+  paintProjects();
   layout();
   paintTodo().catch(e => { $('err').textContent = e.message; });
   paintQualifications();
