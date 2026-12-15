@@ -53,6 +53,21 @@
   .speech-ticks { position:absolute; left:8px; right:8px; top:-7px; height:7px; }
   .speech-ticks button { position:absolute; top:0; width:3px; height:7px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
     background:hsl(var(--h) 60% 45%); cursor:pointer; }
+  .event-ticks { position:absolute; left:8px; right:8px; bottom:-7px; height:6px; }
+  .event-ticks button { position:absolute; top:0; width:3px; height:6px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
+    background:var(--c); cursor:pointer; }
+  .scrubwrap.below { margin-bottom:6px; }
+  .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; }
+  .show-wrap { position:relative; }
+  #showMenu { min-width:250px; padding:8px 10px; display:grid; gap:8px; font-size:13px; }
+  #showMenu[hidden] { display:none; }
+  #showMenu .group { display:grid; gap:3px; }
+  #showMenu .group[hidden] { display:none; }
+  #showMenu label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  #showMenu .key { display:inline-flex; gap:2px; }
+  #showMenu .legend { font-size:12px; display:flex; flex-wrap:wrap; gap:2px 10px; }
+  #showMenu .legend span { white-space:nowrap; }
+  #showMenu .key i { width:3px; height:9px; border-radius:1px; background:var(--c); }
   .mapwrap { position:relative; }
   .tip-speech { max-width:320px; white-space:normal; font-style:italic; }
   .subtitle { position:absolute; left:50%; bottom:32px; transform:translateX(-50%); max-width:calc(100% - 40px); z-index:500;
@@ -264,14 +279,25 @@
     </script>
     <div class="playbar">
       <button type="button" class="sec" id="play" aria-label="Play" title="Play the flight">▶</button>
-      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time"></span>
+      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span></span>
       <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
         <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
       <label title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow"> Follow</label>
       <select id="model3d" hidden aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
         <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
-      <label id="subtitlesBox" hidden title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" checked> Subtitles</label>
-      <label id="eventsBox" hidden title="Mode changes, setting changes and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" checked> Events</label>
+      <select id="light3d" hidden aria-label="Light in 3D" title="Sun: light and shadow from where the sun was at the flight's time and place; bright: even light from above (dark models, night flights)">
+        <option value="sun">Light: sun</option><option value="bright">Light: bright</option></select>
+      <span class="show-wrap" id="showWrap" hidden><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
+        title="Show what was said and what happened (modes, settings, messages) with the flight">Show ▾</button>
+        <div class="menu-pop" id="showMenu" hidden>
+          <div class="group" id="subtitlesBox" hidden><b>Speech</b>
+            <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
+            <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label></div>
+          <div class="group" id="eventsBox" hidden><b>Events</b>
+            <label title="Mode changes, setting changes and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
+            <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
+            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span></span></div>
+        </div></span>
       <label id="speechAudioBox" hidden title="Play the recorded audio with the flight (at 1× only), the microphone chosen in the Transcript tab"><input type="checkbox" id="speechAudio" checked> Audio</label>
       <label id="ghostBox" hidden title="An orange outline on the aircraft at the requested attitude, and an orange dot at the position target, when they were logged"><input type="checkbox" id="ghost"> Setpoint</label>
     </div>
@@ -1349,7 +1375,8 @@ function setView3d(on) {
   for (const id of ['showHiddenWaypoints', 'showSectors']) $(id).parentElement.hidden = on;  // map only
   $('heightScale').hidden = !on;
   $('heightLinesBox').hidden = !on;
-  $('model3d').hidden = !on;
+  $('model3d').hidden = $('light3d').hidden = !on;
+  $('light3d').value = new URLSearchParams(location.search).get('light') === 'bright' ? 'bright' : 'sun';
   $('model3d').value = new URLSearchParams(location.search).get('model') || '';
   $('model3d').options[0].textContent = D?.aircraft_model_3d === 'custom' && D.aircraft_model_file ? 'Model: uploaded (aircraft)'
     : D?.aircraft_model_3d && D.aircraft_model_3d !== 'custom' ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
@@ -1430,7 +1457,7 @@ function aircraftModel(kind, r, color, file) {
   if (kind === 'custom') kind = 'quad';
   color ||= '#ffd33d';
   const dark = '#' + new THREE.Color(color).multiplyScalar(.85).getHexString();
-  const g = new THREE.Group(), mat = color => new THREE.MeshLambertMaterial({color});
+  const g = new THREE.Group(), mat = color => new THREE.MeshStandardMaterial({color, roughness: .55, metalness: 0});
   const box = (w, h, d, color, x = 0, y = 0, z = 0) => {
     const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), mat(color)); m.position.set(x, y, z); g.add(m); return m; };
   if (kind === 'plane') {
@@ -1445,7 +1472,7 @@ function aircraftModel(kind, r, color, file) {
       const arm = box(r * 1.5, r * .08, r * .12, z < 0 ? '#cf222e' : '#57606a', x * r * .5, 0, z * r * .5);
       arm.rotation.y = x * z > 0 ? -Math.PI / 4 : Math.PI / 4;
       const rotor = new THREE.Mesh(new THREE.CylinderGeometry(r * .45, r * .45, r * .03, 24),
-        new THREE.MeshLambertMaterial({color: '#8c959f', transparent: true, opacity: .55}));
+        new THREE.MeshStandardMaterial({color: '#8c959f', roughness: .5, transparent: true, opacity: .55}));
       rotor.position.set(x * r * .9, r * .1, z * r * .9);
       g.add(rotor);
     }
@@ -1458,6 +1485,7 @@ function dispose3d() {
   if (!view3d) return;
   cancelAnimationFrame(view3d.spinFrame);
   view3d.resize.disconnect();
+  view3d.light.dispose();
   view3d.renderer.dispose();
   view3d = null;
   $('map3d').replaceChildren();
@@ -1513,11 +1541,17 @@ function addGround(scene, box, ref, at, render) {
   g.fillStyle = '#e8e8e8'; g.fillRect(0, 0, canvas.width, canvas.height);
   const texture = new THREE.CanvasTexture(canvas);
   texture.anisotropy = 8;
+  texture.encoding = THREE.sRGBEncoding;
   const a = at(lat2(y0, z), lon2(x0, z), 0), b = at(lat2(y1 + 1, z), lon2(x1 + 1, z), 0);
   const plane = new THREE.Mesh(new THREE.PlaneGeometry(b.x - a.x, b.z - a.z), new THREE.MeshBasicMaterial({map: texture}));
   plane.rotation.x = -Math.PI / 2;
   plane.position.set((a.x + b.x) / 2, 0, (a.z + b.z) / 2);
   scene.add(plane);
+  const shadows = new THREE.Mesh(plane.geometry, new THREE.ShadowMaterial({opacity: .3, depthWrite: false}));  // the aircraft's
+  shadows.rotation.x = -Math.PI / 2;
+  shadows.position.set(plane.position.x, .02, plane.position.z);
+  shadows.receiveShadow = true;
+  scene.add(shadows);
   for (let x = x0; x <= x1; x++) for (let y = y0; y <= y1; y++) {
     const img = new Image();
     img.crossOrigin = 'anonymous';
@@ -1543,8 +1577,9 @@ function addWaypoints(scene, at, size, ball) {
     g.font = '600 36px system-ui'; g.lineWidth = 6; g.strokeStyle = '#fff'; g.fillStyle = color; g.textBaseline = 'middle';
     g.strokeText(text, 8, 24); g.fillText(text, 8, 24);
     // A fixed size on screen (as on the map), whatever the zoom: scaled to pixels by scaleLabels; just above the dot.
-    const label = new THREE.Sprite(new THREE.SpriteMaterial({map: new THREE.CanvasTexture(canvas), depthTest: false,
-      sizeAttenuation: false}));
+    const map = new THREE.CanvasTexture(canvas);
+    map.encoding = THREE.sRGBEncoding;
+    const label = new THREE.Sprite(new THREE.SpriteMaterial({map, depthTest: false, sizeAttenuation: false}));
     label.userData.px = [canvas.width * 13 / 36, canvas.height * 13 / 36];  // 13 px text
     label.center.set(.5, -.15);
     label.position.copy(v);
@@ -1572,7 +1607,7 @@ function fallbackToMap() {
 }
 async function build3d() {
   const run = ++build3dRun;
-  try { await loadThree(); } catch { fallbackToMap(); return; }
+  try { await loadThree(); await Model3d.prepare(); } catch { fallbackToMap(); return; }
   const items = await Promise.all([...overlapShown()].map(loadOverlap));
   await Promise.all([...(modelKind() === 'custom' ? [D.aircraft_model_file] : []),
     ...items.filter(item => item.model === 'custom').map(item => item.file)].map(Model3d.load));
@@ -1625,10 +1660,6 @@ async function build3d() {
     if (!s) continue;
     const m = ball(color, Math.max(size * .004, .3)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
   }
-  scene.add(new THREE.AmbientLight(0xffffff, .65));
-  const sun = new THREE.DirectionalLight(0xffffff, .6);
-  sun.position.set(1, 2, 1);
-  scene.add(sun);
   const kind = modelKind();
   const marker = kind === 'dot' ? ball('#ffd33d', size * .018) : aircraftModel(kind, Math.max(size * .02, 1), null, D.aircraft_model_file);
   marker.userData.attitude = kind !== 'dot';
@@ -1645,6 +1676,11 @@ async function build3d() {
     scene.add(o.marker);
   }
   if ($('showPlan').checked) addWaypoints(scene, at, size, ball);
+  marker.traverse(o => { o.castShadow = o.isMesh; });
+  for (const o of others) o.marker.traverse(m => { m.castShadow = m.isMesh; });
+  const light = Model3d.lights(renderer, scene), utc = D.path.find(p => p.utc)?.utc;
+  const sunDir = utc ? Model3d.sunDirection(Date.parse(utc), ref.lat, ref.lon) : null;
+  light.set(lightMode(), sunDir);
   const center = box.getCenter(new THREE.Vector3());
   const cam = (shared.cam || '').split(',').map(Number);
   delete shared.cam;
@@ -1665,7 +1701,8 @@ async function build3d() {
     scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
-  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, carrot, resize};
+  view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, carrot, resize, light, sunDir,
+    reach: Math.max(size * .02, 1) * 2.5};
   spinRotors();
   update3d(+$('scrub').value);
 }
@@ -1724,6 +1761,7 @@ function update3d(i, t = D.path[i]?.time_s) {
   }
   fade(view3d.marker, !!(a && b));
   placeGhost(a && b ? null : nearest(view3d.main.samples));
+  aimSun();
   if ($('follow').checked && view3d.marker.visible) {  // keep the camera's offset to the aircraft
     const move = view3d.marker.position.clone().sub(view3d.controls.target);
     view3d.controls.target.add(move);
@@ -1733,6 +1771,23 @@ function update3d(i, t = D.path[i]?.time_s) {
   view3d.render();
 }
 
+// The sun's shadow follows the aircraft: aimed at the ground where its shadow falls.
+function aimSun() {
+  const {marker, light, reach} = view3d, d = light.sun.userData.dir, p = marker.position;
+  if (!d || !marker.visible) return;
+  const down = Math.max(p.y, 0) / d.y;
+  light.aim(new THREE.Vector3(p.x - d.x * down, 0, p.z - d.z * down), reach, down);
+}
+// Light in 3D (?light=bright): the sun at the flight's time and place (shadow on the ground), or bright even light.
+const lightMode = () => new URLSearchParams(location.search).get('light') === 'bright' ? 'bright' : 'sun';
+$('light3d').onchange = () => {
+  const url = new URL(location.href);
+  $('light3d').value === 'bright' ? url.searchParams.set('light', 'bright') : url.searchParams.delete('light');
+  history.replaceState(history.state, '', url);
+  if (!view3d) return;
+  view3d.light.set(lightMode(), view3d.sunDir);
+  update3d(+$('scrub').value);
+};
 function blendActuators(a, b, f) {
   if (!a || !b) return a || b;
   const out = {...a};
@@ -2662,6 +2717,7 @@ function markPlaying() {
 // someone spoke, and the audio along while the flight plays at 1×.
 function setupPathSpeech() {
   $('subtitlesBox').hidden = $('speechMarksBox').hidden = false;
+  showOptions();
   $('speechAudioBox').hidden = !transcript.audio.length;
   const n = D.path.length, last = Math.max(n - 1, 1);
   $('speechTicks').innerHTML = n ? transcript.lines.map((l, i) => l.time_s < D.path[0].time_s - 1 || l.time_s > D.path[n - 1].time_s + 1 ? '' : `<button type="button" data-i="${i}" tabindex="-1"
@@ -2673,7 +2729,6 @@ function setupPathSpeech() {
     show(nearestIndex(t), t);
     if (playing) playing.t = t;
   };
-  $('subtitles').onchange = () => showSpeech(D.path[+$('scrub').value]?.time_s);
   $('speechMarks').onchange = () => drawChart(+$('scrub').value);
   $('speechAudio').onchange = () => { if (!$('speechAudio').checked) $('transcriptPlayer').pause(); };
   if (map) { showSpeech(D.path[+$('scrub').value]?.time_s); drawChart(+$('scrub').value); }
@@ -2692,16 +2747,55 @@ function showSpeech(t) {
 let playEvents = null;
 function setupEvents() {
   const n = D.path?.length, first = n && D.path[0].time_s - 1, last = n && D.path[n - 1].time_s + 1;
+  const setting = c => c.var || 'setting #' + (c.idx ?? c.index);
   playEvents = [
-    ...(D.setting_changes || []).map(c => ({t: c.time_s, html: `⚙ ${esc(c.var || 'setting #' + c.idx)}: <span class="mono">${esc(c.from_value)} → ${esc(c.to_value)}</span>`})),
-    ...(D.invalid_setting_reports || []).map(r => ({t: r.time_s, html: `<span class="warn">⚠ ${esc(r.var || 'setting #' + r.index)}: invalid value <span class="mono">${esc(r.invalid_value)}</span></span>`})),
-    ...(D.info_messages || []).map(m => ({t: m.time_s, html: `✉ ${esc(m.text)}`})),
+    ...(D.setting_changes || []).map(c => ({t: c.time_s, kind: 'setting', text: `${setting(c)}: ${c.from_value ?? ''} → ${c.to_value ?? ''}`,
+      html: `⚙ ${esc(setting(c))}: <span class="mono">${esc(c.from_value)} → ${esc(c.to_value)}</span>`})),
+    ...(D.invalid_setting_reports || []).map(r => ({t: r.time_s, kind: 'invalid', text: `${setting(r)}: invalid value ${r.invalid_value ?? ''}`,
+      html: `<span class="warn">⚠ ${esc(setting(r))}: invalid value <span class="mono">${esc(r.invalid_value)}</span></span>`})),
+    ...(D.info_messages || []).map(m => ({t: m.time_s, kind: 'message', text: m.text, html: `✉ ${esc(m.text)}`})),
     ...(D.path || []).filter((p, i) => i && p.flight_mode?.ap_mode && D.path[i - 1].flight_mode?.ap_mode
-      && p.flight_mode.ap_mode !== D.path[i - 1].flight_mode.ap_mode).map(p => ({t: p.time_s, html: `▸ Mode ${esc(p.flight_mode.ap_mode)}`}))]
+      && p.flight_mode.ap_mode !== D.path[i - 1].flight_mode.ap_mode)
+      .map(p => ({t: p.time_s, kind: 'mode', text: `Mode ${p.flight_mode.ap_mode}`, html: `▸ Mode ${esc(p.flight_mode.ap_mode)}`}))]
     .filter(e => Number.isFinite(e.t) && n && e.t >= first && e.t <= last).sort((a, b) => a.t - b.t);
   $('eventsBox').hidden = !playEvents.length;
-  $('events').onchange = () => showEvents(D.path[+$('scrub').value]?.time_s);
+  const end = Math.max(n - 1, 1);
+  $('eventTicks').innerHTML = playEvents.map((e, i) => `<button type="button" class="ev-${e.kind}" data-i="${i}" tabindex="-1"
+    style="left:${(nearestIndex(e.t) / end * 100).toFixed(2)}%" title="${esc(rel(e.t))} ${esc(e.text)}"></button>`).join('');
+  $('eventTicks').onclick = e => {
+    const b = e.target.closest('button'); if (!b) return;
+    const t = playEvents[+b.dataset.i].t;
+    show(nearestIndex(t), t);
+    if (playing) playing.t = t;
+  };
+  showOptions();
 }
+// Show ▾ (play bar): speech and events in the view and as ticks on the time slider; the choice is kept in this browser.
+const SHOW_KEY = 'logbook.flight.show';
+function showOptions() {
+  $('showWrap').hidden = $('subtitlesBox').hidden && $('eventsBox').hidden;
+  $('speechTicks').hidden = $('subtitlesBox').hidden || !$('speechTickBox').checked;
+  $('eventTicks').hidden = $('eventsBox').hidden || !$('eventTickBox').checked;
+  $('eventTicks').parentElement.classList.toggle('below', !$('eventTicks').hidden);
+}
+try {
+  const saved = JSON.parse(localStorage.getItem(SHOW_KEY) || '{}');
+  for (const box of document.querySelectorAll('#showMenu [data-show]')) if (typeof saved[box.id] === 'boolean') box.checked = saved[box.id];
+} catch { /* no saved choice */ }
+$('showMenu').onchange = () => {
+  const choice = Object.fromEntries([...document.querySelectorAll('#showMenu [data-show]')].map(b => [b.id, b.checked]));
+  try { localStorage.setItem(SHOW_KEY, JSON.stringify(choice)); } catch { /* private mode */ }
+  showOptions();
+  if (D?.path?.length) showSpeech(D.path[+$('scrub').value]?.time_s);
+};
+$('showBtn').onclick = e => {
+  e.stopPropagation();
+  const open = $('showMenu').hidden;
+  $('showMenu').hidden = !open;
+  $('showBtn').setAttribute('aria-expanded', String(open));
+};
+document.addEventListener('click', e => { if (!e.target.closest('#showWrap')) { $('showMenu').hidden = true; $('showBtn').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('showMenu').hidden) { $('showMenu').hidden = true; $('showBtn').focus(); } });
 function showEvents(t) {
   const box = $('eventLines');
   if (!playEvents?.length || !$('events').checked || t == null) { box.hidden = true; return; }
