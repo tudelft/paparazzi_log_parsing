@@ -132,6 +132,22 @@ function failures = check_message_versions()
     failures = failures + check('plot_wind AIR_DATA', @() plot_wind(wnew), 7, 'Wind source in use');
     failures = failures + check('plot_wind AIR_DATA and WIND_RAW', @() plot_wind(wraw), 9, 'Source 4 (WIND_RAW)');
 
+    % Battery: ENERGY with current (since 2018) or amps (before; the export already converted its units), the
+    % fixed-wing BAT, or only ROTORCRAFT_STATUS vsupply; settings from the airframe, else guessed
+    [bnew, bold, bstatus] = battery_forms();
+    af = ['<airframe><section name="BAT"><define name="BAT_NB_CELLS" value="4"/>' ...
+        '<define name="BAT_CAPACITY" value="5.5" unit="Ah"/><define name="LOW_BAT_LEVEL" value="14.4"/></section></airframe>'];
+    fb = struct('data', bnew, 'title', 'x', 'summary', struct('duration_s', 550), ...
+        'aircraft', struct('config', struct('xml', struct('airframe', af))));
+    failures = failures + check('pprz.battery', @() battery_fields(fb, bold, bstatus));
+    failures = failures + check('plot_battery ENERGY current', @() plot_battery(fb), 9, 'Cell at rest');
+    failures = failures + check('plot_battery ENERGY amps', @() plot_battery(struct('data', bold, 'title', 'x')), 9);
+    failures = failures + check('plot_battery vsupply only', @() plot_battery(struct('data', bstatus, 'title', 'x')), 7);
+    failures = failures + check('plot_battery_discharge', @() plot_battery_discharge(fb), 6, 'Discharge curve (at rest)');
+    failures = failures + check('plot_battery_discharge without current', ...
+        @() plot_battery_discharge(struct('data', bstatus, 'title', 'x')), 0);
+    failures = failures + check('plot_battery without battery', @() plot_battery(struct('data', ek, 'title', 'x')), 0);
+
     list = pprz_plots();
     failures = failures + check('pprz_plots', @() assert(all(ismember({'esc', 'servo', 'baro', 'link_stats', 'ekf2'}, ...
         {list.name}))));
@@ -181,6 +197,42 @@ function failed = check(name, fn, lines, expect)
     catch err
         fprintf('FAIL %s: %s\n', name, err.message);
     end
+end
+
+function [new, old, status] = battery_forms()
+    % a 4S LiPo, 0.008 Ohm per cell, 10 min at 20-35 A
+    t = (0:0.5:599.5)';
+    curve = [3.27 3.61 3.69 3.71 3.73 3.75 3.77 3.79 3.80 3.82 3.84 3.85 3.87 3.91 3.95 3.98 4.02 4.08 4.11 4.15 4.20]';
+    amps = 20 + 15 * (mod(t, 40) < 10);
+    amps(t < 20 | t > 580) = 0.5;
+    used = [0; cumsum(amps(1:end - 1) * 0.5 / 3600)];
+    volts = 4 * (interp1((0:20)' / 20, curve, 1 - used / 5.5) - 0.008 * amps);
+    new.ENERGY = struct('t', t, 'throttle', 50 * ones(size(t)), 'voltage', volts, 'current', amps, ...
+        'power', volts .* amps, 'avg_power', volts .* amps, 'charge', used, 'energy', used * 15);
+    old.ENERGY = struct('t', t, 'throttle', 5000 * ones(size(t)), 'voltage', volts, 'amps', amps, ...
+        'flight_time', round(t), 'kill_auto_throttle', zeros(size(t)), 'block_time', round(t), ...
+        'stage_time', round(t), 'energy', round(used * 1000));
+    status.ROTORCRAFT_STATUS = struct('t', t, 'ap_mode', 13 * ones(size(t)), 'vsupply', volts);
+end
+
+function battery_fields(f, old, status)
+    b = pprz.battery(f);
+    s = b.settings;
+    assert(s.cells == 4 && strcmp(s.chemistry, 'lipo') && s.capacity_mah == 5500 && s.low_v == 14.4);
+    assert(~s.guessed.cells && s.guessed.chemistry && ~s.guessed.low_v && s.guessed.critic_v && s.critic_v == 13);
+    assert(b.resistance_fitted && abs(b.resistance_mohm - 8) < 0.5, 'R fitted: %g mOhm', b.resistance_mohm);
+    assert(abs(b.used_mah - 1000 * sum(f.data.ENERGY.current(f.data.ENERGY.t <= 550)) * 0.5 / 3600) < 30);
+    assert(b.left_at_landing > 0.3 && b.left_at_landing < 0.75 && ~isempty(b.full_battery_min));
+    assert(strcmp(b.label, '4S LiPo, 5500 mAh'));
+    b = pprz.battery(f, 'capacity', 6000, 'cells', 4);
+    assert(b.settings.capacity_mah == 6000);
+    o = pprz.battery(struct('data', old));   % no airframe: guessed
+    assert(o.settings.cells == 4 && o.settings.guessed.cells && isempty(o.settings.capacity_mah));
+    assert(abs(o.used_wh - b.used_wh) / b.used_wh < 0.1 && ~isempty(o.curve_wh) && isempty(o.full_battery_min));
+    v = pprz.battery(status);
+    assert(numel(v.t) == numel(status.ROTORCRAFT_STATUS.t) && all(isnan(v.current)) && isempty(v.used_wh));
+    e = pprz.battery(struct());
+    assert(isempty(e.t));
 end
 
 function esc_fields(old, new, n)
@@ -306,6 +358,18 @@ function folder = write_stubs()
         '        n = 64;'
         '    end'
         '    c = zeros(n, 3);'
+        'end'
+        };
+    files.patch = {
+        'function h = patch(varargin)'
+        '%PATCH Test stand-in (tests/check_message_versions): draws nothing.'
+        '    h = 1;'
+        'end'
+        };
+    files.text = {
+        'function h = text(varargin)'
+        '%TEXT Test stand-in (tests/check_message_versions): draws nothing.'
+        '    h = 1;'
         'end'
         };
     files.plot = {
