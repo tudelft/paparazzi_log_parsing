@@ -10,6 +10,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import quote
@@ -984,3 +985,53 @@ class LocalCacheTests(AttachmentTests):
         self.cache._copy_file(rel)  # opened: ranked now
         self.cache.sweep(self.con)
         self.assertTrue((self.local / "files" / rel).is_file())
+
+
+class TranscriptTests(test_historical.AppTests):
+    """Flight transcripts uploaded by the GCS (logbook/transcripts.py) and the Transcript tab's endpoint."""
+    upload_file, log = AttachmentTests.upload_file, AttachmentTests.log
+
+    def transcript(self, lines, **extra):
+        return json.dumps({"format": "paparazzi-transcript", "version": 1, "start": 1262304000, "end": 1262304600,
+                           "speakers": ["Pilot", "Observer"], "engine": "faster-whisper small", "reviewed": True,
+                           "lines": lines, **extra}).encode()
+
+    def test_json_transcript_and_reupload_replaces_it(self):
+        _, flight = self.log()
+        first = self.transcript([{"start": 1262304010, "end": 1262304012, "speaker": "Pilot", "text": "Takeoff now"},
+                                 {"start": 1262304100, "speaker": "Observer", "text": "Private remark"}])
+        old = self.upload_file([flight], first, name="10_01_01__00_00_00__transcript.json").json["id"]
+        lines = self.client.get(f"/api/flights/{flight['id']}/transcript").json["transcripts"][0]["lines"]
+        self.assertEqual(["Takeoff now", "Private remark"], [l["text"] for l in lines])
+        # reviewed again without the remark: the earlier file is gone, not kept as an earlier version
+        second = self.transcript([{"start": 1262304010, "end": 1262304012, "speaker": "Pilot", "text": "Takeoff now"}])
+        self.assertEqual(201, self.upload_file([flight], second, name="10_01_01__00_00_00__transcript.json").status_code)
+        docs = self.client.get(f"/api/flights/{flight['id']}/transcript").json["transcripts"]
+        self.assertEqual([["Takeoff now"]], [[l["text"] for l in d["lines"]] for d in docs])
+        self.assertIsNone(self.con.execute("SELECT 1 FROM attachments WHERE id=?", (old,)).fetchone())
+        files = self.client.get(f"/api/attachments?kind=flight&id={flight['id']}").json["files"]
+        self.assertEqual(1, len(files))
+
+    def test_older_text_transcript_in_utc(self):
+        _, flight = self.log()
+        self.con.execute("UPDATE flights SET takeoff_utc='2026-12-10T13:02:05Z' WHERE id=?", (flight["id"],))
+        self.con.commit()
+        text = ("Flight transcript (reviewed), 2026-12-10 14:01:30 - 14:10:40 (local time)\n"
+                "Takeoff 14:02:04, landing 14:09:00 (416 s)\nSpeakers: Pilot, Observer\n"
+                "Transcribed automatically with faster-whisper small: check the audio when it matters.\n\n"
+                "14:01:50  T-00:14  Pilot: Ready\n14:03:00  T+00:56  Observer: Wind: picking up\n").encode()
+        self.upload_file([flight], text, name="26_12_10__14_01_30__transcript.txt")
+        doc = self.client.get(f"/api/flights/{flight['id']}/transcript").json["transcripts"][0]
+        self.assertTrue(doc["reviewed"])
+        self.assertEqual([("Pilot", "Ready"), ("Observer", "Wind: picking up")],
+                         [(l["speaker"], l["text"]) for l in doc["lines"]])
+        # 14:01:50 CET is 13:01:50 UTC
+        self.assertEqual(datetime(2026, 12, 10, 13, 1, 50, tzinfo=timezone.utc).timestamp(), doc["lines"][0]["start"])
+
+    def test_hidden_from_users_who_cannot_see_the_flight(self):
+        _, flight = self.log(project=2)
+        self.sign_in(1)
+        self.upload_file([flight], self.transcript([{"start": 1262304010, "speaker": "Pilot", "text": "Hi"}]),
+                         name="x__transcript.json")
+        self.sign_in(3)
+        self.assertEqual(404, self.client.get(f"/api/flights/{flight['id']}/transcript").status_code)

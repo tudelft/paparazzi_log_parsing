@@ -574,7 +574,7 @@ window.datalistOption = (value, hint) => {
 // ---- Media viewer: a link with data-media (see mediaAttrs) opens its photo, video or sound in an overlay on the page;
 // the arrows (or ← →) step through the other media links in the same [data-media-group] (else the same parent).
 const MEDIA_KINDS = {jpg: 'image', jpeg: 'image', png: 'image', gif: 'image', webp: 'image', mp4: 'video', m4v: 'video',
-  mov: 'video', webm: 'video', mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio'};
+  mov: 'video', webm: 'video', mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio', opus: 'audio'};
 window.mediaKind = name => MEDIA_KINDS[String(name || '').split('.').pop().toLowerCase()] || '';
 window.mediaAttrs = function ({filename, download = '', open = '', openLabel = ''}) {
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));

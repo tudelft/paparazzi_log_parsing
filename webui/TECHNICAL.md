@@ -793,12 +793,31 @@ lossy conversion is done; downloads reproduce the original filename and exact by
 access checks as the download. The type comes only from an extension allowlist (`VIEWABLE` in
 `storage.py`, shared with qualification evidence at `/api/qualification-submissions/<id>/evidence/view`): PDF, `.txt`/`.csv`/`.md`/`.log` as `text/plain`, PNG/JPEG/GIF/WebP,
 video (`.mp4`/`.m4v`/`.webm`, and `.mov` served as `video/mp4`, which Chrome and Firefox then play) and audio
-(`.mp3`/`.m4a`/`.wav`/`.ogg`), which play in the browser's own player. Any other
+(`.mp3`/`.m4a`/`.wav`/`.ogg`/`.opus`), which play in the browser's own player. Any other
 file (HTML, SVG, XML, other Office documents, no extension) gets 415 and stays a download, so stored files
 never run script in the site's origin. `nosniff` and `Cache-Control: private, no-store` apply to both
 routes; inline text and images also get `Content-Security-Policy: sandbox` (not PDF, whose built-in
 browser viewers break under a sandbox). Video and audio get `default-src 'none'; media-src 'self'` instead: a sandbox
 stops the browser's player. Video and audio are stored uncompressed, so range requests (seeking) always work.
+
+**Flight transcripts.** The Paparazzi GCS (log upload, audio) uploads what was said around a flight as a flight file
+`<time>__transcript.json`, with the audio per microphone as `<time>__audio__<label>.opus` when chosen.
+`GET /api/flights/<id>/transcript` (`logbook/transcripts.py`) reads the current transcript files that show in the
+flight's Files tab, with the same access checks, for the flight page's **Transcript** tab, which is shown only when
+there is one. The JSON:
+
+```json
+{"format": "paparazzi-transcript", "version": 1, "start": 1796907660.0, "end": 1796908200.0,
+ "speakers": ["Pilot", "Observer"], "engine": "faster-whisper small", "language": "en", "reviewed": true,
+ "audio": [{"file": "26_12_10__14_01_00__audio__Pilot.opus", "label": "Pilot", "start": 1796907660.0}],
+ "lines": [{"start": 1796907770.2, "end": 1796907773.0, "speaker": "Pilot", "text": "Taking off"}]}
+```
+
+Times are Unix seconds (UTC). `lines` holds only what may be shown: the GCS leaves out the lines removed in its
+review. Uploading a transcript with the same name again (after another review) replaces it on that flight and
+deletes the older file once nothing links it, instead of keeping it as an earlier version, so removed lines do not
+stay readable. Older readable `<time>__transcript.txt` files are shown too when the flight has no JSON transcript;
+their local clock times are placed in UTC from their `Takeoff` line and the flight's takeoff.
 
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
 at most 1000 in all) streams one ZIP of the whole logs (named and of the flights; one log at the top, several in a
