@@ -2,7 +2,7 @@
 // (model-editor.js). A model is turned so its nose points along -z and its top along +y (the axes chosen when
 // uploading), centred, and scaled to the size of the built-in models. Its moving parts (named objects of the file, or
 // part files in the same coordinates) turn around a pivot by an actuator: tilt (control surfaces, tilting motors) or
-// spin (rotors). three.js and its loaders come from the same place as the 3D view's.
+// spin (rotors), also on another moving part (moves with). three.js and its loaders come from the same place as the 3D view's.
 window.Model3d = (() => {
   const BASE = 'https://unpkg.com/three@0.147.0/';
   const LOADERS = {glb: 'GLTFLoader', stl: 'STLLoader', obj: 'OBJLoader'};
@@ -46,10 +46,19 @@ window.Model3d = (() => {
   const AXES = {x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1]};
   const axis = s => new THREE.Vector3(...AXES[s.at(-1)]).multiplyScalar(s.at(-2) === '-' ? -1 : 1);
   const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
-  // A part's movement for actuator value v: tilt angle in degrees (through min, neutral, max), or spin fraction 0–1.
+  // A part's movement for actuator value v: tilt angle in degrees (through min, neutral, max, or straight between the
+  // points of its curve, [value, angle] by value), or spin fraction 0–1.
   function movement(part, v) {
-    const {min, max} = part;
-    if (!Number.isFinite(v) || !Number.isFinite(min) || !Number.isFinite(max) || min === max) return null;
+    const {min, max, curve} = part;
+    if (!Number.isFinite(v)) return null;
+    if (part.motion !== 'spin' && curve?.length >= 2) {
+      if (v <= curve[0][0]) return curve[0][1];
+      const k = curve.findIndex(([x]) => x >= v);
+      if (k < 0) return curve.at(-1)[1];
+      const [[x0, a0], [x1, a1]] = [curve[k - 1], curve[k]];
+      return a0 + (a1 - a0) * (v - x0) / (x1 - x0);
+    }
+    if (!Number.isFinite(min) || !Number.isFinite(max) || min === max) return null;
     if (part.motion === 'spin') return clamp((v - min) / (max - min), 0, 1);
     const neutral = Number.isFinite(part.neutral) ? part.neutral : (min + max) / 2;
     const toMax = (v - neutral) * (max - neutral) >= 0;
@@ -75,6 +84,14 @@ window.Model3d = (() => {
       if (!o.isMesh) return;
       const own = keepOwn && o.userData.ownMaterial && o.material;
       o.material = own ? (Array.isArray(own) ? own.map(m => m.clone()) : own.clone()) : body;
+    });
+    root.updateMatrixWorld(true);
+    // a part that moves with another (an aileron on a tilting wing) goes inside it, where it is
+    (model?.parts || []).forEach((p, i) => {
+      const node = objects[i], on = objects[p.on];
+      let inside = false;
+      on?.traverseAncestors(a => { inside ||= a === node; });
+      if (node && on && node !== on && node !== root && !inside) on.attach(node);
     });
     root.updateMatrixWorld(true);
     // each moving part in a hinge at its pivot (in the file's coordinates), so it turns around the pivot's axis

@@ -608,6 +608,7 @@ def model_format(name, data):
 
 MODEL_TOTAL_BYTES = 30 << 20   # the model and its part files together
 MODEL_PARTS_MAX = 40
+PART_CURVE_MAX = 20  # points of a tilt part's angle curve
 MODEL_FILE_NAME = re.compile(r"[0-9a-f]{64}\.(glb|stl|obj)")
 PART_AXES = re.compile(r"(local)?[+-][xyz]")
 
@@ -649,7 +650,8 @@ def _number(value, limit=1e7):
 
 def parse_model_parts(raw, uploads):
     """The moving parts of a model, checked: each a named object of the model file (node) or an uploaded part file,
-    moved by one actuator: tilt (the angle follows the value through min, neutral, max) or spin (speed with the value).
+    moved by one actuator: tilt (the angle follows the value through min, neutral, max, or a curve of [value, angle]
+    points) or spin (speed with the value). on: the index of the part it is attached to (moves with), or None.
     uploads: the part files of this request by key -> (rel, name)."""
     try:
         parts = json.loads(raw or "[]")
@@ -693,8 +695,34 @@ def parse_model_parts(raw, uploads):
             part[key] = _number(p.get(key))
         for key in ("angle_min", "angle_max"):
             part[key] = _number(p.get(key), 3600)
+        part["curve"] = _curve(p.get("curve")) if part["motion"] == "tilt" else None
+        on = p.get("on")
+        if on is not None and (isinstance(on, bool) or not isinstance(on, int) or not 0 <= on < len(parts)
+                               or on == len(out)):
+            raise ValueError("a part moves with a part that is not there")
+        part["on"] = on
         out.append(part)
+    for i in range(len(out)):  # no part moves with itself through others
+        seen, j = {i}, out[i]["on"]
+        while j is not None:
+            if j in seen:
+                raise ValueError("parts cannot move with each other in a circle")
+            seen.add(j)
+            j = out[j]["on"]
     return out
+
+
+def _curve(raw):
+    """A tilt part's angle curve: 2 to PART_CURVE_MAX [value, angle] points, by value (straight between them)."""
+    if raw is None or raw == []:
+        return None
+    if not isinstance(raw, list) or not 2 <= len(raw) <= PART_CURVE_MAX \
+            or not all(isinstance(pt, list) and len(pt) == 2 for pt in raw):
+        raise ValueError(f"a curve needs 2 to {PART_CURVE_MAX} points of value and angle")
+    points = sorted([_number(v), _number(a, 3600)] for v, a in raw)
+    if any(None in pt for pt in points) or len({v for v, _ in points}) < len(points):
+        raise ValueError("a curve needs a value and angle in each point, each value once")
+    return points
 
 
 def model_payload(d):

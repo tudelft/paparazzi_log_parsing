@@ -2,7 +2,9 @@
 // and up axes, and its moving parts: named objects of the file or extra part files (in the file's coordinates), each
 // moved by an actuator. Tilt: the angle follows the actuator through min, neutral and max (the airframe's servo limits
 // as a start); spin: rotors turn faster with the command. A large preview (rotate, pan, zoom) shows the result; the
-// sliders of a part and a flight of the aircraft (Test with) move the parts. Everything is saved at once on Save.
+// sliders of a part and a flight of the aircraft (Test with) move the parts. A part can move with another (an aileron on
+// a tilting wing) and tilt along a curve of points. ⋯ loads or downloads all of it as a description file (JSON), which
+// can also be dropped with the model and its part files. Everything is saved at once on Save.
 //   ModelEditor.open(drone, {saved(model)})   drone: {id, name, model} from /api/drones; saved(null) after Remove
 window.ModelEditor = (() => {
   const BASE = 'https://unpkg.com/three@0.147.0/';
@@ -40,6 +42,8 @@ window.ModelEditor = (() => {
   #meDialog .me-part input, #meDialog .me-part select { font-size:12px; padding:2px 6px; min-width:0; }
   #meDialog .me-part input.n { width:64px; }
   #meDialog .me-part input.act { width:150px; }
+  #meDialog .me-part input.curve { flex:1; min-width:160px; }
+  #meDialog .me-part select.on { max-width:200px; }
   #meDialog .me-part input[type=range] { flex:1; min-width:80px; padding:0; }
   #meDialog .me-part button { font-size:12px; padding:1px 8px; }
   #meDialog .me-none { color:var(--mute); font-size:13px; }
@@ -58,7 +62,7 @@ window.ModelEditor = (() => {
     <div class="me-grid">
       <div>
         <div class="me-view" id="meView">
-          <div class="me-empty" id="meEmpty"><span>Drop a .glb, .stl or .obj file here (at most 10 MB)</span><button type="button" class="primary" id="meUploadEmpty">Upload model…</button></div>
+          <div class="me-empty" id="meEmpty"><span>Drop a .glb, .stl or .obj file here (at most 10 MB), with its description and part files if you have them</span><button type="button" class="primary" id="meUploadEmpty">Upload model…</button></div>
           <span class="me-hint" id="meHint">Drag to rotate · right-drag to pan · scroll to zoom · the red arrow is the nose</span>
         </div>
         <div class="me-test" id="meTest" hidden>
@@ -71,7 +75,11 @@ window.ModelEditor = (() => {
       <div class="me-side">
         <div class="me-row"><span class="me-file" id="meFile"></span>
           <button type="button" class="sec" id="meUpload" title="A .glb, .stl or .obj file, at most 10 MB">Upload…</button>
-          <button type="button" class="sec" id="meRemove" title="Remove the model and its parts (on Save)">Remove</button></div>
+          <button type="button" class="sec" id="meRemove" title="Remove the model and its parts (on Save)">Remove</button>
+          <span class="menu-wrap"><button type="button" class="sec" id="meMore" aria-haspopup="menu" aria-expanded="false" aria-label="More" title="More">⋯</button>
+            <div class="menu-pop" id="meMoreMenu" role="menu" hidden>
+              <button type="button" class="ext-item" role="menuitem" id="meLoadDesc" title="A description file (JSON) of the axes and moving parts; select its part files with it">Load description…</button>
+              <button type="button" class="ext-item" role="menuitem" id="meSaveDesc" title="The axes and moving parts as a description file (JSON)">Download description</button></div></span></div>
         <div class="me-row" id="meAxes">Nose <select id="meNose" aria-label="Axis of the file the nose points along"></select>
           Up <select id="meUp" aria-label="Axis of the file pointing up"></select>
           <span class="mute" title="Most CAD files: nose +X, up +Z; glTF (GLB): nose +Z, up +Y">ⓘ</span></div>
@@ -83,14 +91,24 @@ window.ModelEditor = (() => {
     </div>
     <p class="dialog-error" id="meError" role="alert"></p>
     <div class="row" style="margin-top:12px"><button type="button" class="primary" id="meSave">Save</button> <button type="button" class="sec" id="meCancel">Cancel</button></div>
-    <input type="file" id="meFileInput" accept=".glb,.stl,.obj" hidden><input type="file" id="mePartInput" accept=".glb,.stl,.obj" hidden>
+    <input type="file" id="meFileInput" accept=".glb,.stl,.obj,.json" multiple hidden><input type="file" id="mePartInput" accept=".glb,.stl,.obj" hidden>
+    <input type="file" id="meDescInput" accept=".json,.glb,.stl,.obj" multiple hidden>
   </dialog>`);
     $('meNose').innerHTML = $('meUp').innerHTML = AXES.map(a => `<option value="${a}">${axisLabel(a)}</option>`).join('');
     $('meClose').onclick = $('meCancel').onclick = () => $('meDialog').close();
     $('meDialog').addEventListener('keydown', e => { if (e.key === 'Escape' && !e.target.closest('.menu-pop')) { e.preventDefault(); $('meDialog').close(); } });
     $('meDialog').addEventListener('close', () => { stopView(); st = null; });
     $('meUpload').onclick = $('meUploadEmpty').onclick = () => $('meFileInput').click();
-    $('meFileInput').onchange = () => { const f = $('meFileInput').files[0]; $('meFileInput').value = ''; if (f) setMain(f); };
+    $('meFileInput').onchange = () => { const f = [...$('meFileInput').files]; $('meFileInput').value = ''; if (f.length) dropped(f); };
+    $('meDescInput').onchange = () => { const f = [...$('meDescInput').files]; $('meDescInput').value = ''; if (f.length) dropped(f, true); };
+    $('meLoadDesc').onclick = () => { $('meMoreMenu').hidden = true; $('meDescInput').click(); };
+    $('meSaveDesc').onclick = () => { $('meMoreMenu').hidden = true; downloadDescription(); };
+    $('meMore').onclick = e => {
+      e.stopPropagation();
+      const open = $('meMoreMenu').hidden;
+      $('meMoreMenu').hidden = !open; $('meAddMenu').hidden = true;
+      $('meMore').setAttribute('aria-expanded', String(open));
+    };
     $('mePartInput').onchange = () => { const f = $('mePartInput').files[0]; $('mePartInput').value = ''; if (f) addPartFile(f); };
     $('meRemove').onclick = () => { st.removed = true; st.file = null; st.template = null; st.parts = []; render(); rebuild(); };
     $('meNose').onchange = $('meUp').onchange = () => {
@@ -105,7 +123,7 @@ window.ModelEditor = (() => {
       $('meAddMenu').hidden = !open;
       $('meAdd').setAttribute('aria-expanded', String(open));
     };
-    $('meDialog').addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) $('meAddMenu').hidden = true; });
+    $('meDialog').addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) $('meAddMenu').hidden = $('meMoreMenu').hidden = true; });
     $('meAddMenu').onclick = e => {
       const b = e.target.closest('[data-node], [data-file]');
       if (!b) return;
@@ -116,7 +134,7 @@ window.ModelEditor = (() => {
     const view = $('meView');
     view.addEventListener('dragover', e => { e.preventDefault(); view.classList.add('drop'); });
     view.addEventListener('dragleave', () => view.classList.remove('drop'));
-    view.addEventListener('drop', e => { e.preventDefault(); view.classList.remove('drop'); const f = e.dataTransfer.files[0]; if (f) setMain(f); });
+    view.addEventListener('drop', e => { e.preventDefault(); view.classList.remove('drop'); const f = [...e.dataTransfer.files]; if (f.length) dropped(f); });
     $('meParts').addEventListener('input', partInput);
     $('meParts').addEventListener('change', partInput);
     $('meParts').addEventListener('click', partClick);
@@ -141,10 +159,12 @@ window.ModelEditor = (() => {
       const {format, template} = await readFile(f);
       Object.assign(st, {file: f, format, template, removed: false, name: f.name, axes: Model3d.defaultAxes(format)});
       const names = new Set(Model3d.names(template));
-      st.parts = st.parts.filter(p => !p.node || names.has(p.node));  // objects of the old file that are gone
+      const keep = st.parts.map(p => !p.node || names.has(p.node)), at = keep.map((k, i) => keep.slice(0, i).filter(Boolean).length);
+      st.parts = st.parts.filter((p, i) => keep[i]).map(p => ({...p, on: p.on != null && keep[p.on] ? at[p.on] : null}));  // objects of the old file that are gone
       $('meError').textContent = '';
-    } catch (error) { $('meError').textContent = error.message || `${f.name} could not be read as a 3D model.`; return; }
+    } catch (error) { $('meError').textContent = error.message || `${f.name} could not be read as a 3D model.`; return false; }
     render(); rebuild(true);
+    return true;
   }
   async function addPartFile(f) {
     try {
@@ -165,7 +185,7 @@ window.ModelEditor = (() => {
     const [nose, up] = st.axes.split(',');
     const right = {xy: 'z', yx: 'z', xz: 'y', zx: 'y', yz: 'x', zy: 'x'}[nose[1] + up[1]];
     const part = {...p, actuator: guess?.name || '', motion: spin ? 'spin' : 'tilt', axis: spin ? up : '+' + right, pivot: null,
-      min: null, neutral: null, max: null, angle_min: -25, angle_max: 25};
+      min: null, neutral: null, max: null, angle_min: -25, angle_max: 25, curve: null, on: null};
     fillLimits(part);
     st.parts.push(part);
     st.focus = st.parts.length - 1;
@@ -186,6 +206,7 @@ window.ModelEditor = (() => {
     $('meFile').textContent = has ? st.name : 'No model';
     $('meFile').title = has ? st.name : '';
     $('meRemove').hidden = !has;
+    $('meSaveDesc').hidden = !has;
     $('meAxes').hidden = !has;
     $('meAdd').disabled = !has;
     $('meTest').hidden = !has || !st.flights.length;
@@ -201,24 +222,48 @@ window.ModelEditor = (() => {
   function actuatorNames() {
     return [...new Set([...st.servos.map(s => s.name), ...Object.keys(st.ranges)])];
   }
+  // The parts this part can move with: not itself, nor one that (through others) moves with it.
+  function hosts(i) {
+    const out = [];
+    st.parts.forEach((q, j) => {
+      let k = j, n = 0;
+      while (k != null && k !== i && n++ < st.parts.length) k = st.parts[k].on;
+      if (k !== i) out.push(j);
+    });
+    return out;
+  }
+  const curveText = c => (c || []).map(([v, a]) => `${fmt(v)}:${fmt(a)}`).join(', ');
+  // "value:angle, …" as [[value, angle], …] by value; null when not 2 or more points, each value once.
+  function parseCurve(text) {
+    const points = text.split(/[,;\n]+/).map(x => x.trim()).filter(Boolean).map(x => x.split(':').map(num));
+    if (points.length < 2 || points.some(pt => pt.length !== 2 || pt.includes(null))) return null;
+    points.sort((a, b) => a[0] - b[0]);
+    return points.some((pt, k) => k && pt[0] === points[k - 1][0]) ? null : points;
+  }
   function card(p, i) {
-    const spin = p.motion === 'spin', lo = Math.min(p.min ?? 0, p.max ?? 1), hi = Math.max(p.min ?? 0, p.max ?? 1);
+    const spin = p.motion === 'spin', curve = !spin && p.curve != null;
+    const lo = curve && p.curve.length ? p.curve[0][0] : Math.min(p.min ?? 0, p.max ?? 1);
+    const hi = curve && p.curve.length ? p.curve.at(-1)[0] : Math.max(p.min ?? 0, p.max ?? 1);
     const axes = [...AXES, ...(p.node ? AXES.map(a => 'local' + a) : [])];
     const v = st.test[i] ?? (spin ? lo : p.neutral ?? (lo + hi) / 2);
+    const on = st.parts.length > 1 ? `<div class="me-line">Moves with <select class="on" data-k="on" title="The part it is attached to: it moves along with it (an aileron on a tilting wing)">
+        <option value="">— the aircraft —</option>${hosts(i).map(j => `<option value="${j}"${p.on === j ? ' selected' : ''}>${esc(partName(st.parts[j]))}${st.parts.filter(q => partName(q) === partName(st.parts[j])).length > 1 ? ` (${j + 1})` : ''}</option>`).join('')}</select></div>` : '';
     return `<div class="me-part${st.focus === i ? ' on' : ''}" data-i="${i}">
       <div class="me-title"><b title="${esc(partName(p))}">${esc(partName(p))}</b><span>${p.node ? 'object' : 'file'}</span>
         <button type="button" class="sec" data-remove title="Remove this part" aria-label="Remove ${esc(partName(p))}">×</button></div>
       <div class="me-line">Actuator <input class="act" data-k="actuator" list="meActuators" value="${esc(p.actuator)}" placeholder="name in the log" title="The actuator (servo name in the log) that moves it">
-        <select data-k="motion" aria-label="Motion"><option value="tilt"${spin ? '' : ' selected'}>Tilt</option><option value="spin"${spin ? ' selected' : ''}>Spin</option></select></div>
+        <select data-k="motion" aria-label="Motion"><option value="tilt"${spin ? '' : ' selected'}>Tilt</option><option value="spin"${spin ? ' selected' : ''}>Spin</option></select>
+        ${spin ? '' : `<select data-k="shape" aria-label="Angle by value" title="Linear: through the lowest, neutral and highest value; Curve: straight between points of value and angle"><option value="linear">Linear</option><option value="curve"${curve ? ' selected' : ''}>Curve</option></select>`}</div>
+      ${on}
       <div class="me-line">Axis <select data-k="axis" title="The axis it turns around: of the file, or the part's own (as set in the file)">${axes.map(a => `<option value="${a}"${a === p.axis ? ' selected' : ''}>${axisLabel(a)}</option>`).join('')}</select>
         Pivot ${[0, 1, 2].map(k => `<input class="n" data-pivot="${k}" value="${fmt(p.pivot?.[k])}" placeholder="${'xyz'[k]}" aria-label="Pivot ${'xyz'[k]}" title="The point it turns around, in the file's coordinates; empty: ${p.node ? "the object's origin" : 'the middle of the part'}">`).join('')}
         <button type="button" class="sec" data-pick title="Click on the model to set the pivot" aria-label="Pick the pivot on the model">⌖</button></div>
-      <div class="me-line">Value <input class="n" data-k="min" value="${fmt(p.min)}" aria-label="Lowest value" title="Lowest actuator value${spin ? ' (stopped)' : ''}">
+      ${curve ? `<div class="me-line">Curve <input class="curve" data-k="curve" value="${esc(p.curveText ?? curveText(p.curve))}" placeholder="value:angle, value:angle, …" aria-label="Curve: value and angle points" title="Points of actuator value and angle (degrees), e.g. 1000:-30, 1500:0, 2000:45; straight between them, the end angles beyond"></div>` : `<div class="me-line">Value <input class="n" data-k="min" value="${fmt(p.min)}" aria-label="Lowest value" title="Lowest actuator value${spin ? ' (stopped)' : ''}">
         ${spin ? '' : `<input class="n" data-k="neutral" value="${fmt(p.neutral)}" aria-label="Neutral value" title="Value at rest (0°)">`}
         <input class="n" data-k="max" value="${fmt(p.max)}" aria-label="Highest value" title="Highest actuator value${spin ? ' (full speed)' : ''}">
         <span>${spin ? 'stopped … full speed' : 'lowest · neutral · highest'}</span></div>
       ${spin ? '' : `<div class="me-line">Angle <input class="n" data-k="angle_min" value="${fmt(p.angle_min)}" aria-label="Angle at the lowest value" title="Angle at the lowest value (degrees; the sign sets the direction)">° at lowest · 0° at neutral ·
-        <input class="n" data-k="angle_max" value="${fmt(p.angle_max)}" aria-label="Angle at the highest value" title="Angle at the highest value (degrees)">° at highest</div>`}
+        <input class="n" data-k="angle_max" value="${fmt(p.angle_max)}" aria-label="Angle at the highest value" title="Angle at the highest value (degrees)">° at highest</div>`}`}
       <div class="me-line">Test <input type="range" data-test min="${lo}" max="${hi}" step="${(hi - lo) / 200 || .01}" value="${v}" aria-label="Test value"><span class="mono">${fmt(+(+v).toFixed(3))}</span></div>
     </div>`;
   }
@@ -233,9 +278,21 @@ window.ModelEditor = (() => {
     } else if (t.dataset.k === 'actuator') {
       p.actuator = t.value.trim();
       if (e.type === 'change' && (st.servos.some(s => s.name === p.actuator) || st.ranges[p.actuator])) { fillLimits(p); delete st.test[i]; render(); }
+    } else if (t.dataset.k === 'on') {
+      p.on = t.value === '' ? null : +t.value;
+    } else if (t.dataset.k === 'shape') {
+      p.curve = t.value === 'curve' ? [[p.min ?? 0, p.angle_min ?? 0], ...(p.neutral != null && p.neutral !== p.min && p.neutral !== p.max ? [[p.neutral, 0]] : []),
+        [p.max ?? 1, p.angle_max ?? 0]].sort((a, b) => a[0] - b[0]) : null;
+      delete p.curveText; delete st.test[i]; render();
+    } else if (t.dataset.k === 'curve') {
+      p.curveText = t.value;
+      const c = parseCurve(t.value);
+      t.setCustomValidity(c ? '' : 'Give 2 or more points value:angle, each value once.');
+      if (c) { p.curve = c; p.min = c[0][0]; p.max = c.at(-1)[0]; }
+      if (e.type === 'change' && c) { delete p.curveText; delete st.test[i]; render(); }
     } else if (t.dataset.k === 'motion' || t.dataset.k === 'axis') {
       p[t.dataset.k] = t.value;
-      if (t.dataset.k === 'motion') { p.neutral = t.value === 'spin' ? null : (p.min + p.max) / 2; delete st.test[i]; render(); }
+      if (t.dataset.k === 'motion') { p.neutral = t.value === 'spin' ? null : (p.min + p.max) / 2; p.curve = null; delete st.test[i]; render(); }
     } else if (t.dataset.k) {
       p[t.dataset.k] = num(t.value);
       if (e.type === 'change') { delete st.test[i]; render(); }
@@ -247,7 +304,9 @@ window.ModelEditor = (() => {
     if (!c) return;
     const i = +c.dataset.i;
     if (e.target.closest('[data-remove]')) {
-      st.parts.splice(i, 1); st.test = {}; st.focus = null; render(); rebuild();
+      st.parts.splice(i, 1);
+      for (const q of st.parts) q.on = q.on === i ? null : q.on > i ? q.on - 1 : q.on;
+      st.test = {}; st.focus = null; render(); rebuild();
     } else if (e.target.closest('[data-pick]')) {
       st.picking = st.picking === i ? null : i;
       $('meView').classList.toggle('picking', st.picking != null);
@@ -404,10 +463,73 @@ window.ModelEditor = (() => {
     if (j !== i) { $('meScrub').value = j; st.test = {}; showFlightTime(); }
   }
 
+  // ---- Description file: the axes and moving parts as JSON (part files by name) ----
+  const DESC_KEYS = ['actuator', 'motion', 'axis', 'pivot', 'min', 'neutral', 'max', 'angle_min', 'angle_max', 'curve', 'on'];
+  function downloadDescription() {
+    const desc = {model: st.name, axes: st.axes, parts: st.parts.map(p => Object.fromEntries([
+      p.node ? ['node', p.node] : ['file_name', p.file_name], ...DESC_KEYS.map(k => [k, p[k] ?? null])]))};
+    const a = Object.assign(document.createElement('a'), {download: `${(st.name || 'model').replace(/\.[^.]*$/, '')}.json`,
+      href: URL.createObjectURL(new Blob([JSON.stringify(desc, null, 2) + '\n'], {type: 'application/json'}))});
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  // Files dropped or chosen together: a model, a description and its part files (by name). descOnly: Load description.
+  async function dropped(files, descOnly = false) {
+    $('meError').textContent = '';
+    const json = files.find(f => /\.json$/i.test(f.name)), models = files.filter(f => Model3d.formatOf(f.name));
+    let desc = null;
+    if (json) {
+      try { desc = JSON.parse(await json.text()); } catch { desc = null; }
+      if (!Array.isArray(desc?.parts)) { $('meError').textContent = `${json.name} is not a description of a 3D model.`; return; }
+    } else if (descOnly) { $('meError').textContent = 'Choose a description file (.json), with its part files.'; return; }
+    const partFiles = new Set((desc?.parts || []).map(p => p.file_name).filter(Boolean));
+    const main = descOnly ? null : models.find(f => !partFiles.has(f.name)) || (desc ? null : models[0]);
+    if (main && !await setMain(main)) return;
+    if (!desc) return;
+    if (!st.template) { $('meError').textContent = 'Upload the model with its description.'; return; }
+    applyDescription(desc, models.filter(f => f !== main));
+  }
+  async function applyDescription(desc, files) {
+    const names = new Set(Model3d.names(st.template)), missing = [], map = new Map(), parts = [];
+    for (const [i, d] of desc.parts.entries()) {
+      if (!d || typeof d !== 'object') continue;
+      let part = null;
+      if (typeof d.node === 'string' && names.has(d.node)) part = {node: d.node};
+      else if (typeof d.file_name === 'string' && d.file_name) {
+        const f = files.find(x => x.name === d.file_name), had = st.parts.find(q => q.file_name === d.file_name && (q.file || q.key));
+        if (f) {
+          try {
+            const {format, template} = await readFile(f), key = 'k' + (++st.keys);
+            st.local.set(key, template);
+            part = {key, upload: f, file_name: f.name, format};
+          } catch (error) { missing.push(`${d.file_name} (${error.message})`); continue; }
+        } else if (had) part = {file: had.file, url: had.url, format: had.format, key: had.key, upload: had.upload, file_name: had.file_name};
+      }
+      if (!part) { missing.push(d.node || d.file_name || `part ${i + 1}`); continue; }
+      for (const k of DESC_KEYS) part[k] = d[k] ?? null;
+      part.motion = part.motion === 'spin' ? 'spin' : 'tilt';
+      if (!/^(local)?[+-][xyz]$/.test(part.axis || '')) part.axis = '+x';
+      if (part.curve != null && (!Array.isArray(part.curve) || !(part.curve = parseCurve(part.curve.map(pt => Array.isArray(pt) ? pt.join(':') : '').join(','))))) part.curve = null;
+      if (part.curve) { part.min = part.curve[0][0]; part.max = part.curve.at(-1)[0]; }
+      map.set(i, parts.length);
+      parts.push(part);
+    }
+    for (const p of parts) p.on = map.has(p.on) ? map.get(p.on) : null;
+    parts.forEach((p, i) => { let k = p.on, n = 0; while (k != null && n++ <= parts.length) { if (k === i) { p.on = null; break; } k = parts[k].on; } });
+    st.parts = parts;
+    const [n, u] = String(desc.axes || '').split(',');
+    if (AXES.includes(n) && AXES.includes(u) && n[1] !== u[1]) st.axes = `${n},${u}`;
+    st.test = {}; st.focus = null;
+    if (missing.length) $('meError').textContent = `Not in the model or not chosen with the description, left out: ${missing.join(', ')}.`;
+    render(); rebuild();
+  }
+
   // ---- Save: the model file, the part files and the parts at once ----
   async function save() {
     $('meError').textContent = '';
     if (st.template && st.axes[1] === st.axes[4]) { $('meError').textContent = 'Choose different axes for the nose and up.'; return; }
+    const badCurve = st.parts.findIndex(p => p.curve && (p.curveText != null && !parseCurve(p.curveText)));
+    if (badCurve >= 0) { $('meError').textContent = `${partName(st.parts[badCurve])}: give its curve 2 or more points value:angle, each value once.`; focusPart(null, badCurve); return; }
     const bad = st.parts.findIndex(p => !p.actuator || p.min == null || p.max == null || p.min === p.max);
     if (bad >= 0) { $('meError').textContent = `${partName(st.parts[bad])}: choose its actuator and different lowest and highest values.`; focusPart(null, bad); return; }
     $('meSave').disabled = true;
@@ -421,7 +543,7 @@ window.ModelEditor = (() => {
         if (st.file) form.append('file', st.file);
         form.append('axes', st.axes);
         form.append('parts', JSON.stringify(st.parts.map(p => {
-          const {key, upload, url, format, ...keep} = p;
+          const {key, upload, url, format, curveText, ...keep} = p;
           if (upload) { form.append('part:' + key, upload); keep.upload = key; }
           return keep;
         })));

@@ -1430,16 +1430,21 @@ A moving part (`model_parts`, JSON, at most 40) is a named object of the file (G
 a part file in the same coordinates as the model (**Part file…**), moved by one actuator (its name in the log's
 `actuators`). **Tilt** turns it around **Axis** (of the file, or for an object its own axis as set in the file) through
 **Pivot** (file coordinates; empty: an object's origin, a part file's middle; **⌖** picks it on the model): the angle
-goes linearly from 0° at the neutral value to the angle at the lowest or highest value. **Spin** turns it at up to two
+goes linearly from 0° at the neutral value to the angle at the lowest or highest value, or with **Curve** straight
+between points of value and angle (`curve`, 2 to 20 `[value, angle]`, typed as `1000:-30, 1500:0, 2000:45`; the end
+angles beyond them), for a non-linear linkage. **Spin** turns it at up to two
 turns per second at the highest value (a visual hint, not the real rotor speed). A part inside another moving part (a
-rotor in a tilting motor) follows it. A new part guesses its actuator from its name and starts with that servo's
+rotor in a tilting motor) follows it; so does a part set to **Moves with** another (`on`, that part's index), for
+objects side by side in the file and part files (an aileron on a tilting wing; no circles). A new part guesses its actuator from its name and starts with that servo's
 `min`/`neutral`/`max` from the newest airframe of the aircraft's logs (Paparazzi, `GET /api/drones/<id>/actuators`),
 else the range in the tested flight, else 0–1, and ±25°; all editable. Each part has a test slider, and **Test with**
 plays the actuators of one of the aircraft's last 20 flights. Save sends everything at once
 (`POST /api/drones/<id>/model`: optional `file`, `axes`, `parts`, part files as `part:<key>` named by the part's
-`upload`; 30 MB together). Files are stored by content as `LOG_DIR/models/<sha256>.<ext>` (removed once no aircraft
+`upload`; 30 MB together). **⋯ → Download description** saves the axes and parts as JSON (`{"axes", "parts"}`, each
+part with `node` or `file_name` and the fields above); **Load description…**, or dropping a description with the model
+and its part files, sets them again (part files by name; objects or files not found are left out and named). Files are stored by content as `LOG_DIR/models/<sha256>.<ext>` (removed once no aircraft
 uses them) and served to signed-in browsers from `GET /api/drones/<id>/model[/<file>]`; **Remove** (`DELETE`) goes back
-to Auto. Moving parts follow the flight's path points, so they move at its path rate (`LOGDB_PATH_RATE`, 5 per second).
+to Auto. Moving parts follow the flight's path points, so they move at its path rate (`LOGDB_PATH_RATE`, 5 per second); rotors turn smoothly in real time at the speed of the current command, also while paused.
 A failed part shows its error at the field and the dialog stays open with what was typed. **⋯** in the dialog
 (admins): *Mark an alias as shared…*, *Stop matching a board…*, *Discard aircraft…* / *Restore aircraft…*,
 *Delete aircraft…*; admins have the same items in a **⋯** after each row's Edit button.

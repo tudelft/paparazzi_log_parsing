@@ -1446,6 +1446,7 @@ function aircraftModel(kind, r, color, file) {
 $('showPlan').addEventListener('change', () => { if (view3d) build3d(); });
 function dispose3d() {
   if (!view3d) return;
+  cancelAnimationFrame(view3d.spinFrame);
   view3d.resize.disconnect();
   view3d.renderer.dispose();
   view3d = null;
@@ -1655,7 +1656,25 @@ async function build3d() {
   });
   resize.observe(el);
   view3d = {renderer, scene, camera, controls, render, main, others, marker, ghost, carrot, resize};
+  spinRotors();
   update3d(+$('scrub').value);
+}
+// Rotors of uploaded models (moving parts that spin) turn smoothly in real time at the speed of the current logged
+// command, also while paused: a frame loop, only while the 3D view shows such an aircraft.
+function spinRotors() {
+  const {renderer, render} = view3d;
+  const spinning = [view3d.marker, ...view3d.others.map(o => o.marker)]
+    .filter(m => m.userData.moving?.some(x => x.part.motion === 'spin'));
+  if (!spinning.length) return;
+  const frame = () => {
+    if (view3d?.renderer !== renderer) return;  // rebuilt or closed
+    view3d.spinFrame = requestAnimationFrame(frame);
+    if (activeTab !== 'path' || $('map3d').hidden || !spinning.some(m => m.visible)) return;
+    const now = performance.now() / 1000;
+    for (const m of spinning) if (m.visible) Model3d.pose(m, m.userData.actuators, now);
+    render();
+  };
+  view3d.spinFrame = requestAnimationFrame(frame);
 }
 // Move the 3D markers to the time of this flight's path point i (overlapping flights by the same clock).
 function update3d(i) {
@@ -1673,7 +1692,10 @@ function update3d(i) {
     if (s) marker.position.copy(s.v);
     const q = marker.userData.attitude && attitudeQuaternion(s?.p.attitude);
     if (q) marker.quaternion.copy(q);
-    if (s && marker.userData.moving?.length) Model3d.pose(marker, s.p.actuators, s.t);  // its moving parts
+    if (s && marker.userData.moving?.length) {  // its moving parts; rotors turn in real time (spinRotors)
+      marker.userData.actuators = s.p.actuators;
+      Model3d.pose(marker, s.p.actuators, performance.now() / 1000);
+    }
   }
   const a = estimate && view3d.main.byIndex.get(estimate.a), b = estimate && view3d.main.byIndex.get(estimate.b);
   if (a && b) {  // in a break: on the dashed estimate, faded, keeping the last known attitude
