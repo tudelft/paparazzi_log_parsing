@@ -629,8 +629,9 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             files = [a for a in doc.pop("audio") if a["file"] in audio]
             if not files:  # the audio uploaded with it: <time>__audio__<label>.opus next to <time>__transcript.*
                 stem = row["filename"].rsplit("__transcript", 1)[0] + "__audio__"
-                files = [{"file": name, "label": Path(name[len(stem):]).stem.replace("_", " "), "start": doc["start"]}
-                         for name in audio if name.startswith(stem) and doc["start"] is not None]
+                start = transcripts.clip_start(row["filename"], doc["start"])
+                files = [{"file": name, "label": Path(name[len(stem):]).stem.replace("_", " "), "start": start}
+                         for name in audio if name.startswith(stem) and start is not None]
             doc.update(id=row["id"], filename=row["filename"], uploaded_at=row["uploaded_at"],
                        audio=[dict(a, id=audio[a["file"]]["id"]) for a in files])
             result.append(doc)

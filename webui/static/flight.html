@@ -272,7 +272,7 @@
     <div class="bar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" id="resetZoom" disabled>Show all</button>
-      <label id="speechMarksBox" hidden title="A dashed line on the charts where someone spoke (from the transcript); hover the chart to read it"><input type="checkbox" id="speechMarks" checked> Speech</label>
+      <label id="speechMarksBox" hidden title="Marks on the time axis of the charts where someone spoke (from the transcript); hover the chart to read it"><input type="checkbox" id="speechMarks" checked> Speech</label>
       <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
     </div>
     <div id="readout"></div>
@@ -2164,13 +2164,13 @@ function drawSeriesChart(c, keys, cursor) {
   x.fillStyle = ink.getPropertyValue('--mute').trim() || '#6b7785'; x.textAlign = 'center';
   for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; x.fillText(rel(t), L + (W - L - R) * k / 4, H - 6); }
   if (transcript && $('speechMarks').checked) {
-    x.setLineDash([3, 3]); x.lineWidth = 1;
+    // a short bar on the time axis per line, as long as it was spoken: a talkative flight stays readable
+    const at = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
     for (const l of transcript.lines) {
-      if (l.time_s < t0 || l.time_s > t1) continue;
-      const px = Math.round(L + (l.time_s - t0) / (t1 - t0 || 1) * (W - L - R)) + .5;
-      x.strokeStyle = `hsl(${speakerHue(l.speaker)} 60% 50%)`; x.beginPath(); x.moveTo(px, T); x.lineTo(px, H - B); x.stroke();
+      if (Math.max(l.end_s, l.time_s) < t0 || l.time_s > t1) continue;
+      const px = at(l.time_s);
+      x.fillStyle = `hsl(${speakerHue(l.speaker)} 60% 50%)`; x.fillRect(px, H - B - 6, Math.max(at(l.end_s) - px, 2), 6);
     }
-    x.setLineDash([]);
   }
   if (cursor != null) {
     const t = D.path[cursor].time_s;
@@ -2527,7 +2527,7 @@ async function loadTranscript() {
     const row = e.target.closest('tr[data-i]'); if (!row) return;
     const line = transcript.lines[+row.dataset.i];
     if (e.target.closest('.t')) { showOnPath(line.time_s); return; }
-    if (transcript.audio.length) seekAudio(line.start, true);
+    if (inAudio(line)) seekAudio(line.start, true);
   };
   renderTranscript();
   setupPathSpeech();
@@ -2571,7 +2571,7 @@ function renderTranscript() {
   $('transcriptCount').textContent = shown.length === lines.length ? `${lines.length} lines` : `${shown.length} of ${lines.length} lines`;
   $('transcriptLines').innerHTML = rows.map(l => l.i == null
     ? `<tr class="event"><td class="mono" title="${clockOf(l)}">${rel(l.time_s)}</td><td colspan="2">${esc(l.text)}</td></tr>`
-    : `<tr class="say${l.time_s < t0 || l.time_s > t1 ? ' out' : ''}" data-i="${l.i}"${transcript.audio.length ? ' title="Play from here"' : ''}>
+    : `<tr class="say${l.time_s < t0 || l.time_s > t1 ? ' out' : ''}" data-i="${l.i}"${!transcript.audio.length ? '' : inAudio(l) ? ' title="Play from here"' : ' title="Not in the uploaded audio"'}>
       <td class="mono"><button type="button" class="t" title="${clockOf(l)} · show on Path &amp; charts">${rel(l.time_s)}</button></td>
       <td>${l.speaker ? `<span class="speaker" style="--h:${speakerHue(l.speaker)}" title="${esc(l.speaker)}">${esc(l.speaker)}</span>` : ''}</td><td>${mark(l.text)}</td></tr>`).join('')
     || '<tr><td class="mute">No line matches.</td></tr>';
@@ -2581,6 +2581,11 @@ function pickAudio(i) {
   transcript.current = transcript.audio[i];
   $('transcriptPlayer').src = `/api/attachments/${transcript.current.id}/view`;
 }
+// Whether the recording holds this line: a review can keep talk from before or after the part of the audio uploaded.
+const inAudio = l => {
+  const a = transcript.current, length = $('transcriptPlayer').duration;
+  return !!a && l.start >= a.start - .5 && !(l.start > a.start + length);
+};
 const playerTime = () => transcript.current.start + $('transcriptPlayer').currentTime;
 function seekAudio(t, play) {
   const player = $('transcriptPlayer'), go = () => { player.currentTime = Math.max(0, t - transcript.current.start); if (play) player.play(); };
@@ -2598,13 +2603,13 @@ function markPlaying() {
     if ($('transcriptFollow').checked && !player.paused) row.scrollIntoView({block: 'nearest'});
   }
 }
-// Path & charts: the transcript as subtitles, ticks above the time slider where someone spoke, dashed lines on the
-// charts, and the audio along while the flight plays at 1×.
+// Path & charts: the transcript as subtitles, ticks above the time slider and on the time axis of the charts where
+// someone spoke, and the audio along while the flight plays at 1×.
 function setupPathSpeech() {
   $('subtitlesBox').hidden = $('speechMarksBox').hidden = false;
   $('speechAudioBox').hidden = !transcript.audio.length;
   const n = D.path.length, last = Math.max(n - 1, 1);
-  $('speechTicks').innerHTML = n ? transcript.lines.map((l, i) => `<button type="button" data-i="${i}" tabindex="-1"
+  $('speechTicks').innerHTML = n ? transcript.lines.map((l, i) => l.time_s < D.path[0].time_s - 1 || l.time_s > D.path[n - 1].time_s + 1 ? '' : `<button type="button" data-i="${i}" tabindex="-1"
     style="left:${(nearestIndex(l.time_s) / last * 100).toFixed(2)}%;--h:${speakerHue(l.speaker)}"
     title="${esc(rel(l.time_s))} ${esc(l.speaker ? l.speaker + ': ' : '')}${esc(l.text)}"></button>`).join('') : '';
   $('speechTicks').onclick = e => {

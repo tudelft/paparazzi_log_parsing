@@ -1085,6 +1085,25 @@ class TranscriptTests(test_historical.AppTests):
                          [(l["speaker"], l["text"]) for l in doc["lines"]])
         # 14:01:50 CET is 13:01:50 UTC
         self.assertEqual(datetime(2026, 12, 10, 13, 1, 50, tzinfo=timezone.utc).timestamp(), doc["lines"][0]["start"])
+        # the recording starts at the time in its name, also when the transcript starts earlier
+        self.upload_file([flight], text.replace(b"14:01:30 -", b"13:58:00 -"), name="26_12_10__14_01_30__transcript.txt")
+        self.upload_file([flight], b"OggS" * 100, name="26_12_10__14_01_30__audio__Pilot.opus")
+        doc = self.client.get(f"/api/flights/{flight['id']}/transcript").json["transcripts"][0]
+        self.assertEqual(datetime(2026, 12, 10, 12, 58, tzinfo=timezone.utc).timestamp(), doc["start"])
+        self.assertEqual([datetime(2026, 12, 10, 13, 1, 30, tzinfo=timezone.utc).timestamp()],
+                         [a["start"] for a in doc["audio"]])
+
+    def test_audio_starts_later_than_a_json_transcript(self):
+        _, flight = self.log()
+        start = datetime(2026, 12, 15, 13, 52, 49, 765000, tzinfo=timezone.utc).timestamp()  # 14:52:49 CET
+        doc = {"format": "paparazzi-transcript", "version": 1, "start": start, "end": start + 827, "audio":
+               [{"file": "26_12_15__14_52_49__audio__Pilot.opus", "label": "Pilot", "start": start}],  # not uploaded
+               "lines": [{"start": start, "end": start + 2, "speaker": "Pilot", "text": "Before the cut"}]}
+        self.upload_file([flight], json.dumps(doc).encode(), name="26_12_15__14_57_49__transcript.json")
+        self.upload_file([flight], b"OggS" * 100, name="26_12_15__14_57_49__audio__Pilot.opus")
+        read = self.client.get(f"/api/flights/{flight['id']}/transcript").json["transcripts"][0]
+        self.assertEqual(start, read["start"])
+        self.assertAlmostEqual(start + 300, read["audio"][0]["start"], places=2)
 
     def test_hidden_from_users_who_cannot_see_the_flight(self):
         _, flight = self.log(project=2)

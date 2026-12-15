@@ -817,7 +817,9 @@ there is one. The JSON:
 ```
 
 Times are Unix seconds (UTC). `lines` holds only what may be shown: the GCS leaves out the lines removed in its
-review. Uploading a transcript with the same name again (after another review) replaces it on that flight and
+review. A review can keep lines from before
+the recording was cut: `start` is then earlier than the audio's own `start`. Audio that the transcript does not list is
+found by name and starts at the local time in it. Uploading a transcript with the same name again (after another review) replaces it on that flight and
 deletes the older file once nothing links it, instead of keeping it as an earlier version, so removed lines do not
 stay readable. Older readable `<time>__transcript.txt` files are shown too when the flight has no JSON transcript;
 their local clock times are placed in UTC from their `Takeoff` line and the flight's takeoff.

@@ -114,6 +114,10 @@ html.night input, html.night select, html.night textarea {
   background:var(--field); color:var(--txt); border-color:var(--fieldline);
 }
 html.night input::placeholder { color:var(--mute); }
+/* The standard field, where a page sets nothing itself (:where: any other rule wins) */
+:where(input:not([type=checkbox], [type=radio], [type=range], [type=file], [type=color], [type=button], [type=submit], [type=image]), select, textarea) {
+  font:inherit; font-size:13px; padding:4px 8px; border:1px solid var(--fieldline); border-radius:6px; background:var(--field); color:var(--txt);
+}
 html.night pre { border:1px solid var(--line); }
 html.night .leaflet-tile-pane { filter:invert(1) hue-rotate(180deg) brightness(.9) contrast(.9); }
 

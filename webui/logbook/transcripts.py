@@ -108,6 +108,23 @@ def parse_text(data, takeoff_utc):
             "reviewed": "(reviewed)" in head.group(1), "audio": [], "lines": lines}
 
 
+CLIP = re.compile(r"^(\d\d_\d\d_\d\d__\d\d_\d\d_\d\d)__")
+
+
+def clip_start(filename, start):
+    """When the recording uploaded with a transcript starts (Unix seconds), from the local time in their name. The
+    transcript itself can start up to a quarter of an hour earlier: a review may keep talk from before the recording
+    was cut. (Time zones differ by quarters of an hour, so the rest of the difference is that time.)"""
+    m = CLIP.match(filename)
+    if not m or start is None:
+        return start
+    try:
+        named = datetime.strptime(m.group(1), "%y_%m_%d__%H_%M_%S").replace(tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return start
+    return start + (named - int(start)) % 900
+
+
 def parse(filename, data, takeoff_utc):
     """The transcript dict of a stored transcript file, or None when it cannot be read."""
     try:
