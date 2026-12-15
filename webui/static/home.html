@@ -5,6 +5,7 @@
 <title>Home</title>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <script src="/theme.js"></script>
+<script src="/messages-edit.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   * { box-sizing: border-box; }
@@ -83,6 +84,13 @@
   .msg.welcome .wave { flex:none; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font-size:16px;
     background:color-mix(in srgb, var(--acc) 22%, transparent); }
   .msg.notice { border-left-color:var(--warn); }
+  /* administrators: ⋯ (edit) beside ✕, or in its place on a notice that cannot be closed */
+  .msg .msg-more { position:absolute; top:6px; right:40px; }
+  .msg.fixed .msg-more { right:8px; }
+  .msg .msg-more > button { width:28px; height:28px; padding:0; border:0; border-radius:6px; background:none; color:var(--mute); font-size:16px; line-height:1; cursor:pointer; }
+  .msg .msg-more > button:hover, .msg .msg-more > button:focus-visible { background:var(--hover); color:var(--txt); }
+  .msg .msg-more .menu-pop { min-width:180px; }
+  .msg:has(.msg-more) { padding-right:76px; } .msg.fixed:has(.msg-more) { padding-right:44px; }
   .msg .msg-actions { display:flex; justify-content:flex-end; margin-top:8px; }
   .msg .msg-actions button { font-size:13px; }
   .msg.fixed { padding-right:14px; }
@@ -169,7 +177,9 @@
     <button type="button" class="sec" id="customizeBtn" style="margin-left:auto" title="Choose and order the cards on this page">Customize</button>
     <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
       <div class="menu-pop" id="manageMenu" role="menu" hidden>
-        <a class="ext-item" role="menuitem" href="/welcome" title="The welcome message and notices shown at the top of this page">Welcome message and notices</a>
+        <button type="button" class="ext-item" role="menuitem" data-me="welcome" title="The welcome message at the top of everyone's Home page">Edit welcome message…</button>
+        <button type="button" class="ext-item" role="menuitem" data-me="addNotice" title="A message at the top of the Home page of everyone, or of some profile roles">Add notice…</button>
+        <button type="button" class="ext-item" role="menuitem" data-me="all" title="Also notices for other roles and those that have ended">All notices…</button>
       </div></span></div>
   <div class="grid">
     <div class="s12 messages" id="messages" aria-label="Messages"></div>
@@ -253,8 +263,44 @@ function paintMessages() {
         : ' <span class="tag" title="This notice stays until it ends or an administrator removes it">Notice</span>'}${m.until
         ? `<span class="until" title="Shown up to and including this day">until ${esc(m.until)}</span>` : ''}</h3><div class="body">${m.html}</div>
       ${m.dismissible && m.kind === 'welcome' ? '<div class="msg-actions"><button type="button" class="sec dismiss" title="Hide the welcome message">Got it, hide this message</button></div>' : ''}
+      ${me?.is_admin ? moreMenu(m) : ''}
       ${m.dismissible ? `<button type="button" class="close" aria-label="Dismiss ${esc(m.title)}" title="Dismiss">✕</button>` : ''}</section>`).join('');
 }
+// Administrators: ⋯ on each message to edit it (or delete a notice) in a dialog right here (messages-edit.js)
+function moreMenu(m) {
+  const notice = m.id.startsWith('notice-') ? +m.id.slice(7) : null;
+  const items = notice ? `<button type="button" class="ext-item" role="menuitem" data-me="notice" data-notice="${notice}">Edit notice…</button>
+      <button type="button" class="ext-item danger-item" role="menuitem" data-me="deleteNotice" data-notice="${notice}">Delete notice…</button>`
+    : `<button type="button" class="ext-item" role="menuitem" data-me="welcome">Edit welcome message…</button>`;
+  return `<span class="menu-wrap msg-more"><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(m.title)}" title="Edit (administrators)">⋯</button>
+    <div class="menu-pop" role="menu" hidden>${items}</div></span>`;
+}
+// The ⋯ menus of the messages, and the editing actions of ⋯ and Manage ▾
+document.addEventListener('click', event => {
+  const toggle = event.target.closest('.msg-more > button');
+  for (const pop of document.querySelectorAll('.msg-more .menu-pop')) {
+    if (toggle && pop.parentNode === toggle.parentNode) continue;
+    pop.hidden = true; pop.previousElementSibling.setAttribute('aria-expanded', 'false');
+  }
+  if (toggle) {
+    const pop = toggle.nextElementSibling;
+    pop.hidden = !pop.hidden;
+    toggle.setAttribute('aria-expanded', String(!pop.hidden));
+    return;
+  }
+  const item = event.target.closest('[data-me]');
+  if (!item) return;
+  item.closest('.menu-pop').hidden = true;
+  const id = item.dataset.notice ? +item.dataset.notice : undefined;
+  MessagesEdit[item.dataset.me](id).catch(e => { $('err').textContent = e.message; });
+});
+// After a change: the messages again (this administrator's own view of them)
+MessagesEdit.changed = async () => {
+  try {
+    data.messages = (await api('/api/home/messages')).messages;
+    paintMessages();
+  } catch (e) { $('err').textContent = e.message; }
+};
 $('messages').addEventListener('click', async event => {
   const button = event.target.closest('.close, .dismiss');
   if (!button) return;
@@ -628,7 +674,7 @@ fetch('/api/me').then(r => r.json()).then(d => {
 // Manage ▾ (admins): opens on a click, closes on a click elsewhere or Escape.
 $('manageBtn').onclick = e => { e.stopPropagation(); const open = $('manageMenu').hidden; $('manageMenu').hidden = !open; $('manageBtn').setAttribute('aria-expanded', String(open)); };
 document.addEventListener('click', e => { if (!e.target.closest('#manageWrap')) { $('manageMenu').hidden = true; $('manageBtn').setAttribute('aria-expanded', 'false'); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('manageMenu').hidden = true; $('manageBtn').setAttribute('aria-expanded', 'false'); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape') { $('manageMenu').hidden = true; $('manageBtn').setAttribute('aria-expanded', 'false'); document.querySelectorAll('.msg-more .menu-pop').forEach(p => { p.hidden = true; }); } });
 </script>
 </body>
 </html>
