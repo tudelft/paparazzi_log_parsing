@@ -164,7 +164,8 @@ radians), `STAB_ATTITUDE_INT`/`_REF_INT`/`_REF_FLOAT` `sp_*`, `STAB_ATTITUDE_FLO
 roll/pitch/course. Position: `ROTORCRAFT_FP` `carrot_*` minus `east/north/up`; fixed-wing `DESIRED` `x/y` minus
 `NAVIGATION` `pos_x/pos_y`, `altitude` minus the GPS altitude. Older logs get it after **Re-parse outdated…**.
 The 3D view draws the attitude as an orange outline on the aircraft and the position target as a small orange dot
-(**Setpoint**, `?ghost=1`), shown only when the flight has setpoints.
+(**Setpoint**, `?ghost=1`), shown only when the flight has setpoints. The outline mirrors the model's parts, so its
+moving parts (rotors, tilting wings, control surfaces) take the aircraft's logged poses: only the attitude differs.
 The aircraft in the 3D view is turned by the path point's `attitude.quaternion` (NED to body, `qi qx qy qz`) when the
 log has one, else by its ZYX `euler_deg` (yaw, pitch, roll); the setpoint outline likewise by `setpoint.quaternion`
 (parser 1.20.0, only from `AHRS_REF_QUAT`, the one setpoint logged as a quaternion), else its `euler_deg`.
@@ -835,7 +836,7 @@ moved back in step when it drifts more than 0.5 s from the flight's time.
 
 **Events** (Path & charts, shown when the flight has any) puts mode changes, setting changes (and invalid setting
 reports) and messages at the top of the map or 3D view from the moment they happen: the last 3 of the past 4 s of
-flight time, times the play speed while playing (at most 60 s). **Show ▾** in the play bar has both groups (each shown when the flight has
+flight time, times the play speed while playing (at most 60 s). **View ▾** next to the title has both groups (each shown when the flight has
 it): speech subtitles and its ticks above the time slider (a colour per speaker), and events in the view and their ticks
 below the time slider (coloured by kind, legend in the menu); a tick's tooltip names it and a click goes there. The
 choice is kept in the browser (`localStorage` `logbook.flight.show`).
@@ -845,6 +846,30 @@ with a sky light, room-environment reflections (GLB metals and gloss) and a sun 
 cast on each other (no shadow on the ground). **Light: sun** puts the sun where it was at the flight's first UTC time and position (a
 low-precision solar position, about 1°), dimmer at dusk and night; **Light: bright** (`?light=bright`) lights evenly
 from above, for dark models or night flights.
+
+<a id="3d-world"></a>**3D world** (`static/world3d.js`, `logbook/world.py`). The flight page's 3D view has a sky
+(zenith blue to a hazy horizon, a glow around the sun; darker at dusk and night, always day with **Light: bright**) and
+exponential haze in the horizon's colour. The ground is two layers of tiles: the area of the flight and 1.5 × its size
+around it (at most 12 × 12 tiles), on a coarser layer reaching at least 2.5 km further (8 × 8) whose edges fade into
+a plain in its average colour, so there is no straight edge. **Ground: map** (OpenStreetMap) or **Ground: aerial
+photo** (`?ground=aerial`, PDOK, offered in the Netherlands only). **Buildings** (on; `?buildings=0` hides them) are
+extruded footprints: the 3D BAG (measured height: 70th percentile of the roof minus the ground) in the Netherlands,
+elsewhere and where the 3D BAG has none OpenStreetMap from Overpass (`height`, else `building:levels` × 3 m + 1 m,
+else 6 m). They are scaled with **Height ×**, and buildings around the flight's own positions are left out (an indoor
+flight). For a smooth view they come in blocks of a map tile at zoom 15 (about 1 km), the 25 nearest, at most 20000
+buildings, built one block per frame and drawn as one mesh per block.
+The browser fetches all of it from this server: `GET /api/world/tile/<map|aerial>/<z>/<x>/<y>` and
+`GET /api/world/buildings/<x>/<y>` (browser session only). The server fetches each tile or block once (User-Agent
+naming this project, at most 4 requests at once) and keeps it in `WEB_DATA/world_cache`, as flights are mostly at
+the same places: a copy is used for `LOGDB_WORLD_CACHE_DAYS` (90), then fetched again (the old copy is still served
+when the service fails; buildings that could not be fetched are not kept). At most `LOGDB_WORLD_CACHE_MB` (2000):
+an hourly sweep removes the copies used longest ago. The server needs outgoing https to `tile.openstreetmap.org`,
+`service.pdok.nl`, `data.3dbag.nl` and the Overpass server (`LOGDB_OVERPASS_URL`).
+
+**Play bar and View ▾.** The play bar under the view has ▶, the time from takeoff, the time slider (speech ticks
+above, event ticks below), the end time, the speed and **Follow** (on by default; a link turns it off with
+`follow=0`). **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
+overlapping flights, charts) and says so over the view.
 
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
 at most 1000 in all) streams one ZIP of the whole logs (named and of the flights; one log at the top, several in a
@@ -1110,6 +1135,9 @@ a missing parser, unwritable directories and http/https mismatches. `install.sh`
 | `WORKERS` | `1` | Logs parsed in parallel; increase only with sufficient RAM and temporary disk |
 | `INGEST_WORKERS` | `1` | Threads that hash, deduplicate and unzip uploads |
 | `PATH_RATE` | `5` | Flight path points per second (`0`: no map path) |
+| `WORLD_CACHE_MB` | `2000` | Local disk (MB, `WEB_DATA/world_cache`) for the 3D view's map tiles, aerial photos and buildings ([3D world](#3d-world)) |
+| `WORLD_CACHE_DAYS` | `90` | Days a copy in the 3D view's cache is used before it is fetched again |
+| `OVERPASS_URL` | `https://overpass-api.de/api/interpreter` | Overpass API for OpenStreetMap buildings outside the Netherlands |
 | `CACHE_GB` | `20` | Local disk (GB) for copies of attachments of recent flights and files opened lately, when `LOG_DIR` is on another disk ([Local cache](#storage-and-backup)); `0` off; flight paths are always copied |
 | `CACHE_PREFILL_MAX_GB` | `1` | Larger attachments are cached only once opened or uploaded, not ahead of time |
 | `CACHE_DAYS` | `365` | Attachments of flights this many days back are copied ahead of time, newest first |

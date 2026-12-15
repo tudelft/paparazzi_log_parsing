@@ -94,6 +94,12 @@ SETTINGS = {
                                       "time, only once opened or uploaded, so a few of them cannot fill it"),
         "CACHE_DAYS": ("365", "Attachments of flights of this many days back are copied to the local cache ahead of "
                               "time, newest first, as far as LOGDB_CACHE_GB allows"),
+        "WORLD_CACHE_MB": ("2000", "Local disk space (MB, in WEB_DATA/world_cache) for the map tiles, aerial photos and "
+                                   "buildings of the 3D view, fetched once from their services; the copies used "
+                                   "longest ago go first"),
+        "WORLD_CACHE_DAYS": ("90", "Days a copy in the 3D view's cache is used before it is fetched again"),
+        "OVERPASS_URL": ("https://overpass-api.de/api/interpreter", "Overpass API for OpenStreetMap buildings in the 3D "
+                                                                    "view (outside the Netherlands, where the 3D BAG is used)"),
         "PATH_RATE": ("5", "Flight path points stored per second (0 disables the map path)"),
         "ATTACHMENT_MAX_BYTES": ("10737418240", "Maximum original size per attachment in bytes (default: 10 GiB)"),
         "ATTACHMENT_CATEGORIES": ("Preparation & permits, Notes, Media, Data, Analysis, Archive", "Categories of attachments, comma-separated, "

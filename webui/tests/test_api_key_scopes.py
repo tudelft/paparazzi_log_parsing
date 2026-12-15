@@ -135,7 +135,9 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    # Training order, booking review and moving an account off single sign-on
                    "training_order", "review_booking", "admin_remove_sso",
                    # SuperSaaS of the agenda: retrying a slot's booking and testing a location's settings
-                   "retry_supersaas", "admin_test_supersaas"}
+                   "retry_supersaas", "admin_test_supersaas",
+                   # an aircraft's 3D model (Edit aircraft; browser session only)
+                   "upload_drone_model", "delete_drone_model"}
         agenda = {"add_booking", "delete_booking", "edit_booking", "review_booking", "new_calendar_link",
                   "remove_calendar_link", "add_booking_thing", "edit_booking_thing", "delete_booking_thing",
                   "order_booking_things", "operation_prepare", "plan_flight", "join_slot", "edit_team", "leave_slot",
