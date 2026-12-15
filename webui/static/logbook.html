@@ -914,7 +914,7 @@ function loadMiniMap(el) {
     const first = segments[0][0], last = segments[segments.length - 1].slice(-1)[0];
     const m = L.map(el, {scrollWheelZoom: false}).setView(first, 15);
     miniMaps.push(m);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(m);
+    L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(m);
     const group = L.featureGroup().addTo(m);
     for (const segment of segments) {
       if (segment.length > 1) L.polyline(segment, {color: '#1f6feb', weight: 3}).addTo(group);

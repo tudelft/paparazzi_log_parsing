@@ -214,7 +214,7 @@ $('drawType').onchange = () => { if (adding) startAdd(); };
 function initMap() {
   if (typeof L === 'undefined') { $('mapMsg').textContent = 'The map library (Leaflet) could not be loaded; the server needs internet access for the map and tiles in your browser.'; return; }
   map = L.map('map').setView([52.0, 4.4], 8);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
+  L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
   layers = new L.FeatureGroup();
   visibleBoundaries = L.layerGroup().addTo(map);
   namedMarkers = L.layerGroup().addTo(map);

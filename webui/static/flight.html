@@ -853,7 +853,7 @@ function drawOverviewMap() {
   if (!el || !window.L || !segments.length) { if (el) el.parentElement.hidden = true; return; }
   overviewMap = L.map(el, {zoomControl: false, attributionControl: false, dragging: false, scrollWheelZoom: false,
     doubleClickZoom: false, boxZoom: false, keyboard: false, touchZoom: false});
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxNativeZoom: 19, maxZoom: 22}).addTo(overviewMap);
+  L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxNativeZoom: 19, maxZoom: 22}).addTo(overviewMap);
   const group = L.featureGroup().addTo(overviewMap);
   for (const points of segments) {
     if (points.length > 1) L.polyline(points, {color: '#1f6feb', weight: 3}).addTo(group);
@@ -1894,7 +1894,7 @@ $('follow').onchange = () => { if (D?.path?.length) show(+$('scrub').value); };
 function initMap() {
   // Tiles stop at zoom 19; beyond that they are scaled up so small indoor (OptiTrack) paths can be inspected.
   map = L.map('map', {maxZoom: 23}).setView([52, 4.4], 6);
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxNativeZoom: 19, maxZoom: 23,
+  L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxNativeZoom: 19, maxZoom: 23,
     attribution: '© OpenStreetMap contributors'}).addTo(map);
   UasZones.attach(map);
   const source = pathSource();

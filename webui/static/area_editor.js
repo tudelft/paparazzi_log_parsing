@@ -74,7 +74,7 @@
     for (const k of ['lat', 'lon', 'radius']) $q(`[data-r=${k}]`).oninput = fromCircleFields;
     $q('[data-r=kind]').onchange = () => { setBoundary(null); paintKind(); startDraw('boundary'); };
     map = L.map($q('.area-ed-map'), {attributionControl: false}).setView([52.0, 4.4], 8);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(map);
+    L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19}).addTo(map);
     map.on(L.Draw.Event.CREATED, e => {
       const target = drawing;
       drawer = drawing = null;
