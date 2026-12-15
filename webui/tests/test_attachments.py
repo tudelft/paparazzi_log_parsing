@@ -71,6 +71,20 @@ class AttachmentTests(test_historical.AppTests):
         self.con.commit()
         return dict(kind="log", id=log_id), dict(kind="flight", id=fid)
 
+    def test_file_sent_in_pieces(self):
+        paper, content = self.paper(), b"wind speed,temperature\n1,20\n" * 100
+        upload_id = self.client.post("/api/chunked-uploads", json={"size": len(content)}).json["id"]
+        for offset in range(0, len(content), 1000):
+            self.client.put(f"/api/chunked-uploads/{upload_id}?offset={offset}", data=content[offset:offset + 1000])
+        metadata = {"filename": "wind.csv", "targets": [paper]}
+        response = self.client.post("/api/attachments", headers={"X-Attachment-Metadata": quote(json.dumps(metadata)),
+                                                                  "X-Attachment-Upload": upload_id})
+        self.assertEqual(response.status_code, 201, response.json)
+        self.assertEqual(self.client.get(f"/api/attachments/{response.json['id']}/download").data, content)
+        again = self.client.post("/api/attachments", headers={"X-Attachment-Metadata": quote(json.dumps(metadata)),
+                                                               "X-Attachment-Upload": upload_id})
+        self.assertEqual(again.status_code, 404)
+
     def test_compressed_shared_file_roundtrip_and_last_unlink(self):
         paper = self.paper()
         log, flight = self.log()

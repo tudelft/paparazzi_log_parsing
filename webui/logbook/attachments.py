@@ -1,4 +1,5 @@
 """Shared files linked to telemetry flights, uploaded logs, and paper records."""
+import contextlib
 import json
 import os
 import re
@@ -16,6 +17,7 @@ from werkzeug.exceptions import RequestEntityTooLarge
 from werkzeug.http import dump_options_header
 
 from core import db
+from logbook import chunked
 from logbook import historical
 from core import local_cache
 from core import storage
@@ -540,13 +542,24 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         category = category_value(metadata.get("category"), app.config["ATTACHMENT_CATEGORIES"])
         con = connection()
         checked_targets(con, g.user, metadata.get("targets"))
-        staged = final = shared = None
+        staged = final = shared = taken = None
         try:
+            piece = request.headers.get("X-Attachment-Upload")
+            if piece:  # sent in pieces beforehand (chunked.py)
+                try:
+                    taken, length = chunked.take(piece, g.user["id"])
+                except chunked.Error as exc:
+                    return jsonify(error=str(exc)), exc.status
+                if length > limit:
+                    return jsonify(error=f"File exceeds the {limit / (1 << 30):g} GiB limit."), 413
+            else:
+                length = request.content_length or 0
             try:
                 staging.mkdir(parents=True, exist_ok=True)
-                storage.ensure_space(staging, request.content_length or 0, min_free)
-                staged, compressed, size, stored, sha = storage.save_attachment(
-                    request.stream, staging, limit, compress=not playable(filename))
+                storage.ensure_space(staging, length, min_free)
+                with open(taken, "rb") if taken else contextlib.nullcontext(request.stream) as source:
+                    staged, compressed, size, stored, sha = storage.save_attachment(
+                        source, staging, limit, compress=not playable(filename))
             except ValueError as exc:
                 raise Error(str(exc), 413 if "exceeds" in str(exc) else 400) from exc
             except OSError as exc:
@@ -604,6 +617,8 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         except RequestEntityTooLarge:
             return jsonify(error=f"File exceeds the {limit / (1 << 30):g} GiB limit."), 413
         finally:
+            if taken:
+                taken.unlink(missing_ok=True)
             if staged:
                 staged.unlink(missing_ok=True)
             if shared and shared is not staged:

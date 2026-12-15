@@ -319,27 +319,37 @@
     byId('afDescription').value = ''; byId('afFiles').value = ''; byId('afStatus').textContent = '';
     picked = []; finished = false; cancelled = false; setPicked(files || []);
     chosenCategory = false;
-    byId('afLimit').textContent = `At most ${size(m.data.max_bytes)} per file. Files upload one at a time: keep this dialog open until they are done (the screen stays on meanwhile).`;
+    byId('afLimit').textContent = `At most ${size(m.data.max_bytes)} per file. Files upload one at a time: keep this dialog open until they are done; a large file resumes after a lost connection.`;
     byId('afMore').open = false;
     syncScope();
     byId('afUpload').showModal();
   }
+  // A file larger than ChunkedUpload.THRESHOLD is first sent in pieces (resumed after a lost connection) and then
+  // saved by its upload id; a smaller one goes in one request.
   function uploadOne(file, selected, {category, description} = {}, progress = byId('afProgress'), statusEl = byId('afStatus')) {
+    const metadata = encodeURIComponent(JSON.stringify({filename: file.name, description: description || '',
+      category: category || null, targets: selected.map(t => ({kind: t.kind, id: t.id}))}));
+    if (metadata.length > 7000) return Promise.reject(Error('Upload metadata is too long; shorten the description or select fewer entries.'));
+    const shown = (loaded, total) => {
+      progress.value = 100 * loaded / total;
+      statusEl.textContent = `${file.name}: ${Math.round(progress.value)}% uploaded; saving/compressing...`;
+    };
+    if (file.size <= ChunkedUpload.THRESHOLD) return save(file, metadata, null, shown);
+    const sending = ChunkedUpload.send(file, {onprogress: shown,
+      onwait: message => { if (message) statusEl.textContent = `${file.name}: ${Math.round(progress.value)}% uploaded. ${message}`; }});
+    currentXhr = sending;
+    return sending.promise.finally(() => { if (currentXhr === sending) currentXhr = null; })
+      .then(id => save(file, metadata, id, shown));
+  }
+  function save(file, metadata, uploadId, shown) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest(), awake = KeepAwake.hold();
       xhr.addEventListener('loadend', awake);
       xhr.open('POST', '/api/attachments');
-      const metadata = encodeURIComponent(JSON.stringify({filename: file.name, description: description || '',
-        category: category || null, targets: selected.map(t => ({kind: t.kind, id: t.id}))}));
-      if (metadata.length > 7000) { awake(); reject(Error('Upload metadata is too long; shorten the description or select fewer entries.')); return; }
       xhr.setRequestHeader('X-Attachment-Metadata', metadata);
-      xhr.setRequestHeader('Content-Type', 'application/octet-stream');
-      xhr.upload.onprogress = event => {
-        if (event.lengthComputable) {
-          progress.value = 100 * event.loaded / event.total;
-          statusEl.textContent = `${file.name}: ${Math.round(progress.value)}% uploaded; saving/compressing...`;
-        }
-      };
+      if (uploadId) xhr.setRequestHeader('X-Attachment-Upload', uploadId);
+      else xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+      xhr.upload.onprogress = event => { if (event.lengthComputable) shown(event.loaded, event.total); };
       xhr.onerror = () => reject(Error('Network error. Upload may have completed; refresh the file list before retrying.'));
       xhr.onabort = () => reject(Object.assign(Error('Cancelled.'), {cancelled: true}));
       xhr.onloadend = () => { if (currentXhr === xhr) currentXhr = null; };
@@ -351,7 +361,7 @@
         if (xhr.status >= 200 && xhr.status < 300) resolve(data);
         else reject(Error(data.error || `HTTP ${xhr.status}`));
       };
-      xhr.send(file);
+      xhr.send(uploadId ? null : file);
     });
   }
   async function uploadAll() {

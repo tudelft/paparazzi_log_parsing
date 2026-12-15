@@ -3,6 +3,7 @@ import errno
 import gzip
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import threading
@@ -746,3 +747,50 @@ class UploadStatusTests(AppTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ChunkedUploadTests(AppTests):
+    def send(self, content, piece=4):
+        upload_id = self.client.post("/api/chunked-uploads", json={"size": len(content)}).json["id"]
+        for offset in range(0, len(content), piece):
+            response = self.client.put(f"/api/chunked-uploads/{upload_id}?offset={offset}",
+                                       data=content[offset:offset + piece])
+            self.assertEqual(response.json["received"], min(offset + piece, len(content)))
+        return upload_id
+
+    def test_pieces_resume_from_what_arrived_and_finish_a_log_upload(self):
+        upload_id = self.client.post("/api/chunked-uploads", json={"size": 9}).json["id"]
+        self.assertEqual(self.client.put(f"/api/chunked-uploads/{upload_id}?offset=0", data=b"tele").json["received"], 4)
+        # the answer was lost: the same piece again is refused with what arrived, so the client continues there
+        again = self.client.put(f"/api/chunked-uploads/{upload_id}?offset=0", data=b"tele")
+        self.assertEqual((again.status_code, again.json["received"]), (409, 4))
+        self.assertEqual(self.client.put(f"/api/chunked-uploads/{upload_id}?offset=4", data=b"too long").status_code, 409)
+        early = self.client.post("/api/upload", data={"chunked": upload_id, "chunked_names": "example.data"})
+        self.assertEqual(early.status_code, 409)
+        self.assertEqual(self.client.put(f"/api/chunked-uploads/{upload_id}?offset=4", data=b"metry").json["received"], 9)
+        response = self.client.post("/api/upload", data={
+            "names": "example.log", "files": (io.BytesIO(b"xml"), "example.log"),
+            "chunked": upload_id, "chunked_names": "example.data"})
+        response.request.input_stream.close()
+        self.assertEqual(response.status_code, 200, response.json)
+        row = self.con.execute("SELECT * FROM ingest WHERE id=?", (response.json["results"][0]["ingest_id"],)).fetchone()
+        stage = self.ns["ingest_stage"](row["stage_dir"])
+        self.addCleanup(self.ns["drop_stage"], stage)
+        self.assertEqual((stage / "log.data").read_bytes(), b"telemetry")
+        self.assertEqual((stage / "log.log").read_bytes(), b"xml")
+        taken = self.client.post("/api/upload", data={"chunked": upload_id, "chunked_names": "example.data"})
+        self.assertEqual(taken.status_code, 404)
+
+    def test_uploads_are_private_to_their_user(self):
+        upload_id = self.send(b"telemetry")
+        self.sign_in(3)
+        self.assertEqual(self.client.put(f"/api/chunked-uploads/{upload_id}?offset=9", data=b"x").status_code, 404)
+        self.assertEqual(self.client.put("/api/chunked-uploads/../x?offset=0", data=b"x").status_code, 404)
+
+    def test_stale_uploads_expire(self):
+        upload_id = self.send(b"telemetry")
+        part = Path(self.ns["DATA_DIR"]) / "chunked" / f"{upload_id}.part"
+        for path in (part, part.with_suffix(".json")):
+            os.utime(path, (1, 1))
+        self.client.post("/api/chunked-uploads", json={"size": 1})
+        self.assertFalse(part.exists())

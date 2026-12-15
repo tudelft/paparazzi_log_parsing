@@ -2,7 +2,7 @@
 
 A key has a space-separated list of scopes in api_keys.scopes:
   read              every GET (and HEAD), plus the read-only POSTs in READ_POSTS (MATLAB export requests, matching files to flights)
-  logs:upload       log upload and reservations, logs/check, attachments (upload, share), paper records (single, CSV)
+  logs:upload       log upload, reservations and resumable (chunked) uploads, logs/check, attachments (upload, share), paper records (single, CSV)
   logs:edit         project, date, crew, comment, pre-flight inspection, tags and track origin of logs and flights,
                     date suggestions, conflicts, reparse
   documents:upload  add a document and replace its file
@@ -26,7 +26,7 @@ READ_POSTS = {"request_matlab_export", "request_flight_matlab_export", "request_
 WRITE_ANY = {"revoke_all_keys"}
 
 ENDPOINTS = {
-    "logs:upload": {"upload", "reserve_bulk_upload", "check_logs", "upload_attachment", "share_attachment",
+    "logs:upload": {"upload", "reserve_bulk_upload", "start_chunked_upload", "upload_chunk", "check_logs", "upload_attachment", "share_attachment",
                     "create_historical", "import_historical"},
     "logs:edit": {"set_log_project", "set_log_date", "accept_log_date_suggestion", "set_flight_project",
                   "set_flights_project", "set_flight_crew", "set_flights_crew", "set_flight_comment",
