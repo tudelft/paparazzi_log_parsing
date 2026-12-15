@@ -446,12 +446,12 @@ let people = [];
 function loadPeople() {
   return fetch('/api/people').then(r => r.ok ? r.json() : []).then(list => {
     people = list;
-    $('peopleNames').innerHTML = people.map(p => `<option value="${esc(p.display_name)}">${esc(p.username)}</option>`).join('');
+    $('peopleNames').innerHTML = people.map(p => datalistOption(p.display_name, p.username)).join('');
     const staff = people.filter(p => !p.is_external);
     const shared = n => staff.filter(p => p.display_name.toLowerCase() === n.toLowerCase()).length > 1;
     $('managerNames').innerHTML = staff.map(p => shared(p.display_name)  // a shared name is picked by username
-      ? `<option value="${esc(p.username)}">${esc(p.display_name)}</option>`
-      : `<option value="${esc(p.display_name)}">${esc(p.username)}</option>`).join('');
+      ? datalistOption(p.username, p.display_name)
+      : datalistOption(p.display_name, p.username)).join('');
   }).catch(() => {});
 }
 // Typed a username or another spelling of a registered name: write it as that user's display name.
