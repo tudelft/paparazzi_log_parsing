@@ -9,7 +9,7 @@ from .test_clock import parse_fixture
 
 
 class CompactPositionTests(unittest.TestCase):
-    def parse(self, lines, unit="decivolt", rate="5", extra_messages=None):
+    def parse(self, lines, unit="decivolt", rate="5", extra_messages=None, units=None):
         messages = {
             "ROTORCRAFT_STATUS": ("ap_mode", "ap_in_flight", "vsupply"),
             "ROTORCRAFT_FP_MIN": ("east", "north", "up", "gspeed"),
@@ -21,7 +21,8 @@ class CompactPositionTests(unittest.TestCase):
         protocol = ""
         for name, fields in messages.items():
             protocol += f'<message name="{name}">\n'
-            protocol += "".join(f'<field name="{f}" unit="{unit if f in ("vsupply", "voltage") else ""}"/>\n'
+            own = (units or {}).get(name, {})
+            protocol += "".join(f'<field name="{f}" unit="{own.get(f, unit if f in ("vsupply", "voltage") else "")}"/>\n'
                                 for f in fields)
             protocol += "</message>\n"
         with tempfile.TemporaryDirectory() as folder:
@@ -254,3 +255,43 @@ class CompactPositionTests(unittest.TestCase):
         self.assertEqual(len(flight["path"]), 2)
         self.assertAlmostEqual(flight["path"][0]["position"]["lat"], .0009044, delta=1e-6)
         self.assertAlmostEqual(flight["path"][0]["position"]["gps_alt_m"], -20, delta=.05)
+
+
+
+class BatteryPathTests(unittest.TestCase):
+    """ENERGY current and what was used, per path point, in both message versions (parser 1.19.0)."""
+    parse = CompactPositionTests.parse
+
+    def energy_flight(self, fields, units, rows):
+        lines = ["0 5 " + CompactPositionTests.origin, "1 5 " + CompactPositionTests.gps,
+                 "1.1 5 ROTORCRAFT_FP_MIN 0 0 0 0", "1.2 5 ROTORCRAFT_STATUS 13 1 242"]
+        for i, row in enumerate(rows):
+            lines += [f"{2 + i} 5 ENERGY {row}", f"{2 + i}.5 5 ROTORCRAFT_FP_MIN {256 * (i + 1)} 0 0 0"]
+        lines.append(f"{3 + len(rows)} 5 ROTORCRAFT_STATUS 13 0 230")
+        return self.parse(lines, extra_messages=dict(CompactPositionTests.gps_fields, ENERGY=fields),
+                          units={"ENERGY": units})
+
+    def test_current_and_energy_used(self):
+        flight = self.energy_flight(("throttle", "voltage", "current", "power", "avg_power", "charge", "energy"),
+                                    {"voltage": "V", "current": "A", "charge": "Ah", "energy": "Wh"},
+                                    ["50 16.4 20.5 336 330 0.10 1.62", "50 16.3 21.0 342 335 0.12 1.90"])
+        last = flight["path"][-1]
+        self.assertAlmostEqual(last["battery_voltage_v"], 16.3)
+        self.assertAlmostEqual(last["battery_current_a"], 21.0)
+        self.assertAlmostEqual(last["battery_charge_ah"], 0.12)
+        self.assertAlmostEqual(last["battery_energy_wh"], 1.9)
+
+    def test_older_energy_message_in_its_own_units(self):
+        flight = self.energy_flight(("throttle", "voltage", "amps", "flight_time", "kill_auto_throttle",
+                                     "block_time", "stage_time", "energy"),
+                                    {"voltage": "1e-1V", "amps": "1e-2A", "energy": "mAh"},
+                                    ["5000 163 2050 10 0 1 1 100", "5000 162 2100 11 0 1 1 120"])
+        last = flight["path"][-1]
+        self.assertAlmostEqual(last["battery_voltage_v"], 16.2)
+        self.assertAlmostEqual(last["battery_current_a"], 21.0)
+        self.assertAlmostEqual(last["battery_charge_ah"], 0.12)
+        self.assertNotIn("battery_energy_wh", last)
+
+    def test_no_current_logged(self):
+        flight = self.energy_flight(("voltage",), {"voltage": "V"}, ["16.4", "16.3"])
+        self.assertNotIn("battery_current_a", flight["path"][-1])

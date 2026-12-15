@@ -21,7 +21,7 @@ from pathlib import Path
 from logbook import gps_quality
 
 PARSER_NAME = "mav-log"
-PARSER_VERSION = "1.2.1"
+PARSER_VERSION = "1.3.0"
 BLACKBOX_PARSER_NAME = "blackbox"
 BLACKBOX_PARSER_VERSION = "1.0.3"
 BLACKBOX_DECODE_TIMEOUT_S = 300
@@ -487,6 +487,8 @@ def _path_point(t, epoch, sample):
         "groundspeed_ms": _num(sample.get("gs"), 2) if sample.get("gs") is not None else None,
         "attitude": att, "airspeed": air,
         "battery_voltage_v": _num(sample.get("volt"), 2) if sample.get("volt") is not None else None,
+        **({"battery_current_a": _num(sample["curr"], 2)} if sample.get("curr") is not None else {}),
+        **({"battery_charge_ah": _num(sample["used_ah"], 4)} if sample.get("used_ah") is not None else {}),
         "wind": _wind(sample.get("we"), sample.get("wn"), sample.get("wu"), sample.get("temp")) if (
             sample.get("we") is not None or sample.get("wn") is not None) else None,
         "flight_mode": {
@@ -1012,7 +1014,15 @@ def _parse_ulog(path, digest, size, path_rate):
         v = _at(data.get("voltage_v"), i)
         if v is None:
             v = _at(data.get("voltage_filtered_v"), i)
-        return {"volt": v} if v is not None else None
+        if v is None:
+            return None
+        out = {"volt": v}
+        current, used = _at(data.get("current_a"), i), _at(data.get("discharged_mah"), i)
+        if current is not None and current >= 0:
+            out["curr"] = current
+        if used is not None and used >= 0:
+            out["used_ah"] = used / 1000.0
+        return out
 
     def air_builder(data, i):
         return {
@@ -1387,7 +1397,13 @@ def _parse_ardupilot(path, digest, size, path_rate):
         if name in ("BAT", "CURR", "POWR"):
             volt = _mav_field(m, "Volt", "Vcc")
             if volt is not None:
-                samples_map.setdefault(round(t_rel, 3), {})["volt"] = float(volt)
+                slot = samples_map.setdefault(round(t_rel, 3), {})
+                slot["volt"] = float(volt)
+                current, used = _mav_field(m, "Curr"), _mav_field(m, "CurrTot")
+                if current is not None:
+                    slot["curr"] = float(current)
+                if used is not None:
+                    slot["used_ah"] = float(used) / 1000.0  # mAh
             continue
         if name == "CTUN":
             aspd = _mav_field(m, "As", "E2T")
@@ -1577,7 +1593,14 @@ def _parse_tlog(path, digest, size, path_rate):
                 v = getattr(m, "voltages", None)
                 mv = v[0] if v else None
             if mv is not None and int(mv) not in (0, 65535):
-                samples_map.setdefault(round(t_rel, 3), {})["volt"] = float(mv) / 1000.0
+                slot = samples_map.setdefault(round(t_rel, 3), {})
+                slot["volt"] = float(mv) / 1000.0
+                current = getattr(m, "current_battery", None)  # cA, -1: not measured
+                if current is not None and int(current) >= 0:
+                    slot["curr"] = float(current) / 100.0
+                used = getattr(m, "current_consumed", None)  # mAh, -1: not known (BATTERY_STATUS only)
+                if used is not None and int(used) >= 0:
+                    slot["used_ah"] = float(used) / 1000.0
             continue
         if name == "VFR_HUD":
             slot = samples_map.setdefault(round(t_rel, 3), {})
