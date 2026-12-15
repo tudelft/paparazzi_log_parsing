@@ -954,7 +954,7 @@ function needMap() {
 }
 function newMap(el) {
   const m = L.map(el, {attributionControl: false, scrollWheelZoom: false});
-  L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19}).addTo(m);
+  L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19}).addTo(m);
   return m;
 }
 // A location's boundary, a flight area and its ground risk buffer (inside: the server's verdict) on a map.

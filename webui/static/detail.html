@@ -788,7 +788,7 @@ function renderLogs(logs = shownLogs()) {
 function renderMap(list) {
   if (!map) {
     map = L.map('map', {scrollWheelZoom: false}).setView([52, 4.4], 6);
-    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
+    L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
   }
   map.invalidateSize();  // it may have been hidden (no flights) before
   if (mapLayer) mapLayer.remove();
