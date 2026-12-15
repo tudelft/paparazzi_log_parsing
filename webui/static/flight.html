@@ -1695,8 +1695,9 @@ function placeGhost(s) {
     ghostLine.computeLineDistances();
     ghostLine.visible = true;
   }
-  if (e && marker.userData.attitude) ghost.quaternion.copy(eulerQuaternion({...e, yaw: e.yaw ?? m?.yaw}));
-  else ghost.quaternion.copy(marker.quaternion);
+  const q = marker.userData.attitude && (attitudeQuaternion({quaternion: sp.quaternion})
+    || e && eulerQuaternion({...e, yaw: e.yaw ?? m?.yaw}));  // logged as a quaternion (parser 1.20.0), else Euler
+  ghost.quaternion.copy(q || marker.quaternion);
   ghost.visible = true;
 }
 

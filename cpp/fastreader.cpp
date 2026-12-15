@@ -115,6 +115,7 @@ struct LinkSample {
 struct Setpoint {
   bool raw_rad_or_deg = false;            // STAB_ATTITUDE: the message has no unit, decided per aircraft at output
   double roll = NAN, pitch = NAN, yaw = NAN;  // degrees (or raw STAB_ATTITUDE values, see above)
+  double qi = NAN, qx = NAN, qy = NAN, qz = NAN;  // NED-to-body quaternion, when logged as one (AHRS_REF_QUAT)
   double east = NAN, north = NAN, up = NAN;   // target minus measured position [m]
 };
 
@@ -1345,7 +1346,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.19.0";
+constexpr const char *PARSER_VERSION = "1.20.0";
 
 struct GpsClock {
   size_t count = 0;
@@ -1936,6 +1937,7 @@ int main(int argc, char *argv[])
     if (s.att_sp_time >= 0 && t - s.att_sp_time <= SETPOINT_MAX_AGE_S) {
       sp.raw_rad_or_deg = s.att_sp.raw_rad_or_deg;
       sp.roll = s.att_sp.roll; sp.pitch = s.att_sp.pitch; sp.yaw = s.att_sp.yaw;
+      sp.qi = s.att_sp.qi; sp.qx = s.att_sp.qx; sp.qy = s.att_sp.qy; sp.qz = s.att_sp.qz;
     }
     if (s.pos_sp_time >= 0 && t - s.pos_sp_time <= SETPOINT_MAX_AGE_S) {
       sp.east = s.pos_sp.east; sp.north = s.pos_sp.north; sp.up = s.pos_sp.up;
@@ -2742,6 +2744,7 @@ int main(int argc, char *argv[])
               s.att_sp.roll = std::atan2(2 * (qi * qx + qy * qz), 1 - 2 * (qx * qx + qy * qy)) * d;
               s.att_sp.pitch = std::asin(std::clamp(2 * (qi * qy - qz * qx), -1.0, 1.0)) * d;
               s.att_sp.yaw = std::atan2(2 * (qi * qz + qx * qy), 1 - 2 * (qy * qy + qz * qz)) * d;
+              s.att_sp.qi = qi; s.att_sp.qx = qx; s.att_sp.qy = qy; s.att_sp.qz = qz;
               s.att_sp_time = t;
             }
           }
@@ -3179,6 +3182,11 @@ int main(int argc, char *argv[])
               o << "{\"roll\": " << val(sp.roll, k, "%.2f") << ", \"pitch\": " << val(sp.pitch, k, "%.2f")
                 << ", \"yaw\": " << val(sp.yaw, k, "%.2f") << "}";
             } else { o << "null"; }
+            if (std::isfinite(sp.qi)) {  // only when logged as a quaternion (parser 1.20.0)
+              snprintf(buf, sizeof(buf), ", \"quaternion\": {\"qi\": %.5f, \"qx\": %.5f, \"qy\": %.5f, \"qz\": %.5f}",
+                       sp.qi, sp.qx, sp.qy, sp.qz);
+              o << buf;
+            }
             o << ", \"offset_m\": ";
             if (pos) {
               o << "{\"east\": " << val(sp.east, 1, "%.2f") << ", \"north\": " << val(sp.north, 1, "%.2f")
