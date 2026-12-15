@@ -83,6 +83,8 @@
   .msg.welcome .wave { flex:none; width:32px; height:32px; border-radius:50%; display:grid; place-items:center; font-size:16px;
     background:color-mix(in srgb, var(--acc) 22%, transparent); }
   .msg.notice { border-left-color:var(--warn); }
+  .msg .msg-actions { display:flex; justify-content:flex-end; margin-top:8px; }
+  .msg .msg-actions button { font-size:13px; }
   .msg.fixed { padding-right:14px; }
   .msg .tag { font-size:11px; font-weight:600; border-radius:9px; padding:1px 7px; background:var(--warnbg); color:var(--warn); }
   .msg .until { font-size:12px; font-weight:400; color:var(--mute); margin-left:auto; white-space:nowrap; }
@@ -243,12 +245,14 @@ function mmss(seconds) {
 
 // ---- Messages from the site (data.messages: id, kind, version, title, html, dismissible, until): the welcome
 // message and admins' notices; html is built and escaped by the server. Dismissing is per message and version; a
-// new version shows again. ✕ dismisses it; a notice that cannot be closed has none.
+// new version shows again. ✕ dismisses it (the welcome message also has a Got it button below); a notice that cannot
+// be closed has none.
 function paintMessages() {
   $('messages').innerHTML = (data.messages || []).map(m => `<section class="card msg ${esc(m.kind)}${m.dismissible ? '' : ' fixed'}" data-id="${esc(m.id)}" data-version="${m.version}">
       <h3>${m.kind === 'welcome' ? '<span class="wave" aria-hidden="true">👋</span>' : ''}<span class="ellipsis" title="${esc(m.title)}">${esc(m.title)}</span>${m.dismissible ? ''
         : ' <span class="tag" title="This notice stays until it ends or an administrator removes it">Notice</span>'}${m.until
         ? `<span class="until" title="Shown up to and including this day">until ${esc(m.until)}</span>` : ''}</h3><div class="body">${m.html}</div>
+      ${m.dismissible && m.kind === 'welcome' ? '<div class="msg-actions"><button type="button" class="sec dismiss" title="Hide the welcome message">Got it, hide this message</button></div>' : ''}
       ${m.dismissible ? `<button type="button" class="close" aria-label="Dismiss ${esc(m.title)}" title="Dismiss">✕</button>` : ''}</section>`).join('');
 }
 $('messages').addEventListener('click', async event => {
