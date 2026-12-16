@@ -163,9 +163,12 @@ in metres, so no origin is needed). Attitude, latest message wins: `AHRS_REF_QUA
 radians), `STAB_ATTITUDE_INT`/`_REF_INT`/`_REF_FLOAT` `sp_*`, `STAB_ATTITUDE_FLOAT` `ref_*`, fixed-wing `DESIRED`
 roll/pitch/course. Position: `ROTORCRAFT_FP` `carrot_*` minus `east/north/up`; fixed-wing `DESIRED` `x/y` minus
 `NAVIGATION` `pos_x/pos_y`, `altitude` minus the GPS altitude. Older logs get it after **Re-parse outdated…**.
-The 3D view draws the attitude as an orange outline on the aircraft and the position target as a small orange dot
-(**Setpoint**, `?ghost=1`), shown only when the flight has setpoints. The outline mirrors the model's parts, so its
-moving parts (rotors, tilting wings, control surfaces) take the aircraft's logged poses: only the attitude differs.
+The 3D view draws the attitude as a see-through orange outline on the aircraft and the position target as a small
+see-through orange ball (**Setpoint**, `?ghost=1`), shown only when the flight has setpoints. The outline mirrors the
+model's parts, so its moving parts (rotors, tilting wings, control surfaces) take the aircraft's logged poses: only the
+attitude differs. Both are interpolated between the samples that carry a setpoint (often logged less often than the
+position), as smoothly as the aircraft. Flight-plan waypoints in 3D are see-through purple balls with a solid core;
+like the position target they grow a little when zooming in but stay 6–16 px (radius) on screen.
 The aircraft in the 3D view is turned by the path point's `attitude.quaternion` (NED to body, `qi qx qy qz`) when the
 log has one, else by its ZYX `euler_deg` (yaw, pitch, roll); the setpoint outline likewise by `setpoint.quaternion`
 (parser 1.20.0, only from `AHRS_REF_QUAT`, the one setpoint logged as a quaternion), else its `euler_deg`.
@@ -869,8 +872,8 @@ point looked at, 1.5 × the camera's distance across (150–1200 m), fading out 
 that point moves a third of the way out or the distance changes much, and replaces the old one once its tiles are in.
 The layers write no depth and are drawn in a fixed order (plain, coarse, detailed, sharp), so they never flicker.
 Aircraft are drawn larger than life, 0.8 % of the flight's size (at least 1 m); with **Follow** on, the view opens
-close behind the aircraft (14 × that size), otherwise over the whole flight. **Ground: map** (OpenStreetMap) or **Ground: aerial
-photo** (`?ground=aerial`, PDOK, offered in the Netherlands only). **Buildings** (on; `?buildings=0` hides them) are
+close behind the aircraft (14 × that size), otherwise over the whole flight. **Ground: aerial photo** (PDOK; the default, offered in the
+Netherlands only) or **Ground: map** (OpenStreetMap; `?ground=map`, and always outside the Netherlands). **Buildings** (on; `?buildings=0` hides them) are
 extruded footprints: the 3D BAG (measured height: 70th percentile of the roof minus the ground) in the Netherlands,
 elsewhere and where the 3D BAG has none OpenStreetMap from Overpass (`height`, else `building:levels` × 3 m + 1 m,
 else 6 m). They are scaled with **Height ×**, and buildings around the flight's own positions are left out (an indoor

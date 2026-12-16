@@ -279,8 +279,8 @@
               <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
             <select id="light3d" aria-label="Light in 3D" title="Sun: light and sky from where the sun was at the flight's time and place; bright: even light from above (dark models, night flights)">
               <option value="sun">Light: sun</option><option value="bright">Light: bright</option></select></span>
-            <span class="pair"><select id="ground3d" aria-label="Ground in 3D" title="The ground under the flight: the map, or the aerial photo (the Netherlands)">
-              <option value="map">Ground: map</option><option value="aerial">Ground: aerial photo</option></select>
+            <span class="pair"><select id="ground3d" aria-label="Ground in 3D" title="The ground under the flight: the map, or the aerial photo (the Netherlands, the default there)">
+              <option value="aerial">Ground: aerial photo</option><option value="map">Ground: map</option></select>
             <select id="heightScale" aria-label="Height exaggeration" title="Stretch heights in the 3D view, to see height changes of flat flights">
               <option value="1">Height ×1</option><option value="2">Height ×2</option><option value="5">Height ×5</option><option value="10">Height ×10</option></select></span>
             <label title="Buildings around the flight: measured heights (3D BAG) in the Netherlands, else OpenStreetMap"><input type="checkbox" id="buildings3d" checked> Buildings</label>
@@ -1426,7 +1426,7 @@ function setView3d(on) {
   $('ghostBox').hidden = !on || !(D?.path || []).some(p => p.setpoint);  // 3D only
   const ref = (D?.path || []).map(mapPos).find(geographicPosition);
   $('ground3d').hidden = !(ref && World3d.inNL(ref.lat, ref.lon));  // the aerial photo: the Netherlands only
-  $('ground3d').value = !$('ground3d').hidden && new URLSearchParams(location.search).get('ground') === 'aerial' ? 'aerial' : 'map';
+  $('ground3d').value = !$('ground3d').hidden && new URLSearchParams(location.search).get('ground') !== 'map' ? 'aerial' : 'map';
   $('buildings3d').checked = new URLSearchParams(location.search).get('buildings') !== '0';
   $('ghost').checked = new URLSearchParams(location.search).get('ghost') === '1';
   $('heightScale').value = String(heightScale());
@@ -1452,10 +1452,10 @@ $('heightLines').onchange = () => {
   view3d?.scene.traverse(o => { if (o.userData.heightLine) o.visible = $('heightLines').checked; });
   view3d?.render();
 };
-// Ground in 3D (?ground=aerial: the aerial photo, in the Netherlands) and buildings (?buildings=0 hides them).
+// Ground in 3D (the aerial photo in the Netherlands; ?ground=map: the map) and buildings (?buildings=0 hides them).
 $('ground3d').onchange = () => {
   const url = new URL(location.href);
-  $('ground3d').value === 'aerial' ? url.searchParams.set('ground', 'aerial') : url.searchParams.delete('ground');
+  $('ground3d').value === 'map' ? url.searchParams.set('ground', 'map') : url.searchParams.delete('ground');
   history.replaceState(history.state, '', url);
   setGround3d();
 };
@@ -1479,13 +1479,13 @@ $('ghost').onchange = () => {
   history.replaceState(history.state, '', url);
   if (view3d) update3d(+$('scrub').value);
 };
-// The ghost: the same model as an orange outline over faint faces (as the PprzGCS attitude panel draws its setpoint).
+// The ghost: the same model as a see-through orange outline over faint faces (as the PprzGCS attitude panel draws its setpoint).
 // It mirrors the model's parts, so moving parts (rotors, tilting wings, flaps) move on the ghost as on the aircraft:
 // only the attitude differs. sync() copies the parts' poses (before each frame while it is shown).
 function ghostOf(model) {
   const g = new THREE.Group(), color = '#f0a020', pairs = [];
-  const edge = new THREE.LineBasicMaterial({color, depthTest: false});
-  const face = new THREE.MeshBasicMaterial({color, transparent: true, opacity: .15, depthWrite: false});
+  const edge = new THREE.LineBasicMaterial({color, depthTest: false, transparent: true, opacity: .5});
+  const face = new THREE.MeshBasicMaterial({color, transparent: true, opacity: .08, depthWrite: false});
   const copy = o => {
     const c = o.isMesh ? new THREE.Mesh(o.geometry, face) : new THREE.Group();
     if (o.isMesh) c.add(new THREE.LineSegments(new THREE.EdgesGeometry(o.geometry, model.userData.uploaded ? 30 : 1), edge));
@@ -1597,11 +1597,11 @@ function addTrack(scene, track, color, opacity = 1) {
 // Flight-plan waypoints (not the hidden ones, named _...) at their altitude: the plan gives it above sea level, so it
 // is placed against this flight's first GPS altitude (on the ground without one), with a line down and the name.
 // Waypoints moved during the log get their own objects, returned for moveWaypoints3d to move with the time.
-function addWaypoints(scene, at, size, ball) {
+function addWaypoints(scene, at, size) {
   const first = D.path.find(p => p.position?.gps_alt_m != null && geographicPosition(mapPos(p)));
   const h0 = first ? first.position.gps_alt_m : null;
   const place = w => at(w.lat, w.lon, h0 != null && w.alt_m != null ? Math.max(0, w.alt_m - h0) * heightScale() : 0);
-  const color = '#8250df', lines = [], movers = [];
+  const color = '#8250df', lines = [], movers = [], dots = scene.userData.dots = [];
   const dashed = (points, opacity) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
     new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity})).computeLineDistances();
   const plan = (D.flight_plan?.waypoints || []).filter(geographicPosition);
@@ -1610,7 +1610,7 @@ function addWaypoints(scene, at, size, ball) {
   for (const {w, moved} of items) {
     if (typeof w.name === 'string' && w.name.startsWith('_')) continue;
     const v = geographicPosition(w) ? place(w) : new THREE.Vector3();
-    const dot = ball(color, size * .007); dot.position.copy(v); scene.add(dot);
+    const dot = waypointDot(color, size * .007); dot.position.copy(v); scene.add(dot); dots.push(dot);
     if (!moved && v.y > 0) lines.push(v, new THREE.Vector3(v.x, 0, v.z));
     const canvas = document.createElement('canvas'), g = canvas.getContext('2d'), text = String(w.name ?? '');
     g.font = '600 36px system-ui';
@@ -1628,9 +1628,9 @@ function addWaypoints(scene, at, size, ball) {
     if (!moved) continue;
     // Moved: its own line down, and its flight-plan position faint with a dashed line to where it is now.
     const drop = heightLine(dashed([v, v], .6)), link = dashed([v, v], .5);
-    const ghost = moved.plan ? ball(color, size * .007) : null;
+    const ghost = moved.plan ? waypointDot(color, size * .007, .4) : null;
     if (ghost) {
-      ghost.material.transparent = true; ghost.material.opacity = .3;
+      dots.push(ghost);
       ghost.position.copy(v); ghost.visible = link.visible = false; scene.add(ghost);
     }
     scene.add(drop, link);
@@ -1655,6 +1655,26 @@ function moveWaypoints3d(t) {
     if (m.ghost) m.ghost.visible = off;
     m.link.visible = off;
     if (off) { m.link.geometry.setFromPoints([m.ghost.position, v]); m.link.computeLineDistances(); }
+  }
+}
+// A waypoint: a see-through glassy ball with a small solid core (fainter for a moved waypoint's plan position),
+// sized on screen by scaleDots.
+function waypointDot(color, r, fade = 1) {
+  const dot = new THREE.Group();
+  dot.add(new THREE.Mesh(new THREE.SphereGeometry(r, 32, 20), new THREE.MeshStandardMaterial({color, emissive: color,
+    emissiveIntensity: .25, roughness: .25, metalness: 0, transparent: true, opacity: .32 * fade, depthWrite: false})));
+  dot.add(new THREE.Mesh(new THREE.SphereGeometry(r * .28, 16, 10),
+    new THREE.MeshBasicMaterial({color, transparent: fade < 1, opacity: .9 * fade})));
+  dot.userData.r = r;
+  return dot;
+}
+// Waypoint balls (and the setpoint's position target) grow a little when zooming in and shrink when zooming out, but stay 6–16 px across their radius on
+// screen: never a big disc in front of the aircraft, never lost from far away.
+function scaleDots(dots, camera, height) {
+  const k = height * camera.projectionMatrix.elements[5] / 2;
+  for (const d of dots) {
+    const px = d.userData.r * k / Math.max(camera.position.distanceTo(d.position), 1e-3);
+    d.scale.setScalar(Math.min(16, Math.max(6, px)) / px);
   }
 }
 // Screen-size labels: a sprite without size attenuation of scale 1 is 1 / tan(fov / 2) half viewport heights high.
@@ -1700,6 +1720,7 @@ async function build3d() {
     if (view3d?.renderer !== renderer) return;
     if (view3d.ghost?.visible) view3d.ghost.userData.sync();  // its moving parts as the aircraft's
     view3d.land?.near(controls.target, camera.position.distanceTo(controls.target));  // sharp ground where looked at
+    scaleDots([...(view3d.plan?.visible && view3d.plan.userData.dots || []), view3d.carrot], camera, el.clientHeight);
     renderer.render(scene, camera);
   };
   controls.addEventListener('change', render);
@@ -1733,7 +1754,7 @@ async function build3d() {
     if (!s) continue;  // takeoff and landing: small dots on the ground
     const m = ball3d(color, Math.max(r * .2, .2)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
   }
-  const carrot = ball3d('#f0a020', Math.max(size * .003, .2));  // the position target
+  const carrot = waypointDot('#f0a020', Math.max(size * .003, .2));  // the position target
   carrot.visible = false;
   scene.add(carrot);
   const light = Model3d.lights(renderer, scene), utc = D.path.find(p => p.utc)?.utc;
@@ -1814,7 +1835,7 @@ function setPlan3d() {
   if (v.plan) v.plan.visible = on;
   else if (on) {
     v.plan = new THREE.Group();
-    v.waypoints = addWaypoints(v.plan, v.at, v.size, ball3d);  // the moved ones follow the time (moveWaypoints3d)
+    v.waypoints = addWaypoints(v.plan, v.at, v.size);  // the moved ones follow the time (moveWaypoints3d)
     v.scene.add(v.plan);
     scaleLabels(v.scene, v.camera, $('map3d').clientHeight);
     if (v.marker) update3d(+$('scrub').value);
@@ -1900,7 +1921,9 @@ function update3d(i, t = D.path[i]?.time_s) {
     view3d.marker.visible = true;
   }
   fade(view3d.marker, !!(a && b));
-  placeGhost(a && b ? null : nearest(view3d.main.samples));
+  // The setpoint between the samples that carry one (often logged less often than the position), as smooth as the aircraft.
+  view3d.main.setpoints ||= view3d.main.samples.filter(s => s.p.setpoint);
+  placeGhost(a && b ? null : around(view3d.main.setpoints));
   moveWaypoints3d(t);
   aimSun();
   if ($('follow').checked && view3d.marker.visible) {  // keep the camera's offset to the aircraft
@@ -1964,17 +1987,29 @@ function fade(model, on) {
   });
 }
 // The ghost on the aircraft at the requested attitude (missing yaw: the measured one); the position target a small dot.
-function placeGhost(s) {
-  const {ghost, carrot, marker} = view3d, sp = s?.p.setpoint;
+function placeGhost(at) {
+  const {ghost, carrot, marker} = view3d, s = at?.s;
   ghost.visible = carrot.visible = false;
-  if (!$('ghost').checked || !sp || !marker.visible) return;
-  const e = sp.euler_deg, m = s.p.attitude?.euler_deg, o = sp.offset_m;
-  if (o && Number.isFinite(o.east) && Number.isFinite(o.north)) {  // the position target: a small dot
-    carrot.position.copy(marker.position).add(new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north));
+  if (!$('ghost').checked || !s || !marker.visible) return;
+  const offset = p => {
+    const o = p.setpoint.offset_m;
+    return o && Number.isFinite(o.east) && Number.isFinite(o.north) ? new THREE.Vector3(o.east, (o.up ?? 0) * heightScale(), -o.north) : null;
+  };
+  const turn = p => {  // logged as a quaternion (parser 1.20.0), else Euler
+    const sp = p.setpoint, e = sp.euler_deg;
+    return attitudeQuaternion({quaternion: sp.quaternion}) || e && eulerQuaternion({...e, yaw: e.yaw ?? p.attitude?.euler_deg?.yaw});
+  };
+  const {a, b, f} = at;
+  let o = offset((a || s).p);
+  const ob = o && a && offset(b.p);
+  if (ob) o.lerp(ob, f);
+  if (o) {  // the position target: a small dot
+    carrot.position.copy(marker.position).add(o);
     carrot.visible = true;
   }
-  const q = marker.userData.attitude && (attitudeQuaternion({quaternion: sp.quaternion})
-    || e && eulerQuaternion({...e, yaw: e.yaw ?? m?.yaw}));  // logged as a quaternion (parser 1.20.0), else Euler
+  let q = marker.userData.attitude && turn((a || s).p);
+  const qb = q && a && turn(b.p);
+  if (qb) q.slerp(qb, f);
   if (!q) return;
   ghost.position.copy(marker.position);  // the requested attitude, on the aircraft
   ghost.quaternion.copy(q);
