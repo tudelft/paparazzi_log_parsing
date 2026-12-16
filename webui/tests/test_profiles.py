@@ -252,6 +252,18 @@ class ProfileTests(AppTests):
         self.assertEqual([p["id"] for p in self.client.get("/api/profiles").json["people"]], [3])
         self.assertEqual(self.client.get("/api/users/5/profile").status_code, 404)
 
+    def test_everyone_listing_a_person_sees_only_role_and_department(self):
+        self.save(2)
+        self.con.execute("UPDATE user_profiles SET department_id=NULL, department_text='Typed' WHERE user_id=2")
+        self.con.commit()
+        self.sign_in(3)
+        listed = lambda: next(u for u in self.client.get("/api/people-directory").json["users"] if u["id"] == 2)
+        person = listed()
+        self.assertEqual((person["role"], person["department"]), ("Staff", "Typed"))
+        self.assertFalse({"work", "number", "end_date", "supervisors", "profile"} & person.keys())
+        with patch.dict(os.environ, LOGDB_PERSON_PROFILE="0"):
+            self.assertNotIn("role", listed())
+
     def test_admins_edit_someone_elses_profile(self):
         body = self.form(role_id=self.role["Master Student"], indefinite=False, end_date=self.soon,
                          supervisors=[{"name": "Dr. Partner"}], number="777")

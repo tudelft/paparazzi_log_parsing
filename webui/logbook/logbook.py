@@ -336,15 +336,17 @@ def detail_person(con, uid, admin, mine):
         if extra and extra.casefold() not in seen_names:
             names.append(extra)
             seen_names.add(extra.casefold())
-    out = dict(id=uid, name=u["display_name"] or u["username"], username=u["username"], is_admin=bool(u["is_admin"]),
-               is_active=bool(u["is_active"]), provider=u["provider"] or "local",
-               has_sso=bool(u["subject"]),  # a TU Delft sign-in, also on an account made locally (as on People)
-               sign_in=sign_in_label(u),
-               pending=(u["provider"] or "") == "log", projects=projects,
+    out = dict(id=uid, name=u["display_name"] or u["username"], username=u["username"],
+               self=uid == g.user["id"], is_active=bool(u["is_active"]), projects=projects,
+               sign_in="External crew" if u["is_external"] else None,
                default_project=dict(default) if default and (admin or default["id"] in mine) else None,
                aliases=aliases, names=names)
     if admin or uid == g.user["id"]:
-        out.update(email=u["email"], created_at=u["created_at"], last_login=u["last_login"])
+        # how someone signs in and whether they are an administrator is for themselves and administrators only
+        out.update(email=u["email"], created_at=u["created_at"], last_login=u["last_login"],
+                   is_admin=bool(u["is_admin"]), provider=u["provider"] or "local",
+                   has_sso=bool(u["subject"]),  # a TU Delft sign-in, also on an account made locally (as on People)
+                   sign_in=sign_in_label(u), pending=(u["provider"] or "") == "log")
     if qualifications.can_see_quals(con, g.user, uid):
         out["qualifications"] = qualifications.current_payload(con, g.user, uid)
         out["names"] = names
@@ -375,8 +377,8 @@ def detail_aircraft(con, drone_id, admin, mine):
     out = web.app_py.drone_payload(con, d)
     out.pop("log_count")
     out.pop("record_count")
-    if not admin and d["default_project_id"] not in mine:
-        out["default_project_id"] = out["default_project_name"] = None
+    if not admin:
+        web.app_py.hide_other_projects(out, mine)
     out["logged_names"] = sorted({r["name"] for r in con.execute(
         "SELECT a.name, l.name AS log_name FROM aircraft a JOIN logs l ON l.id=a.log_id"
         " WHERE a.drone_id=? AND a.name IS NOT NULL", (drone_id,)) if not web.app_py.is_file_name(r["name"], r["log_name"])})

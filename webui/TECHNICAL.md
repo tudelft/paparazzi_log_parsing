@@ -1545,11 +1545,12 @@ and **Withdraw** to the requester. Dialogs close with Cancel, Close or Escape.
 same for everyone: Name, Flights, Hours and Last flight as PIC within the flight filters
 (from `/api/people-pic-flights`), and for admins Current licences (approved, not expired), Sign-in and Last sign-in
 (`users.last_login`, returned only by `GET /api/admin/people`); others see licences on the pilot page. The profile (one per person, `user_profiles`; none yet for people who have not signed in
-since profiles were turned on, external crew and imported people) adds columns for viewers who see profiles (admins:
+since profiles were turned on, external crew and imported people) adds Role and Department for everyone (`role` and
+`department` in `GET /api/people-directory`), and the other columns for viewers who see profiles (admins:
 everyone; a supervisor: the people they supervise, from `GET /api/profiles`, also those who share no project with
-them): Role and Department by default, and under Columns Research / work (cut off, in full on hover; on Supervision on hover over the name), Supervisors, Expected end (with incomplete / ending soon /
+them), under Columns: Research / work (cut off, in full on hover; on Supervision on hover over the name), Supervisors, Expected end (with incomplete / ending soon /
 ended / to confirm), Number (admins) and Confirmed. One **Filters** pop-up next to Columns (its button shows
-how many are active) holds Role, Department and profile status (Incomplete, Ending soon: within 3 months, Ended) for
+how many are active) holds Role and Department, profile status (Incomplete, Ending soon: within 3 months, Ended) for
 viewers who see profiles, for admins Sign-in (Administrators, TU Delft SSO, Local password, Never signed in, Account
 disabled; `access`) and Qualification (a current approved qualification of that type), Show external
 and Only with flights (everyone is shown by default; ticked, people without logs, paper records or approved qualifications are hidden). Manage ▾ → **Download profiles (CSV)**
@@ -1952,7 +1953,8 @@ sends only the base fields. A module loads its script there with `core.script(fi
 profile is incomplete every other page redirects to `/profile`; a module page that is a step of the form (such as
 the github module's "Sign in with GitHub" and its return) is exempted with `core.profile_step(function)`.
 
-Who sees a profile: the person, admins, and the person's supervisors (without the number); nobody else.
+Who sees a profile: the person, admins, and the person's supervisors (without the number); nobody else, except
+that role and department are in the People table for everyone who can list the person.
 Where it shows:
 - the person's page (`/people/<id>`): a Profile card, with the people that person supervises and the projects
   of each (only projects the viewer may open), and **Edit** for the person;
@@ -2332,7 +2334,9 @@ PIC statistics use compact 11px text and their natural width. Overflowing licenc
 space for the More link so it never covers a chip.
 The pilot page shows all project memberships as compact links without permission labels, followed by
 current qualification chips. Approved expired records are under **Past qualifications**; username,
-other names, account dates and default project are under **Account details**, both collapsed initially.
+other names, account dates and default project are under **Account details** (own page only), both collapsed initially.
+Only the person and administrators see, and get from the API, the Admin and sign-in badges; others see just
+*External crew* and *Deactivated*.
 On this detail page, qualification chips link to evidence only when evidence is available to the viewer;
 validity dates remain available on hover. Explanations are under collapsed Help controls. Existing
 flight totals, map, charts, breakdowns and tables retain their filtering and access rules.
@@ -3608,7 +3612,8 @@ access to.
 they are responsible for (`responsible_for` in `GET /api/detail/people/<id>`: name, serial, status), all of them for the
 person themself and admins, otherwise only those of the viewer's projects (default or timeline project). Everyone
 sees the drones they are responsible for in the Aircraft list (`GET /api/drones`) and can open their pages, also when
-the drone is on a project they are not in; the flights and logs shown stay limited to their own projects. **My aircraft**
+the drone is on a project they are not in; the flights and logs shown stay limited to their own projects, and so are the
+projects named on an aircraft (default project and timeline; `hide_other_projects`), for everyone but admins. **My aircraft**
 on `/aircraft` (`?mine=1`) keeps only those, including ones without logs.
 
 **Tags (#368, `tags.py`).** One list (`tags`: name unique without case, `hidden`) for all projects. A flight and a paper

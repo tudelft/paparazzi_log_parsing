@@ -2,8 +2,8 @@
 
 Off unless LOGDB_PERSON_PROFILE=1. When on, everyone who signs in in the browser fills in their profile before
 using the site, and again once the expected end date has passed (API keys are never stopped). The person and
-admins see the whole profile; supervisors see their students' profiles without the number. Admins edit the
-role and department lists (People, Edit mode). The role list is filled in once when the tables are created;
+admins see the whole profile; supervisors see their students' profiles without the number; everyone
+else only role and department, on People. Admins edit the role and department lists (People, Edit mode). The role list is filled in once when the tables are created;
 the department list starts empty (site-specific: admins add or import it), and people can also type one.
 """
 import csv
@@ -148,6 +148,15 @@ def profile(con, user_id, with_number=True):
     if with_number:
         out["number"] = row["number"]
     return out
+
+
+def roles_and_departments(con):
+    """User id -> role, department and department_group: the part of a profile everyone sees in the People list."""
+    return {r["user_id"]: dict(role=r["role"], department=r["department"], department_group=r["grp"])
+            for r in con.execute(
+                "SELECT p.user_id, r.name AS role, COALESCE(d.name, p.department_text) AS department, d.grp"
+                " FROM user_profiles p LEFT JOIN profile_roles r ON r.id=p.role_id"
+                " LEFT JOIN profile_departments d ON d.id=p.department_id")}
 
 
 def projects(con, user_id, viewer):

@@ -291,7 +291,7 @@ async function loadProfile() {
   const p = d.profile || {}, today = Times.today();
   const name = $('name').textContent || 'this person';
   const who = (d.self ? 'Visible to you, admins and your supervisors' : `Visible to ${name}, admins and ${name}'s supervisors`)
-    + ' (supervisors without the number).';
+    + ' (supervisors without the number). Role and department also show on People.';
   const sep = '<span class="sep">·</span>';
   const personLink = s => `<a href="/people/${s.id}">${esc(s.name)}</a>`;
   const sups = (p.supervisors || []).map(s => s.id ? personLink(s) : `${esc(s.name)} <span class="m">(external)</span>`).join(', ');
@@ -543,7 +543,7 @@ function renderInfo() {
         <details><summary>Past qualifications <span class="detail-count">· ${past.length}</span></summary>
         ${past.length ? chipList(past) : '<div class="detail-chips"><span class="mute">None</span></div>'}</details>`;
     }
-    if (!personAdmin) html += `<details><summary>Account details</summary><div class="kv account-info">${
+    if (!personAdmin && it.self) html += `<details><summary>Account details</summary><div class="kv account-info">${
       kv('Username', esc(it.username)) + kv('Email', it.email ? `<a href="mailto:${esc(it.email)}">${esc(it.email)}</a>` : '')
       + kv('Other names / aliases', esc(names.join(', ')))
       + kv('Default project', it.default_project ? link('projects', it.default_project.id, it.default_project.name) : '')
