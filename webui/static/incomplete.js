@@ -113,7 +113,7 @@
         <td style="max-width:170px;${CUT}" title="${esc(e.aircraft)}">${esc(e.aircraft || '')}</td>
         <td style="white-space:nowrap">${duration(e.duration_s)}</td>
         <td style="white-space:nowrap">${e.date_log_ids.length
-          ? `<input type="date" data-date="${i}" max="${today()}" aria-label="Date of flight ${e.flight_id}">` : esc(Times.dateTime(e.takeoff_utc))}</td>
+          ? `<input type="date" data-date="${i}" max="${today()}" aria-label="Date of flight ${e.flight_id}">` : esc(e.takeoff_utc.length > 10 ? Times.dateTime(e.takeoff_utc) : e.takeoff_utc)}</td>
         <td>${e.location ? `<select data-place="${i}" style="width:100%;max-width:220px" aria-label="Location of flight ${e.flight_id}"
           title="${e.location === 'none' ? 'No GPS in this log, and no location set' : 'GPS puts the takeoff outside every known location'}">
           ${options(places, e.location === 'none' ? 'No GPS: choose…' : 'Unknown place: choose…')}</select>` : '<span class="mute">–</span>'}</td></tr>`).join('');

@@ -53,6 +53,15 @@ class IncompleteFlightTests(test_historical.AppTests):
         self.assertEqual(self.client.put("/api/logs/1/date", json={"date_override": "2026-01-02"}).status_code, 200)
         self.assertEqual(self.missing(5), {4: ([4], None)})
 
+    def test_a_log_without_a_clock_shows_the_day_set_by_hand(self):
+        self.con.execute("UPDATE logs SET start_utc=NULL, date_override='2026-01-02' WHERE id=1")
+        self.con.execute("UPDATE flights SET takeoff_utc=NULL WHERE id=1")
+        self.con.commit()
+        self.sign_in(5)
+        entry = next(e for e in self.client.get("/api/incomplete-flights").json["flights"] if e["flight_id"] == 1)
+        self.assertEqual((entry["takeoff_utc"], entry["location"], entry["date_log_ids"]), ("2026-01-02", "none", []))
+        self.assertIn(" · 2026-01-02 · ", self.ns["incomplete"].mail_line(entry))
+
     def test_locations_are_not_asked_without_any_to_choose(self):
         self.con.execute("DELETE FROM flights WHERE id=3")  # the only flight at a location they can see
         self.con.commit()

@@ -78,7 +78,7 @@ def missing(con, uploaded_since=None):
         if not logs and not gap:
             continue
         out.append(dict(flight_id=r["flight_id"], flight_ids=[s["flight_id"] for s in r["sources"]], date_log_ids=logs,
-                        location=gap, takeoff_utc=r.get("takeoff_utc") if r.get("date_ok") else None,
+                        location=gap, takeoff_utc=(r.get("takeoff_utc") or r.get("date_override")) if r.get("date_ok") else None,
                         aircraft=r.get("aircraft"), duration_s=r.get("duration_s"), uploaded_at=max(mine, default=None)))
     out.sort(key=lambda e: -e["flight_id"])
     return out, places
@@ -98,7 +98,8 @@ def mail_line(e):
     seconds = round(e["duration_s"] or 0)
     parts = [f"[{e['flight_id']}]({mail.link('/flight/' + str(e['flight_id']))})", e["aircraft"] or "aircraft"]
     if e["takeoff_utc"]:
-        parts.append(e["takeoff_utc"][:16].replace("T", " ") + " UTC")
+        when = e["takeoff_utc"][:16].replace("T", " ")
+        parts.append(when + " UTC" if len(when) > 10 else when)  # a log without a clock has only the day set by hand
     parts.append(f"{seconds // 60}m {seconds % 60:02d}s")
     needs = ["date"] if e["date_log_ids"] else []
     if e["location"]:
