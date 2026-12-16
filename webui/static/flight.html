@@ -1706,13 +1706,24 @@ function addTrack(scene, track, color, opacity = 1) {
       new THREE.LineBasicMaterial({color: c, transparent: true, opacity: .18}))));
   }
 }
-// Flight-plan waypoints (not the hidden ones, named _...) at their altitude: the plan gives it above sea level, so it
-// is placed against this flight's first GPS altitude (on the ground without one), with a line down and the name.
+// Height above the start of the path for each waypoint (null: not known). The path is drawn at the INS height when there
+// is one, above the navigation origin (D.nav_origins, parser 1.24.0), so waypoints are measured from that origin too:
+// its altitude can be metres off the GPS altitude at takeoff. Waypoints the plan gives as x/y are flown at their height
+// above the plan's ground_alt, whatever the origin's altitude. Else against the first GPS altitude.
+function waypointHeights() {
+  const first = D.path.find(p => geographicPosition(mapPos(p)) && alt(p) != null);
+  const origins = D.nav_origins || [];
+  const origin = first?.ins?.position_ned_m && (origins.filter(o => o.time_s <= first.time_s).pop() || origins[0]);
+  const start = origin ? origin.alt_m + alt(first)
+    : D.path.find(p => p.position?.gps_alt_m != null && geographicPosition(mapPos(p)))?.position.gps_alt_m;
+  return w => start == null || w.alt_m == null ? null
+    : w.alt_m - start + (origin && w.x != null ? origin.alt_m - (D.flight_plan?.ground_alt_m ?? 0) : 0);
+}
+// Flight-plan waypoints (not the hidden ones, named _...) at their height (waypointHeights; on the ground when not known),
+// with a line down and the name.
 // Waypoints moved during the log get their own objects, returned for moveWaypoints3d to move with the time.
 function addWaypoints(scene, at, size) {
-  const first = D.path.find(p => p.position?.gps_alt_m != null && geographicPosition(mapPos(p)));
-  const h0 = first ? first.position.gps_alt_m : null;
-  const place = w => at(w.lat, w.lon, h0 != null && w.alt_m != null ? Math.max(0, w.alt_m - h0) * heightScale() : 0);
+  const height = waypointHeights(), place = w => at(w.lat, w.lon, Math.max(0, height(w) ?? 0) * heightScale());
   const color = '#8250df', lines = [], movers = [], dots = scene.userData.dots = [];
   const dashed = (points, opacity) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
     new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity})).computeLineDistances();

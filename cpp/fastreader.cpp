@@ -508,6 +508,8 @@ struct AircraftState {
   std::vector<Flight> flights;
   std::vector<SettingSample> setting_samples;  // DL_VALUE reports, in log order
   std::vector<WpReport> wp_reports;            // WP_MOVED / WP_MOVED_ENU / WP_MOVED_LLA, in log order
+  struct NavOrigin { double t, lat, lon, alt; };
+  std::vector<NavOrigin> nav_origins;          // INS_REF, only the changes; alt above mean sea level (hmsl0)
 };
 
 // Split off next space separated token
@@ -1425,6 +1427,19 @@ std::string waypoint_moves_json(const AircraftState &s, const PlanInfo &plan, F 
   return o.str();
 }
 
+// Navigation origins (INS_REF) the local positions and heights are measured from: [{time_s, lat, lon, alt_m (above mean
+// sea level)}], one entry per change.
+std::string nav_origins_json(const AircraftState &s)
+{
+  std::string out = "[";
+  for (const auto &n : s.nav_origins) {
+    char buf[120];
+    snprintf(buf, sizeof(buf), ", \"lat\": %.7f, \"lon\": %.7f, \"alt_m\": %.3f}", n.lat, n.lon, n.alt);
+    out += (out.size() > 1 ? ", " : "") + std::string("{\"time_s\": ") + num(n.t) + buf;
+  }
+  return out + "]";
+}
+
 // Wind vector plus derived speed and the compass direction the wind comes from; null when not valid
 std::string wind_json(const Wind &w)
 {
@@ -1457,7 +1472,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.23.0";
+constexpr const char *PARSER_VERSION = "1.24.0";
 
 // UTC instants at which GPS-UTC increased, from July 1981 through January 2017.
 constexpr double LEAPS[] = {362793600, 394329600, 425865600, 489024000, 567993600,
@@ -2218,6 +2233,7 @@ int main(int argc, char *argv[])
     double trusted_x = 0, trusted_y = 0, trusted_z = 0, trusted_lat = 0, trusted_lon = 0, trusted_datum = 0;
   };
   std::map<int, Origin> origins;
+  std::map<int, std::vector<AircraftState::NavOrigin>> nav_origins;  // kept apart: INS_REF alone makes no aircraft
   std::map<int, size_t> rejected_local_positions;
   auto read_origin = [&](Origin &o, const char *q, const char *eol) {
     if (!origin_f.split) { return false; }
@@ -2940,7 +2956,12 @@ int main(int argc, char *argv[])
           Origin &o = origins[ac];
           o.searched = true;
           o.valid = false;
-          if (!read_origin(o, q, eol)) { o.corroborated = false; }
+          if (!read_origin(o, q, eol)) { o.corroborated = false; break; }
+          auto &list = nav_origins[ac];
+          const AircraftState::NavOrigin n{t, o.lat * 180 / M_PI, o.lon * 180 / M_PI, o.hmsl};
+          if (list.empty() || n.lat != list.back().lat || n.lon != list.back().lon || n.alt != list.back().alt) {
+            list.push_back(n);
+          }
           break;
         }
         if (name == "INS") {
@@ -3077,6 +3098,8 @@ int main(int argc, char *argv[])
   }
   if (hasher.joinable()) { hasher.join(); }
   mapped.close();
+
+  for (auto &kv : acs) { kv.second.nav_origins = std::move(nav_origins[kv.first]); }
 
   // Close flights still ongoing at end of log
   for (auto &kv : acs) {
@@ -3557,6 +3580,7 @@ int main(int argc, char *argv[])
       << ",\n      \"settings\": " << (cf && !cf->settings_xml.empty() ? settings_list_json(cf->settings_xml) : "null")
       << ",\n      \"settings_changes\": " << settings_changes_json(s, cf ? merge_settings_entries(cf->settings_xml) : std::vector<SettingInfo>(), utc)
       << ",\n      \"waypoint_moves\": " << waypoint_moves_json(s, plan, utc)
+      << ",\n      \"nav_origins\": " << nav_origins_json(s)
       << ",\n      \"xml\": {\n        \"airframe\": " << (cf ? xml_or_null(cf->airframe_xml) : "null")
       << ",\n        \"flight_plan\": " << (cf ? xml_or_null(cf->flight_plan_xml) : "null")
       << ",\n        \"settings\": " << (cf ? xml_or_null(cf->settings_xml) : "null")

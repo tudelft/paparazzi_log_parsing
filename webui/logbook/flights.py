@@ -587,6 +587,7 @@ def flight_detail(flight_id):
         path=path, flight_plan=config.get("flight_plan"),
         battery=battery.airframe_battery((config.get("xml") or {}).get("airframe")),
         setting_changes=changes, invalid_setting_reports=invalid_reports, waypoint_moves=waypoint_moves,
+        nav_origins=config.get("nav_origins") or [],  # parser 1.24.0
         info_messages=messages, path_points_from_other_log=from_other,
         preflight_checks=json.loads(row["preflight_checks"] or "[]"),
         autopilot_versions=versions, autopilot_versions_from_gcs=from_gcs))
