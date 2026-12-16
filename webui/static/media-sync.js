@@ -269,6 +269,7 @@ window.MediaSync = (() => {
     const two = window.TwoScreens?.layout(), visible = shown();  // two screens: in a row, under the view or on the other screen
     const side = (two || params().get('vlayout') === 'side') && visible.length;
     el('mapwrap').classList.toggle('media-side', !!side && (!two || two === 'charts'));
+    el('mediaPanels').classList.toggle('one', visible.length === 1);
     visible.forEach((p, k) => { p.slot = k; if (!side) p.place(visible.length); else p.box.style.cssText = `--c:${p.color}`; });
     const key = (two || (side ? 's' : 'p')) + visible.length;
     if (key !== layoutKey) { layoutKey = key; map?.invalidateSize(); }
@@ -381,6 +382,10 @@ window.MediaSync = (() => {
     sound.onclick = () => { p.sound = !p.sound; sound.textContent = p.sound ? '🔊' : '🔇'; if (now != null) p.sync(now); };
     box.querySelector('.mp-close').onclick = () => choose(chosen().filter(id => id !== p.item.id));  // unticks it in View ▾
     box.querySelector('.mp-more').onclick = e => { e.stopPropagation(); moreMenu(p, e.currentTarget); };
+    let pressed = null;  // a click on the picture (not a drag, which looks around) plays or pauses the flight
+    const body = box.querySelector('.mp-body');
+    body.addEventListener('pointerdown', e => { pressed = e.button ? null : [e.clientX, e.clientY]; });
+    body.addEventListener('click', e => { if (pressed && Math.hypot(e.clientX - pressed[0], e.clientY - pressed[1]) < 5 && e.detail < 2) togglePlay(); });
     video.addEventListener('loadedmetadata', () => { if (now != null) p.sync(now); });
     video.addEventListener('seeked', () => { if (!playing && now != null) p.sync(now); });  // land on the paused time
     p.sync = t => {
@@ -435,13 +440,21 @@ window.MediaSync = (() => {
     geometry.rotateY(-Math.PI / 2);     // the middle of the picture (forward) along -z: north, the aircraft's nose
     const ball = new THREE.Mesh(geometry, new THREE.MeshBasicMaterial({map: texture}));
     scene.add(ball);
+    // The angle of view from top to bottom (scroll to zoom). In a window wider than 16:9 it is made smaller, so the
+    // picture is never wider than it is at 16:9: a wide strip would stretch the sides.
+    let zoom = 80;
+    const lens = () => {
+      const wide = Math.max(1, camera.aspect / (16 / 9));
+      camera.fov = 2 * Math.atan(Math.tan(zoom * Math.PI / 360) / wide) * 180 / Math.PI;
+      camera.updateProjectionMatrix();
+    };
     let yaw = 0, pitch = 0, look = lookOf(p.item), frame = 0;
     p.setLook = value => { look = value; yaw = pitch = 0; p.draw(now); };
     p.resize = () => {
       const w = body.clientWidth, hh = body.clientHeight;
       if (!w || !hh) return;
       renderer.setPixelRatio(body.ownerDocument.defaultView?.devicePixelRatio || 1);  // of the screen it is on
-      renderer.setSize(w, hh); camera.aspect = w / hh; camera.updateProjectionMatrix(); p.draw(now);
+      renderer.setSize(w, hh); camera.aspect = w / hh; lens(); p.draw(now);
     };
     p.draw = t => {
       ball.quaternion.identity();
@@ -465,8 +478,8 @@ window.MediaSync = (() => {
       };
       canvas.onpointerup = () => { canvas.onpointermove = null; };
     };
-    canvas.onwheel = e => { e.preventDefault(); camera.fov = Math.max(25, Math.min(110, camera.fov + e.deltaY * .05)); camera.updateProjectionMatrix(); p.draw(now); };
-    video.addEventListener('seeked', () => p.draw(now));
+    canvas.onwheel = e => { e.preventDefault(); zoom = Math.max(25, Math.min(110, zoom + e.deltaY * .05)); lens(); p.draw(now); };
+    for (const ready of ['loadeddata', 'seeked']) video.addEventListener(ready, () => p.draw(now));
     p.dispose = () => { cancelAnimationFrame(frame); texture.dispose(); geometry.dispose(); ball.material.dispose(); renderer.dispose(); };
     p.resize();
   }
