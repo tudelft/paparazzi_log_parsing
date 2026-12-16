@@ -127,11 +127,11 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   **View ▾** holds the rest: flight plan, the 3D model (**Model**: auto picks a plane when the flight keeps an airspeed,
   or the aircraft's own model uploaded in **Edit aircraft → Edit model…**, with control surfaces and rotors moved by
   the logged actuators, [details](TECHNICAL.md#aircraft-3d-model)), **Light** (sun or bright), **Ground** (map or
-  aerial photo), **Buildings**, **Height ×2–×10**, **Height lines**, **Setpoint** (an orange copy of the aircraft at the
-  requested attitude and a dot at the position target, [details](TECHNICAL.md#setpoint)), and speech and events
+  aerial photo), **Buildings**, **Height ×2–×10**, **Height lines**, and speech and events
   (subtitles, mode and setting changes, moved waypoints, messages, their ticks on the time slider, audio; [details](TECHNICAL.md#3d-world)).
-  **🔗 Link to this view** copies a link that opens the page exactly as you see it: time, camera or map, options and charts.
-  Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** next to the title
+  **Setpoint** next to the title adds an orange copy of the aircraft at the requested attitude and a dot at the
+  position target ([details](TECHNICAL.md#setpoint)). **🔗 Link to this view** copies a link that opens the page exactly as you see it: time, camera or map, options and charts.
+  Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** in **View ▾**
   (see "INS path" in the [technical guide](TECHNICAL.md)). **Location** in Edit flight (or **Change…** for
   ticked entries) sets where a flight took off and landed, also over GPS; without GPS the project's default location
   (Edit project) applies, and a local position (motion capture, simulation) is drawn from there

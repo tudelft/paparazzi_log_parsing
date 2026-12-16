@@ -20,7 +20,7 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
-from flask import Response, abort, jsonify
+from flask import Response, abort, jsonify, request
 
 import web
 from core import config
@@ -38,8 +38,22 @@ BUILDING_ZOOM = 15           # buildings are fetched and cached per map tile of 
 BAG_URL = "https://data.3dbag.nl/api/BAG3D/wfs"
 BAG_PAGE, BAG_PAGES = 3000, 5
 GUESS_HEIGHT_M = 6.0
-_fetching = threading.BoundedSemaphore(4)  # at most this many requests to the services at once
+# at most this many requests to the services at once; buildings apart, so a slow Overpass never holds up the map
+_fetching = {"tiles": threading.BoundedSemaphore(4), "buildings": threading.BoundedSemaphore(2)}
 _sweep = {"at": 0.0, "lock": threading.Lock()}
+_busy = {"lock": threading.Lock(), "paths": {}}  # one fetch per cached file at a time
+FAILED_WAIT = 86400  # seconds before buildings that could not be fetched are asked again
+
+
+BROWSER_CACHE = "private, max-age=2592000"  # browsers keep tiles and buildings 30 days (they rarely change)
+
+
+def _answer(data, mimetype):
+    """A response browsers keep (BROWSER_CACHE) and check again with its ETag (304 when unchanged)."""
+    response = Response(data, mimetype=mimetype)
+    response.headers["Cache-Control"] = BROWSER_CACHE
+    response.add_etag()
+    return response.make_conditional(request)
 
 
 def cache_dir():
@@ -61,11 +75,11 @@ def _valid_tile(z, x, y, top):
     return 0 <= z <= top and 0 <= x < 2 ** z and 0 <= y < 2 ** z
 
 
-def _get(url, timeout=20, accept=None):
+def _get(url, timeout=20, accept=None, slots="tiles"):
     headers = {"User-Agent": USER_AGENT}
     if accept:
         headers["Accept"] = accept
-    with _fetching, urlopen(Request(url, headers=headers), timeout=timeout) as response:
+    with _fetching[slots], urlopen(Request(url, headers=headers), timeout=timeout) as response:
         return response.read()
 
 
@@ -78,13 +92,43 @@ def cached(path, fetch):
     except OSError:
         st = None
     if st and time.time() - st.st_mtime < days * 86400:
-        try:
-            data = path.read_bytes()
-            if time.time() - st.st_atime > 86400:  # the last use, for the size limit (at most once a day)
-                os.utime(path, (time.time(), st.st_mtime))
+        data = _read(path, st)
+        if data is not None:
             return data
-        except OSError:
-            pass
+    with _busy["lock"]:
+        lock, users = _busy["paths"].get(path, (threading.Lock(), 0))
+        _busy["paths"][path] = (lock, users + 1)
+    try:
+        with lock:  # a second request for the same file waits for the first one and reuses its result
+            return _fetch(path, fetch, days)
+    finally:
+        with _busy["lock"]:
+            lock, users = _busy["paths"][path]
+            if users > 1:
+                _busy["paths"][path] = (lock, users - 1)
+            else:
+                del _busy["paths"][path]
+
+
+def _read(path, st):
+    try:
+        data = path.read_bytes()
+        if time.time() - st.st_atime > 86400:  # the last use, for the size limit (at most once a day)
+            os.utime(path, (time.time(), st.st_mtime))
+        return data
+    except OSError:
+        return None
+
+
+def _fetch(path, fetch, days):
+    try:
+        st = path.stat()
+    except OSError:
+        st = None
+    if st and time.time() - st.st_mtime < days * 86400:  # fetched meanwhile by another request
+        data = _read(path, st)
+        if data is not None:
+            return data
     try:
         data = fetch()
     except (HTTPError, URLError, OSError, ValueError):
@@ -169,7 +213,7 @@ def bag_buildings(south, west, north, east):
                   "outputFormat": "application/json", "srsName": "EPSG:4326", "count": BAG_PAGE,
                   "startIndex": page * BAG_PAGE, "propertyName": "geom,identificatie,b3_h_70p,b3_h_maaiveld",
                   "bbox": f"{south},{west},{north},{east},urn:ogc:def:crs:EPSG::4326"}
-        features = json.loads(_get(BAG_URL + "?" + urlencode(params), timeout=40)).get("features") or []
+        features = json.loads(_get(BAG_URL + "?" + urlencode(params), timeout=40, slots="buildings")).get("features") or []
         for f in features:
             p, geometry = f.get("properties") or {}, f.get("geometry") or {}
             try:
@@ -190,9 +234,9 @@ def bag_buildings(south, west, north, east):
 
 def osm_buildings(south, west, north, east):
     """OpenStreetMap buildings (ways) touching the box, from Overpass."""
-    query = f"[out:json][timeout:40];way[building]({south},{west},{north},{east});out geom;"
+    query = f"[out:json][timeout:20];way[building]({south},{west},{north},{east});out geom;"
     url = config.env("OVERPASS_URL", "https://overpass-api.de/api/interpreter") + "?" + urlencode({"data": query})
-    data = json.loads(_get(url, timeout=60, accept="application/json"))
+    data = json.loads(_get(url, timeout=25, accept="application/json", slots="buildings"))
     out = []
     for w in data.get("elements") or []:
         tags = w.get("tags") or {}
@@ -227,9 +271,7 @@ def world_tile(source, z, x, y):
                   lambda: _get(url.format(z=z, x=x, y=y)))
     if data is None:
         abort(502)
-    response = Response(data, mimetype=kind)
-    response.headers["Cache-Control"] = "private, max-age=604800"
-    return response
+    return _answer(data, kind)
 
 
 @routes.get("/api/world/buildings/<int:x>/<int:y>")
@@ -237,12 +279,28 @@ def world_buildings(x, y):
     web.session_required()
     if not _valid_tile(BUILDING_ZOOM, x, y, BUILDING_ZOOM):
         abort(404)
-    data = cached(cache_dir() / "buildings" / str(BUILDING_ZOOM) / str(x) / f"{y}.json",
-                  lambda: json.dumps(buildings(x, y), separators=(",", ":")).encode())
-    if data is None:  # no buildings this time (not kept: asked again next time)
+    path = cache_dir() / "buildings" / str(BUILDING_ZOOM) / str(x) / f"{y}.json"
+    failed = path.with_name(path.name + ".failed")
+
+    def fetch():
+        try:  # failed recently (also while this request waited for another one): not asked again yet
+            if time.time() - failed.stat().st_mtime < FAILED_WAIT:
+                return None
+        except OSError:
+            pass
+        try:
+            return json.dumps(buildings(x, y), separators=(",", ":")).encode()
+        except (HTTPError, URLError, OSError, ValueError):
+            try:
+                failed.parent.mkdir(parents=True, exist_ok=True)
+                failed.touch()
+            except OSError:
+                pass
+            return None
+
+    data = cached(path, fetch)
+    if data is None:  # no buildings this time: asked again after FAILED_WAIT, not by every view
         response = jsonify(source=None, buildings=[], error="The buildings could not be fetched; try again later.")
         response.headers["Cache-Control"] = "no-store"
         return response
-    response = Response(data, mimetype="application/json")
-    response.headers["Cache-Control"] = "private, max-age=604800"
-    return response
+    return _answer(data, "application/json")

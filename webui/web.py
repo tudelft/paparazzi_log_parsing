@@ -10,9 +10,11 @@ A part lists its routes with a Routes object and app.py adds them with part.regi
 the endpoints keep their plain names (login, create_key): the public pages, API key scopes, view-as limits and the
 Audit log go by those names.
 """
+import re
 from pathlib import Path
 
 from flask import abort, g
+from flask.sessions import SecureCookieSessionInterface
 
 from core import db
 
@@ -90,3 +92,19 @@ class Routes:
     def register(self, app):
         for rule, view, options in self.rules:
             app.add_url_rule(rule, view.__name__, view, **options)
+
+
+class SessionInterface(SecureCookieSessionInterface):
+    """The app's signed-cookie session, except on answers that browsers keep (Cache-Control with max-age, immutable
+    or no-cache with a validator, and not no-store: scripts, styles, thumbnails, models, map tiles): those neither
+    refresh the session cookie nor vary by it. The cookie is refreshed on nearly every answer, so with Vary: Cookie a
+    browser could never reuse its copy and would download every file again on every page. A request that changed the
+    session (sign-in, sign-out) always saves it; pages and API answers refresh it as before."""
+
+    def save_session(self, app, session, response):
+        cc = response.headers.get("Cache-Control", "")
+        kept = "no-store" not in cc and ("immutable" in cc or "no-cache" in cc
+                                         or any(int(m) > 0 for m in re.findall(r"max-age=(\d+)", cc)))
+        if kept and not session.modified and response.status_code in (200, 206, 304):
+            return
+        super().save_session(app, session, response)
