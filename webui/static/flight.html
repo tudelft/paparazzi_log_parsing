@@ -65,6 +65,20 @@
   .media-lane .ms-band { position:absolute; height:3px; padding:0; border:0; border-radius:2px; background:var(--c); opacity:.85; cursor:pointer; }
   .media-lane .ms-dot { position:absolute; top:1px; width:7px; height:7px; padding:0; border:1.5px solid #1a7f37; border-radius:50%; background:var(--card); transform:translateX(-3px); cursor:pointer; }
   .media-lane .ms-dot.onboard { border-color:#1f6feb; }
+  .photo-strip { position:absolute; left:8px; right:8px; top:calc(100% + 18px); height:40px; }
+  .playbar:has(.scrubwrap.strip) { padding-bottom:46px; }  /* room for the thumbnails; play and the slider stay on one line */
+  .scrubwrap.strip:not(.lane) .photo-strip { top:calc(100% + 10px); }
+  .playbar:has(.scrubwrap.strip:not(.lane)) { padding-bottom:38px; }
+  .photo-strip .ph { position:absolute; top:0; width:48px; height:36px; padding:0; border:2px solid #1a7f37; border-radius:5px; overflow:hidden; background:var(--line); transform:translateX(-50%); cursor:pointer; }
+  .photo-strip .ph.onboard { border-color:#1f6feb; }
+  .photo-strip .ph.on { box-shadow:0 0 0 2px var(--card), 0 0 0 4px currentColor; color:var(--acc); z-index:1; }
+  .photo-strip .ph img { width:100%; height:100%; object-fit:cover; display:block; }
+  .photo-strip .ph-n { position:absolute; right:1px; bottom:1px; font-size:10px; line-height:1; padding:1px 3px; border-radius:3px; background:rgba(0,0,0,.7); color:#fff; }
+  .photo-pip { left:8px; bottom:8px; width:min(300px, 34%); min-height:0; z-index:901; }
+  .photo-pip .mp-body { aspect-ratio:4/3; background:#000; cursor:zoom-in; }
+  .photo-pip .mp-body img { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+  .photo-pip .mp-name { flex:1; min-width:0; }
+  .photo-pip a.mp-btn { color:#fff; text-decoration:none; }
   #mediaPanels { position:absolute; inset:0; pointer-events:none; z-index:900; }
   .media-pip { position:absolute; pointer-events:auto; display:flex; flex-direction:column; min-width:180px; min-height:120px; resize:both; overflow:hidden;
     background:#000; border:2px solid var(--c); border-radius:6px; box-shadow:0 2px 10px rgba(0,0,0,.35); }
@@ -259,9 +273,36 @@
     .cols > div { min-width:0; width:100%; }
     .kv { grid-template-columns:minmax(90px, max-content) minmax(0, 1fr); overflow-wrap:anywhere; }
     #map, #map3d { height:360px; }
-    .playbar { flex-wrap:wrap; row-gap:6px; }
+    .playbar { gap:6px; }
+    #playEnd { display:none; }
+    .playbar .time { min-width:0; }
+    body .btn-text { display:none; } body .btn-icon { display:inline; }
+    .photo-pip .mp-count, .photo-pip .mp-time { display:none; }
+    #panel-path > .bar:first-of-type h2 { display:none; }
     #panel-messages table { width:100%; } #msgs td + td { overflow-wrap:anywhere; }  /* messages wrap instead of scrolling sideways */
-    .playbar .scrubwrap { flex:1 1 calc(100% - 50px); }  /* play and the time slider on their own row, the options below */
+  }
+  /* Fullscreen Path & charts (⛶): the panel fills the screen; charts below the view (default) or beside it (fs-side) */
+  .btn-icon { display:none; }
+  body.fs { overflow:hidden; }
+  body.fs #panel-path { position:fixed; inset:0; z-index:2000; margin:0; border-radius:0; border:0; overflow:auto; padding:8px 12px; }
+  body.fs #map, body.fs #map3d { height:max(240px, calc(100dvh - 300px)); }
+  body.fs #fsBtn { background:var(--acc); color:#fff; border-color:var(--acc); }
+  @media (min-width:900px) {
+    body.fs.fs-side #panel-path { display:grid; grid-template-columns:minmax(0,2fr) minmax(340px,1fr); grid-template-rows:auto minmax(0,1fr) auto;
+      grid-template-areas:"tb ch" "mp ch" "pb cb"; column-gap:16px; overflow:hidden; }
+    body.fs.fs-side #panel-path > .bar:first-of-type { grid-area:tb; }
+    body.fs.fs-side #panel-path > #mapwrap { grid-area:mp; min-height:0; }
+    body.fs.fs-side #panel-path > #mapwrap > #map, body.fs.fs-side #panel-path > #mapwrap > #map3d { height:100%; }
+    body.fs.fs-side #panel-path > .playbar { grid-area:pb; }
+    body.fs.fs-side #panel-path > #charts { grid-area:ch; overflow:auto; min-height:0; }
+    body.fs.fs-side #panel-path > .bar:not(:first-of-type) { grid-area:cb; }
+    body.fs.fs-side #panel-path > #readout { display:none; }
+  }
+  @media (max-width:899px) { #fsLayout { display:none; } }
+  /* a phone on its side: the view fills the screen (fullscreen without the charts) */
+  @media (orientation:landscape) and (max-height:500px) {
+    body.fs #map, body.fs #map3d { height:calc(100dvh - 80px); }
+    body.fs #panel-path { padding:4px 8px; }
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
@@ -320,7 +361,7 @@
         title="Other aircraft in the air during this flight: show their paths on the map, moving with this flight's time">Overlapping flights ▾</button>
       <label class="toggle" id="ghostBox" hidden title="An orange copy of the aircraft at the requested attitude, and an orange dot at the position target (logged setpoints)"><input type="checkbox" id="ghost"> Setpoint</label>
       <span class="show-wrap" id="videoWrap" hidden><button type="button" class="sec" id="videoBtn" aria-haspopup="true" aria-expanded="false"
-        title="Videos and photos of this flight: which play along, and the layout">🎬 Video ▾</button>
+        title="Videos and photos of this flight: which play along, and the layout">🎬 <span class="btn-text">Video </span>▾</button>
         <div class="menu-pop" id="videoMenu" hidden><div class="group" id="mediaBox" hidden></div></div></span>
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
         title="What the map or 3D view shows: speech, events, flight plan, path, model, light, ground and buildings">View ▾</button>
@@ -353,7 +394,9 @@
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
 </div>
         </div></span>
-      <button type="button" class="sec" id="copyLink" title="Copies a link that opens this page exactly as you see it now: the same time, 3D camera or map, view options, overlapping flights and charts. Send it to someone or keep it">🔗 Link to this view</button>
+      <button type="button" class="sec" id="fsBtn" aria-pressed="false" title="Fullscreen: the view, the play bar and the charts fill the screen (F; Esc leaves)">⛶ <span class="btn-text">Fullscreen</span></button>
+      <button type="button" class="sec" id="fsLayout" hidden title="Charts below the view, or beside it (click to switch)">Charts: below</button>
+      <button type="button" class="sec" id="copyLink" title="Copies a link that opens this page exactly as you see it now: the same time, 3D camera or map, view options, overlapping flights and charts. Send it to someone or keep it">🔗 <span class="btn-text">Link to this view</span></button>
       <span class="mute" id="mapMsg"></span>
     </div>
     <div class="mapwrap" id="mapwrap"><div id="map" hidden></div>
@@ -375,7 +418,7 @@
       <span class="mono time mute" id="playEnd" title="End of the path, from takeoff"></span>
       <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
         <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
-      <label class="toggle" title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow" checked> Follow</label>
+      <label class="toggle" title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow" checked> <span class="btn-text">Follow</span><span class="btn-icon" aria-hidden="true">⌖</span></label>
     </div>
     <div id="charts"></div>
     <div class="bar">
@@ -517,6 +560,7 @@ function selectTab(name) {
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
   if (name !== 'path') stopPlay();
+  window.Full?.tab(name);
   if (name === 'path' && D) {
     if (!map) initMap();
     else { map.invalidateSize(); drawChart(+$('scrub').value); }
@@ -3075,6 +3119,64 @@ for (const [wrap, btn, menu] of [['showWrap', 'showBtn', 'showMenu'], ['videoWra
   document.addEventListener('click', e => { if (!e.target.closest('#' + wrap)) { $(menu).hidden = true; $(btn).setAttribute('aria-expanded', 'false'); } });
   document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$(menu).hidden) { $(menu).hidden = true; $(btn).focus(); } });
 }
+// ⛶ Fullscreen Path & charts: ?fs=1, charts below the view (default) or beside it (?fslayout=side). A phone turned on its
+// side goes fullscreen by itself (and back when turned upright). The browser's own fullscreen is asked for when it can.
+window.Full = (() => {  // window: selectTab runs before this line on load
+  let auto = false;
+  const landscapePhone = matchMedia('(orientation: landscape) and (max-height: 500px)');
+  const setParam = (name, value) => {
+    const url = new URL(location.href);
+    value == null ? url.searchParams.delete(name) : url.searchParams.set(name, value);
+    history.replaceState(history.state, '', url);
+  };
+  const on = () => document.body.classList.contains('fs');
+  function layout() {
+    const side = new URLSearchParams(location.search).get('fslayout') === 'side';
+    document.body.classList.toggle('fs-side', side);
+    $('fsLayout').textContent = side ? 'Charts: beside' : 'Charts: below';
+  }
+  function settle() {  // the view and charts take their new size
+    requestAnimationFrame(() => { map?.invalidateSize(); dispatchEvent(new Event('resize')); });
+  }
+  function set(value, {browser = true, byPhone = false} = {}) {
+    if (value === on()) return;
+    auto = value && byPhone;
+    document.body.classList.toggle('fs', value);
+    $('fsBtn').setAttribute('aria-pressed', String(value));
+    $('fsBtn').title = value ? 'Leave fullscreen (F or Esc)' : 'Fullscreen: the view, the play bar and the charts fill the screen (F; Esc leaves)';
+    $('fsLayout').hidden = !value;
+    setParam('fs', value && !byPhone ? '1' : null);
+    layout();
+    if (browser && value && document.documentElement.requestFullscreen && !document.fullscreenElement) {
+      document.documentElement.requestFullscreen().catch(() => {});  // not everywhere (iPhone): the page fills the window instead
+    } else if (!value && document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    settle();
+  }
+  $('fsBtn').onclick = () => set(!on());
+  $('fsLayout').onclick = () => {
+    setParam('fslayout', document.body.classList.contains('fs-side') ? null : 'side');
+    layout(); settle();
+  };
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && on() && !auto) set(false, {browser: false}); });
+  document.addEventListener('keydown', e => {
+    if (activeTab !== 'path' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea, [contenteditable]')) return;
+    if (document.querySelector('dialog[open]') || [...document.querySelectorAll('.menu-pop')].some(m => !m.hidden)) return;
+    if (e.key === 'f' || e.key === 'F') { e.preventDefault(); set(!on()); }
+    else if (e.key === 'Escape' && on()) set(false);
+  });
+  landscapePhone.addEventListener('change', () => {
+    if (activeTab !== 'path') return;
+    if (landscapePhone.matches && !on()) set(true, {browser: false, byPhone: true});
+    else if (!landscapePhone.matches && auto) set(false, {browser: false});
+  });
+  return {
+    tab(name) {  // selectTab: fullscreen belongs to Path & charts
+      if (name !== 'path') { if (on()) set(false); return; }
+      if (new URLSearchParams(location.search).get('fs') === '1') set(true, {browser: false});
+      else if (landscapePhone.matches) set(true, {browser: false, byPhone: true});
+    },
+  };
+})();
 function showEvents(t) {
   const box = $('eventLines');
   if (!playEvents?.length || !$('events').checked || t == null) { box.hidden = true; return; }
