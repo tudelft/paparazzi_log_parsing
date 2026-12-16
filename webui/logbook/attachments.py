@@ -806,7 +806,8 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             else:
                 raise Error("lat and lon must be a position in degrees.")
         if "offset_s" in changes:
-            changes.update(synced_by=g.user["id"], synced_at=timestamp())
+            by_hand = body.get("reset") is not True  # after a reset the motor sound may suggest a time again
+            changes.update(synced_by=g.user["id"] if by_hand else None, synced_at=timestamp() if by_hand else None)
         con = connection()
         row, links = visible(con, g.user, attachment_id)
         if not can_change(con, g.user, row, links):
@@ -826,6 +827,8 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                             (camera, changes["origin"], g.user["id"], timestamp()))
                 con.execute("UPDATE attachment_media SET origin=? WHERE camera=? AND origin_set IS NOT 'manual'"
                             " AND position_source IS NOT 'exif' AND kind<>'video360'", (changes["origin"], camera))
+        if body.get("reset") is True:
+            motor_sound.wake()
         m = con.execute("SELECT * FROM attachment_media WHERE attachment_id=?", (attachment_id,)).fetchone()
         return jsonify(ok=True, camera_remembered=bool(camera), **media_summary(m, row["filename"]))
 

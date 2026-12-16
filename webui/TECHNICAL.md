@@ -873,7 +873,7 @@ or GPS time). Video is stored uncompressed (also `.insv`, `.lrv`, `.mkv`, ...),
 so range requests (seeking) work; streaming is the normal `/view`.
 
 <a id="motor-sound"></a>**Motor sound** (`logbook/motor_sound.py`). Trimmed exports of some (360°) cameras keep the start time of the whole
-recording, so they play minutes out of step. For onboard videos not synced by hand (`synced_by`), one background thread
+recording, so they play minutes out of step. For onboard videos not synced by hand (`synced_by`; *Reset to metadata* clears it), one background thread
 compares the sound with the motor power in the logs of the linked flights: the loudness (first audio channel, dB per
 0.5 s) against log10 of the power per 0.5 s, as a normalised correlation for every start with at least 60 s (and half
 of the shorter of the two) of overlap. The power comes from the first of these with usable data: `ENERGY` (`power`, else voltage × current,
