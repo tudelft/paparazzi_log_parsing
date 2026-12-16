@@ -746,8 +746,10 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                 origin = media.guess_origin(m, row["filename"], remembered and remembered[0], start, positions)
                 if origin != m["origin"] or m["origin_set"] != "guessed":
                     guesses.append((origin, aid))
+            # whole hours off: a camera writing local time as UTC. Not for a photo whose time is certain (EXIF with its
+            # time zone, or GPS time): one taken an hour before the flight is just that.
             suggest = media.hours_off(media.epoch(m["meta_start_utc"]), m["duration_s"], points[0][0], points[-1][0]) \
-                if points and not m["offset_s"] else None
+                if points and not m["offset_s"] and m["time_source"] not in ("exif", "gps") else None
             result.append(dict(media_summary(m, row["filename"]), id=aid, filename=row["filename"], origin=origin,
                                origin_set=m["origin_set"] if m["origin_set"] == "manual" else "guessed",
                                meta_start_utc=m["meta_start_utc"], source=m["time_source"], duration_s=m["duration_s"],
