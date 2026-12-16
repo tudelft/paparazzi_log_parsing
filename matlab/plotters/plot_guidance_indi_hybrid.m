@@ -8,7 +8,7 @@ function plot_guidance_indi_hybrid(ac_data)
     axes_ = {'x', 'North'; 'y', 'East'; 'z', 'Down'};
     for c = 1:3
         plot(axs(1), g.t, g.(['accelned_filt_' axes_{c, 1}]), 'Color', colors(c, :), 'DisplayName', axes_{c, 2});
-        plot(axs(1), g.t, g.(['sp_accel_' axes_{c, 1}]), '--', 'Color', colors(c, :), ...
+        plot(axs(1), g.t, g.(['sp_accel_' axes_{c, 1}]), '--', 'Color', 0.7 * colors(c, :), 'LineWidth', 1.3, ...  % darker, wider
             'DisplayName', [axes_{c, 2} ' setpoint']);
     end
     ylabel(axs(1), 'Acceleration [m/s²]');
@@ -31,7 +31,7 @@ function plot_guidance_indi_hybrid(ac_data)
         setpoints = {g.t, sp_fwd; g.t, sp_right; g.t, g.speed_sp_z};
         for c = 1:3
             plot(axs(3), series{c, 1}, series{c, 2}, 'Color', colors(c, :), 'DisplayName', series{c, 3});
-            plot(axs(3), setpoints{c, 1}, setpoints{c, 2}, '--', 'Color', colors(c, :), ...
+            plot(axs(3), setpoints{c, 1}, setpoints{c, 2}, '--', 'Color', 0.7 * colors(c, :), 'LineWidth', 1.3, ...
                 'DisplayName', [series{c, 3} ' setpoint']);
         end
         ylabel(axs(3), 'Speed [m/s]');

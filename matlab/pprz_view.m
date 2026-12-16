@@ -77,7 +77,7 @@ function fig = pprz_view(logs, numbers)
         'RowHeight', {'fit', 'fit', 'fit', 'fit'});
     uilabel(dg, 'Text', 'Shading', 'FontColor', grey);
     shade = uidropdown(dg, 'Items', {'None', 'Autopilot mode', 'RC mode'}, 'ItemsData', {'none', 'ap', 'rc'}, ...
-        'Tooltip', 'Shade mode regions in new plots');
+        'Value', 'ap', 'Tooltip', 'Shade mode regions behind every plot', 'ValueChangedFcn', @(~, ~) update_shading());
     shade.Layout.Column = [2 3];
     events = gobjects(1, size(kinds, 1));
     for i = 1:size(kinds, 1)
@@ -409,7 +409,7 @@ function fig = pprz_view(logs, numbers)
         new = gobjects(1, 0);
         for k = 1:numel(names)
             % linked here, after the move into a tab: linkaxes on hidden figures then moved costs seconds per plot
-            made = pprz_plot(f, names{k}, 'modes', shade.Value, 'visible', false, 'link', false);
+            made = pprz_plot(f, names{k}, 'modes', 'none', 'visible', false, 'link', false);
             for m = reshape(made, 1, [])
                 tab = adopt(m, f);
                 setappdata(tab, 'pprz_view_plot', names{k});
@@ -422,7 +422,14 @@ function fig = pprz_view(logs, numbers)
         for k = 1:numel(new)
             pprz.markers(f, new(k), event_kinds(), event_filter.Value);
         end
+        drawnow;  % shaded last, when the tabs have their size: the mode names are fitted to it
+        for k = 1:numel(new)
+            pprz.modes(f, new(k), shade.Value);
+        end
         cursor.attach(fig);
+        if isnan(cursor.time) && ~isempty(new)
+            cursor.move(min(max(0, span(1)), span(2)));  % shown from the first plot on, at takeoff
+        end
         status.Text = sprintf('%d plot(s) added.', numel(new));
         sync_ticks();
         if numel(new) < numel(names)
@@ -477,6 +484,8 @@ function fig = pprz_view(logs, numbers)
             pprz.markers(flight, out, event_kinds(), event_filter.Value);
         end
         cursor.attach(out);
+        drawnow;
+        pprz.modes([], out, 'fit');  % the mode names fitted to the new window's size
         refresh_tabs();
         sync_ticks();
     end
@@ -529,6 +538,18 @@ function fig = pprz_view(logs, numbers)
             end
         end
         show_values(cursor.time);
+    end
+
+    function update_shading()
+        % The shading of the open plots follows the Shading choice (only plots of pprz_plot: not the comparisons of
+        % several flights, nor the System ID and effectiveness results with their frequency axes).
+        for tab = reshape(tabs.Children, 1, [])
+            flight = getappdata(tab, 'pprz_view_flight');
+            if ~isempty(flight) && ~isempty(getappdata(tab, 'pprz_view_plot'))
+                pprz.modes(flight, tab, shade.Value);
+            end
+        end
+        cursor.attach(fig);  % the cursor line stays in front of the new shading
     end
 
     function show_values(t, query)

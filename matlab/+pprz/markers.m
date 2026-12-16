@@ -53,8 +53,10 @@ function draw(ev, fig, axs)
         if isempty(ev)
             continue
         end
-        set(ax, 'YLimMode', 'manual');  % the markers span the shown limits and do not change them
+        % The markers span the shown limits and do not change them. Read the limits before freezing them: the
+        % right side of a yyaxis plot that was never drawn would otherwise freeze at [0 1].
         y = get(ax, 'YLim');
+        set(ax, 'YLimMode', 'manual');
         x = get(ax, 'XLim');
         last = -Inf;
         if a == 1  % labels only on the top plot: only its height is needed (getpixelposition is slow)

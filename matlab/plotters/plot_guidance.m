@@ -9,7 +9,8 @@ function plot_guidance(ac_data)
         for c = 1:3
             name = sprintf('%s_%s', rows{k, 1}, axes_{c, 1});
             plot(axs(k), m.t, m.(name), 'Color', colors(c, :), 'DisplayName', axes_{c, 2});
-            plot(axs(k), m.t, m.([name '_ref']), '--', 'Color', colors(c, :), 'DisplayName', [axes_{c, 2} ' reference']);
+            plot(axs(k), m.t, m.([name '_ref']), '--', 'Color', 0.7 * colors(c, :), 'LineWidth', 1.3, ...  % darker, wider
+                'DisplayName', [axes_{c, 2} ' reference']);
         end
         ylabel(axs(k), rows{k, 2});
         legend(axs(k), 'Location', 'eastoutside');
