@@ -46,7 +46,7 @@ original recording can still be opened or downloaded.
 
 The **Transcript** tab, shown when the GCS uploaded one, lists what was said around the flight next to takeoff,
 landing, mode and setting changes. Click a line to play its audio, or its time to see that moment on **Path & charts**.
-On **Path & charts** the transcript shows as subtitles while the flight plays (with the audio at 1×), as ticks above
+On **Path & charts** the transcript shows as subtitles while the flight plays (with the audio at 1×; **🔊 Speech** in the play bar mutes it), as ticks above
 the time slider (click one to go there) and as dashed lines on the charts (**Speech**; hover to read the line).
 
 **Videos and photos** attached to the flight (or its log) play along on **Path & charts**. A video floats over the map
@@ -145,12 +145,13 @@ next morning and then weekly. Rules: [technical guide](TECHNICAL.md#incomplete-f
   The path opens in **3D** (switch to **Map** for the 2D map): the flight over the aerial photo in the Netherlands
   (elsewhere the map), with buildings, sky and the sun where it was, the ticked overlapping flights (each as its own aircraft's model,
   in its colour), the flight-plan waypoints and a marker that follows the time slider.
-  The play bar under the view has **▶** (1×–30×), the time slider and **Follow** (on: the view moves with the aircraft).
+  The play bar under the view has **▶** (1×–30×), **🔊 Speech** (the transcript's audio) and **Follow** (on: the view moves with the aircraft),
+  the time slider, exactly above the time axis of the charts, and a band with the **flight mode** (and the block in NAV): click it to go there.
   **View ▾** holds the rest: flight plan, the 3D model (**Model**: auto picks a plane when the flight keeps an airspeed,
   or the aircraft's own model uploaded in **Edit aircraft → Edit model…**, with control surfaces and rotors moved by
   the logged actuators, [details](TECHNICAL.md#aircraft-3d-model)), **Light** (sun or bright), **Ground** (map or
   aerial photo), **Buildings**, **Height ×2–×10**, **Height lines**, and speech and events
-  (subtitles, mode and setting changes, moved waypoints, messages, their ticks on the time slider, audio; [details](TECHNICAL.md#3d-world)).
+  (subtitles, mode and setting changes, moved waypoints, messages, their ticks on the time slider, the mode's colour in the charts; [details](TECHNICAL.md#3d-world)).
   **Setpoint** next to the title adds an orange copy of the aircraft at the requested attitude and a dot at the
   position target ([details](TECHNICAL.md#setpoint)). **🔗 Link to this view** copies a link that opens the page exactly as you see it: time, camera or map, options and charts.
   Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** in **View ▾**

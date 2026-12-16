@@ -52,7 +52,7 @@
   #readout { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:4px 16px; margin-top:8px; font-size:13px; }
   #readout b { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; font-weight:600; }
   #scrub { width:100%; min-width:0; margin:0; display:block; }
-  .scrubwrap { position:relative; flex:1; min-width:0; }
+  .scrubwrap { display:block; position:relative; margin:9px 50px 0; }  /* with half the slider's knob (8px): the charts' time axis (58px) */
   .speech-ticks { position:absolute; left:8px; right:8px; top:-7px; height:7px; }
   .speech-ticks button { position:absolute; top:0; width:3px; height:7px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
     background:hsl(var(--h) 60% 45%); cursor:pointer; }
@@ -67,9 +67,9 @@
   .media-lane .ms-dot { position:absolute; top:1px; width:7px; height:7px; padding:0; border:1.5px solid #1a7f37; border-radius:50%; background:var(--card); transform:translateX(-3px); cursor:pointer; }
   .media-lane .ms-dot.onboard { border-color:#1f6feb; }
   .photo-strip { position:absolute; left:8px; right:8px; top:calc(100% + 18px); height:40px; }
-  .playbar:has(.scrubwrap.strip) { padding-bottom:46px; }  /* room for the thumbnails; play and the slider stay on one line */
+  .scrubwrap.strip.lane { margin-bottom:62px; }  /* room for the thumbnails */
   .scrubwrap.strip:not(.lane) .photo-strip { top:calc(100% + 10px); }
-  .playbar:has(.scrubwrap.strip:not(.lane)) { padding-bottom:38px; }
+  .scrubwrap.strip:not(.lane) { margin-bottom:54px; }
   .photo-strip .ph { position:absolute; top:0; width:48px; height:36px; padding:0; border:2px solid #1a7f37; border-radius:5px; overflow:hidden; background:var(--line); transform:translateX(-50%); cursor:pointer; }
   .photo-strip .ph.onboard { border-color:#1f6feb; }
   .photo-strip .ph.on { box-shadow:0 0 0 2px var(--card), 0 0 0 4px currentColor; color:var(--acc); z-index:1; }
@@ -158,11 +158,16 @@
     max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .events .mono { font-size:12px; }
   .events .warn { color:#ffb86b; }
-  .playbar { display:flex; align-items:center; gap:8px; margin-top:6px; font-size:13px; }
+  .playbar { margin-top:6px; font-size:13px; }
+  .play-row { display:flex; align-items:center; gap:8px; }
+  .modes { position:relative; height:17px; margin:8px 58px 2px; border-radius:4px; overflow:hidden; background:var(--line); cursor:pointer; }
+  .modes span { position:absolute; inset:0 auto 0 0; box-sizing:border-box; padding:0 5px; border-right:1px solid var(--card); background:var(--c); color:#fff;
+    font:600 11px/17px system-ui, sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .modes i { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:#fff; box-shadow:0 0 0 1px #0008; }
   .playbar #play { min-width:34px; padding:2px 8px; }
   .playbar select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   .playbar label { white-space:nowrap; }
-  .playbar .time { font-size:12px; min-width:52px; text-align:center; font-variant-numeric:tabular-nums; }
+  .playbar .time { font-size:12px; font-variant-numeric:tabular-nums; } #playNow { font-weight:600; }
   .playbar .toggle, .bar .toggle { display:inline-flex; align-items:center; gap:4px; padding:1px 8px 1px 4px; border:1px solid var(--line); border-radius:12px; }
   .copied { position:absolute; right:10px; top:10px; z-index:600; background:rgba(20,25,35,.85); color:#fff; padding:5px 10px; border-radius:6px; font-size:13px; pointer-events:none; }
   .copied[hidden] { display:none; }
@@ -279,9 +284,8 @@
     .cols > div { min-width:0; width:100%; }
     .kv { grid-template-columns:minmax(90px, max-content) minmax(0, 1fr); overflow-wrap:anywhere; }
     #map, #map3d { height:360px; }
-    .playbar { gap:6px; }
+    .play-row { gap:6px; }
     #playEnd { display:none; }
-    .playbar .time { min-width:0; }
     body .btn-text { display:none; } body .btn-icon { display:inline; }
     .photo-pip .mp-count, .photo-pip .mp-time { display:none; }
     #panel-path > .bar:first-of-type h2 { display:none; }
@@ -292,7 +296,7 @@
   body.fs { overflow:hidden; }
   body.fs #panel-path { position:fixed; inset:0; z-index:2000; margin:0; border-radius:0; border:0; overflow:auto; padding:8px 12px; }
   body.fs .ext-pop, body.fs .ms-sync[open] { z-index:2100; }  /* menus and the Sync dialog are outside the panel: above it */
-  body.fs #map, body.fs #map3d { height:max(240px, calc(100dvh - 300px)); }
+  body.fs #map, body.fs #map3d { height:max(240px, calc(100dvh - 350px)); }
   body.fs #fsBtn { background:var(--acc); color:#fff; border-color:var(--acc); }
   @media (min-width:900px) {
     body.fs.fs-side #panel-path { display:grid; grid-template-columns:minmax(0,2fr) minmax(340px,1fr); grid-template-rows:auto minmax(0,1fr) auto;
@@ -301,6 +305,7 @@
     body.fs.fs-side #panel-path > #mapwrap { grid-area:mp; min-height:0; }
     body.fs.fs-side #panel-path > #mapwrap > #map, body.fs.fs-side #panel-path > #mapwrap > #map3d { height:100%; }
     body.fs.fs-side #panel-path > .playbar { grid-area:pb; }
+    body.fs.fs-side .scrubwrap { margin-left:0; margin-right:0; } body.fs.fs-side .modes { margin-left:8px; margin-right:8px; }
     body.fs.fs-side #panel-path > #charts { grid-area:ch; overflow:auto; min-height:0; }
     body.fs.fs-side #panel-path > .bar:not(:first-of-type) { grid-area:cb; }
     body.fs.fs-side #panel-path > #readout { display:none; }
@@ -310,6 +315,9 @@
   @media (orientation:landscape) and (max-height:500px) {
     body.fs #map, body.fs #map3d { height:calc(100dvh - 80px); }
     body.fs #panel-path { padding:4px 8px; }
+    body.fs .playbar { display:flex; align-items:flex-start; gap:8px; }  /* the buttons and the slider on one line */
+    body.fs .scrubwrap { flex:1; min-width:0; margin-top:5px; margin-left:0; margin-right:0; } body.fs .modes, body.fs #playEnd { display:none; }
+    .play-row .btn-text { display:none; } .play-row .btn-icon { display:inline; }
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
@@ -375,12 +383,13 @@
         <div class="menu-pop" id="showMenu" hidden>
           <div class="group" id="subtitlesBox" hidden><b>Speech</b>
             <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
-            <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label>
-            <label id="speechAudioBox" hidden title="Play the recorded audio with the flight (at 1× only), the microphone chosen in the Transcript tab"><input type="checkbox" id="speechAudio" checked> Audio while playing</label></div>
+            <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label></div>
           <div class="group" id="eventsBox" hidden><b>Events</b>
             <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
             <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
             <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
+          <div class="group" id="modesBox" hidden><b>Flight mode</b>
+            <label title="The colour of the flight mode behind the charts, as in the band under the time slider"><input type="checkbox" id="modeColors" data-show> Colours in the charts</label></div>
           <div class="group"><b>Flight plan</b>
             <label><input type="checkbox" id="showPlan" checked> Waypoints and sectors</label>
             <label id="hiddenWaypointsBox"><input type="checkbox" id="showHiddenWaypoints"> Hidden waypoints</label>
@@ -419,13 +428,16 @@
       }
     </script>
     <div class="playbar">
-      <button type="button" class="sec" id="play" aria-label="Play" title="Play the flight">▶</button>
-      <span class="mono time" id="playNow" title="Time from takeoff">+0:00</span>
-      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
-      <span class="mono time mute" id="playEnd" title="End of the path, from takeoff"></span>
-      <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
-        <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
-      <label class="toggle" title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow" checked> <span class="btn-text">Follow</span><span class="btn-icon" aria-hidden="true">⌖</span></label>
+      <div class="play-row">
+        <button type="button" class="sec" id="play" aria-label="Play" title="Play the flight">▶</button>
+        <span><span class="mono time" id="playNow" title="Time from takeoff">+0:00</span> <span class="mono time mute" id="playEnd" title="End of the path, from takeoff"></span></span>
+        <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
+          <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
+        <button type="button" class="toggle" id="speechAudio" aria-pressed="true" hidden></button>
+        <label class="toggle" title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow" checked> <span class="btn-text">Follow</span><span class="btn-icon" aria-hidden="true">⌖</span></label>
+      </div>
+      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" step="any" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
+      <div class="modes" id="modes" hidden></div>
     </div>
     <div id="charts"></div>
     <div class="bar">
@@ -570,7 +582,7 @@ function selectTab(name) {
   window.Full?.tab(name);
   if (name === 'path' && D) {
     if (!map) initMap();
-    else { map.invalidateSize(); drawChart(+$('scrub').value); }
+    else { map.invalidateSize(); drawChart(shownAt); }
   }
 }
 for (const tab of document.querySelectorAll('[data-tab]')) {
@@ -1185,9 +1197,10 @@ const CHART_DEFAULTS = [CHART_PRESETS[0][1], CHART_PRESETS[1][1]];
 const MAX_CHARTS = 8;
 const charts = [];
 let viewT0 = null, viewT1 = null, drag = null;
+let shownAt = 0;  // index of the path point shown; the time slider itself is in seconds, as the charts
 // Series with at least one value in this flight; before the data arrives every series counts.
 let available = new Set(SERIES_ORDER);
-const redraw = () => D && drawChart(+$('scrub').value);
+const redraw = () => D && drawChart(shownAt);
 
 // Each chart: chips for its series (× removes), a grouped "+ Add" menu of the remaining available series.
 function renderChartHead(ch) {
@@ -1333,7 +1346,7 @@ function shareLink() {
   url.hash = 'path';
   if (hasInsPath() && hasGpsPath()) url.searchParams.set('path', pathSource());
   url.searchParams.set('charts', charts.map(ch => ch.kind === DISCHARGE ? DISCHARGE : ch.keys.join(',')).join(';'));
-  const p = D.path[+$('scrub').value];
+  const p = D.path[shownAt];
   if (p) url.searchParams.set('t', round(p.time_s, 2));
   if (viewT0 != null) url.searchParams.set('zoom', [viewT0, viewT1].map(v => round(v, 2)).join(','));
   if (view3d) url.searchParams.set('cam', [...view3d.camera.position.toArray(), ...view3d.controls.target.toArray()]
@@ -1484,8 +1497,8 @@ async function drawOverlaps(added) {
     const b = overlapLayer.getBounds();
     if (b.isValid() && !map.getBounds().contains(b)) map.fitBounds(b.extend(map.getBounds()));
   }
-  moveOverlapMarkers(+$('scrub').value);
-  drawChart(+$('scrub').value);
+  moveOverlapMarkers(shownAt);
+  drawChart(shownAt);
   if (view3d) build3d();  // rebuild the 3D view with the chosen flights
 }
 // The chosen overlapping flights that are loaded, for the charts.
@@ -1589,7 +1602,7 @@ $('ghost').onchange = () => {
   const url = new URL(location.href);
   $('ghost').checked ? url.searchParams.set('ghost', '1') : url.searchParams.delete('ghost');
   history.replaceState(history.state, '', url);
-  if (view3d) update3d(+$('scrub').value);
+  if (view3d) update3d(shownAt);
 };
 // The ghost: the same model as a see-through orange outline over faint faces (as the PprzGCS attitude panel draws its setpoint).
 // It mirrors the model's parts, so moving parts (rotors, tilting wings, flaps) move on the ghost as on the aircraft:
@@ -1892,7 +1905,7 @@ async function build3d() {
     camera.position.set(cam[0], cam[1], cam[2]);
     controls.target.set(cam[3], cam[4], cam[5]);
   } else if ($('follow').checked && main.samples.length) {  // Follow: close behind and above the aircraft
-    const at = main.byIndex.get(+$('scrub').value) || main.samples[0];
+    const at = main.byIndex.get(shownAt) || main.samples[0];
     controls.target.copy(at.v);
     camera.position.copy(at.v).add(new THREE.Vector3(.5, .45, .74).normalize().multiplyScalar(r * 14));
   } else {
@@ -1962,7 +1975,7 @@ function setPlan3d() {
     v.waypoints = addWaypoints(v.plan, v.at, v.size);  // the moved ones follow the time (moveWaypoints3d)
     v.scene.add(v.plan);
     scaleLabels(v.scene, v.camera, $('map3d').clientHeight);
-    if (v.marker) update3d(+$('scrub').value);
+    if (v.marker) update3d(shownAt);
   }
   v.render();
 }
@@ -1989,7 +2002,7 @@ async function setModels3d() {
   for (const m of [v.marker, ...v.others.map(o => o.marker)]) m.traverse(o => { o.castShadow = o.isMesh; });
   v.light.set(lightMode(), v.sunDir);  // the light's reflections on the new materials
   spinRotors();
-  update3d(+$('scrub').value);
+  update3d(shownAt);
 }
 // Rotors of uploaded models (moving parts that spin) turn smoothly in real time at the speed of the current logged
 // command, also while paused: a frame loop, only while the 3D view shows such an aircraft.
@@ -2073,7 +2086,7 @@ $('light3d').onchange = () => {
   if (!view3d) return;
   view3d.light.set(lightMode(), view3d.sunDir);
   view3d.sky.set(lightMode(), view3d.sunDir);
-  update3d(+$('scrub').value);
+  update3d(shownAt);
 };
 function blendActuators(a, b, f) {
   if (!a || !b) return a || b;
@@ -2152,7 +2165,7 @@ function stopPlay() {
 }
 function startPlay() {
   if (!D?.path?.length) return;
-  let i = +$('scrub').value;
+  let i = shownAt;
   if (i >= D.path.length - 1) i = 0;  // from the start again
   playing = {t: D.path[i].time_s, last: performance.now()};
   $('play').textContent = '⏸';
@@ -2163,8 +2176,8 @@ function startPlay() {
     playing.t += Math.min((now - playing.last) / 1000, .25) * +$('playSpeed').value;  // no jump after a hidden tab
     playing.last = now;
     const t = Math.min(playing.t, end), j = nearestIndex(t);
-    if (j !== +$('scrub').value) show(j, t);
-    else { moveOverlapMarkers(j, t); placeMarkers(j, t); showSpeech(t); }  // between path points (smooth), or along an estimated part
+    if (j !== shownAt) show(j, t);
+    else { $('scrub').value = t; moveOverlapMarkers(j, t); placeMarkers(j, t); showSpeech(t); }  // between path points (smooth), or along an estimated part
     syncSpeechAudio(t);
     MediaSync.at(t);
     if (playing.t >= end) { stopPlay(); return; }
@@ -2173,7 +2186,7 @@ function startPlay() {
   playing.frame = requestAnimationFrame(step);
 }
 $('play').onclick = () => playing ? stopPlay() : startPlay();
-$('follow').onchange = () => { if (D?.path?.length) show(+$('scrub').value); };
+$('follow').onchange = () => { if (D?.path?.length) show(shownAt); };
 
 function initMap() {
   // Tiles stop at zoom 19; beyond that they are scaled up so small indoor (OptiTrack) paths can be inspected.
@@ -2188,7 +2201,7 @@ function initMap() {
     const url = new URL(location.href);
     url.searchParams.set('path', $('pathSource').value);
     history.replaceState(history.state, '', url);
-    const at = +$('scrub').value;
+    const at = shownAt;
     map.remove(); map = null; marker = null;
     initMap(); drawOverviewMap(); show(at);
   };
@@ -2296,9 +2309,14 @@ function initMap() {
   togglePlan(); fit();
   MediaSync.map2d();  // photo markers
   mapFit = fit; mapNeedsFit = $('map').hidden;
-  $('scrub').max = Math.max(D.path.length - 1, 0);
-  $('playEnd').textContent = D.path.length ? rel(D.path[D.path.length - 1].time_s).replace(/\.\d$/, '') : '';
-  $('scrub').oninput = () => { stopPlay(); show(+$('scrub').value); };
+  if (D.path.length) [$('scrub').min, $('scrub').max] = fullT();
+  $('playEnd').textContent = D.path.length ? '/ ' + rel(D.path[D.path.length - 1].time_s).replace(/\.\d$/, '') : '';
+  $('scrub').oninput = () => { stopPlay(); const t = +$('scrub').value; show(nearestIndex(t), t); };
+  $('scrub').onkeydown = e => {  // an arrow key goes to the next path point
+    const by = {ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1}[e.key];
+    if (!by) return;
+    e.preventDefault(); stopPlay(); show(Math.min(Math.max(shownAt + by, 0), D.path.length - 1));
+  };
   $('scrub').disabled = $('play').disabled = !D.path.length;
   renderOverlapMenu(); drawOverlaps();
   drawChart(); show(0);
@@ -2348,8 +2366,10 @@ function show(i, t) {
   if (!p) { $('readout').innerHTML = ''; return; }
   moveOverlapMarkers(i, t);
   placeMarkers(i, t);
-  $('scrub').value = i;
+  shownAt = i;
+  $('scrub').value = t ?? p.time_s;
   $('playNow').textContent = rel(t ?? p.time_s).replace(/\.\d$/, '');
+  $('scrub').setAttribute('aria-valuetext', $('playNow').textContent);
   showSpeech(t ?? p.time_s);
   MediaSync.at(t ?? p.time_s);
   const a = alt(p), g = gs(p), m = p.flight_mode, n = p.nav, at = p.attitude?.euler_deg;
@@ -2397,15 +2417,20 @@ function setView(a, b) {
   if (t1 - t0 >= f1 - f0 - 1e-6) { viewT0 = viewT1 = null; }
   else { viewT0 = t0; viewT1 = t1; }
   $('resetZoom').disabled = viewT0 == null;
-  drawChart(+$('scrub').value);
+  drawChart(shownAt);
 }
 function resetZoom() {
   viewT0 = viewT1 = null;
   $('resetZoom').disabled = true;
-  if (D) drawChart(+$('scrub').value);
+  if (D) drawChart(shownAt);
 }
 // Index of the path point nearest to time t (the path is sorted by time).
 function nearestIndex(t) { return nearestSample(D.path, t); }
+// Where time t is on the time slider, in % (speech and event ticks, and the media lane)
+function sliderAt(t) {
+  const [a, b] = fullT();
+  return Math.min(Math.max((t - a) / (b - a || 1), 0), 1) * 100;
+}
 function nearestSample(path, t) {
   let lo = 0, hi = path.length - 1;
   while (hi - lo > 1) { const mid = (lo + hi) >> 1; path[mid].time_s < t ? lo = mid : hi = mid; }
@@ -2495,6 +2520,12 @@ function drawSeriesChart(c, keys, cursor) {
   if (n < 2) return;
   const [t0, t1] = spanT(), L = 58, R = 58, T = 8, B = 16, zoomed = viewT0 != null;
   chartGeom = {t0, t1, L, R, W};
+  if ($('modeColors').checked) {
+    const at = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
+    x.globalAlpha = .13;
+    for (const m of modeParts) if (m.t1 > t0 && m.t0 < t1) { x.fillStyle = m.color; x.fillRect(at(m.t0), T, at(m.t1) - at(m.t0), H - T - B); }
+    x.globalAlpha = 1;
+  }
   const groups = [], seen = new Map(), others = shownOverlaps();
   for (const k of keys) {
     const s = SERIES[k];
@@ -2817,6 +2848,7 @@ function batteryOverview() {
     f['Full battery'] && `<span title="${esc(f['Full battery'].tip)}">${f['Full battery'].v} on a full pack</span>`].filter(Boolean).join(' · ');
 }
 function drawChart(cursor) {
+  drawModes(cursor);
   for (const ch of charts) {
     if (ch.kind === DISCHARGE) drawDischargeChart(ch, cursor);
     else drawSeriesChart(ch.canvas, ch.keys.filter(k => available.has(k)), cursor);
@@ -2831,8 +2863,8 @@ function pickTime(e, el) {
   if (playing) playing.t = D.path[best].time_s;
 }
 $('resetZoom').onclick = resetZoom;
-addEventListener('resize', () => D && activeTab === 'path' && drawChart(+$('scrub').value));
-addEventListener('nightchange', () => D && activeTab === 'path' && drawChart(+$('scrub').value));
+addEventListener('resize', () => D && activeTab === 'path' && drawChart(shownAt));
+addEventListener('nightchange', () => D && activeTab === 'path' && drawChart(shownAt));
 
 const listPages = {changes: 0, msgs: 0}, LIST_PAGE_SIZE = 25;
 function pageRows(rows, key) {
@@ -3054,10 +3086,11 @@ function markPlaying() {
 function setupPathSpeech() {
   $('subtitlesBox').hidden = $('speechMarksBox').hidden = false;
   showOptions();
-  $('speechAudioBox').hidden = !transcript.audio.length;
-  const n = D.path.length, last = Math.max(n - 1, 1);
+  $('speechAudio').hidden = !transcript.audio.length;
+  speechSound(true);
+  const n = D.path.length;
   $('speechTicks').innerHTML = n ? transcript.lines.map((l, i) => l.time_s < D.path[0].time_s - 1 || l.time_s > D.path[n - 1].time_s + 1 ? '' : `<button type="button" data-i="${i}" tabindex="-1"
-    style="left:${(nearestIndex(l.time_s) / last * 100).toFixed(2)}%;--h:${speakerHue(l.speaker)}"
+    style="left:${sliderAt(l.time_s).toFixed(2)}%;--h:${speakerHue(l.speaker)}"
     title="${esc(rel(l.time_s))} ${esc(l.speaker ? l.speaker + ': ' : '')}${esc(l.text)}"></button>`).join('') : '';
   $('speechTicks').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
@@ -3065,9 +3098,9 @@ function setupPathSpeech() {
     show(nearestIndex(t), t);
     if (playing) playing.t = t;
   };
-  $('speechMarks').onchange = () => drawChart(+$('scrub').value);
-  $('speechAudio').onchange = () => { if (!$('speechAudio').checked) $('transcriptPlayer').pause(); };
-  if (map) { showSpeech(D.path[+$('scrub').value]?.time_s); drawChart(+$('scrub').value); }
+  $('speechMarks').onchange = () => drawChart(shownAt);
+  $('speechAudio').onclick = () => speechSound(!speechSoundOn());
+  if (map) { showSpeech(D.path[shownAt]?.time_s); drawChart(shownAt); }
 }
 function showSpeech(t) {
   showEvents(t);
@@ -3098,15 +3131,15 @@ function setupEvents() {
       .map(p => ({t: p.time_s, kind: 'mode', text: `Mode ${p.flight_mode.ap_mode}`, html: `▸ Mode ${esc(p.flight_mode.ap_mode)}`}))]
     .filter(e => Number.isFinite(e.t) && n && e.t >= first && e.t <= last).sort((a, b) => a.t - b.t);
   $('eventsBox').hidden = !playEvents.length;
-  const end = Math.max(n - 1, 1);
   $('eventTicks').innerHTML = playEvents.map((e, i) => `<button type="button" class="ev-${e.kind}" data-i="${i}" tabindex="-1"
-    style="left:${(nearestIndex(e.t) / end * 100).toFixed(2)}%" title="${esc(rel(e.t))} ${esc(e.text)}"></button>`).join('');
+    style="left:${sliderAt(e.t).toFixed(2)}%" title="${esc(rel(e.t))} ${esc(e.text)}"></button>`).join('');
   $('eventTicks').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     const t = playEvents[+b.dataset.i].t;
     show(nearestIndex(t), t);
     if (playing) playing.t = t;
   };
+  setupModes();
   showOptions();
 }
 // View ▾: speech and events in the view and as ticks on the time slider; the choice is kept in this browser.
@@ -3124,7 +3157,7 @@ $('showMenu').onchange = () => {
   const choice = Object.fromEntries([...document.querySelectorAll('#showMenu [data-show]')].map(b => [b.id, b.checked]));
   try { localStorage.setItem(SHOW_KEY, JSON.stringify(choice)); } catch { /* private mode */ }
   showOptions();
-  if (D?.path?.length) showSpeech(D.path[+$('scrub').value]?.time_s);
+  if (D?.path?.length) { showSpeech(D.path[shownAt]?.time_s); redraw(); }
 };
 for (const [wrap, btn, menu] of [['showWrap', 'showBtn', 'showMenu'], ['videoWrap', 'videoBtn', 'videoMenu']]) {
   $(btn).onclick = e => {
@@ -3195,6 +3228,47 @@ window.Full = (() => {  // window: selectTab runs before this line on load
     },
   };
 })();
+// Flight mode: a band under the time slider, on the time axis of the charts (zoomed along with them; beside the charts
+// it spans the whole flight, as the slider). A new part starts with another mode and, while navigating, another block.
+const MODE_COLORS = {NAV: '#2f6fdb', AUTO2: '#2f6fdb', GUIDED: '#6639ba', MODULE: '#6639ba', FORWARD: '#0b7a70', AUTO1: '#0b7a70',
+  ATTITUDE_DIRECT: '#96600f', MANUAL: '#96600f', RC_DIRECT: '#96600f', KILL: '#57606a', FAILSAFE: '#cf222e', HOME: '#cf222e'};
+const MORE_MODE_COLORS = ['#0e7490', '#8250df', '#be185d', '#4d7c0f', '#7c4a03', '#4338ca'];
+let modeParts = [], modesDrawn = '';
+function modeColor(mode) {
+  return MODE_COLORS[mode] || MORE_MODE_COLORS[[...mode].reduce((n, c) => n + c.charCodeAt(0), 0) % MORE_MODE_COLORS.length];
+}
+function setupModes() {
+  modeParts = []; modesDrawn = '';
+  for (const p of D.path || []) {
+    const mode = p.flight_mode?.ap_mode, last = modeParts.at(-1);
+    const block = /^(NAV|AUTO2)$/.test(mode || last?.mode) ? p.nav?.block || (mode === last?.mode ? last?.block : '') || '' : '';
+    if (!mode || last?.mode === mode && last.block === block) continue;
+    if (last) last.t1 = p.time_s;
+    modeParts.push({mode, block, t0: p.time_s, t1: D.path.at(-1).time_s, color: modeColor(mode)});
+  }
+  $('modes').hidden = $('modesBox').hidden = !modeParts.length;
+  $('modes').onclick = e => {
+    const r = $('modes').getBoundingClientRect(), [t0, t1] = modeSpan();
+    const t = t0 + (e.clientX - r.left) / r.width * (t1 - t0);
+    show(nearestIndex(t), t);
+    if (playing) playing.t = t;
+  };
+}
+const modeSpan = () => document.body.matches('.fs.fs-side') ? fullT() : spanT();
+function drawModes(i) {
+  if (!modeParts.length) return;
+  const [t0, t1] = modeSpan(), at = t => (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * 100, width = $('modes').clientWidth, key = [t0, t1, width].join(' ');
+  if (key !== modesDrawn) {
+    modesDrawn = key;
+    $('modes').innerHTML = modeParts.filter(m => m.t1 > t0 && m.t0 < t1).map(m => {
+      const name = esc(m.mode + (m.block ? ' · ' + m.block : ''));
+      return `<span style="left:${at(m.t0).toFixed(3)}%;width:${(at(m.t1) - at(m.t0)).toFixed(3)}%;--c:${m.color}" title="${name}&#10;${esc(rel(m.t0))} – ${esc(rel(m.t1))}">${(at(m.t1) - at(m.t0)) / 100 * width < 44 ? '' : name}</span>`;
+    }).join('') + '<i></i>';
+  }
+  const t = D.path[i ?? shownAt]?.time_s, mark = $('modes').lastElementChild;
+  mark.hidden = !(t >= t0 && t <= t1);
+  mark.style.left = at(t) + '%';
+}
 function showEvents(t) {
   const box = $('eventLines');
   if (!playEvents?.length || !$('events').checked || t == null) { box.hidden = true; return; }
@@ -3203,11 +3277,19 @@ function showEvents(t) {
   box.hidden = !lines.length;
   box.innerHTML = lines.map(e => `<div title="${esc(rel(e.t))}">${e.html}</div>`).join('');
 }
-const speechPlayer = () => transcript?.current && !$('speechAudioBox').hidden;
+const speechPlayer = () => transcript?.current && !$('speechAudio').hidden;
+const speechSoundOn = () => $('speechAudio').getAttribute('aria-pressed') === 'true';
+function speechSound(on) {  // the button next to the speed: 🔊/🔇, as on the videos
+  const button = $('speechAudio');
+  button.setAttribute('aria-pressed', String(on));
+  button.innerHTML = `${on ? '🔊' : '🔇'} <span class="btn-text">Speech</span>`;
+  button.title = `${on ? 'Mute' : 'Play'} the recorded speech (plays at 1× only; the microphone chosen in the Transcript tab)`;
+  if (!on) $('transcriptPlayer').pause();
+}
 function syncSpeechAudio(t) {  // the audio at the flight's time t, only at 1× and inside the recording
   if (!speechPlayer()) return;
   const player = $('transcriptPlayer'), at = t + transcript.base - transcript.current.start;
-  const on = $('speechAudio').checked && +$('playSpeed').value === 1 && at >= 0 && (!player.duration || at < player.duration);
+  const on = speechSoundOn() && +$('playSpeed').value === 1 && at >= 0 && (!player.duration || at < player.duration);
   if (!on) { if (!player.paused) player.pause(); return; }
   if (Math.abs(player.currentTime - at) > .5) player.currentTime = at;
   if (player.paused) player.play().catch(() => {});

@@ -141,9 +141,9 @@ window.MediaSync = (() => {
 
   // ---- Media lane under the time slider: a band per chosen video, a dot per photo; a click goes there
   function renderLane() {
-    const lane = el('mediaLane'), n = D.path.length, last = Math.max(n - 1, 1);
+    const lane = el('mediaLane'), n = D.path.length;
     if (!n) return;
-    const pos = t => (nearestIndex(t) / last * 100);
+    const pos = sliderAt;
     const inside = t => t >= D.path[0].time_s - 1 && t <= D.path[n - 1].time_s + 1;
     const rows = [];  // the end of the last band in each row: overlapping videos go on a row below (at most 2 rows)
     const bands = chosen().map(id => items.find(x => x.id === id)).filter(m => flightTime(m) != null && during(m))
@@ -550,7 +550,7 @@ window.MediaSync = (() => {
   }
   const offset = () => +el('msSyncOffset').value || 0;
   const setOffset = (value, reset) => { el('msSyncOffset').value = +value.toFixed(3); syncing.reset = !!reset; paintSync(); };
-  const flightNow = () => now ?? D.path[+el('scrub').value]?.time_s ?? 0;
+  const flightNow = () => now ?? D.path[shownAt]?.time_s ?? 0;
   function paintSync() {
     if (!syncing) return;
     const m = syncing.item, v = el('msSyncVideo'), meta = m.meta_start_utc ? Date.parse(m.meta_start_utc) / 1000 : null;
