@@ -1,11 +1,14 @@
-"""Media sync: does the motor sound of an onboard video fit the motor power in the log at another time?
+"""Media sync: at what start does the motor sound of a video fit the log?
 
-Trimmed exports of some cameras keep the start time of the whole recording, so they play minutes out of step. Their
-sound tells: the loudness of the video is compared with the motor power of the flights it is linked to, at every
-possible start. The result is only a suggestion in the Sync dialog; no time is changed here.
+Trimmed exports of some cameras keep the start time of the whole recording, so they play minutes out of step, and the
+clock of a phone is a second or two off. The sound tells. Where the log has the speed of the motors, the pitch of the
+propellers is compared with it: that is exact to about 0.05 s, also for a phone on the ground. Else the loudness of an
+onboard video is compared with the motor power, which is exact to about a second. The result is only a suggestion in
+the Sync dialog; no time is changed here.
 
-One background thread does this, one video at a time: the sound of a video is read once (ffmpeg at low priority, the
-loudness kept in `attachment_sound`), and compared again only when its flights or their clock change.
+One background thread does this, one video at a time: the sound of a video is read once (ffmpeg at low priority; the
+loudness and the strongest tones are kept in `attachment_sound`), and compared again only when its flights or their
+clock change.
 """
 import gzip
 import json
@@ -17,6 +20,8 @@ import subprocess
 import tempfile
 import threading
 import time
+import zlib
+from array import array
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -25,7 +30,8 @@ from logbook import media
 
 log = logging.getLogger(__name__)
 
-STEP_S = 0.5            # loudness and power are compared in steps of this length
+FINE_S = 0.1            # loudness and tones are kept per step of this length
+STEP_S = 0.5            # loudness and power are compared in steps of this length, then shifted by FINE_S
 RATE = 8000             # the sound is read in mono at this sample rate
 FLOOR_DB = -100.0       # digital silence
 MIN_OVERLAP_S = 60      # at least this much of the video must lie in the log (and half of the shorter of the two)
@@ -35,7 +41,7 @@ NEAR_S = 15
 MIN_SOUND_DB = 0.5      # an overlap where the sound (standard deviation) ...
 MIN_POWER = 0.03        # ... or the power (log10: 7%) hardly changes proves nothing
 GAP_S = 5               # gaps in the power up to this long are bridged
-SHIFT_S = 3             # a suggestion is made when it moves the video by more than this
+SHIFT_S = {"pitch": 0.1, "loudness": 0.5}  # a suggestion moves the video by more than this, and than 2x its own error
 MAX_AUDIO_S = 6 * 3600
 READ_TIMEOUT_S = 3600
 MAX_COMPRESSED = 200 * 2**20  # a gzip-stored video is unpacked to a temporary copy first; skip bigger ones
@@ -58,6 +64,35 @@ SOURCES = (
     ("ACTUATORS", (("values",),), True),
 )
 
+# The tones (pitch). Window of the spectrum, its range, and how many peaks are kept per FINE_S.
+WINDOW = 2048
+TONE_HZ = RATE / WINDOW
+TONE_BINS = (12, 512)   # 47 to 2000 Hz
+TONES = 20
+TONE_LEVEL = 0.3        # a peak is this much (ln) above the spectrum around it
+# Where the speed of the motors is found: (message, its fields, field with the motor number). Arrays have all motors.
+SPEED_FIELDS = re.compile(r"rpm|rpm_obs_\w+|esc_\d+_rpm")
+SPEED_SOURCES = ("ESC_TELEMETRY", "ESC", "BEBOP_ACTUATORS", "ACTUATORS_T4_IN")
+SPEED_GAP_S = 3         # the speed is interpolated over gaps up to this long
+# The logged speed can be in rpm, 10 or 100 rpm, or electrical rpm (7 pole pairs), and the propellers can have 2 to 6
+# blades: the combination that gives the tones that are there counts, when it is in the range of propellers.
+SPEED_UNITS = (1, 10, 100, 1 / 7)
+BLADES = (2, 3, 4, 5, 6)
+BLADE_HZ = (40, 700)
+HARMONICS = (1, 2, 3, 4)
+SOUND_MS = 340.0        # speed of sound [m/s]
+OWN_S = 10              # the time of a ground video is looked for this near its own time
+PITCH_FINE_S = 0.025
+PART_S = 20             # the video is cut in parts of about this length (PARTS at least and at most) ...
+PARTS = (3, 12)
+PART_SPAN_S = 3         # ... that each look for their own best start this near the one found, ...
+PART_NEAR_S = 0.15      # ... and agree with it when theirs is this near
+PART_SHARE = 0.75       # a match is clear when this share of the parts agree (MIN_PARTS at least) ...
+MIN_PARTS = 3
+PITCH_LEAD = 1.5        # ... and it stands out from the usual score this many times more than every start ...
+PITCH_NEAR_S = 1        # ... further away than this
+PITCH_SCORE = 0.04      # ... and this share of the expected tones is there, above chance
+
 _wake = threading.Event()
 
 
@@ -71,16 +106,41 @@ def wake():
 
 
 # ---- The sound
-def loudness(source, ffmpeg):
-    """The loudness [dB] of a video's first audio track per STEP_S. Raises NoAudio or ValueError."""
+def tones(samples):
+    """The strongest peaks in the spectrum per FINE_S of sound (mono, -1 to 1): uint16 array (steps, TONES) of bins of
+    TONE_HZ, 0 for none. Step i is the sound around i * FINE_S + WINDOW / 2 / RATE."""
+    import numpy as np
+    hop = int(RATE * FINE_S)
+    count = max(0, (len(samples) - WINDOW) // hop + 1)
+    found = np.zeros((count, TONES), "uint16")
+    if not count:
+        return found
+    low, high = TONE_BINS
+    frames = np.lib.stride_tricks.sliding_window_view(samples, WINDOW)[::hop][:count] * np.hanning(WINDOW)
+    level = np.log(np.abs(np.fft.rfft(frames, axis=1))[:, max(0, low - 21):high + 21] + 1e-6)
+    level = np.pad(level, ((0, 0), (max(0, 21 - low), 0)), "edge")
+    total = np.cumsum(np.pad(level, ((0, 0), (1, 0))), axis=1)
+    level = level[:, 20:-20] - (total[:, 41:] - total[:, :-41]) / 41  # above the 41 bins around it
+    peak = (level[:, 1:-1] > level[:, :-2]) & (level[:, 1:-1] >= level[:, 2:]) & (level[:, 1:-1] > TONE_LEVEL)
+    strength = np.where(peak, level[:, 1:-1], 0)
+    best = np.argpartition(-strength, TONES, axis=1)[:, :TONES]
+    found[:] = np.where(np.take_along_axis(strength, best, axis=1) > 0, best + low, 0)
+    return np.sort(found, axis=1)
+
+
+def sound(source, ffmpeg):
+    """(loudness [dB] per FINE_S, tones()) of a video's first audio track. Raises NoAudio or ValueError."""
     import numpy as np
     nice = shutil.which("nice")
-    # the first channel only: 360° cameras write layouts ffmpeg cannot mix down
+    # The first channel only: 360° cameras write layouts ffmpeg cannot mix down. A track that starts later than the
+    # picture, or has gaps, is filled with silence: the sound then has the time of the picture.
     command = [*([nice, "-n", "19"] if nice else []), ffmpeg, "-nostdin", "-v", "error", "-threads", "1",
                "-protocol_whitelist", "file", "-i", str(source), "-map", "0:a:0", "-vn", "-sn", "-dn",
-               "-t", str(MAX_AUDIO_S), "-af", "pan=mono|c0=c0", "-ar", str(RATE), "-f", "s16le", "pipe:1"]
-    size = int(RATE * STEP_S) * 2
-    levels = []
+               "-t", str(MAX_AUDIO_S), "-af", f"pan=mono|c0=c0,aresample={RATE}:async=1:first_pts=0",
+               "-f", "s16le", "pipe:1"]
+    hop = int(RATE * FINE_S)
+    block = 100 * hop
+    levels, peaks = [], []
     with tempfile.TemporaryFile() as errors:
         try:
             run = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=errors)
@@ -90,9 +150,16 @@ def loudness(source, ffmpeg):
         timer.start()
         try:
             with run.stdout:
-                while len(block := run.stdout.read(size)) == size:
-                    rms = math.sqrt(float(np.mean(np.square(np.frombuffer(block, "<i2") / 32768.0))))
-                    levels.append(max(FLOOR_DB, 20 * math.log10(rms)) if rms > 0 else FLOOR_DB)
+                rest = np.zeros(0, "float32")  # the end of the last block, for the windows that run on
+                while data := run.stdout.read(2 * block):
+                    new = np.frombuffer(data[:len(data) // 2 * 2], "<i2").astype("float32") / 32768
+                    whole = new[:len(new) // hop * hop].reshape(-1, hop)
+                    rms = np.sqrt(np.mean(np.square(whole), axis=1))
+                    levels.append(np.maximum(FLOOR_DB, 20 * np.log10(np.maximum(rms, 1e-9))))
+                    rest = np.concatenate([rest, new])
+                    peaks.append(tones(rest))
+                    rest = rest[len(peaks[-1]) * hop:]
+                    time.sleep(0.002)  # web requests first
             code = run.wait()
         finally:
             timer.cancel()
@@ -104,13 +171,15 @@ def loudness(source, ffmpeg):
             if b"matches no streams" in errors.read(1 << 16):
                 raise NoAudio("no sound in the video")
             raise ValueError("ffmpeg could not read the sound")
-    return np.array(levels)
+    if not levels:
+        raise NoAudio("no sound in the video")
+    return np.concatenate(levels), np.concatenate(peaks)
 
 
-def read_loudness(source, compressed, size_bytes, ffmpeg):
-    """loudness() of one stored video."""
+def read_sound(source, compressed, size_bytes, ffmpeg):
+    """sound() of one stored video."""
     if not compressed:
-        return loudness(source, ffmpeg)
+        return sound(source, ffmpeg)
     if size_bytes > MAX_COMPRESSED:
         raise ValueError("stored compressed and too large to read")
     with tempfile.TemporaryDirectory(prefix="logdb-sound-") as tmp:
@@ -118,21 +187,23 @@ def read_loudness(source, compressed, size_bytes, ffmpeg):
         with open(copy, "wb") as out:
             for chunk in storage.chunks(source, compressed=True):
                 out.write(chunk)
-        return loudness(copy, ffmpeg)
+        return sound(copy, ffmpeg)
 
 
-def pack(levels):
-    """Loudness as one byte per step (half dB below full scale)."""
+def pack(levels, peaks):
+    """(loudness as a byte per step, half dB below full scale; tones compressed) for `attachment_sound`."""
     import numpy as np
-    return np.round(np.clip(levels, FLOOR_DB, 0) * -2).astype("uint8").tobytes()
+    return (np.round(np.clip(levels, FLOOR_DB, 0) * -2).astype("uint8").tobytes(),
+            zlib.compress(np.asarray(peaks, "<u2").T.tobytes(), 6))
 
 
-def unpack(blob):
+def unpack(levels, peaks):
     import numpy as np
-    return np.frombuffer(blob, "uint8") / -2.0
+    return (np.frombuffer(levels, "uint8") / -2.0,
+            np.frombuffer(zlib.decompress(peaks), "<u2").reshape(TONES, -1).T)
 
 
-# ---- The motor power
+# ---- The motors in the log
 def _open(path):
     return gzip.open(path, "rb") if str(path).endswith(".gz") else open(path, "rb")
 
@@ -143,7 +214,8 @@ def _numbers(token):
 
 
 def log_fields(log_path):
-    """{message: [field names]} of the messages in SOURCES, from the protocol in the .log file ({} without one)."""
+    """{message: [field names]} of the messages in SOURCES and SPEED_SOURCES, from the protocol in the .log file
+    ({} without one)."""
     from logbook import matlab_export
     with _open(log_path) as f:
         text = f.read().decode("utf-8", "replace")
@@ -151,12 +223,14 @@ def log_fields(log_path):
         messages, _ = matlab_export.parse_protocol(text)
     except matlab_export.ExportError:
         return {}
-    return {name: [f["name"] for f in messages[name]["fields"]] for name in {s[0] for s in SOURCES} if name in messages}
+    return {name: [f["name"] for f in messages[name]["fields"]]
+            for name in {s[0] for s in SOURCES} | set(SPEED_SOURCES) if name in messages}
 
 
-def log_power(data_path, log_path, ac_id):
-    """The motor power of one aircraft in a Paparazzi log: (time of the first step [s, log time], log10 of the power
-    per STEP_S with NaN where unknown, message), or None when the log has no motor data that says anything."""
+def log_motors(data_path, log_path, ac_id):
+    """The motors of one aircraft in a Paparazzi log, in log time: dict(power, power_source, speeds, speed_source).
+    `power`: {step of FINE_S: mean power} of the best source that says anything, `speeds`: [(times, speeds)] per motor;
+    None where the log does not have it."""
     fields = log_fields(log_path)
     wanted = {}  # message -> [(source number, columns)], with the column of `age` for stale ESC values
     for number, (name, factors, _) in enumerate(SOURCES):
@@ -164,26 +238,44 @@ def log_power(data_path, log_path, ac_id):
             if name in fields else [None]
         if None not in columns:
             wanted.setdefault(name.encode(), []).append((number, columns))
-    if not wanted:
-        return None
+    turning = {}  # message -> columns of the motor speed
+    for name in SPEED_SOURCES:
+        columns = [i for i, f in enumerate(fields.get(name, ())) if SPEED_FIELDS.fullmatch(f)]
+        if columns:
+            turning[name.encode()] = columns
+    if not wanted and not turning:
+        return dict(power=None, power_source=None, speeds=None, speed_source=None)
     age = fields["ESC_TELEMETRY"].index("age") if "age" in fields.get("ESC_TELEMETRY", ()) else None
-    line = re.compile(rb"^([0-9.]+) %d (%s) ([^\r\n]*)" % (int(ac_id), b"|".join(wanted)), re.M)
+    motor = fields["ESC"].index("motor_id") if "motor_id" in fields.get("ESC", ()) else None
+    line = re.compile(rb"^([0-9.]+) %d (%s) ([^\r\n]*)" % (int(ac_id), b"|".join({**wanted, **turning})), re.M)
     sums = [{} for _ in SOURCES]  # source -> {step: [sum, count]}: the mean over a step, and over the motors
+    speeds = {name: {} for name in turning}  # message -> {motor: ([times], [speeds])}
 
     def read(block):
         for found in line.finditer(block):
             values = found[3].split()
             try:
-                step = int(float(found[1]) / STEP_S)
-                old = {i for i, a in enumerate(_numbers(values[age])) if a >= 255} \
-                    if age is not None and found[2] == b"ESC_TELEMETRY" else ()
-                for number, columns in wanted[found[2]]:
+                t = float(found[1])
+                step = int(t / FINE_S)
+                ages = _numbers(values[age]) if age is not None and found[2] == b"ESC_TELEMETRY" else ()
+                old = {i for i, a in enumerate(ages) if a >= 255}
+                for number, columns in wanted.get(found[2], ()):
                     for i, parts in enumerate(zip(*(_numbers(values[c]) for c in columns))):
                         value = math.prod(parts)
                         if i not in old and math.isfinite(value):
                             entry = sums[number].setdefault(step, [0.0, 0])
                             entry[0] += value
                             entry[1] += 1
+                if found[2] in turning:
+                    first = int(values[motor]) if motor is not None and found[2] == b"ESC" else 0
+                    for i, value in enumerate(v for c in turning[found[2]] for v in _numbers(values[c])):
+                        if i in old or not math.isfinite(value):
+                            continue
+                        times, series = speeds[found[2]].setdefault(first + i, (array("d"), array("f")))
+                        measured = t - (ages[i] / 100 if i < len(ages) else 0)
+                        if not times or measured - times[-1] >= FINE_S / 2:  # often enough
+                            times.append(measured)
+                            series.append(abs(value))
             except (ValueError, IndexError):
                 continue  # a damaged line
 
@@ -198,25 +290,39 @@ def log_power(data_path, log_path, ac_id):
             rest = chunk[end:]
             time.sleep(0.005)  # web requests first
     read(rest)
+    result = dict(power=None, power_source=None, speeds=None, speed_source=None)
     for (name, _, command), found in zip(SOURCES, sums):
-        series = power_series({k: total / n for k, (total, n) in found.items()}, command)
-        if series:
-            return (*series, name)
-    return None
+        means = {k: total / n for k, (total, n) in found.items()}
+        if command and means:  # counted from its lowest value
+            import numpy as np
+            lowest = float(np.percentile(list(means.values()), 1))
+            means = {k: v - lowest for k, v in means.items()}
+        if power_series(means):
+            result.update(power=means, power_source=name)
+            break
+    for name, motors in speeds.items():
+        found = [(times, series) for times, series in motors.values() if len(times) > 1 and max(series) > 0]
+        if found:
+            result.update(speeds=found, speed_source=name.decode())
+            break
+    return result
 
 
-def power_series(means, command=False):
-    """{step: power} as (time of the first step, log10 of the power per step; gaps up to GAP_S bridged, longer ones
-    NaN), or None when it is too short or never changes."""
+def power_series(means, step=STEP_S):
+    """{step of FINE_S: power} as (time of the first step, log10 of the power per `step` seconds; gaps up to GAP_S
+    bridged, longer ones NaN), or None when it is too short or never changes."""
     import numpy as np
+    if step != FINE_S:
+        steps = {}
+        for k, v in means.items():
+            steps.setdefault(int(k * FINE_S / step + 1e-6), []).append(v)
+        means = {k: sum(v) / len(v) for k, v in steps.items()}
     if len(means) < 2:
         return None
     steps = np.array(sorted(means))
     values = np.array([means[k] for k in steps])
-    if steps[-1] - steps[0] > 7 * 86400 / STEP_S:
+    if steps[-1] - steps[0] > 7 * 86400 / step:
         return None  # a broken clock
-    if command:
-        values = values - np.percentile(values, 1)
     top = np.percentile(values, 99)
     if not top > 0:
         return None
@@ -224,15 +330,15 @@ def power_series(means, command=False):
     grid = np.arange(steps[0], steps[-1] + 1)
     series = np.interp(grid, steps, values)
     for a, b in zip(steps[:-1], steps[1:]):
-        if b - a > GAP_S / STEP_S:
+        if b - a > GAP_S / step:
             series[a + 1 - steps[0]:b - steps[0]] = np.nan
     known = series[~np.isnan(series)]
-    if len(known) * STEP_S < MIN_OVERLAP_S or np.std(known) < MIN_POWER:
+    if len(known) * step < MIN_OVERLAP_S or np.std(known) < MIN_POWER:
         return None
-    return float(steps[0] * STEP_S), series
+    return float(steps[0] * step), series
 
 
-# ---- The comparison
+# ---- The comparison of loudness and power
 def correlation(levels, power):
     """The correlation of loudness and power for every start of the video on the power's steps: (first start, array),
     NaN where they overlap too little or one hardly changes there."""
@@ -257,26 +363,63 @@ def correlation(levels, power):
     return -(n - 1), r
 
 
+def coarse(levels):
+    """The loudness per STEP_S."""
+    import numpy as np
+    n = round(STEP_S / FINE_S)
+    return 10 * np.log10(np.mean(10 ** (levels[:len(levels) // n * n].reshape(-1, n) / 10), axis=1))
+
+
+def refine(levels, start, power):
+    """(start, error) of a match() in steps of FINE_S: `levels` per FINE_S, `power` the (start UTC, series) per FINE_S
+    of that log. The error is how far parts of the video are from it."""
+    import numpy as np
+    smooth = np.convolve(levels, np.ones(5) / 5, "same")
+    first = round((start - power[0]) / FINE_S)
+
+    def best(a, b, near, span):
+        scores = {}
+        for shift in range(near - span, near + span + 1):
+            at = np.arange(a, b) + first + shift
+            ok = (at >= 0) & (at < len(power[1]))
+            x, y = smooth[a:b][ok], power[1][at[ok]]
+            known = ~np.isnan(y)
+            if known.sum() >= 0.8 * (b - a) and np.std(x[known]) > MIN_SOUND_DB and np.std(y[known]) > MIN_POWER:
+                scores[shift] = np.corrcoef(x[known], y[known])[0, 1]
+        return max(scores, key=scores.get) if scores else None
+    n, span = len(levels), round(2 / FINE_S)
+    inside = max(0, -first), min(n, len(power[1]) - first)
+    whole = best(*inside, 0, span)
+    if whole is None:
+        return start, 2.0
+    edges = np.linspace(*inside, max(2, min(6, int((inside[1] - inside[0]) * FINE_S / MIN_OVERLAP_S))) + 1).astype(int)
+    parts = [v - whole for v in (best(a, b, whole, span) for a, b in zip(edges[:-1], edges[1:])) if v is not None]
+    return (power[0] + (first + whole) * FINE_S,
+            max(0.25, float(np.mean(np.abs(parts))) * FINE_S) if len(parts) > 1 else 1.0)
+
+
 def match(levels, powers):
     """The best start of a video over the power of its flights' logs, powers: [(start UTC [s], series)]:
-    dict(start, score, next), `next` the best score more than NEAR_S away in any of them; None when nothing can be
-    compared."""
+    dict(start, score, next, log), `next` the best score more than NEAR_S away in any of them, `log` the number of the
+    one it fits; None when nothing can be compared."""
     import numpy as np
     if len(levels) * STEP_S < MIN_OVERLAP_S or np.std(levels) < MIN_SOUND_DB:
         return None
-    starts, scores = [], []
+    starts, scores, logs = [], [], []
     for start, power in powers:
         first, r = correlation(levels, power)
         starts.append(start + (first + np.arange(len(r))) * STEP_S)
         scores.append(r)
+        logs.append(np.full(len(r), len(logs)))
     if not starts:
         return None
-    starts, scores = np.concatenate(starts), np.concatenate(scores)
+    starts, scores, logs = np.concatenate(starts), np.concatenate(scores), np.concatenate(logs)
     if np.isnan(scores).all():
         return None
     best = int(np.nanargmax(scores))
     far = scores[(np.abs(starts - starts[best]) > NEAR_S) & ~np.isnan(scores)]
-    return dict(start=float(starts[best]), score=float(scores[best]), next=float(far.max()) if len(far) else 0.0)
+    return dict(start=float(starts[best]), score=float(scores[best]), next=float(far.max()) if len(far) else 0.0,
+                log=int(logs[best]))
 
 
 def clear(found):
@@ -284,6 +427,179 @@ def clear(found):
     to 0.99 a start 20 s away can still score 0.88, while next to 0.75 a 0.6 is a real rival."""
     score, rival = found["score"], max(found["next"], 0)
     return score >= MIN_SCORE and score - rival >= 0.05 and 1 - rival >= MIN_LEAD * (1 - score)
+
+
+# ---- The comparison of pitch and motor speed
+def heard(speeds, track=None, place=None):
+    """The motor speeds as heard at `place` (lat, lon, height or None) on the ground: (time of the first step, array
+    (motors, steps of FINE_S), NaN where unknown). `track`: the aircraft's [(log time, lat, lon, height)]. The sound is
+    late by the distance (0.3 s per 100 m) and its pitch changes with the approach (Doppler). Onboard: no `track`."""
+    import numpy as np
+    first = min(times[0] for times, _ in speeds)
+    grid = np.arange(first, max(times[-1] for times, _ in speeds) + 1, FINE_S)
+    sent, doppler = grid, 1.0
+    if track:
+        t, lat, lon, height = np.array([[v if v is not None else np.nan for v in p] for p in track], float).T
+        low = height[0] if place[2] is None else place[2]
+        up = np.nan_to_num(height - low)
+        away = np.sqrt(((lat - place[0]) * 111195) ** 2
+                       + ((lon - place[1]) * 111195 * math.cos(math.radians(place[0]))) ** 2 + up ** 2)
+        away = np.interp(grid, t, away)
+        away = np.convolve(np.pad(away, 10, "edge"), np.ones(21) / 21, "valid")  # over 2 s: GPS steps are no speed
+        sent = np.interp(grid, grid + away / SOUND_MS, grid)
+        doppler = 1 + np.interp(sent, grid, np.gradient(away, FINE_S)) / SOUND_MS
+    result = np.empty((len(speeds), len(grid)), "float32")
+    for row, (times, values) in zip(result, speeds):
+        times, values = np.asarray(times), np.asarray(values, float)
+        after = np.searchsorted(times, sent).clip(1, len(times) - 1)
+        row[:] = np.interp(sent, times, values, np.nan, np.nan) / doppler
+        row[(times[after] - times[after - 1] > SPEED_GAP_S) | (row <= 0)] = np.nan
+    return first, result
+
+
+def blade_factors(speeds):
+    """The possible blade frequencies [Hz] per unit of the logged speed."""
+    import numpy as np
+    running = speeds[np.isfinite(speeds)]
+    if not len(running):
+        return []
+    usual = np.median(running[running > 0.3 * np.percentile(running, 95)])
+    return [f for f in sorted({unit * blades / 60 for unit in SPEED_UNITS for blades in BLADES})
+            if BLADE_HZ[0] <= usual * f <= BLADE_HZ[1]]
+
+
+class Pitch:
+    """The tones of one video against the motor speeds of one log (first, speeds of heard(), in UTC)."""
+
+    def __init__(self, peaks):
+        import numpy as np
+        self.count = len(peaks)
+        step, _ = np.nonzero(peaks)
+        tone = peaks[peaks > 0].astype(int)
+        present = np.zeros((self.count, TONE_BINS[1] + 2), "float32")  # 1 at a peak, less next to it
+        for shift, weight in ((-1, 0.6), (1, 0.6), (0, 1.0)):
+            present[step, tone + shift] = np.maximum(present[step, tone + shift], weight)
+        self.present = present - present.mean(axis=0)  # a steady tone says nothing about the time
+
+    def everywhere(self, first, speeds, factor, own=None):
+        """(starts UTC, scores) for every start (near `own`) in steps of FINE_S: the mean of `present` where the motors
+        say there is a tone; NaN where video and running motors overlap too little. One FFT per tone."""
+        import numpy as np
+        steps, total = speeds.shape[1], self.count + speeds.shape[1]
+        size = 1 << math.ceil(math.log2(total))
+        when, tone = self.lines(speeds, factor)
+        order = np.argsort(tone, kind="stable")
+        when, tone = when[order], tone[order]
+        edges = np.searchsorted(tone, np.arange(TONE_BINS[1] + 2))
+        spectrum = np.zeros(size // 2 + 1, complex)
+        for k in range(*TONE_BINS):
+            if edges[k + 1] > edges[k]:
+                expected = np.bincount(when[edges[k]:edges[k + 1]], minlength=steps)
+                spectrum += np.fft.rfft(expected, size) * np.conj(np.fft.rfft(self.present[:, k], size))
+                time.sleep(0.0005)  # web requests first
+        shifts = np.arange(-(self.count - 1), steps)
+        sums = np.fft.irfft(spectrum, size)[shifts]
+        lines = np.concatenate([[0], np.cumsum(np.bincount(when, minlength=steps))])
+        counts = lines[np.clip(shifts + self.count, 0, steps)] - lines[np.clip(shifts, 0, steps)]
+        starts = first + shifts * FINE_S - WINDOW / 2 / RATE
+        if own is not None:
+            near = np.abs(starts - own) <= OWN_S
+            starts, sums, counts = starts[near], sums[near], counts[near]
+        enough = counts >= max(1, 0.3 * counts.max(initial=0))
+        return starts, np.where(enough, sums / np.maximum(counts, 1), np.nan)
+
+    @staticmethod
+    def lines(speeds, factor):
+        """(step, tone) of every tone the motors make."""
+        import numpy as np
+        when, tone = [], []
+        for row in speeds:
+            for harmonic in HARMONICS:
+                at = row * (factor * harmonic / TONE_HZ)
+                step = np.flatnonzero((at > TONE_BINS[0]) & (at < TONE_BINS[1] - 1))
+                when.append(step)
+                tone.append(np.round(at[step]).astype(int))
+        return np.concatenate(when), np.concatenate(tone)
+
+    def near(self, first, speeds, factor, starts, steps):
+        """Sum and number of the tones of the given steps of the video, for each of `starts`: array (starts, 2)."""
+        import numpy as np
+        rows, result = speeds * (factor / TONE_HZ), np.zeros((len(starts), 2))
+        for k, start in enumerate(starts):
+            at = (start + steps * FINE_S + WINDOW / 2 / RATE - first) / FINE_S
+            low = np.floor(at).astype(int)
+            ok = (low >= 0) & (low < rows.shape[1] - 1)
+            part, low = (at - low)[ok], low[ok]
+            base = rows[:, low] * (1 - part) + rows[:, low + 1] * part
+            for harmonic in HARMONICS:
+                tone = base * harmonic
+                use = (tone > TONE_BINS[0]) & (tone < TONE_BINS[1] - 1)
+                step = np.broadcast_to(steps[ok], tone.shape)[use]
+                tone = tone[use]
+                below = tone.astype(int)
+                more = tone - below
+                result[k] += (np.sum(self.present[step, below] * (1 - more) + self.present[step, below + 1] * more),
+                              len(step))
+        return result
+
+
+def _score(sums):
+    import numpy as np
+    return sums[:, 0] / np.maximum(sums[:, 1], 1)
+
+
+def match_pitch(peaks, logs, own=None):
+    """The best start of a video by the pitch of the motors. logs: [(first step UTC, speeds)] of heard(). `own`: only
+    within OWN_S of this start. dict(start, score, next, lead, agree, parts, error, log), or None when nothing can be
+    compared: `score` and `next` are the share of expected tones that are there, above chance; `agree` of the `parts`
+    of the video find the same start; `error` is how far they are from it."""
+    import numpy as np
+    if len(peaks) < 2 * MIN_PARTS / FINE_S:
+        return None
+    pitch, best = Pitch(peaks), None
+    for number, (first, speeds) in enumerate(logs):
+        for factor in blade_factors(speeds):
+            starts, scores = pitch.everywhere(first, speeds, factor, own)
+            known = ~np.isnan(scores)
+            if known.sum() < 3 * PITCH_NEAR_S / FINE_S:
+                continue
+            usual = float(np.median(scores[known]))
+            top = int(np.nanargmax(scores))
+            far = scores[known & (np.abs(starts - starts[top]) > PITCH_NEAR_S)]
+            found = dict(start=float(starts[top]), score=float(scores[top]) - usual, log=number, factor=factor,
+                         next=max(float(far.max()) - usual, 1e-6) if len(far) else 1e-6)
+            if best is None or found["score"] > best["score"]:
+                best = found
+    if best is None or best["score"] <= 0:
+        return None
+    first, speeds = logs[best["log"]]
+    factor = best.pop("factor")
+    best["lead"] = best["score"] / best["next"]
+    every = np.arange(0, pitch.count, max(1, pitch.count // 12000))  # enough of a long video
+    fine = best["start"] + np.arange(-8, 9) * PITCH_FINE_S
+    best["start"] = float(fine[np.argmax(_score(pitch.near(first, speeds, factor, fine, every)))])
+    # each part on its own: only the part of the video where the motors run counts
+    heard_at = np.round((best["start"] + every * FINE_S + WINDOW / 2 / RATE - first) / FINE_S).astype(int)
+    ok = (heard_at >= 0) & (heard_at < speeds.shape[1])
+    ok[ok] = np.isfinite(speeds[:, heard_at[ok]]).any(axis=0)
+    every = every[ok]
+    amount = len(every) * FINE_S * max(1, pitch.count // 12000)
+    offsets = np.arange(-PART_SPAN_S, PART_SPAN_S + 1e-6, 2 * PITCH_FINE_S)
+    parts = []
+    for steps in np.array_split(every, min(PARTS[1], max(PARTS[0], int(amount / PART_S)))):
+        if len(steps) >= 2 / FINE_S:
+            parts.append(offsets[np.argmax(_score(pitch.near(first, speeds, factor, best["start"] + offsets, steps)))])
+        time.sleep(0.002)
+    close = [abs(p) for p in parts if abs(p) <= PART_NEAR_S]
+    best.update(parts=len(parts), agree=len(close), error=max(PITCH_FINE_S, float(np.mean(close))) if close else 1.0)
+    return best
+
+
+def clear_pitch(found):
+    """The parts of the video agree, no other start fits nearly as well, and the motors are really heard: in a short
+    video far away, three parts can agree by chance."""
+    return (found["agree"] >= max(MIN_PARTS, PART_SHARE * found["parts"]) and found["lead"] >= PITCH_LEAD
+            and found["score"] >= PITCH_SCORE)
 
 
 # ---- The background work
@@ -298,94 +614,152 @@ def linked_flights(con, attachment_id):
 
 
 def waiting(con):
-    """[(attachment row, its flights as JSON)] of the onboard videos not compared yet with the flights they have now,
-    newest first. Not those synced by hand, without sound or that could not be read."""
+    """[(attachment row, what it is compared with as JSON)] of the videos not compared yet with the flights they have
+    now, newest first: the flights, and for a ground video also ["ground", its own start, lat, lon]. Not those synced
+    by hand, without sound or that could not be read, and no ground video without a time."""
     rows = con.execute(
-        "SELECT a.id, a.path, a.compressed, a.size_bytes, s.levels, s.flights, s.result FROM attachment_media m"
+        "SELECT a.id, a.path, a.compressed, a.size_bytes, s.levels, s.tones, s.flights, s.result, m.origin, m.lat,"
+        " m.lon, m.meta_start_utc, m.offset_s FROM attachment_media m"
         " JOIN attachments a ON a.id=m.attachment_id LEFT JOIN attachment_sound s ON s.attachment_id=a.id"
-        " WHERE m.kind IN ('video','video360') AND m.origin='onboard' AND m.synced_by IS NULL"
+        " WHERE m.kind IN ('video','video360') AND m.origin IN ('onboard','ground') AND m.synced_by IS NULL"
         " AND m.probe_error IS NULL AND COALESCE(s.result, '') <> 'no-audio' ORDER BY a.id DESC").fetchall()
     found = []
     for row in rows:
-        flights = linked_flights(con, row["id"])
-        key = json.dumps(flights)
-        if flights and key != row["flights"]:
+        compared = linked_flights(con, row["id"])
+        if not compared:
+            continue
+        if row["origin"] == "ground":
+            start = media.epoch(row["meta_start_utc"])
+            if start is None:
+                continue
+            compared.append(["ground", start + (row["offset_s"] or 0), row["lat"], row["lon"]])
+        key = json.dumps(compared)
+        if key != row["flights"]:
             found.append((row, key))
     return found
 
 
-def compare(levels, flights):
-    """(result, match or None, message) of a video with the flights' motor_log dicts. A match must touch a flight."""
-    powers, sources, read = [], [], {}
+def read_motors(flights):
+    """[(flight, log_motors())] of motor_log dicts, each log once."""
+    result, read = [], set()
     for f in flights:
-        found, key = None, (f["data"], f["ac_id"])
+        key = (f["data"], f["ac_id"])
+        found = dict(power=None, power_source=None, speeds=None, speed_source=None)
         if f["log"]:
-            if read.get(key):
+            if key in read:
                 continue  # another flight of a log that is in already
-            if key not in read:
-                read[key] = log_power(f["data"], f["log"], f["ac_id"])
-            found = read[key]
-        if found is None and f["power"]:  # other formats: battery power on the flight's path
+            read.add(key)
+            found = log_motors(f["data"], f["log"], f["ac_id"])
+        if found["power"] is None and f["power"]:  # other formats: battery power on the flight's path
             means = {}
             for t, value in f["power"]:
-                means.setdefault(int(t / STEP_S), []).append(value)
-            series = power_series({k: sum(v) / len(v) for k, v in means.items()})
-            found = (*series, "battery") if series else None
+                means.setdefault(int(t / FINE_S), []).append(value)
+            means = {k: sum(v) / len(v) for k, v in means.items()}
+            if power_series(means):
+                found.update(power=means, power_source="battery")
+        result.append((f, found))
+    return result
+
+
+def compare(sound_of_video, motors, flights, ground=None):
+    """dict(result, method, start, score, next, error, source) of a video, (levels, tones), with read_motors() of its
+    flights. `ground`: (own start, lat, lon) of a video from the ground. A match must touch a flight."""
+    levels, peaks = sound_of_video
+    best = dict(result="no-motor", method=None, start=None, score=None, next=None, error=None, source=None)
+
+    def judge(found, good, method, source):
+        end = found["start"] + len(levels) * FINE_S
+        touches = any(found["start"] < f["end"] and end > f["start"] for f in flights)
+        return dict(result="match" if good and touches else "unclear", method=method, start=found["start"],
+                    score=found["score"], next=found["next"], error=found["error"], source=source)
+    turning = [(f, m) for f, m in motors if m["speeds"]]
+    if turning:
+        best["result"] = "unclear"
+        logs = []
+        for f, m in turning:
+            track, place = None, None
+            if ground:
+                track = [p for p in f.get("track") or () if p[1] is not None]
+                if track:  # without a position of its own the phone is taken to be where the aircraft took off
+                    place = (*ground[1:], None) if None not in ground[1:] else track[0][1:]
+            first, speeds = heard(m["speeds"], track, place)
+            logs.append((f["base"] + first, speeds))
+        found = match_pitch(peaks, logs, ground and ground[0])
         if found:
-            powers.append((f["base"] + found[0], found[1]))
-            sources.append(found[2])
-    if not powers:
-        return "no-motor", None, None
-    found = match(levels, powers)
+            best = judge(found, clear_pitch(found), "pitch", turning[found["log"]][1]["speed_source"])
+    if ground or best["result"] == "match":
+        return best
+    powered = [(f, m) for f, m in motors if m["power"]]
+    if not powered:
+        return best
+    best["result"] = "unclear"
+    rough = [power_series(m["power"]) for _, m in powered]
+    found = match(coarse(levels), [(f["base"] + first, series) for (f, _), (first, series) in zip(powered, rough)])
     if not found:
-        return "unclear", None, sources[0]
-    end = found["start"] + len(levels) * STEP_S
-    touches = any(found["start"] < f["end"] and end > f["start"] for f in flights)
-    return "match" if clear(found) and touches else "unclear", found, sources[0]
+        return best
+    f, m = powered[found["log"]]
+    if clear(found):
+        first, series = power_series(m["power"], FINE_S)
+        found["start"], found["error"] = refine(levels, found["start"], (f["base"] + first, series))
+    by_power = judge({"error": None, **found}, clear(found), "loudness", m["power_source"])
+    return by_power if by_power["result"] == "match" or best["start"] is None else best
 
 
 def check(con, row, key, root, ffmpeg, motor_log, stamp):
     """Compare one video and keep the result, also an unclear or failed one. False when a file could not be reached
     (perhaps a share that is away for a moment): tried again later."""
     path = local_cache.file_path(row["path"], root, copy=False)
-    if row["levels"] is None and storage.stored_file_problem(path):
+    if row["tones"] is None and storage.stored_file_problem(path):
         return False
-    levels, found, source, error = row["levels"], None, None, None
+    levels, peaks, found, error = row["levels"], row["tones"], dict(result="no-motor"), None
+    compared = json.loads(key)
+    ground = compared.pop()[1:] if compared[-1][0] == "ground" else None
     try:
-        flights = [f for f in (motor_log(con, fid) for fid, *_ in json.loads(key)) if f]
+        flights = [f for f in (motor_log(con, fid) for fid, *_ in compared) if f]
         if any(f["log"] and storage.stored_file_problem(p) for f in flights for p in (f["data"], f["log"])):
-            return False  # before the sound is read, which takes a while
-        if levels is None:
-            levels = pack(read_loudness(path, row["compressed"], row["size_bytes"], ffmpeg))
-        result, found, source = compare(unpack(levels), flights)
+            return False
+        motors = read_motors(flights)
+        # the sound takes longer to read: only for a video it can say something about
+        if any(m["speeds"] or (m["power"] and not ground) for _, m in motors):
+            if peaks is None:
+                levels, peaks = pack(*read_sound(path, row["compressed"], row["size_bytes"], ffmpeg))
+            found = compare(unpack(levels, peaks), motors, flights, ground)
     except NoAudio:
-        result = "no-audio"
+        found = dict(result="no-audio")
     except Exception as exc:  # kept, so one odd file is not read again at every round
         log.exception("comparing the motor sound of attachment %s failed", row["id"])
-        result, error = "error", str(exc)[:200]
-    start = media.iso(datetime.fromtimestamp(found["start"], timezone.utc)) if found else None
+        found, error = dict(result="error"), str(exc)[:200]
+    start = media.iso(datetime.fromtimestamp(found["start"], timezone.utc)) if found.get("start") is not None else None
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
-        con.execute("INSERT OR REPLACE INTO attachment_sound(attachment_id,levels,flights,result,start_utc,score,"
-                    "next_score,source,error,checked_at) SELECT ?,?,?,?,?,?,?,?,?,? WHERE EXISTS"
-                    " (SELECT 1 FROM attachments WHERE id=?)",
-                    (row["id"], levels, key, result, start, found and found["score"], found and found["next"], source,
-                     error, stamp(), row["id"]))
+        con.execute("INSERT OR REPLACE INTO attachment_sound(attachment_id,levels,tones,flights,result,method,"
+                    "start_utc,error_s,score,next_score,source,error,checked_at)"
+                    " SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM attachments WHERE id=?)",
+                    (row["id"], levels, peaks, key, found["result"], found.get("method"), start, found.get("error"),
+                     found.get("score"), found.get("next"), found.get("source"), error, stamp(), row["id"]))
     return True
 
 
 def suggestion(con, m, origin, start):
     """What flight_media says about a video (its attachment_media row, onboard/ground, effective start): the offset
-    that fits its motor sound and how far that moves it (None without a time now); None without a suggestion."""
-    if m["kind"] == "photo" or origin != "onboard" or m["synced_by"] is not None:
+    that fits its motor sound, how far that moves it (None without a time now), the method (pitch or loudness) and how
+    exact it is; None without a suggestion."""
+    if m["kind"] == "photo" or m["synced_by"] is not None:
         return None
-    row = con.execute("SELECT result, start_utc FROM attachment_sound WHERE attachment_id=?",
+    row = con.execute("SELECT result, start_utc, flights, method, error_s FROM attachment_sound WHERE attachment_id=?",
                       (m["attachment_id"],)).fetchone()
-    fits = media.epoch(row["start_utc"]) if row is not None and row["result"] == "match" else None
-    if fits is None or (start is not None and abs(fits - start) <= SHIFT_S):
+    if row is None or row["result"] != "match":
+        return None
+    fits, compared = media.epoch(row["start_utc"]), json.loads(row["flights"])[-1]
+    if (origin == "ground") != (compared[0] == "ground"):
+        return None  # changed since; compared again soon
+    if origin == "ground" and (start is None or abs(fits - start) > OWN_S):
+        return None
+    if start is not None and abs(fits - start) <= max(SHIFT_S[row["method"]], 2 * row["error_s"]):
         return None
     return dict(offset_s=round(fits - (media.epoch(m["meta_start_utc"]) or 0), 3),
-                shift_s=round(fits - start, 3) if start is not None else None)
+                shift_s=round(fits - start, 3) if start is not None else None,
+                method=row["method"], error_s=round(row["error_s"], 2))
 
 
 def start(connection, root, ffmpeg, motor_log, stamp):

@@ -77,13 +77,16 @@ CREATE TABLE IF NOT EXISTS attachment_media (  -- media sync (logbook/media.py):
     synced_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     synced_at TEXT
 );
-CREATE TABLE IF NOT EXISTS attachment_sound (  -- motor sound of an onboard video against the log (logbook/motor_sound.py)
+CREATE TABLE IF NOT EXISTS attachment_sound (  -- motor sound of a video against the log (logbook/motor_sound.py)
     attachment_id INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
-    levels BLOB,                       -- loudness per 0.5 s, a byte each; read once from the video
-    flights TEXT NOT NULL,             -- JSON: the flights it was compared with; compared again when these change
+    levels BLOB,                       -- loudness per 0.1 s, a byte each; read once from the video
+    tones BLOB,                        -- the strongest tones per 0.1 s, compressed; read with the loudness
+    flights TEXT NOT NULL,             -- JSON: what it was compared with; compared again when this changes
     result TEXT NOT NULL CHECK(result IN ('match','unclear','no-audio','no-motor','error')),
+    method TEXT,                       -- 'pitch' (motor speed) or 'loudness' (motor power)
     start_utc TEXT,                    -- the video's start that fits best; only suggested when result is 'match'
-    score REAL,                        -- correlation there, and of the best start further away
+    error_s REAL,                      -- how far parts of the video are from it
+    score REAL,                        -- how well it fits there, and at the best start further away
     next_score REAL,
     source TEXT,                       -- message the motor power came from
     error TEXT,
@@ -999,6 +1002,15 @@ def widen_check(con, table, old, new):
         raise RuntimeError(f"The database is not consistent after widening a check of {table}.")
 
 
+def sound_columns(con):
+    """The pitch of the motors (attachment_sound.tones) came later: videos compared before are read again."""
+    if "tones" in {r["name"] for r in con.execute("PRAGMA table_info(attachment_sound)")}:
+        return
+    for column in ("tones BLOB", "method TEXT", "error_s REAL"):
+        con.execute(f"ALTER TABLE attachment_sound ADD COLUMN {column}")
+    con.execute("DELETE FROM attachment_sound WHERE result<>'no-audio'")
+
+
 def init(path):
     con = connect(path)
     new_profile_lists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile_roles'").fetchone() is None
@@ -1079,6 +1091,7 @@ def init(path):
             con.execute("UPDATE qualification_types SET sort_order=? WHERE id=?", (i, row["id"]))
     if "is_external" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:
         con.execute("ALTER TABLE users ADD COLUMN is_external INTEGER NOT NULL DEFAULT 0 CHECK(is_external IN (0,1))")
+    sound_columns(con)
     cols = {r["name"] for r in con.execute("PRAGMA table_info(logs)")}
     if "timing" not in cols:
         con.execute("ALTER TABLE logs ADD COLUMN timing TEXT")
