@@ -268,6 +268,12 @@ in the aircraft's `config_gz` and returns it in `GET /api/flights/<id>/detail`, 
 page draws each moved waypoint where it is at the play time (2D and 3D; its flight-plan position faint and dashed while
 it is elsewhere) and lists the moves in **Events** (*WP HOME moved*). Logs parsed before 1.22.0 show the flight plan only
 until reparsed. Waypoints given with `height` now get `ground_alt + height` as `alt_m`.
+<a id="waypoint-heights"></a>**Waypoint heights in 3D (parser 1.24.0).** The path and the position target are drawn at the INS height, above the
+navigation origin; the parser writes each origin as `nav_origins` (`time_s`, `lat`, `lon`, `alt_m` = `INS_REF` `hmsl0`,
+only the changes) and the page subtracts it from the waypoints' `alt_m`. Waypoints the plan gives as `x`/`y` are flown
+at `alt` − `ground_alt` above the origin. Before, waypoints were placed against the first GPS altitude, which can be
+metres off the origin's (3.9 m too high in one flight, while the target was right). Logs parsed before 1.24.0, and
+paths without an INS height, still use the first GPS altitude.
 Parser 1.7.7 also accepts legacy uppercase and mixed-case flight-plan attributes, including
 reference coordinates, waypoint positions/names, blocks and sector corner references.
 Rebuild the parser and reparse affected older logs to restore their mapped flight plans.
