@@ -48,12 +48,16 @@ function figs = pprz_plot(f, varargin)
         if ~opts.visible
             visible = 'off';
         end
-        fig = figure('Name', sprintf('%s - %s', list(i).title, f.title), 'NumberTitle', 'off', 'Visible', visible);
+        % Chamfered line corners: MATLAB's WebGL renderer (seen in R2025b on Linux) leaves out most segments of lines
+        % wider than 1 with the default round corners.
+        fig = figure('Name', sprintf('%s - %s', list(i).title, f.title), 'NumberTitle', 'off', 'Visible', visible, ...
+            'DefaultLineLineJoin', 'chamfer');
         if opts.docked
             fig.WindowStyle = 'docked';
         end
         try
             list(i).fn(f.data, f);
+            pprz.round_empty_lines(fig);
             link = pprz.time_axes(fig);
             if numel(link) > 1 && opts.link
                 linkaxes(link, 'x');

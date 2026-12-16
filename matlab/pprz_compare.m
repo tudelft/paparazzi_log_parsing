@@ -100,7 +100,8 @@ function shift = align_times(flights, how)
 end
 
 function fig = compare_signals(flights, signals, shift, colors, labels, range)
-    fig = figure('Name', sprintf('Compare %d flights - signals', numel(flights)), 'NumberTitle', 'off');
+    fig = figure('Name', sprintf('Compare %d flights - signals', numel(flights)), 'NumberTitle', 'off', ...
+        'DefaultLineLineJoin', 'chamfer');  % see pprz_plot: wide lines with round corners lose segments
     axs = gobjects(1, numel(signals));
     for s = 1:numel(signals)
         axs(s) = subplot(numel(signals), 1, s);
@@ -127,7 +128,8 @@ end
 
 function fig = compare_plot(p, flights, shift, colors, labels, range)
     % Draw the plot once per flight and gather the lines of each time axes into the first flight's figure.
-    fig = figure('Name', sprintf('%s - compare %d flights', p.title, numel(flights)), 'NumberTitle', 'off');
+    fig = figure('Name', sprintf('%s - compare %d flights', p.title, numel(flights)), 'NumberTitle', 'off', ...
+        'DefaultLineLineJoin', 'chamfer');  % see pprz_plot
     styles = {'-', '--', ':', '-.'};
     target = [];
     for k = 1:numel(flights)
@@ -138,11 +140,13 @@ function fig = compare_plot(p, flights, shift, colors, labels, range)
         if isempty(target)
             figure(fig);
             p.fn(f.data, f);
+            pprz.round_empty_lines(fig);
             target = pprz.time_axes(fig);
             source = target;
         else
-            scratch = figure('Visible', 'off');
+            scratch = figure('Visible', 'off', 'DefaultLineLineJoin', 'chamfer');
             p.fn(f.data, f);
+            pprz.round_empty_lines(scratch);
             source = pprz.time_axes(scratch);
         end
         for a = 1:min(numel(source), numel(target))

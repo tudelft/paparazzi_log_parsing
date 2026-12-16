@@ -12,8 +12,9 @@ function fig = pprz_view(logs, numbers)
 %   below the plots are the values at the cursor and the events near it (click one to jump there).
 %   Analysis: 3-D replay (follows the cursor), system identification and control effectiveness.
 %   Compare flights… overlays the ticked plots of several flights (pprz_compare).
+%   Save PDF… puts every plot open for the selected flight (the ticked ones) into one PDF, one plot per page.
 %   Every plot can also be made from a script with pprz_plot. getappdata(fig, 'pprz_view') holds functions
-%   to drive the window from code: plot(names), select(row), close_all().
+%   to drive the window from code: plot(names), select(row), close_all(), save_pdf(file).
     if nargin < 1
         logs = pprz_load();
     elseif nargin > 1 && (ischar(logs) || isstring(logs)) && strcmpi(logs, 'log')
@@ -77,7 +78,7 @@ function fig = pprz_view(logs, numbers)
         'RowHeight', {'fit', 'fit', 'fit', 'fit'});
     uilabel(dg, 'Text', 'Shading', 'FontColor', grey);
     shade = uidropdown(dg, 'Items', {'None', 'Autopilot mode', 'RC mode'}, 'ItemsData', {'none', 'ap', 'rc'}, ...
-        'Tooltip', 'Shade mode regions in new plots');
+        'Value', 'ap', 'Tooltip', 'Shade mode regions behind every plot', 'ValueChangedFcn', @(~, ~) update_shading());
     shade.Layout.Column = [2 3];
     events = gobjects(1, size(kinds, 1));
     for i = 1:size(kinds, 1)
@@ -117,10 +118,12 @@ function fig = pprz_view(logs, numbers)
 
     % ---- right: plot tabs, cursor values and nearby events
     right = uigridlayout(main, [3 1], 'RowHeight', {'fit', '1x', 170}, 'RowSpacing', 4);
-    tg = uigridlayout(right, [1 5], 'Padding', [0 0 0 0], 'ColumnWidth', {'1x', 'fit', 'fit', 'fit', 'fit'});
+    tg = uigridlayout(right, [1 6], 'Padding', [0 0 0 0], 'ColumnWidth', {'1x', 'fit', 'fit', 'fit', 'fit', 'fit'});
     open_label = uilabel(tg, 'Text', 'No plots open', 'FontColor', grey);
     uibutton(tg, 'Text', 'Undock', 'Tooltip', 'Move this plot to its own figure', 'ButtonPushedFcn', @(~, ~) undock());
     uibutton(tg, 'Text', 'Save PNG…', 'ButtonPushedFcn', @(~, ~) save_png());
+    uibutton(tg, 'Text', 'Save PDF…', 'Tooltip', 'All open plots of this flight in one PDF, one plot per page', ...
+        'ButtonPushedFcn', @(~, ~) save_pdf());
     uibutton(tg, 'Text', 'Close', 'ButtonPushedFcn', @(~, ~) close_tab(tabs.SelectedTab));
     uibutton(tg, 'Text', 'Close all', 'ButtonPushedFcn', @(~, ~) close_all());
     tabs = uitabgroup(right);
@@ -144,7 +147,7 @@ function fig = pprz_view(logs, numbers)
     cursor.attach(fig);
     cursor.listen(@(t) show_values(t));
     setappdata(fig, 'pprz_view', struct('plot', @(names) draw(cellstr(names)), ...
-        'select', @(row) select_row(row), 'close_all', @() close_all()));
+        'select', @(row) select_row(row), 'close_all', @() close_all(), 'save_pdf', @(file) save_pdf(file)));
     select();
 
     % ---- flight and plot list
@@ -409,7 +412,7 @@ function fig = pprz_view(logs, numbers)
         new = gobjects(1, 0);
         for k = 1:numel(names)
             % linked here, after the move into a tab: linkaxes on hidden figures then moved costs seconds per plot
-            made = pprz_plot(f, names{k}, 'modes', shade.Value, 'visible', false, 'link', false);
+            made = pprz_plot(f, names{k}, 'modes', 'none', 'visible', false, 'link', false);
             for m = reshape(made, 1, [])
                 tab = adopt(m, f);
                 setappdata(tab, 'pprz_view_plot', names{k});
@@ -422,7 +425,14 @@ function fig = pprz_view(logs, numbers)
         for k = 1:numel(new)
             pprz.markers(f, new(k), event_kinds(), event_filter.Value);
         end
+        drawnow;  % shaded last, when the tabs have their size: the mode names are fitted to it
+        for k = 1:numel(new)
+            pprz.modes(f, new(k), shade.Value);
+        end
         cursor.attach(fig);
+        if isnan(cursor.time) && ~isempty(new)
+            cursor.move(min(max(0, span(1)), span(2)));  % shown from the first plot on, at takeoff
+        end
         status.Text = sprintf('%d plot(s) added.', numel(new));
         sync_ticks();
         if numel(new) < numel(names)
@@ -439,6 +449,10 @@ function fig = pprz_view(logs, numbers)
             name = sprintf('%s · %s', name, ifelse(flight.index > 0, sprintf('flight %d', flight.index), 'log'));
         end
         tab = uitab(tabs, 'Title', name, 'Tooltip', get(src, 'Name'));  % background from the MATLAB theme
+        % The window reports the plots' real size only after drawing (and again after a resize): fit the mode names
+        % to it then. SizeChangedFcn needs AutoResizeChildren off; the plots are in normalized units and still
+        % follow the tab.
+        set(tab, 'AutoResizeChildren', 'off', 'SizeChangedFcn', @(h, ~) pprz.modes([], h, 'fit'));
         setappdata(tab, 'pprz_view_flight', flight);
         delete(findall(src, 'Type', 'subplottext'));  % sgtitle stays with its figure; the tab names the plot
         kids = allchild(src);
@@ -468,7 +482,9 @@ function fig = pprz_view(logs, numbers)
         if isempty(tab)
             return
         end
-        out = figure('Name', char(tab.Tooltip), 'NumberTitle', 'off');
+        out = figure('Name', char(tab.Tooltip), 'NumberTitle', 'off', 'DefaultLineLineJoin', 'chamfer', ...
+            'SizeChangedFcn', @(h, ~) pprz.modes([], h, 'fit'));  % the mode names follow the window's size
+        pprz.round_empty_lines(tab);  % before the chamfered figure draws them
         kids = allchild(tab);  % axes and layouts; their legends and colour bars follow
         set(kids(ismember(get(kids, {'Type'}), {'axes', 'geoaxes', 'polaraxes', 'tiledlayout', 'uipanel'})), 'Parent', out);
         flight = getappdata(tab, 'pprz_view_flight');
@@ -516,6 +532,51 @@ function fig = pprz_view(logs, numbers)
         end
     end
 
+    function save_pdf(file)
+        % All plots open for the selected flight (the ticked ones), in tab order, one per page of one PDF
+        pages = [];
+        for tab = reshape(tabs.Children, 1, [])
+            if strcmp(getappdata(tab, 'pprz_view_key'), fkey) && ~isempty(getappdata(tab, 'pprz_view_plot'))
+                pages = [pages, tab]; %#ok<AGROW>
+            end
+        end
+        if isempty(pages)
+            status.Text = 'No plots open for this flight: tick the plots to put in the PDF.';
+            return
+        end
+        if nargin < 1
+            [name, folder] = uiputfile('*.pdf', 'Save the open plots as one PDF', ...
+                [regexprep(f.title, '[^\w\-]+', '_') '_plots.pdf']);
+            figure(fig);
+            if isequal(name, 0)
+                return
+            end
+            file = fullfile(folder, name);
+        end
+        shown = tabs.SelectedTab;
+        try
+            part = [tempname '.pdf'];  % an existing file is replaced only once every page is written
+            remove = onCleanup(@() delete_file(part));
+            for k = 1:numel(pages)
+                status.Text = sprintf('PDF: page %d of %d (%s)…', k, numel(pages), pages(k).Title);
+                tabs.SelectedTab = pages(k);  % a tab is drawn only while it is shown
+                drawnow;
+                exportgraphics(pages(k), part, 'ContentType', 'image', 'Resolution', 200, 'Append', k > 1);
+            end
+            [moved, message] = movefile(part, file, 'f');
+            if ~moved
+                error('pprz_view:pdf', 'PDF not saved: %s', message);
+            end
+            [~, name, ext] = fileparts(file);
+            status.Text = sprintf('Saved %s%s (%d pages).', name, ext, numel(pages));
+        catch err
+            status.Text = err.message;
+        end
+        if ~isempty(shown) && isvalid(shown)
+            tabs.SelectedTab = shown;
+        end
+    end
+
     % ---- event markers and the cursor panel
     function k = event_kinds()
         k = kinds([events.Value], 1)';
@@ -529,6 +590,18 @@ function fig = pprz_view(logs, numbers)
             end
         end
         show_values(cursor.time);
+    end
+
+    function update_shading()
+        % The shading of the open plots follows the Shading choice (only plots of pprz_plot: not the comparisons of
+        % several flights, nor the System ID and effectiveness results with their frequency axes).
+        for tab = reshape(tabs.Children, 1, [])
+            flight = getappdata(tab, 'pprz_view_flight');
+            if ~isempty(flight) && ~isempty(getappdata(tab, 'pprz_view_plot'))
+                pprz.modes(flight, tab, shade.Value);
+            end
+        end
+        cursor.attach(fig);  % the cursor line stays in front of the new shading
     end
 
     function show_values(t, query)
@@ -666,6 +739,12 @@ function fig = pprz_view(logs, numbers)
                 status.Text = err.message;
             end
         end
+    end
+end
+
+function delete_file(file)
+    if isfile(file)
+        delete(file);
     end
 end
 

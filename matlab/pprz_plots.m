@@ -1,6 +1,7 @@
 function list = pprz_plots(flights)
 %PPRZ_PLOTS The plots pprz_plot and pprz_view offer, as a struct array with
-%   name (for pprz_plot), group, title, needs (messages, or 'MESSAGE.field' for a field newer logs added; any one is enough) and fn (called as fn(f.data, f)).
+%   name (for pprz_plot), group, title, needs (messages, or 'MESSAGE.field' for a field newer logs added; any one is
+%   enough, 'A+B' needs both) and fn (called as fn(f.data, f)).
 %   Add a plot by writing plotters/plot_xxx.m and a line here.
 %   pprz_plots(flights) (one flight, or a struct or cell array) adds a plot per module specific message of those
 %   flights (group Modules, name module_<message>, plot_module), as their fields differ per log.
@@ -59,6 +60,23 @@ function list = pprz_plots(flights)
         p('eff_mat_stab',   'Effectiveness',       'Effectiveness matrix (stab)',   {'EFF_MAT_STAB'}, @(d, f) plot_eff_mat_stab(d))
         p('eff_mat_guid',   'Effectiveness',       'Effectiveness matrix (guidance)', {'EFF_MAT_GUID'}, @(d, f) plot_eff_mat_guid(d))
         p('rotwing',        'Rotating wing',       'Rotating wing state',           {'ROTATING_WING_STATE'}, @(d, f) plot_rotwing_state(d))
+        p('wing_tilt',      'Tilt wing',           'Wing tilt (front and back)',    {'EFF_SCHEDULING_CARGODRONE'}, @(d, f) plot_wing_tilt(d, f))
+        p('tiltwing_overview', 'Tilt wing',        'Tilt-wing overview',            {'EFF_SCHEDULING_CARGODRONE.front_deg'}, @(d, f) plot_tiltwing_overview(f))
+        p('trim_map',       'Tilt wing',           'Trim at steady points against tilt', {'EFF_SCHEDULING_CARGODRONE.front_deg'}, @(d, f) plot_trim_map(f))
+        p('tilt_actuator',  'Tilt wing',           'Tilt actuator performance',     {'EFF_SCHEDULING_CARGODRONE.front_sp'}, @(d, f) plot_tilt_actuator(f))
+        p('flight_envelope', 'Tilt wing',          'Flight envelope (airspeed against tilt)', {'EFF_SCHEDULING_CARGODRONE.front_deg'}, @(d, f) plot_flight_envelope(f))
+        p('pitch_trim',     'Tilt wing',           'Pitch trim loop (NAV)',         {'CARGODRONE_PITCH_TRIM.offset'}, @(d, f) plot_pitch_trim(f))
+        p('summary',        'Analysis',            'Flight summary per phase',      {'ROTORCRAFT_FP'}, @(d, f) plot_flight_summary(f))
+        p('power_curve',    'Analysis',            'Power against airspeed',        {'ENERGY.current', 'ENERGY.amps', 'BAT.amps'}, @(d, f) plot_power_curve(f))
+        p('battery_health', 'Analysis',            'Battery health (resistance, sag)', {'ENERGY.current', 'ENERGY.amps', 'BAT.amps'}, @(d, f) plot_battery_health(f))
+        p('saturation',     'Analysis',            'Control saturation',            {'WLS_U'}, @(d, f) plot_saturation(f))
+        p('yaw_control',    'Analysis',            'Yaw control (asked and given)', {'WLS_V.v+WLS_U.u+EFF_MAT_STAB.G1_yaw'}, @(d, f) plot_yaw_control(f))
+        p('tracking',       'Analysis',            'Attitude tracking per phase',   {'STAB_ATTITUDE.att_ref'}, @(d, f) plot_tracking(f))
+        p('oscillation',    'Analysis',            'Roll and pitch oscillations',   {'IMU_GYRO', 'IMU_GYRO_SCALED', 'BODY_RATES_ACCEL'}, @(d, f) plot_oscillation(f))
+        p('model_check',    'Analysis',            'INDI effectiveness check',      {'EFF_MAT_STAB+WLS_U+IMU_GYRO', 'EFF_MAT_STAB+WLS_U+IMU_GYRO_SCALED', 'EFF_MAT_STAB+WLS_U+BODY_RATES_ACCEL'}, @(d, f) plot_model_check(f))
+        p('airspeed_check', 'Analysis',            'Airspeed sensor check',         {'AIR_DATA.airspeed', 'AIRSPEED_RAW'}, @(d, f) plot_airspeed_check(f))
+        p('nav_tracking',   'Analysis',            'NAV tracking',                  {'SEGMENT', 'CIRCLE'}, @(d, f) plot_nav_tracking(f))
+        p('turns',          'Analysis',            'Turn coordination',             {'ROTORCRAFT_FP'}, @(d, f) plot_turns(f))
         p('rc',             'Radio & errors',      'RC controls and switches',      {'ROTORCRAFT_RADIO_CONTROL'}, @(d, f) plot_rc_controls(d))
         p('errors',         'Radio & errors',      'Bus errors (I2C, UART)',        {'I2C_ERRORS', 'UART_ERRORS'}, @(d, f) plot_errors(d))
         p('datalink',       'Radio & errors',      'Datalink',                      {'DATALINK_REPORT'}, @(d, f) plot_datalink(d))
