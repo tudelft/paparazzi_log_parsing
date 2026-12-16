@@ -70,7 +70,8 @@ CREATE TABLE IF NOT EXISTS attachment_media (  -- media sync (logbook/media.py):
     lon REAL,
     alt REAL,
     position_source TEXT CHECK(position_source IN ('exif','manual')),
-    offset_s REAL NOT NULL DEFAULT 0,  -- manual correction: effective start = meta_start_utc + offset_s
+    offset_s REAL NOT NULL DEFAULT 0,  -- correction, by hand or motor sound: effective start = meta_start_utc + offset_s
+    by_sound INTEGER,                  -- 1: offset_s is the motor sound's and follows it; 0: not wanted (reset); NULL: not yet
     projection TEXT CHECK(projection IN ('flat','equirect')),  -- NULL: from the file (spherical metadata or 2:1)
     probed_at TEXT,
     probe_error TEXT,                  -- kept, so a failed read is not retried on every page load
@@ -1003,7 +1004,10 @@ def widen_check(con, table, old, new):
 
 
 def sound_columns(con):
-    """The pitch of the motors (attachment_sound.tones) came later: videos compared before are read again."""
+    """Came later: times set by the motor sound (attachment_media.by_sound), and the pitch of the motors
+    (attachment_sound.tones): videos compared before are read again."""
+    if "by_sound" not in {r["name"] for r in con.execute("PRAGMA table_info(attachment_media)")}:
+        con.execute("ALTER TABLE attachment_media ADD COLUMN by_sound INTEGER")
     if "tones" in {r["name"] for r in con.execute("PRAGMA table_info(attachment_sound)")}:
         return
     for column in ("tones BLOB", "method TEXT", "error_s REAL"):

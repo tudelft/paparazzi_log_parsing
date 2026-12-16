@@ -635,10 +635,12 @@ def compared_with(con, m, origin):
     if not compared:
         return None
     if origin == "ground":
-        start = media.epoch(m["meta_start_utc"])
-        if start is None and not m["offset_s"]:
+        start, offset = media.epoch(m["meta_start_utc"]), m["offset_s"] or 0
+        if start is None and not offset:
             return None
-        compared.append(["ground", (start or 0) + (m["offset_s"] or 0), m["lat"], m["lon"]])
+        if start is not None and m["by_sound"] == 1:
+            offset = 0  # what the sound found is not where the next search starts
+        compared.append(["ground", (start or 0) + offset, m["lat"], m["lon"]])
     return json.dumps(compared)
 
 
@@ -648,7 +650,7 @@ def waiting(con, asked=()):
     that could not be read."""
     rows = con.execute(
         "SELECT a.id, a.path, a.compressed, a.size_bytes, s.levels, s.tones, s.flights, s.result, m.attachment_id,"
-        " m.origin, m.lat, m.lon, m.meta_start_utc, m.offset_s FROM attachment_media m"
+        " m.origin, m.lat, m.lon, m.meta_start_utc, m.offset_s, m.by_sound FROM attachment_media m"
         " JOIN attachments a ON a.id=m.attachment_id LEFT JOIN attachment_sound s ON s.attachment_id=a.id"
         " WHERE m.kind IN ('video','video360') AND m.origin IN ('onboard','ground')"
         " AND m.probe_error IS NULL AND COALESCE(s.result, '') <> 'no-audio'"
@@ -659,6 +661,41 @@ def waiting(con, asked=()):
         if key and (key != row["flights"] or row["result"] == "error" and row["id"] in asked):
             found.append((row, key))
     return sorted(found, key=lambda item: item[0]["id"] not in asked)
+
+
+def fit(m, start_utc):
+    """The offset_s that puts a video (its attachment_media row) at the start the motor sound found."""
+    return round(media.epoch(start_utc) - (media.epoch(m["meta_start_utc"]) or 0), 3)
+
+
+def follow(con, attachment_id=None):
+    """Put videos (or this one) at the time of a clear match by pitch, unless that was set by hand or reset. A later
+    match, after the log's clock moved, moves them along; without a clear one they stay. Returns their ids."""
+    moved = []
+    for m in con.execute(
+            "SELECT m.*, s.start_utc, s.flights FROM attachment_media m JOIN attachment_sound s"
+            " ON s.attachment_id=m.attachment_id WHERE m.kind IN ('video','video360') AND m.synced_at IS NULL"
+            " AND COALESCE(m.by_sound, 1) <> 0 AND s.result='match' AND s.method='pitch' AND s.start_utc IS NOT NULL"
+            " AND (? IS NULL OR m.attachment_id=?)", (attachment_id, attachment_id)).fetchall():
+        offset = fit(m, m["start_utc"])
+        if m["by_sound"] == 1 and m["offset_s"] == offset or m["flights"] != compared_with(con, m, m["origin"]):
+            continue
+        with db.write_lock, con:
+            con.execute("BEGIN IMMEDIATE")
+            if con.execute("UPDATE attachment_media SET offset_s=?, by_sound=1 WHERE attachment_id=? AND synced_at IS NULL"
+                           " AND COALESCE(by_sound, 1) <> 0", (offset, m["attachment_id"])).rowcount:
+                moved.append(m["attachment_id"])
+                log.info("attachment %s: time set by its motor sound, offset %s s (was %s s)",
+                         m["attachment_id"], offset, m["offset_s"])
+    return moved
+
+
+def is_fit(con, m, offset):
+    """Is this offset_s, saved in the Sync dialog, the clear match by pitch (Use this)? Then the video follows it."""
+    row = con.execute("SELECT start_utc FROM attachment_sound WHERE attachment_id=? AND result='match' AND method='pitch'"
+                      " AND start_utc IS NOT NULL", (m["attachment_id"],)).fetchone()
+    return (row is not None and (m["origin"] == "onboard" or m["meta_start_utc"] is not None)
+            and abs(fit(m, row["start_utc"]) - offset) < 0.0015)
 
 
 def read_motors(flights):
@@ -764,6 +801,7 @@ def check(con, row, key, root, ffmpeg, motor_log, stamp):
                     " SELECT ?,?,?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM attachments WHERE id=?)",
                     (row["id"], levels, peaks, key, found["result"], found.get("method"), start, found.get("error"),
                      found.get("score"), found.get("next"), found.get("source"), error, stamp(), row["id"]))
+    follow(con, row["id"])
     return True
 
 
@@ -771,7 +809,7 @@ def state(con, m, origin, start):
     """What the Sync dialog says about the motor sound of a video (its attachment_media row, onboard/ground, effective
     start); None for a photo or a video without a flight. `state`:
     match, unclear (worth a look): `offset_s` fits, `method`, `error_s`; a time nearer than `near_s` is in step. `mark`:
-      the ♪ in the Video menu, only for a match that differs from a time that was not set by hand;
+      the ♪ in the Video menu, only for a match that differs from a time not set by hand or by this match;
     waiting: not compared yet with what it is linked to now; `busy`: somebody asked for it, or it is being compared;
     none: with the `reason`."""
     if m["kind"] == "photo":
@@ -791,9 +829,9 @@ def state(con, m, origin, start):
     if row["start_utc"] is None:
         return dict(state="none", reason={"unclear": "nothing-fits"}.get(row["result"], row["result"]))
     fits, near = media.epoch(row["start_utc"]), max(SHIFT_S[row["method"]], 2 * row["error_s"])
-    return dict(state=row["result"], offset_s=round(fits - (media.epoch(m["meta_start_utc"]) or 0), 3),
+    return dict(state=row["result"], offset_s=fit(m, row["start_utc"]),
                 method=row["method"], error_s=round(row["error_s"], 2), near_s=round(near, 3),
-                mark=(row["result"] == "match" and m["synced_by"] is None
+                mark=(row["result"] == "match" and m["synced_by"] is None and m["by_sound"] != 1
                       and (start is None or abs(fits - start) > near)))
 
 
@@ -806,6 +844,7 @@ def ask(attachment_id):
 def work(con, root, ffmpeg, motor_log, stamp, pause=1):
     """Compare the videos that wait for it, one at a time; what is asked for meanwhile comes next."""
     global _busy
+    follow(con)  # compared before, and not followed yet
     tried, again = set(), True
     while again:
         again, asked = False, set(_asked)

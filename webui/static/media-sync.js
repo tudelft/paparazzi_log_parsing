@@ -65,7 +65,7 @@ window.MediaSync = (() => {
   const lookOf = m => LOOKS[params().get('look')] ? params().get('look') : m.origin === 'onboard' ? 'aircraft' : 'free';
   function tip(m) {  // the tooltip line of a file: origin, time and offset
     return [m.origin === 'onboard' ? 'Onboard' : 'Ground', m.kind === 'video360' ? '360°' : null,
-      m.start_utc ? `starts ${tenths(startOf(m))}${m.offset_s ? ` (offset ${offsetText(m.offset_s)})` : ''}` : 'no time in the file: Sync…']
+      m.start_utc ? `starts ${tenths(startOf(m))}${m.offset_s ? ` (offset ${offsetText(m.offset_s)}${m.by_sound ? ', by motor sound' : ''})` : ''}` : 'no time in the file: Sync…']
       .filter(Boolean).join(' · ');
   }
 
@@ -311,7 +311,7 @@ window.MediaSync = (() => {
       box.style.setProperty('--c', p.color);
       box.querySelector('.mp-name').textContent = item.filename;
       box.querySelector('.mp-name').title = `${item.filename}\n${tip(item)}`;
-      box.querySelector('.mp-time').textContent = item.offset_s ? offsetText(item.offset_s) : '';
+      box.querySelector('.mp-time').textContent = item.offset_s ? (item.by_sound ? '♪ ' : '') + offsetText(item.offset_s) : '';
     };
     p.update(m);
     p.place = (count = 1) => {  // picture in picture: top right, the second one under it; all within the view
@@ -517,7 +517,7 @@ window.MediaSync = (() => {
   <p class="ms-suggest ms-sound-row" id="msSyncSound" aria-live="polite" hidden><span></span> <button type="button"></button></p>
   <div class="ms-offset"><label>Offset <input type="number" id="msSyncOffset" step="0.01" aria-label="Offset in seconds"> s</label>
     <button type="button" data-hours="-1">−1 h</button><button type="button" data-hours="1">+1 h</button>
-    <button type="button" id="msSyncReset">Reset to metadata</button></div>
+    <button type="button" id="msSyncReset" title="The time from the file; the motor sound then only suggests a time">Reset to metadata</button></div>
   <p class="mute" id="msSyncStart"></p>
   <p class="dialog-error" id="msSyncError" role="alert"></p>
   <div class="row"><button type="button" class="primary" id="msSyncSave">Save</button> <button type="button" class="sec" id="msSyncCancel">Cancel</button>
@@ -525,7 +525,8 @@ window.MediaSync = (() => {
     flash), move the play bar to the same moment, then <b>Match these moments</b>. Or type the offset. The time belongs to
     the file: every flight and log it is linked to uses it. <b>Motor sound</b>: where the pitch or loudness
     of the motors fits the log; for a video from the ground the time the sound needs to get there is taken off. When it is
-    uncertain, use it and check a recognisable moment by eye. Nothing changes until <b>Save</b>.</p></details></div></dialog>`);
+    uncertain, use it and check a recognisable moment by eye. A clear match by pitch sets the time by itself and follows
+    the log; a time you set, or <b>Reset to metadata</b>, stays. Nothing changes until <b>Save</b>.</p></details></div></dialog>`);
     const d = el('msSync'), v = el('msSyncVideo');
     el('msSyncClose').onclick = el('msSyncCancel').onclick = () => d.close();
     d.addEventListener('close', () => { v.pause(); syncing = null; });
@@ -582,7 +583,7 @@ window.MediaSync = (() => {
     } else {
       const by = soundShift(m, offset()), step = by != null && Math.abs(by) <= s.near_s, same = step && Math.abs(by) < .01;
       differs = !step;
-      const text = step ? `${s.state === 'match' ? 'In step with' : 'Uncertain, but in step with'} the motor sound${same ? '' : `: ${apart(by, 2)}`}${soundError(m)}.`
+      const text = m.by_sound && same && s.state === 'match' ? `Synced by the motor sound${soundError(m)}.` : step ? `${s.state === 'match' ? 'In step with' : 'Uncertain, but in step with'} the motor sound${same ? '' : `: ${apart(by, 2)}`}${soundError(m)}.`
         : s.state === 'match' ? `${soundFits(m, offset())}.` : `Uncertain: motor sound may fit ${by == null ? `a start at ${tenths(soundStart(m))}` : apart(by)}.`;
       const use = `Sets the offset and shows the video at the play bar's moment${s.state === 'match' ? '' : ': check it by eye'}; nothing changes until Save`;
       say(text, !same && 'Use this', use, () => {
