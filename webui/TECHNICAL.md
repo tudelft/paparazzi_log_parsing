@@ -1066,6 +1066,14 @@ charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ →
 kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
 
+**Two screens** (`static/two-screens.js`, next to Fullscreen). The page fills this screen and a second window takes part of
+it: the play bar and charts (**View and charts**, videos under the view), the videos and charts (**Drone big**) or the videos
+(**Videos big**). As with ⧉, the page's own elements move into that window with its styles, so play, zoom and hover work
+on both; `$()` and `el()` look in both documents. With the window-management permission (Chrome, Edge) this screen goes
+fullscreen and the window opens over the whole other screen; **⛶** there (or F) makes it fullscreen too, which a browser only
+allows with a click in that window. Elsewhere it opens on this screen, to be dragged. The menu shows on computers only, not
+when the browser reports one screen. Closing the window, Esc or another tab puts everything back; it is not kept in the address.
+
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
 at most 1000 in all) streams one ZIP of the whole logs (named and of the flights; one log at the top, several in a
 folder `<id>_<name>/` each); with `attachments=1` it adds the current (not superseded) attachments linked to those

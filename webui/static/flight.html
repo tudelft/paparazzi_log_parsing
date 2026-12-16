@@ -13,6 +13,7 @@
 <script src="/world3d.js"></script>
 <script src="/media-windows.js"></script>
 <script src="/media-sync.js"></script>
+<script src="/two-screens.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -172,7 +173,7 @@
   .copied { position:absolute; right:10px; top:10px; z-index:600; background:rgba(20,25,35,.85); color:#fff; padding:5px 10px; border-radius:6px; font-size:13px; pointer-events:none; }
   .copied[hidden] { display:none; }
   .chartCanvas { position: relative; }
-  .chartHover { position:absolute; top:14px; height:126px; width:0; border-left:1px dashed var(--mute); pointer-events:none; display:none; }
+  .chartHover { position:absolute; top:14px; height:calc(var(--chart-h, 150px) - 24px); width:0; border-left:1px dashed var(--mute); pointer-events:none; display:none; }
   .chartTip { position:absolute; top:10px; z-index:5; pointer-events:none; display:none; padding:6px 8px; font-size:12px; line-height:1.5;
     background:var(--card); color:var(--txt); border:1px solid var(--line); border-radius:6px; box-shadow:0 2px 8px #0003; white-space:nowrap; }
   #overlapMenu label { display:flex; align-items:center; gap:6px; padding:4px 6px; white-space:nowrap; }
@@ -181,8 +182,8 @@
   #overlapMenu a { margin-left:auto; padding-left:8px; }
   .chartTip .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
   .chartTip b { font-weight:600; font-variant-numeric:tabular-nums; }
-  .chartBlock canvas { width:100%; height:150px; display:block; cursor:crosshair; margin-top:6px; touch-action:pan-y; }  /* a sideways drag zooms, up/down scrolls */
-  .chartSel { position: absolute; top: 6px; height: 150px; background: rgba(31, 111, 235, .22); pointer-events: none; display: none; }
+  .chartBlock canvas { width:100%; height:var(--chart-h, 150px); display:block; cursor:crosshair; margin-top:6px; touch-action:pan-y; }  /* a sideways drag zooms, up/down scrolls */
+  .chartSel { position: absolute; top: 6px; height: var(--chart-h, 150px); background: rgba(31, 111, 235, .22); pointer-events: none; display: none; }
   .chartOpts { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; font-size:13px; align-items:center; }
   .chip-series { display:inline-flex; align-items:center; gap:6px; padding:1px 2px 1px 8px; border:1px solid var(--line); border-radius:12px; }
   .chip-series .sw { width:10px; height:10px; border-radius:2px; background:var(--c); }
@@ -319,6 +320,28 @@
     body.fs .scrubwrap { flex:1; min-width:0; margin-top:5px; margin-left:0; margin-right:0; } body.fs .modes, body.fs #playEnd { display:none; }
     .play-row .btn-text { display:none; } .play-row .btn-icon { display:inline; }
   }
+  /* Two screens (two-screens.js): this page without the parts moved to the second window, and that window (body.second) */
+  #twoMenu { left:0; right:auto; width:max-content; max-width:calc(100vw - 24px); padding:8px; font-size:13px; }
+  .two-item { display:flex; align-items:center; gap:12px; width:100%; padding:6px 8px; border:0; border-radius:6px; background:none; color:var(--txt); font:inherit; text-align:left; cursor:pointer; }
+  .two-item:hover, .two-item:focus-visible { background:var(--line); } .two-item.on b { color:var(--acc); }
+  #twoNote { margin:4px 8px 0; } #twoNote:empty { display:none; }
+  #twoBtn[aria-pressed="true"] { background:var(--acc); color:#fff; border-color:var(--acc); }
+  body.two #fsBtn, body.two .mp-pop, body.second .mp-pop { display:none; }
+  body.two-charts #panel-path, body.two-drone #panel-path { display:flex; flex-direction:column; overflow:hidden; }
+  body.two-charts #mapwrap, body.two-drone #mapwrap { flex:1; min-height:0; }
+  body.fs.two-charts #map, body.fs.two-charts #map3d, body.fs.two-drone #map, body.fs.two-drone #map3d { height:100%; }
+  body.two-charts #readout, body.two-drone #readout { display:none; }
+  body.two-charts .mapwrap.media-side { flex-direction:column; }
+  body.fs.two-charts .mapwrap.media-side > #map, body.fs.two-charts .mapwrap.media-side > #map3d { flex:1 1 60%; width:100%; height:auto; min-height:0; }
+  body.two-charts .mapwrap.media-side #mediaPanels { flex-direction:row; flex:0 0 40%; contain:none; min-height:0; }
+  body.second { margin:0; height:100vh; box-sizing:border-box; padding:8px 14px; overflow:auto; background:var(--card); color:var(--txt); }
+  body.second #mediaPanels { position:relative; inset:auto; display:flex; gap:6px; pointer-events:auto; height:calc(100vh - 16px); }
+  body.second-drone #mediaPanels { height:46vh; }
+  body.second .media-pip { position:relative; flex:1 1 0; width:auto; min-height:0; max-width:none; max-height:none; resize:none; }
+  .media-pip[hidden] { display:none !important; }
+  body.second .mp-body { aspect-ratio:auto; } body.second .mp-head { cursor:default; }
+  body.second #mediaPanels:not(:has(.media-pip:not([hidden])))::after { content:'No video at this moment'; margin:auto; color:var(--mute); }
+  .second-full { position:fixed; right:14px; bottom:8px; z-index:1000; font:13px system-ui, sans-serif; padding:2px 10px; } .second-full[hidden] { display:none; }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
   .flight-nav button { padding:2px 10px; }
@@ -411,6 +434,9 @@
 </div>
         </div></span>
       <button type="button" class="sec" id="fsBtn" aria-pressed="false" title="Fullscreen: the view, the play bar and the charts fill the screen (F; Esc leaves)">⛶ <span class="btn-text">Fullscreen</span></button>
+      <span class="show-wrap" id="twoWrap" hidden><button type="button" class="sec" id="twoBtn" aria-haspopup="true" aria-expanded="false" aria-pressed="false"
+        title="Fill two screens: the view on this one, the videos or the charts on the other">🖥 <span class="btn-text">Two screens </span>▾</button>
+        <div class="menu-pop" id="twoMenu" hidden></div></span>
       <button type="button" class="sec" id="fsLayout" hidden title="Charts below the view, or beside it (click to switch)">Charts: below</button>
       <button type="button" class="sec" id="copyLink" title="Copies a link that opens this page exactly as you see it now: the same time, 3D camera or map, view options, overlapping flights and charts. Send it to someone or keep it">🔗 <span class="btn-text">Link to this view</span></button>
       <span class="mute" id="mapMsg"></span>
@@ -440,7 +466,7 @@
       <div class="modes" id="modes" hidden></div>
     </div>
     <div id="charts"></div>
-    <div class="bar">
+    <div class="bar" id="chartBar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" id="resetZoom" disabled>Show all</button>
       <label id="speechMarksBox" hidden title="Marks on the time axis of the charts where someone spoke (from the transcript); hover the chart to read it"><input type="checkbox" id="speechMarks" checked> Speech</label>
@@ -515,7 +541,7 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script src="/uas_zones.js"></script>
 <script>
-const $ = id => document.getElementById(id);
+const $ = id => document.getElementById(id) || window.TwoScreens?.doc()?.getElementById(id);  // also in the second window
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kv = (k, v) => v == null || v === '' ? '' : `<span class="mute">${k}</span><span>${v}</span>`;
 // Touch screens (phones, tablets): gesture hints that do not mention a mouse
@@ -2500,7 +2526,7 @@ function bindChartPointer(canvas, sel) {
   canvas.addEventListener('dblclick', e => { e.preventDefault(); resetZoom(); });
 }
 function drawSeriesChart(c, keys, cursor) {
-  const r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  const r = c.getBoundingClientRect(), dpr = c.ownerDocument.defaultView?.devicePixelRatio || 1;
   c.width = r.width * dpr; c.height = r.height * dpr;
   const x = c.getContext('2d');
   x.scale(dpr, dpr);
@@ -2712,7 +2738,7 @@ $('batteryReset').onclick = () => { batteryChanges = {}; $('batteryDialog').clos
 // orange: measured under load; gray: at rest (+ I·R); dashed: the alarm levels; shaded: the reserve. The dot is the
 // time of the slider; hover shows the values, a click moves the slider there.
 function drawDischargeChart(ch, cursor) {
-  const c = ch.canvas, r = c.getBoundingClientRect(), dpr = devicePixelRatio || 1;
+  const c = ch.canvas, r = c.getBoundingClientRect(), dpr = c.ownerDocument.defaultView?.devicePixelRatio || 1;
   c.width = r.width * dpr; c.height = r.height * dpr;
   const x = c.getContext('2d');
   x.scale(dpr, dpr);
@@ -3148,11 +3174,11 @@ $('showMenu').onchange = () => {
   showOptions();
   if (D?.path?.length) { showSpeech(D.path[shownAt]?.time_s); redraw(); }
 };
-for (const [wrap, btn, menu] of [['showWrap', 'showBtn', 'showMenu'], ['videoWrap', 'videoBtn', 'videoMenu']]) {
+for (const [wrap, btn, menu] of [['showWrap', 'showBtn', 'showMenu'], ['videoWrap', 'videoBtn', 'videoMenu'], ['twoWrap', 'twoBtn', 'twoMenu']]) {
   $(btn).onclick = e => {
     e.stopPropagation();
     const open = $(menu).hidden;
-    for (const other of ['showMenu', 'videoMenu']) if (other !== menu) $(other).hidden = true;
+    for (const other of ['showMenu', 'videoMenu', 'twoMenu']) if (other !== menu) $(other).hidden = true;
     $(menu).hidden = !open;
     $(btn).setAttribute('aria-expanded', String(open));
   };
@@ -3171,7 +3197,7 @@ window.Full = (() => {  // window: selectTab runs before this line on load
   };
   const on = () => document.body.classList.contains('fs');
   function layout() {
-    const side = new URLSearchParams(location.search).get('fslayout') === 'side';
+    const side = new URLSearchParams(location.search).get('fslayout') === 'side' && !TwoScreens.on();
     document.body.classList.toggle('fs-side', side);
     $('fsLayout').textContent = side ? 'Charts: beside' : 'Charts: below';
   }
@@ -3179,13 +3205,14 @@ window.Full = (() => {  // window: selectTab runs before this line on load
     requestAnimationFrame(() => { map?.invalidateSize(); dispatchEvent(new Event('resize')); });
   }
   function set(value, {browser = true, byPhone = false} = {}) {
-    if (value === on()) return;
+    if (!value && TwoScreens.on()) { TwoScreens.end(); return; }  // which leaves fullscreen too
+    if (value === on()) { layout(); $('fsLayout').hidden = !value || TwoScreens.on(); settle(); return; }
     auto = value && byPhone;
     document.body.classList.toggle('fs', value);
     $('fsBtn').setAttribute('aria-pressed', String(value));
     $('fsBtn').title = value ? 'Leave fullscreen (F or Esc)' : 'Fullscreen: the view, the play bar and the charts fill the screen (F; Esc leaves)';
-    $('fsLayout').hidden = !value;
-    setParam('fs', value && !byPhone ? '1' : null);
+    $('fsLayout').hidden = !value || TwoScreens.on();
+    setParam('fs', value && !byPhone && !TwoScreens.on() ? '1' : null);
     layout();
     if (browser && value && document.documentElement.requestFullscreen && !document.fullscreenElement) {
       document.documentElement.requestFullscreen().catch(() => {});  // not everywhere (iPhone): the page fills the window instead
@@ -3197,7 +3224,7 @@ window.Full = (() => {  // window: selectTab runs before this line on load
     setParam('fslayout', document.body.classList.contains('fs-side') ? null : 'side');
     layout(); settle();
   };
-  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && on() && !auto) set(false, {browser: false}); });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && on() && !auto && !TwoScreens.on()) set(false, {browser: false}); });
   document.addEventListener('keydown', e => {
     if (activeTab !== 'path' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea, [contenteditable]')) return;
     if (document.querySelector('dialog[open]') || [...document.querySelectorAll('.menu-pop')].some(m => !m.hidden)) return;
@@ -3210,6 +3237,7 @@ window.Full = (() => {  // window: selectTab runs before this line on load
     else if (!landscapePhone.matches && auto) set(false, {browser: false});
   });
   return {
+    set,
     tab(name) {  // selectTab: fullscreen belongs to Path & charts
       if (name !== 'path') { if (on()) set(false); return; }
       if (new URLSearchParams(location.search).get('fs') === '1') set(true, {browser: false});
@@ -3222,12 +3250,12 @@ window.Full = (() => {  // window: selectTab runs before this line on load
 const MODE_COLORS = {NAV: '#2f6fdb', AUTO2: '#2f6fdb', GUIDED: '#6639ba', MODULE: '#6639ba', FORWARD: '#0b7a70', AUTO1: '#0b7a70',
   ATTITUDE_DIRECT: '#96600f', MANUAL: '#96600f', RC_DIRECT: '#96600f', KILL: '#57606a', FAILSAFE: '#cf222e', HOME: '#cf222e'};
 const MORE_MODE_COLORS = ['#0e7490', '#8250df', '#be185d', '#4d7c0f', '#7c4a03', '#4338ca'];
-let modeParts = [], modesDrawn = '';
+let modeParts = [];
 function modeColor(mode) {
   return MODE_COLORS[mode] || MORE_MODE_COLORS[[...mode].reduce((n, c) => n + c.charCodeAt(0), 0) % MORE_MODE_COLORS.length];
 }
 function setupModes() {
-  modeParts = []; modesDrawn = '';
+  modeParts = [];
   for (const p of D.path || []) {
     const mode = p.flight_mode?.ap_mode, last = modeParts.at(-1);
     const block = /^(NAV|AUTO2)$/.test(mode || last?.mode) ? p.nav?.block || (mode === last?.mode ? last?.block : '') || '' : '';
@@ -3236,25 +3264,32 @@ function setupModes() {
     modeParts.push({mode, block, t0: p.time_s, t1: D.path.at(-1).time_s, color: modeColor(mode)});
   }
   $('modes').hidden = $('modesBox').hidden = !modeParts.length;
-  $('modes').onclick = e => {
-    const r = $('modes').getBoundingClientRect(), [t0, t1] = modeSpan();
+  bindModes($('modes'));
+}
+function bindModes(band) {
+  band.onclick = e => {
+    const r = band.getBoundingClientRect(), [t0, t1] = modeSpan(band);
     const t = t0 + (e.clientX - r.left) / r.width * (t1 - t0);
     show(nearestIndex(t), t);
     if (playing) playing.t = t;
   };
 }
-const modeSpan = () => document.body.matches('.fs.fs-side') ? fullT() : spanT();
+// The time axis of the charts when they are under the band, else the whole flight
+const modeSpan = band => document.body.matches('.fs.fs-side') || band.ownerDocument !== $('charts').ownerDocument ? fullT() : spanT();
 function drawModes(i) {
   if (!modeParts.length) return;
-  const [t0, t1] = modeSpan(), at = t => (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * 100, width = $('modes').clientWidth, key = [t0, t1, width].join(' ');
-  if (key !== modesDrawn) {
-    modesDrawn = key;
-    $('modes').innerHTML = modeParts.filter(m => m.t1 > t0 && m.t0 < t1).map(m => {
+  for (const band of [$('modes'), $('modesSecond')]) if (band) drawModeBand(band, i);
+}
+function drawModeBand(band, i) {
+  const [t0, t1] = modeSpan(band), at = t => (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * 100, width = band.clientWidth, key = [t0, t1, width].join(' ');
+  if (key !== band.drawn) {
+    band.drawn = key;
+    band.innerHTML = modeParts.filter(m => m.t1 > t0 && m.t0 < t1).map(m => {
       const name = esc(m.mode + (m.block ? ' · ' + m.block : ''));
       return `<span style="left:${at(m.t0).toFixed(3)}%;width:${(at(m.t1) - at(m.t0)).toFixed(3)}%;--c:${m.color}" title="${name}&#10;${esc(rel(m.t0))} – ${esc(rel(m.t1))}">${(at(m.t1) - at(m.t0)) / 100 * width < 44 ? '' : name}</span>`;
     }).join('') + '<i></i>';
   }
-  const t = D.path[i ?? shownAt]?.time_s, mark = $('modes').lastElementChild;
+  const t = D.path[i ?? shownAt]?.time_s, mark = band.lastElementChild;
   mark.hidden = !(t >= t0 && t <= t1);
   mark.style.left = at(t) + '%';
 }

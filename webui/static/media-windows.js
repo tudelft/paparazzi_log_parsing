@@ -54,5 +54,5 @@ window.MediaWindows = (() => {
   function close(id) { open.get(id)?.close(); }
   function running(id, on) { const off = open.get(id)?.document.querySelector('.off'); if (off) off.hidden = on; }
   addEventListener('pagehide', () => { for (const win of open.values()) win.close(); });
-  return {show, close, running};
+  return {show, close, closeAll: () => { for (const win of [...open.values()]) win.close(); }, running};
 })();

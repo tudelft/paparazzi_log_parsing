@@ -84,6 +84,12 @@ def media_windows_js():
     return send_from_directory(web.PAGES_DIR, "media-windows.js")
 
 
+@routes.get("/two-screens.js")
+def two_screens_js():
+    """The flight page over two screens, with a second window."""
+    return send_from_directory(web.PAGES_DIR, "two-screens.js")
+
+
 @routes.get("/model-editor.js")
 def model_editor_js():
     """The 3D model dialog of Edit aircraft: model file, axes and moving parts."""
