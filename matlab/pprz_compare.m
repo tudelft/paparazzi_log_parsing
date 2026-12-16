@@ -140,11 +140,13 @@ function fig = compare_plot(p, flights, shift, colors, labels, range)
         if isempty(target)
             figure(fig);
             p.fn(f.data, f);
+            pprz.round_empty_lines(fig);
             target = pprz.time_axes(fig);
             source = target;
         else
             scratch = figure('Visible', 'off', 'DefaultLineLineJoin', 'chamfer');
             p.fn(f.data, f);
+            pprz.round_empty_lines(scratch);
             source = pprz.time_axes(scratch);
         end
         for a = 1:min(numel(source), numel(target))

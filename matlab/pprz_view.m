@@ -12,8 +12,9 @@ function fig = pprz_view(logs, numbers)
 %   below the plots are the values at the cursor and the events near it (click one to jump there).
 %   Analysis: 3-D replay (follows the cursor), system identification and control effectiveness.
 %   Compare flights… overlays the ticked plots of several flights (pprz_compare).
+%   Save PDF… puts every plot open for the selected flight (the ticked ones) into one PDF, one plot per page.
 %   Every plot can also be made from a script with pprz_plot. getappdata(fig, 'pprz_view') holds functions
-%   to drive the window from code: plot(names), select(row), close_all().
+%   to drive the window from code: plot(names), select(row), close_all(), save_pdf(file).
     if nargin < 1
         logs = pprz_load();
     elseif nargin > 1 && (ischar(logs) || isstring(logs)) && strcmpi(logs, 'log')
@@ -117,10 +118,12 @@ function fig = pprz_view(logs, numbers)
 
     % ---- right: plot tabs, cursor values and nearby events
     right = uigridlayout(main, [3 1], 'RowHeight', {'fit', '1x', 170}, 'RowSpacing', 4);
-    tg = uigridlayout(right, [1 5], 'Padding', [0 0 0 0], 'ColumnWidth', {'1x', 'fit', 'fit', 'fit', 'fit'});
+    tg = uigridlayout(right, [1 6], 'Padding', [0 0 0 0], 'ColumnWidth', {'1x', 'fit', 'fit', 'fit', 'fit', 'fit'});
     open_label = uilabel(tg, 'Text', 'No plots open', 'FontColor', grey);
     uibutton(tg, 'Text', 'Undock', 'Tooltip', 'Move this plot to its own figure', 'ButtonPushedFcn', @(~, ~) undock());
     uibutton(tg, 'Text', 'Save PNG…', 'ButtonPushedFcn', @(~, ~) save_png());
+    uibutton(tg, 'Text', 'Save PDF…', 'Tooltip', 'All open plots of this flight in one PDF, one plot per page', ...
+        'ButtonPushedFcn', @(~, ~) save_pdf());
     uibutton(tg, 'Text', 'Close', 'ButtonPushedFcn', @(~, ~) close_tab(tabs.SelectedTab));
     uibutton(tg, 'Text', 'Close all', 'ButtonPushedFcn', @(~, ~) close_all());
     tabs = uitabgroup(right);
@@ -144,7 +147,7 @@ function fig = pprz_view(logs, numbers)
     cursor.attach(fig);
     cursor.listen(@(t) show_values(t));
     setappdata(fig, 'pprz_view', struct('plot', @(names) draw(cellstr(names)), ...
-        'select', @(row) select_row(row), 'close_all', @() close_all()));
+        'select', @(row) select_row(row), 'close_all', @() close_all(), 'save_pdf', @(file) save_pdf(file)));
     select();
 
     % ---- flight and plot list
@@ -481,6 +484,7 @@ function fig = pprz_view(logs, numbers)
         end
         out = figure('Name', char(tab.Tooltip), 'NumberTitle', 'off', 'DefaultLineLineJoin', 'chamfer', ...
             'SizeChangedFcn', @(h, ~) pprz.modes([], h, 'fit'));  % the mode names follow the window's size
+        pprz.round_empty_lines(tab);  % before the chamfered figure draws them
         kids = allchild(tab);  % axes and layouts; their legends and colour bars follow
         set(kids(ismember(get(kids, {'Type'}), {'axes', 'geoaxes', 'polaraxes', 'tiledlayout', 'uipanel'})), 'Parent', out);
         flight = getappdata(tab, 'pprz_view_flight');
@@ -525,6 +529,48 @@ function fig = pprz_view(logs, numbers)
             status.Text = sprintf('Saved %s.', file);
         catch err
             status.Text = err.message;
+        end
+    end
+
+    function save_pdf(file)
+        % All plots open for the selected flight (the ticked ones), in tab order, one per page of one PDF
+        pages = [];
+        for tab = reshape(tabs.Children, 1, [])
+            if strcmp(getappdata(tab, 'pprz_view_key'), fkey) && ~isempty(getappdata(tab, 'pprz_view_plot'))
+                pages = [pages, tab]; %#ok<AGROW>
+            end
+        end
+        if isempty(pages)
+            status.Text = 'No plots open for this flight: tick the plots to put in the PDF.';
+            return
+        end
+        if nargin < 1
+            [name, folder] = uiputfile('*.pdf', 'Save the open plots as one PDF', ...
+                [regexprep(f.title, '[^\w\-]+', '_') '_plots.pdf']);
+            figure(fig);
+            if isequal(name, 0)
+                return
+            end
+            file = fullfile(folder, name);
+        end
+        shown = tabs.SelectedTab;
+        try
+            if isfile(file)
+                delete(file);  % the dialog asked before replacing it; the pages are appended below
+            end
+            for k = 1:numel(pages)
+                status.Text = sprintf('PDF: page %d of %d (%s)…', k, numel(pages), pages(k).Title);
+                tabs.SelectedTab = pages(k);  % a tab is drawn only while it is shown
+                drawnow;
+                exportgraphics(pages(k), file, 'ContentType', 'image', 'Resolution', 200, 'Append', k > 1);
+            end
+            [~, name, ext] = fileparts(file);
+            status.Text = sprintf('Saved %s%s (%d pages).', name, ext, numel(pages));
+        catch err
+            status.Text = err.message;
+        end
+        if ~isempty(shown) && isvalid(shown)
+            tabs.SelectedTab = shown;
         end
     end
 

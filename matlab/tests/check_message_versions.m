@@ -167,8 +167,49 @@ function failures = check_message_versions()
         @() plot_battery_discharge(struct('data', bstatus, 'title', 'x')), 0);
     failures = failures + check('plot_battery without battery', @() plot_battery(struct('data', ek, 'title', 'x')), 0);
 
+    % Analysis and tilt-wing plots on pprz.flight_state: a tilt-wing flight in the newer form (ENERGY current, tilt
+    % command and status, NAV tilt schedule, WLS_U with loop names, IMU_*_SCALED with ids) and the older one (ENERGY
+    % amps, tilt actuator force and speed, WLS_U without loop names, IMU_GYRO / IMU_ACCEL), and a multirotor without
+    % tilt, allocation or air data
+    [tw_new, tw_old, mr] = analysis_forms();
+    failures = failures + check('pprz.flight_state wind and pitot fit', @() flight_state_fit(tw_new));
+    failures = failures + check('pprz.flight_state older', @() flight_state_fit(tw_old));
+    failures = failures + check('pprz.tilt_changes', @() tilt_change_lags(tw_new));
+    failures = failures + check('pprz.airframe', @() airframe_defines());
+    for form = {tw_new, 'newer'; tw_old, 'older'}'
+        d = form{1};
+        name = form{2};
+        failures = failures + check(['plot_tiltwing_overview ' name], @() plot_tiltwing_overview(d), [], 'Front setpoint');
+        failures = failures + check(['plot_trim_map ' name], @() plot_trim_map(d), [], 'Mean');
+        failures = failures + check(['plot_tilt_actuator ' name], @() plot_tilt_actuator(d), [], 'Front lag at 50 %');
+        failures = failures + check(['plot_flight_summary ' name], @() plot_flight_summary(d));
+        failures = failures + check(['plot_power_curve ' name], @() plot_power_curve(d), [], 'Median per 1 m/s');
+        failures = failures + check(['plot_battery_health ' name], @() plot_battery_health(d), [], 'Under load');
+        failures = failures + check(['plot_saturation ' name], @() plot_saturation(d), [], 'Surfaces');
+        failures = failures + check(['plot_tracking ' name], @() plot_tracking(d));
+        failures = failures + check(['plot_oscillation ' name], @() plot_oscillation(d), [], '0.2–1 Hz');
+        failures = failures + check(['plot_model_check ' name], @() plot_model_check(d), [], 'Measured');
+        failures = failures + check(['plot_airspeed_check ' name], @() plot_airspeed_check(d), [], 'Dropout');
+        failures = failures + check(['plot_nav_tracking ' name], @() plot_nav_tracking(d), [], 'Cross-track');
+        failures = failures + check(['plot_turns ' name], @() plot_turns(d), [], 'g·tan(roll)/airspeed');
+        failures = failures + check(['plot_flight_envelope ' name], @() envelope_cells(d));
+        failures = failures + check(['plot_yaw_control ' name], @() yaw_given(d));
+    end
+    failures = failures + check('plot_pitch_trim steps', @() pitch_trim_steps(tw_new));
+    idle = tw_new;
+    idle.CARGODRONE_PITCH_TRIM.status(:) = 0;
+    failures = failures + check('plot_pitch_trim not run', @() plot_pitch_trim(idle), [], 'No offset');
+    failures = failures + check('plot_tiltwing_overview NAV schedule', @() plot_tiltwing_overview(tw_new), [], 'NAV schedule');
+    failures = failures + check('plot_flight_summary multirotor', @() plot_flight_summary(mr));
+    failures = failures + check('plot_power_curve multirotor', @() plot_power_curve(mr), [], 'Median per 1 m/s');
+    failures = failures + check('plot_tracking multirotor', @() plot_tracking(mr));
+    failures = failures + check('plot_oscillation multirotor', @() plot_oscillation(mr), 6);
+    failures = failures + check('plot_turns multirotor', @() plot_turns(mr), [], 'Turn rate');
+
     list = pprz_plots();
-    failures = failures + check('pprz_plots', @() assert(all(ismember({'esc', 'servo', 'baro', 'link_stats', 'ekf2'}, ...
+    failures = failures + check('pprz_plots', @() assert(all(ismember({'esc', 'servo', 'baro', 'link_stats', 'ekf2', ...
+        'tiltwing_overview', 'trim_map', 'tilt_actuator', 'flight_envelope', 'pitch_trim', 'yaw_control', 'summary', 'power_curve', 'battery_health', ...
+        'saturation', 'tracking', 'oscillation', 'model_check', 'airspeed_check', 'nav_tracking', 'turns'}, ...
         {list.name}))));
 
     % Module specific messages (newer logs only): fields from the log's own protocol, one plot per module
@@ -185,6 +226,169 @@ function failures = check_message_versions()
     failures = failures + check('pprz_plots modules', @() assert(isequal(setdiff({mlist.name}, {list.name}), ...
         {'module_foo', 'module_foo_up'})));
     fprintf('%d failure(s)\n', failures);
+end
+
+function [tw_new, tw_old, mr] = analysis_forms()
+    % 150 s at 50 Hz: hover at 80° tilt, wings to 5° at 20 s, a steady left circle at 15 m/s airspeed in a wind of
+    % 3 m/s north, -4 m/s east (pitot reading 1/1.2 of the airspeed), wings back up at 140 s
+    fs = 50;
+    t = (0:1 / fs:150)';
+    n = numel(t);
+    va = 15;
+    rate = 3;  % deg/s
+    psi = rate * t;
+    wind = [3 -4];
+    vn = va * cosd(psi) + wind(1);
+    ve = va * sind(psi) + wind(2);
+    phi = atand(deg2rad(rate) * va / 9.81) + 0.3 * sin(2 * pi * 0.7 * t);
+    theta = 2 + 0.3 * sin(2 * pi * 1.3 * t);
+    north = cumsum(vn) / fs;
+    east = cumsum(ve) / fs;
+    tilt_sp = 80 * (t < 20 | t >= 140) + 5 * (t >= 20 & t < 140);
+    tilt = tilt_sp;
+    for k = 2:n  % the actuators move at 25°/s
+        tilt(k) = tilt(k - 1) + max(-25 / fs, min(25 / fs, tilt_sp(k) - tilt(k - 1)));
+    end
+    d.ROTORCRAFT_FP = struct('t', t, 'phi', phi, 'theta', theta, 'psi', mod(psi + 180, 360) - 180, 'north', north, ...
+        'east', east, 'up', 50 + 0.2 * sin(0.1 * t), 'vnorth', vn, 'veast', ve, 'vup', 0.02 * cos(0.1 * t), ...
+        'carrot_north', north + 10 * cosd(psi), 'carrot_east', east + 10 * sind(psi), 'carrot_up', 50 * ones(n, 1));
+    d.ROTORCRAFT_STATUS = struct('t', t(1:fs:end), 'ap_mode', 13 * ones(numel(t(1:fs:end)), 1), ...
+        'ap_in_flight', ones(numel(t(1:fs:end)), 1));
+    d.ROTORCRAFT_STATUS.ap_mode(t(1:fs:end) < 20) = 1;
+    att = [phi, theta, mod(psi + 180, 360) - 180];
+    d.STAB_ATTITUDE = struct('t', t, 'att', att, 'att_ref', att + 0.5 * [sin(t), cos(t), sin(0.5 * t)], ...
+        'angular_rate', [zeros(n, 2), rate * ones(n, 1)], 'angular_rate_ref', [zeros(n, 2), rate * ones(n, 1)]);
+    d.AIR_DATA = struct('t', t, 'airspeed', va / 1.2 * ones(n, 1), 'diff_p', 0.6 * (va / 1.2) ^ 2 * ones(n, 1));
+    d.AIRSPEED_RAW = struct('t', t, 'airspeed', va / 1.2 * ones(n, 1), 'diffPress', 0.6 * (va / 1.2) ^ 2 * ones(n, 1));
+    d.AIRSPEED_RAW.diffPress(t > 100 & t < 103) = -20;  % the pitot sees the flow from behind for 3 s
+    k10 = (1:5:n)';
+    es = struct('t', t(k10), 'front_deg', tilt(k10) - 4, 'back_deg', tilt(k10) + 4, 'front_sp', tilt_sp(k10) - 4, ...
+        'back_sp', tilt_sp(k10) + 4, 'front_mm', 30 * ones(numel(k10), 1), 'back_mm', 30 * ones(numel(k10), 1), ...
+        'front_power', 50 * double(tilt(k10) ~= tilt_sp(k10)), 'back_power', 50 * double(tilt(k10) ~= tilt_sp(k10)));
+    current = 40 + 10 * sin(2 * pi * t / 7);
+    volts = 48 - 0.04 * current - 0.01 * t;
+    k100 = (1:2:n)';
+    m = numel(k100);
+    u = [4000 + 200 * sin(t(k100)) * [1 1 1 1], 3000 * sin(t(k100) / 3) * [1 -1 1 -1]];
+    u(t(k100) > 60 & t(k100) < 62, 5) = 9600;  % a surface at its limit for 2 s
+    wls = struct('t', t(k100), 'u', u, 'u_min', repmat([0 0 0 0 -9600 -9600 -9600 -9600], m, 1), ...
+        'u_max', 9600 * ones(m, 8));
+    k5 = (1:10:n)';
+    eff = struct('t', t(k5), 'G1_roll', repmat(1e-3 * [1 -1 1 -1 0.2 -0.2 0.2 -0.2], numel(k5), 1), ...
+        'G1_pitch', repmat(1e-3 * [1 1 -1 -1 0.1 0.1 -0.2 -0.2], numel(k5), 1), ...
+        'G1_yaw', repmat(1e-3 * [2 -2 2 -2 0 0 0 0], numel(k5), 1), 'G2', zeros(numel(k5), 8));
+    gyro = [0.5 * sin(2 * pi * 0.7 * t), 0.5 * cos(2 * pi * 2 * t), rate * ones(n, 1)];  % deg/s
+    d.GUIDANCE_INDI_HYBRID = struct('t', t, 'speed_sp_x', vn, 'speed_sp_y', ve, 'speed_sp_z', zeros(n, 1));
+    d.CIRCLE = struct('t', t(1:80:end), 'center_east', zeros(numel(t(1:80:end)), 1), ...
+        'center_north', zeros(numel(t(1:80:end)), 1), 'radius', 280 * ones(numel(t(1:80:end)), 1));
+    d.SEGMENT = struct('t', 1, 'segment_east_1', 0, 'segment_north_1', 0, 'segment_east_2', 100, 'segment_north_2', 0);
+    d.EFF_MAT_STAB = eff;
+    % WLS_V: asked = G1·u (all given), except 3 rad/s² more yaw than given while the surface is at its limit
+    v = [u * eff.G1_roll(1, :)', u * eff.G1_pitch(1, :)', u * eff.G1_yaw(1, :)', -8 * ones(m, 1)];
+    v(t(k100) > 60 & t(k100) < 62, 3) = v(t(k100) > 60 & t(k100) < 62, 3) + 3;
+    d.WLS_V = struct('t', t(k100), 'v', v, 'Wv', repmat([1000 1000 1 100], m, 1));
+
+    tw_new = d;
+    tw_new.EFF_SCHEDULING_CARGODRONE = es;
+    tw_new.EFF_SCHEDULING_CARGODRONE.front_cmd_mm = es.front_mm;
+    tw_new.EFF_SCHEDULING_CARGODRONE.back_cmd_mm = es.back_mm;
+    tw_new.EFF_SCHEDULING_CARGODRONE.front_status = repmat(uint32(4), numel(k10), 1);
+    tw_new.EFF_SCHEDULING_CARGODRONE.back_status = repmat(uint32(4), numel(k10), 1);
+    % Pitch trim loop: runs from 20 s (frozen by the height for 2 s), counts at 50 s and steps the wings up 5° at 52 s
+    tk = t(k10);
+    status = 2 * (tk >= 20) + 2 * (tk >= 50 & tk < 52) + (tk >= 52);
+    status(tk >= 20 & tk < 22) = 1;
+    offset = -5 * (tk >= 20) + 5 * (tk >= 52);
+    tw_new.CARGODRONE_PITCH_TRIM = struct('t', tk, 'mode', ones(numel(tk), 1), 'status', status, ...
+        'freeze', double(tk >= 20 & tk < 22), 'theta', theta(k10), 'theta_filt', theta(k10), ...
+        'tilt_sched', tilt_sp(k10), 'offset', offset, 'tilt_sp', tilt_sp(k10) + offset, 'hold', zeros(numel(tk), 1), ...
+        'steps', double(tk >= 52));
+    tw_new.ENERGY = struct('t', t(k10), 'voltage', volts(k10), 'current', current(k10), ...
+        'power', volts(k10) .* current(k10), 'energy', zeros(numel(k10), 1));
+    tw_new.WLS_U = wls;
+    tw_new.WLS_U.loop = repmat('stab', m, 1);
+    tw_new.WLS_V.loop = repmat('stab', m, 1);
+    tw_new.IMU_GYRO_SCALED = struct('t', t, 'id', 26 * ones(n, 1), 'gp', gyro(:, 1), 'gq', gyro(:, 2), 'gr', gyro(:, 3));
+    tw_new.IMU_ACCEL_SCALED = struct('t', t, 'id', 26 * ones(n, 1), 'ax', zeros(n, 1), 'ay', 0.1 * sin(t), ...
+        'az', -9.81 * ones(n, 1));
+
+    tw_old = d;
+    tw_old.EFF_SCHEDULING_CARGODRONE = es;
+    tw_old.EFF_SCHEDULING_CARGODRONE.front_force = zeros(numel(k10), 1);
+    tw_old.EFF_SCHEDULING_CARGODRONE.back_force = zeros(numel(k10), 1);
+    tw_old.EFF_SCHEDULING_CARGODRONE.front_speed = zeros(numel(k10), 1);
+    tw_old.EFF_SCHEDULING_CARGODRONE.back_speed = zeros(numel(k10), 1);
+    tw_old.ENERGY = struct('t', t(k10), 'voltage', volts(k10), 'amps', current(k10), 'throttle', 50 * ones(numel(k10), 1));
+    tw_old.WLS_U = wls;
+    tw_old.IMU_GYRO = struct('t', t, 'gp', gyro(:, 1), 'gq', gyro(:, 2), 'gr', gyro(:, 3));
+    tw_old.IMU_ACCEL = struct('t', t, 'ax', zeros(n, 1), 'ay', 0.1 * sin(t), 'az', -9.81 * ones(n, 1));
+
+    mr.ROTORCRAFT_FP = d.ROTORCRAFT_FP;
+    mr.ROTORCRAFT_STATUS = d.ROTORCRAFT_STATUS;
+    mr.STAB_ATTITUDE = d.STAB_ATTITUDE;
+    mr.ENERGY = tw_old.ENERGY;
+    mr.IMU_GYRO = tw_old.IMU_GYRO;
+end
+
+function flight_state_fit(d)
+    s = pprz.flight_state(d);
+    assert(strcmp(s.wind.source, 'fit'), 'wind source %s', s.wind.source);
+    assert(abs(s.wind.k_pitot - 1.2) < 0.01, 'pitot scale %g', s.wind.k_pitot);
+    assert(abs(s.wind.north - 3) < 0.05 && abs(s.wind.east + 4) < 0.05, 'wind %g, %g', s.wind.north, s.wind.east);
+    fly = s.t > 5 & s.t < 145;
+    assert(max(abs(s.vair(fly) - 15)) < 0.1, 'airspeed off by %g', max(abs(s.vair(fly) - 15)));
+    assert(abs(median(s.tilt(s.t > 30 & s.t < 130)) - 5) < 1e-6 && all(s.u_servo == [0 0 0 0 1 1 1 1]));
+    assert(any(s.u_sat(:, 5)) && ~any(any(s.u_sat(:, 1:4))));
+    assert(s.has.battery && abs(median(s.power, 'omitnan') - median((48 - 0.04 * 40) * 40)) < 200);
+end
+
+function envelope_cells(d)
+    % 150 s in flight: 20 s hovering at 80° (airspeed of the wind, 5 m/s), the circle at 5° and 15 m/s
+    out = plot_flight_envelope(d);
+    assert(abs(sum(out.time_s(:)) - 150) < 2, 'time in the cells %.1f s, expected 150', sum(out.time_s(:)));
+    level = out.tilt < 6;
+    assert(abs(sum(level) * 0.5 - 117) < 3, 'time at 5° tilt %.1f s', sum(level) * 0.5);
+    assert(all(abs(out.vair(level) - 15) < 0.3), 'airspeed at 5° tilt not 15 m/s');
+end
+
+function yaw_given(d)
+    % Given = G1·u = asked everywhere but 60–62 s, where the yaw falls 3 rad/s² short; roll and pitch never
+    out = plot_yaw_control(d);
+    inside = out.t > 60.3 & out.t < 61.7;
+    outside = out.t < 59.5 | out.t > 62.5;
+    assert(all(out.short(inside, 3)) && ~any(out.short(outside, 3)), 'yaw short outside 60–62 s, or not inside');
+    assert(~any(any(out.short(:, 1:2))), 'roll or pitch short');
+    assert(max(abs(out.asked(outside, 3) - out.given(outside, 3))) < 1e-6, 'given differs from asked');
+    assert(all(abs(out.asked(inside, 3) - out.given(inside, 3) - 3) < 1e-6), 'yaw shortfall not 3 rad/s²');
+end
+
+function pitch_trim_steps(d)
+    out = plot_pitch_trim(d);
+    assert(numel(out.up) == 1 && abs(out.up - 52) < 0.15 && isempty(out.down), 'steps up %s down %s', ...
+        mat2str(out.up), mat2str(out.down));
+    assert(abs(out.running_s - 130) < 0.5 && abs(out.frozen_s - 2) < 0.15, 'ran %.1f s, frozen %.1f s', ...
+        out.running_s, out.frozen_s);
+end
+
+function tilt_change_lags(d)
+    ev = pprz.tilt_changes(pprz.flight_state(d), 10);
+    assert(numel(ev) == 2, '%d changes', numel(ev));
+    assert(abs(ev(1).from - 80) < 1e-6 && abs(ev(1).to - 5) < 1e-6 && ev(2).to > ev(2).from);
+    % a 75° step at 25°/s: the wing passes 50 % of it 1.5 s after the (stepped) setpoint
+    assert(abs(ev(1).front_delay50 - 1.5) <= 0.15 && abs(ev(1).back_delay50 - 1.5) <= 0.15, ...
+        'lags %g, %g', ev(1).front_delay50, ev(1).back_delay50);
+end
+
+function airframe_defines()
+    af = ['<airframe><section name="X" prefix="STABILIZATION_INDI_"><define name="ACT_FREQ" value="{ 28.0, 29.4f }"/>' ...
+        '<define name="COMMANDS" value="{COMMAND_A, COMMAND_B}"/></section>' ...
+        '<section name="Y" prefix="NAV_"><define name="SCHED_SPEED" value="{0.f, 2.f}"/>' ...
+        '<define name="MODE" value="FAST"/></section></airframe>'];
+    f = struct('aircraft', struct('config', struct('xml', struct('airframe', af))));
+    assert(isequal(pprz.airframe(f, 'ACT_FREQ', 'STABILIZATION_INDI'), [28 29.4]));
+    assert(isequal(pprz.airframe(f, 'COMMANDS'), {'COMMAND_A', 'COMMAND_B'}));
+    assert(isequal(pprz.airframe(f, 'SCHED_SPEED'), [0 2]) && strcmp(pprz.airframe(f, 'MODE'), 'FAST'));
+    assert(isempty(pprz.airframe(f, 'ACT_FREQ', 'NAV')) && isempty(pprz.airframe(struct(), 'ACT_FREQ')));
 end
 
 function wind_forms(old, new)
@@ -417,6 +621,18 @@ function folder = write_stubs()
         '    end'
         '    PPRZ_TEST_LINES{end + 1} = name;'
         '    h = 1;'
+        'end'
+        };
+    files.scatter = {
+        'function h = scatter(varargin)'
+        '%SCATTER Test stand-in (tests/check_message_versions): checks the points a plotter passes, draws nothing.'
+        '    h = record_line(''scatter'', varargin{:});'
+        'end'
+        };
+    files.bar = {
+        'function h = bar(varargin)'
+        '%BAR Test stand-in (tests/check_message_versions): checks the bars a plotter passes, draws nothing.'
+        '    h = record_line(''bar'', varargin{:});'
         'end'
         };
     files.semilogy = {

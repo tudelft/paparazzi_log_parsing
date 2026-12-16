@@ -102,7 +102,7 @@ aircraft `a` explicitly.
 | `pprz_flights` | Table of all flights (row numbers for `pprz_flight`), with the logbook `number`; flight 0 is a whole-log export. |
 | `pprz_flight` | One flight ready to plot (row of `pprz_flights`, or `'number', n`), or `'whole'` for the full recording: `f.data`, `f.time`, `f.summary`, `f.logbook`, `f.aircraft`, `f.messages`, `f.title`. A flight in a whole-log export is cut from the log. |
 | `pprz_plot` | Make plots by name, or every plot whose messages were logged; options `modes` (`ap`/`rc`), `range` [t0 t1], `docked`, `events` (markers: `true` or kinds such as `{'mode', 'message'}`). |
-| `pprz_view` | One window: pick a flight, the time window (a range slider applied live to every plot), shading and event markers (modes, settings, checklist, messages; a text *Filter* such as `kill, ekf2` keeps only the matching ones), then tick plots (search; only the logged ones unless *Logged only* is off, then the others greyed out): a tick opens the plot as a tab, unticking closes it, so the ticks show what is open for the selected flight; *Same plots* opens for another flight the plots of the previous one. Tabs: Undock, Save PNG, Close. Click or drag in any time plot to move a linked cursor on all of them; below the plots are the values at the cursor and the events near it (click one to jump there). Analysis buttons: 3-D replay (follows the cursor), System ID and Effectiveness; *Compare flights…* overlays the ticked plots of several flights. |
+| `pprz_view` | One window: pick a flight, the time window (a range slider applied live to every plot), shading and event markers (modes, settings, checklist, messages; a text *Filter* such as `kill, ekf2` keeps only the matching ones), then tick plots (search; only the logged ones unless *Logged only* is off, then the others greyed out): a tick opens the plot as a tab, unticking closes it, so the ticks show what is open for the selected flight; *Same plots* opens for another flight the plots of the previous one. Tabs: Undock, Save PNG, Save PDF (every plot ticked for the selected flight in one PDF, one plot per page), Close. Click or drag in any time plot to move a linked cursor on all of them; below the plots are the values at the cursor and the events near it (click one to jump there). Analysis buttons: 3-D replay (follows the cursor), System ID and Effectiveness; *Compare flights…* overlays the ticked plots of several flights. |
 | `pprz_compare(flights, names...)` | Overlay the same plots (by name) or signals (`'MSG.field'`) of several flights, one colour per flight. Align at takeoff (default), `'align', {'setting', name}` (first change), `{'mode', 'NAV'}` (first switch) or given times; `'range'` [t0 t1]. Also *Compare…* in `pprz_view`. |
 | `pprz_replay(f, model)` | Replay a flight in 3-D with the airframe model (`3d_animation/3d_models`: Nederdrone5, RotatingWingV3, Cyclone2, picked from the aircraft name or airframe file, else a generic quadrotor): attitude, control surfaces and motor throttle from `ACTUATORS`, the track from above and height, airspeed, battery and mode. Play/pause, slider and arrow keys; also the *3-D replay* button in `pprz_view`. No toolboxes needed. |
 | `pprz_sysid(f)` | Find identification experiments and measure them: `DOUBLET`/`CHIRP` runs of the sys_id module (input delay and effectiveness on the body rate; chirps also gain, phase and coherence), setting changes in flight (step metrics of `'signal', 'MSG.field'`) and RC stick steps (delay, rise time, overshoot and settling of the roll/pitch angle or yaw rate). Prints a table and plots each experiment. No toolboxes needed. |
@@ -125,18 +125,38 @@ aircraft `a` explicitly.
 | `pprz.spectrogram(t, x, n)` | Power spectral density over time (Hann windows, no toolbox). |
 | `pprz.has(d, msg, ...)` | True when the messages were logged; `'AIR_DATA.wind'` also needs that field with a finite value. |
 | `pprz.track(f, by)` | The flown path (lat/lon and local east/north) with a value per point to colour by, and the flight plan waypoints. |
+| `pprz.flight_state(f)` | The flight on one uniform time base (10 Hz, `pprz.flight_state(f, rate)` for another), for analysis that combines messages: mode and NAV block names, attitude and rates with references (deg), position and speeds, pitot and differential pressure, wing tilt and NAV schedule, battery, the stab allocation (WLS_U as % of range, at a limit, names and servo/motor from the airframe) and the wind with the pitot scale fitted on steady wing-borne flight (else the logged wind), giving the airspeed as ground velocity − wind. |
+| `pprz.tilt_changes(s)` | The wing tilt changes of a tilt-wing flight (from `pprz.flight_state`) and the lag of each wing behind its setpoint (at 50 % and 90 % of the change). |
+| `pprz.round_empty_lines(fig)` | Round corners for lines without a finite point: with the chamfered corners `pprz_plot` uses, a long all-NaN line blanks the whole figure (R2025b). `pprz_plot`, `pprz_compare` and undocking in `pprz_view` call it. |
+| `pprz.airframe(f, name, prefix)` | A define of the airframe in the export as numbers, a list of names or text, e.g. `pprz.airframe(f, 'ACT_FREQ', 'STABILIZATION_INDI')`. |
 
 ## Plots
 
 Plots live in `plotters/` as `plot_xxx(f.data)` and are listed in `pprz_plots.m` (name, group, title and the
 messages they need); add a plot by writing the function and one line there. `pprz.tiles(n, title)` makes the
-stacked, linked time axes and `pprz.series(ax, t, Y, names)` plots named columns, so every line has a name in
+stacked, linked time axes (`pprz.tiles([rows cols], title, spans)` a grid; give every axes in it an x label, as
+axes without one count as time axes) and `pprz.series(ax, t, Y, names)` plots named columns, so every line has a name in
 the cursor table. `pprz_plot()` prints the list: overview, maps coloured by height, ground speed, autopilot mode or battery (satellite background with the
 flight plan waypoints, navigation circles/segments and moved waypoints; `plot_map(f, by, basemap)` for other
 backgrounds), status, setting changes, navigation (flight plan block and stage), attitude, guidance and its
 reference, wind, navigation sensors and GPS satellites, IMU and AHRS bias, actuators, commands, control
-allocation (WLS), ESC and servo telemetry, barometers, power, battery and its discharge curve, effectiveness, rotating wing, wing tilt (tilt wing: front and back, setpoint, NAV schedule, actuator), RC, bus errors,
+allocation (WLS), ESC and servo telemetry, barometers, power, battery and its discharge curve, effectiveness, rotating wing, RC, bus errors,
 datalink and link statistics per node.
+Group *Tilt wing*: wing tilt (front and back, setpoint, NAV schedule, actuator), a one-page tilt-wing overview
+(`tiltwing_overview`), the trim at steady points against tilt with the airframe's NAV schedule (`trim_map`), tilt
+actuator performance (`tilt_actuator`: tracking error, not moving while off, lag behind the setpoint, power against
+airspeed), the flight envelope: airspeed against tilt for all of the flight with the time spent, pitch, actuators at a
+limit and attitude error (`flight_envelope`), and the NAV pitch trim loop: schedule, offset and its steps, filtered
+pitch against the band, loop state and why it froze (`pitch_trim`, CARGODRONE_PITCH_TRIM).
+Group *Analysis* (combines messages through `pprz.flight_state`): a summary table per mode and NAV block
+(`summary`), power and energy per km against airspeed (`power_curve`), battery internal resistance over the flight
+(`battery_health`), control saturation per actuator, tilt or mode (`saturation`), the yaw acceleration the INDI
+asked against what the allocation gave (G1·u), from the motors and the surfaces, and each axis falling short per tilt
+or mode (`yaw_control`, WLS_V), attitude and rate tracking per mode
+and tilt or airspeed (`tracking`), roll and pitch oscillations by frequency band (`oscillation`), the onboard INDI
+effectiveness against the measured angular acceleration (`model_check`), pitot against ground velocity − wind with
+dropouts and the angle to the flow (`airspeed_check`), NAV path, cross-track and needed airspeed (`nav_tracking`) and
+turn coordination with the height lost per turn (`turns`).
 Module specific messages get a plot each (group *Modules*, `module_<message>`, e.g. `pprz_plot(f, 'module_wind_estimator')`):
 `plot_module` draws every numeric field with its unit from the log's own protocol, as these fields differ per firmware.
 The battery plots (`plot_battery(f)`, `plot_battery_discharge(f)`) use the same analysis as the web flight page, with

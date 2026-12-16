@@ -57,6 +57,7 @@ function figs = pprz_plot(f, varargin)
         end
         try
             list(i).fn(f.data, f);
+            pprz.round_empty_lines(fig);
             link = pprz.time_axes(fig);
             if numel(link) > 1 && opts.link
                 linkaxes(link, 'x');
