@@ -18,7 +18,7 @@ window.MediaSync = (() => {
   let items = [], base = NaN, now = null, layer2d = null, group3d = null, flightId = null, loaded = false;
   const panels = new Map();  // video id -> panel
   const h = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
-  const el = id => document.getElementById(id);
+  const el = id => document.getElementById(id) || window.TwoScreens?.doc()?.getElementById(id);  // also in the second window
   const params = () => new URLSearchParams(location.search);
   const setParam = (name, value) => {
     const url = new URL(location.href);
@@ -266,10 +266,11 @@ window.MediaSync = (() => {
   const shown = () => [...panels.values()].filter(p => !p.box.hidden && !p.popped);  // popped out: in a window of its own
   let layoutKey = '';
   function applyLayout() {
-    const visible = shown(), side = params().get('vlayout') === 'side' && visible.length;
-    el('mapwrap').classList.toggle('media-side', !!side);
+    const two = window.TwoScreens?.layout(), visible = shown();  // two screens: in a row, under the view or on the other screen
+    const side = (two || params().get('vlayout') === 'side') && visible.length;
+    el('mapwrap').classList.toggle('media-side', !!side && (!two || two === 'charts'));
     visible.forEach((p, k) => { p.slot = k; if (!side) p.place(visible.length); else p.box.style.cssText = `--c:${p.color}`; });
-    const key = (side ? 's' : 'p') + visible.length;
+    const key = (two || (side ? 's' : 'p')) + visible.length;
     if (key !== layoutKey) { layoutKey = key; map?.invalidateSize(); }
   }
   // Windows for the chosen videos running at the shown time (MAX_SHOWN at most); the ones about to start are made
@@ -280,6 +281,7 @@ window.MediaSync = (() => {
     const show = run.slice(0, MAX_SHOWN), keep = [...out, ...show, ...soon.slice(0, MAX_SHOWN)];
     return {show, keep, key: show.map(m => m.id).join() + '|' + keep.map(m => m.id).sort().join()};
   }
+  const fixedPlace = () => TwoScreens.on() || el('mapwrap').classList.contains('media-side');  // not to be dragged
   let windowsKey = '';
   function renderPanels(t = now ?? D.path[0]?.time_s) {
     if (t == null) return;
@@ -328,14 +330,14 @@ window.MediaSync = (() => {
     };
     p.keepInside = () => {  // a moved or resized window stays within the view (the time slider stays free)
       const wrap = el('mapwrap');
-      if (box.hidden || p.popped || wrap.classList.contains('media-side')) return;
+      if (box.hidden || p.popped || fixedPlace()) return;
       const maxTop = Math.max(0, wrap.clientHeight - box.offsetHeight), maxLeft = Math.max(0, wrap.clientWidth - box.offsetWidth);
       if (box.offsetTop > maxTop) box.style.top = maxTop + 'px';
       if (box.offsetLeft > maxLeft) { box.style.right = 'auto'; box.style.left = maxLeft + 'px'; }
     };
     const head = box.querySelector('.mp-head');
     head.onpointerdown = e => {  // drag the panel by its title
-      if (e.target.closest('button') || el('mapwrap').classList.contains('media-side')) return;
+      if (e.target.closest('button') || fixedPlace()) return;
       const wrap = el('mapwrap').getBoundingClientRect(), r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
       head.setPointerCapture(e.pointerId);
       const outside = ev => canPop && (ev.clientX < wrap.left - 30 || ev.clientX > wrap.right + 30 || ev.clientY < wrap.top - 30 || ev.clientY > wrap.bottom + 30);
@@ -476,6 +478,9 @@ window.MediaSync = (() => {
       <div class="ms-origin mute">Filmed <button type="button" class="ext-item${m.origin === 'onboard' ? ' on' : ''}" data-origin="onboard">Onboard</button><button type="button" class="ext-item${m.origin === 'ground' ? ' on' : ''}" data-origin="ground">Ground</button></div>` : '')
       + `<a class="ext-item" href="/api/attachments/${m.id}/view" target="_blank" rel="noopener">Open in a new tab</a>
       <a class="ext-item" href="/api/attachments/${m.id}/download">Download</a>`;
+    const d = button.ownerDocument;  // the second window has its own
+    if (pop.ownerDocument !== d) d.body.append(pop);
+    if (d !== document && !d.menuCloses) { d.menuCloses = true; d.addEventListener('click', closeMenu); }
     const r = button.getBoundingClientRect();
     pop.style.left = `${Math.max(8, r.right - 220 + scrollX)}px`; pop.style.top = `${r.bottom + 4 + scrollY}px`;
     pop.hidden = false;
@@ -487,7 +492,8 @@ window.MediaSync = (() => {
       else await setOrigin(m, b.dataset.origin);
     };
   }
-  document.addEventListener('click', e => { const pop = el('mediaMenu'); if (pop && !pop.hidden && !e.target.closest('#mediaMenu')) pop.hidden = true; });
+  function closeMenu(e) { const pop = el('mediaMenu'); if (pop && !pop.hidden && !e.target.closest('#mediaMenu')) pop.hidden = true; }
+  document.addEventListener('click', closeMenu);
   async function put(id, body) {
     const r = await fetch(`/api/attachments/${id}/sync`, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
     const data = await r.json().catch(() => ({}));
@@ -796,6 +802,6 @@ window.MediaSync = (() => {
       v == null ? url.searchParams.delete(k) : url.searchParams.set(k, v);
     }
   }
-  return {setup, at, link, map2d: () => loaded && renderPhotos(), scene3d, openSync,
+  return {setup, at, link, layout: () => loaded && renderPanels(), map2d: () => loaded && renderPhotos(), scene3d, openSync,
     item: id => items.find(m => m.id === id), canSync: id => !!items.find(m => m.id === id)?.can_sync};
 })();
