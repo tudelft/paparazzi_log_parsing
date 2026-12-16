@@ -15,6 +15,17 @@
     view: `/api/attachments/${file.id}/view`, download: `/api/attachments/${file.id}/download`});
   const stored = file => `Stored ${size(file.stored_bytes)}` + (file.compressed
     ? ` (${Math.round(100 * (1 - file.stored_bytes / file.size_bytes))}% saved)` : ', uncompressed');
+  // Media sync (flight page): onboard / ground and the file's own time, in its tooltip.
+  const INSV = name => /\.insv$/i.test(name || '');
+  const INSV_HINT = '360° archive (Insta360): downloadable, not played. Export an equirectangular MP4 from Insta360 Studio to sync it.';
+  const mediaTip = file => {
+    const m = file.media;
+    if (!m) return INSV(file.filename) ? INSV_HINT : '';
+    const a = Math.abs(m.offset_s || 0);
+    const off = a ? ` (offset ${m.offset_s > 0 ? '+' : '−'}${a % 3600 ? +a.toFixed(2) + ' s' : a / 3600 + ' h'})` : '';
+    return [m.origin === 'onboard' ? 'Onboard' : m.origin === 'ground' ? 'Ground' : '', m.kind === 'video360' ? '360°' : '',
+      m.start_utc ? `starts ${Times.time(m.start_utc, {seconds: true})}${off}` : ''].filter(Boolean).join(' · ');
+  };
   // Files replaced by a newer upload with the same name stay attached, folded away as earlier versions.
   const replaced = file => `Replaced on ${esc(Times.date(file.superseded.at))}`;
   // Current files grouped by category: the configured order, then categories no longer configured (kept on their
@@ -44,7 +55,7 @@
     // Photos and videos as a grid of thumbnails (a plain tile when there is none): the picture opens the media viewer,
     // a click on the caption opens the Edit dialog; size, links and description on hover.
     const tiles = rows => rows.length ? `<div class="file-tiles">${rows.map(file => {
-      const tip = [file.filename, file.description, size(file.size_bytes), file.links.map(l => l.label).join('\n'),
+      const tip = [file.filename, file.description, mediaTip(file), size(file.size_bytes), file.links.map(l => l.label).join('\n'),
         file.superseded ? replaced(file) : ''].filter(Boolean).join('\n');
       const video = mediaKind(file.filename) === 'video';
       return `<div class="file-tile${onedit && file.can_edit ? ' file-editable' : ''}"${onedit && file.can_edit ? ` data-edit="${file.id}"` : ''} title="${esc(tip)}">
@@ -57,7 +68,8 @@
     const table = rows => rows.length ? `<table class="file-list"><tbody>${rows.map(file => {
       const others = file.links.map(l => l.label).join('\n');
       return `<tr${editAttrs(file)}><td class="file-name">${link(file, '')}${file.description
-        ? `<div class="mute file-desc" title="${esc(file.description)}">${esc(file.description)}</div>` : ''}</td>
+        ? `<div class="mute file-desc" title="${esc(file.description)}">${esc(file.description)}</div>` : ''}${INSV(file.filename)
+        ? `<div class="mute file-desc" title="${esc(INSV_HINT)}">360° archive: export an equirectangular MP4 from Insta360 Studio to sync it</div>` : ''}</td>
         <td class="mute" title="${esc(stored(file))}">${size(file.size_bytes)}</td>
         <td class="mute file-links" title="${esc(others)}">${file.links.length === 1 ? '1 link' : file.links.length + ' links'}</td>${
         file.superseded ? `<td class="mute">${replaced(file)}</td>` : ''}</tr>`;
@@ -151,6 +163,15 @@
   <form id="afEditForm">
     <label class="field">Category<select id="afEditCategory"></select></label>
     <label class="field">Description<textarea id="afEditDescription" maxlength="1000" rows="2"></textarea></label>
+    <fieldset id="afMedia" class="af-media" hidden><legend>Media sync</legend>
+      <div class="af-pair"><label class="field">Taken<select id="afOrigin"><option value="onboard">Onboard</option><option value="ground">From the ground</option></select></label>
+        <label class="field" id="afProjectionBox">Picture<select id="afProjection"><option value="auto">From the file</option>
+          <option value="flat">Flat</option><option value="equirect">360° (equirectangular)</option></select></label></div>
+      <details id="afPlaceBox" hidden><summary class="mute">Where it was taken: pick it on the map</summary>
+        <div id="afPlaceMap" class="af-place-map"></div><button type="button" id="afPlaceClear">Clear the point</button></details>
+      <div class="af-media-row"><span class="mute af-note" id="afMediaNote"></span><button type="button" id="afSync" hidden>Sync…</button></div>
+    </fieldset>
+    <p class="mute af-note" id="afInsv" hidden></p>
     <div class="af-actions"><details class="af-help"><summary class="mute">Help</summary>
       <p>The file is stored once and shared by all its links: a change shows on every flight / log it is linked to.
         Only links you can access are listed; removing the last link deletes the stored file.</p></details>
@@ -425,9 +446,56 @@
         await m.reload();
       } catch (error) { byId('afEditError').textContent = error.message; button.disabled = false; }
     };
+    paintMedia(file);
     byId('afLinkMore').hidden = !file.can_share;  // sharing further needs upload access to every current link
     byId('afLinkQuery').value = ''; byId('afLinkResults').replaceChildren(); byId('afLinkMore').open = false;
     byId('afEdit').showModal();
+  }
+  // Media sync options of a video or photo once read (the flight page reads them): onboard / ground, the projection
+  // of a video, where a ground photo was taken; Sync… on the flight page.
+  let place = null, placeLayer = null;
+  function paintMedia(file) {
+    const m = file.media;
+    byId('afInsv').hidden = !INSV(file.filename);
+    byId('afInsv').textContent = INSV_HINT;
+    byId('afMedia').hidden = !m;
+    place = null;
+    if (!m) return;
+    byId('afOrigin').value = m.origin || 'ground';
+    byId('afProjectionBox').hidden = m.kind === 'photo';
+    byId('afProjection').value = m.projection || 'auto';
+    const placeable = () => m.kind === 'photo' && m.position_source !== 'exif' && window.L && byId('afOrigin').value === 'ground';
+    byId('afPlaceBox').hidden = !placeable();
+    byId('afPlaceBox').open = false;
+    byId('afPlaceBox').ontoggle = () => { if (byId('afPlaceBox').open) placeMap(file); };
+    byId('afOrigin').onchange = () => { byId('afPlaceBox').hidden = !placeable(); };
+    byId('afMediaNote').textContent = [mediaTip(file), m.camera ? `Camera: ${m.camera}` : '',
+      m.position_source === 'exif' ? 'Position from the photo\'s GPS' : ''].filter(Boolean).join(' · ');
+    const sync = window.MediaSync?.canSync(file.id);
+    byId('afSync').hidden = !sync;
+    byId('afSync').onclick = () => {
+      byId('afEdit').close();
+      if (window.selectTab) { location.hash = 'path'; window.selectTab('path'); }
+      window.MediaSync.openSync(file.id);
+    };
+    byId('afPlaceClear').onclick = () => { place = {lat: null, lon: null}; placeLayer?.clearLayers(); };
+  }
+  function placeMap(file) {
+    const m = file.media;
+    if (byId('afMedia').hidden || byId('afPlaceBox').hidden) return;
+    const box = byId('afPlaceMap');
+    box._map?.remove();
+    const first = ((typeof D !== 'undefined' && D?.path) || []).find(p => p.position?.lat != null)?.position;
+    const center = m.lat != null ? [m.lat, m.lon] : first ? [first.lat, first.lon] : [52, 4.4];
+    const lmap = box._map = L.map(box, {zoomControl: false}).setView(center, m.lat != null || first ? 16 : 6);
+    L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19, attribution: '© OpenStreetMap'}).addTo(lmap);
+    placeLayer = L.layerGroup().addTo(lmap);
+    if (m.lat != null) L.circleMarker([m.lat, m.lon], {radius: 6, color: '#1a7f37'}).addTo(placeLayer);
+    lmap.on('click', e => {
+      place = {lat: +e.latlng.lat.toFixed(7), lon: +e.latlng.lng.toFixed(7)};
+      placeLayer.clearLayers();
+      L.circleMarker(e.latlng, {radius: 6, color: '#1a7f37'}).addTo(placeLayer);
+    });
   }
   async function saveEdit(event) {
     event.preventDefault();
@@ -436,6 +504,15 @@
     try {
       await api(`/api/attachments/${editing.id}`, {method: 'PATCH', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(body)});
+      const m = editing.media, sync = {};
+      if (m && byId('afOrigin').value !== m.origin) sync.origin = byId('afOrigin').value;
+      if (m && m.kind !== 'photo' && byId('afProjection').value !== (m.projection || 'auto')) sync.projection = byId('afProjection').value;
+      if (m && place) Object.assign(sync, place);
+      if (Object.keys(sync).length) {
+        await api(`/api/attachments/${editing.id}/sync`, {method: 'PUT', headers: {'Content-Type': 'application/json'},
+          body: JSON.stringify(sync)});
+        document.dispatchEvent(new Event('mediachanged'));
+      }
       byId('afEdit').close();
       await active.reload();
     } catch (error) { byId('afEditError').textContent = error.message; }

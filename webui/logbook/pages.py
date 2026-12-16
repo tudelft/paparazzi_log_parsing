@@ -72,6 +72,12 @@ def world3d_js():
     return send_from_directory(web.PAGES_DIR, "world3d.js")
 
 
+@routes.get("/media-sync.js")
+def media_sync_js():
+    """Videos and photos of the flight page in step with the replay."""
+    return send_from_directory(web.PAGES_DIR, "media-sync.js")
+
+
 @routes.get("/model-editor.js")
 def model_editor_js():
     """The 3D model dialog of Edit aircraft: model file, axes and moving parts."""

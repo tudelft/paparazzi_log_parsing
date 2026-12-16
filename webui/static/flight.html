@@ -11,6 +11,7 @@
 <script src="/battery.js"></script>
 <script src="/model3d.js"></script>
 <script src="/world3d.js"></script>
+<script src="/media-sync.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
 <style>
@@ -58,6 +59,51 @@
   .event-ticks button { position:absolute; top:0; width:3px; height:6px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
     background:var(--c); cursor:pointer; }
   .scrubwrap.below { margin-bottom:6px; }
+  /* Media sync (media-sync.js): video panels over or next to the view, photo markers, the media lane */
+  .media-lane { position:absolute; left:8px; right:8px; bottom:-17px; height:9px; }
+  .scrubwrap.lane { margin-bottom:16px; }
+  .media-lane .ms-band { position:absolute; height:3px; padding:0; border:0; border-radius:2px; background:var(--c); opacity:.85; cursor:pointer; }
+  .media-lane .ms-dot { position:absolute; top:1px; width:7px; height:7px; padding:0; border:1.5px solid #1a7f37; border-radius:50%; background:var(--card); transform:translateX(-3px); cursor:pointer; }
+  .media-lane .ms-dot.onboard { border-color:#1f6feb; }
+  #mediaPanels { position:absolute; inset:0; pointer-events:none; z-index:900; }
+  .media-pip { position:absolute; pointer-events:auto; display:flex; flex-direction:column; min-width:180px; min-height:120px; resize:both; overflow:hidden;
+    background:#000; border:2px solid var(--c); border-radius:6px; box-shadow:0 2px 10px rgba(0,0,0,.35); }
+  .mp-head { display:flex; align-items:center; gap:4px; padding:2px 4px 2px 8px; background:rgba(20,25,35,.9); color:#fff; font-size:12px; cursor:move; user-select:none; touch-action:none; }
+  .mp-name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .mp-head .mute { color:#c9d1d9; }
+  .mp-btn { background:none; border:0; color:#fff; padding:0 4px; font-size:14px; line-height:20px; cursor:pointer; }
+  .mp-body { position:relative; flex:1; min-height:0; aspect-ratio:16/9; }
+  .mp-body video, .mp-body canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; }
+  .mp-body video.mp-src { visibility:hidden; }
+  .mp-hint { position:absolute; left:6px; bottom:4px; font-size:11px; color:#fff; opacity:.75; pointer-events:none; }
+  .mp-out { position:absolute; inset:0; display:flex; align-items:center; justify-content:center; background:#0d1117; color:#c9d1d9; font-size:13px; text-align:center; padding:8px; }
+  .mapwrap.media-side { display:flex; gap:6px; }
+  .mapwrap.media-side > #map, .mapwrap.media-side > #map3d { flex:1 1 60%; min-width:0; }
+  .mapwrap.media-side #mediaPanels { position:static; flex:0 0 38%; display:flex; flex-direction:column; gap:6px; pointer-events:auto; contain:size; }
+  .mapwrap.media-side .media-pip { position:relative; resize:none; width:auto; flex:1 1 0; min-height:0; }
+  .mapwrap.media-side .mp-body { aspect-ratio:auto; }
+  .mapwrap.media-side .mp-head { cursor:default; }
+  .ms-cam { display:flex !important; align-items:center; justify-content:center; font-size:12px; background:#fff; border:2px solid #1a7f37; border-radius:50%; }
+  .ms-cam.onboard { border-color:#1f6feb; }
+  .ms-thumb { max-width:160px; max-height:110px; border-radius:4px; }
+  .ms-tip { position:absolute; z-index:950; padding:4px; background:var(--card); border:1px solid var(--line); border-radius:6px; font-size:12px; pointer-events:none; max-width:180px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .media-pop { position:absolute; z-index:950; width:210px; padding:8px; background:var(--card); border:1px solid var(--line); border-radius:6px; box-shadow:0 2px 10px rgba(0,0,0,.25); }
+  .media-pop .ms-x { position:absolute; right:4px; top:2px; background:none; border:0; font-size:16px; cursor:pointer; color:var(--mute); }
+  .ms-pop { display:flex; flex-direction:column; gap:3px; font-size:12px; max-width:200px; }
+  .ms-pop img { max-width:100%; max-height:130px; object-fit:contain; border-radius:4px; }
+  .ms-pop .ms-name, #mediaBox .ms-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px; display:inline-block; vertical-align:bottom; }
+  .ms-pop select { font:inherit; font-size:12px; margin-right:6px; }
+  #mediaBox .ms-hint { display:block; font-size:12px; max-width:260px; white-space:normal; }
+  #mediaMenu .ms-origin { display:flex; align-items:center; gap:2px; padding:2px 6px; font-size:12px; }
+  #mediaMenu .ms-origin .ext-item { padding:2px 8px; border:1px solid var(--line); border-radius:10px; }
+  #mediaMenu .ms-origin .ext-item.on { background:var(--accent, #1f6feb); color:#fff; border-color:transparent; }
+  #mediaMenu .ext-item { display:block; width:100%; text-align:left; }
+  .ms-sync[open] { position:fixed; inset:auto 16px 16px auto; margin:0; z-index:1200; width:min(520px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:auto; box-shadow:0 4px 20px rgba(0,0,0,.3); }
+  .ms-sync video { width:100%; max-height:300px; background:#000; border-radius:4px; }
+  .ms-steps, .ms-match, .ms-offset { display:flex; flex-wrap:wrap; align-items:center; gap:6px; margin:6px 0; }
+  .ms-offset input { width:110px; }
+  .ms-suggest { background:var(--warnbg, #fff8c5); padding:4px 8px; border-radius:4px; font-size:13px; }
+  .ms-file { margin:0 0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; } .ev-waypoint { --c:#8250df; }
   .show-wrap { position:relative; }
   #showMenu { left:0; right:auto; min-width:260px; padding:8px 10px; display:grid; gap:8px; font-size:13px; }
@@ -265,7 +311,7 @@
         title="Other aircraft in the air during this flight: show their paths on the map, moving with this flight's time">Overlapping flights ▾</button>
       <label class="toggle" id="ghostBox" hidden title="An orange copy of the aircraft at the requested attitude, and an orange dot at the position target (logged setpoints)"><input type="checkbox" id="ghost"> Setpoint</label>
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
-        title="What the map or 3D view shows: flight plan, model, light, ground, buildings, setpoint, speech and events">View ▾</button>
+        title="What the map or 3D view shows: flight plan, model, light, ground, buildings, setpoint, speech, events, videos and photos">View ▾</button>
         <div class="menu-pop" id="showMenu" hidden>
           <div class="group" id="pathSourceBox" hidden><b>Path</b>
             <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
@@ -294,13 +340,15 @@
             <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
             <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
             <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
+          <div class="group" id="mediaBox" hidden></div>
         </div></span>
       <button type="button" class="sec" id="copyLink" title="Copies a link that opens this page exactly as you see it now: the same time, 3D camera or map, view options, overlapping flights and charts. Send it to someone or keep it">🔗 Link to this view</button>
       <span class="mute" id="mapMsg"></span>
     </div>
-    <div class="mapwrap"><div id="map" hidden></div>
+    <div class="mapwrap" id="mapwrap"><div id="map" hidden></div>
     <div id="map3d"><span class="hint">Loading 3D view…</span></div>
     <div class="subtitle" id="subtitle" aria-live="polite" hidden></div><div class="events" id="eventLines" hidden></div>
+    <div id="mediaPanels"></div><div class="media-pop" id="mediaPop" hidden></div><div class="ms-tip" id="mediaTip" hidden></div>
     <div class="copied" id="copiedNote" role="status" hidden>Link copied: it opens this exact view (time, camera, options and charts)</div></div>
     <script>  // 3D is the default: show the map first only when the link asks for it (no 2D map flashing before 3D)
       if (new URLSearchParams(location.search).get('view') === 'map') {
@@ -312,7 +360,7 @@
     <div class="playbar">
       <button type="button" class="sec" id="play" aria-label="Play" title="Play the flight">▶</button>
       <span class="mono time" id="playNow" title="Time from takeoff">+0:00</span>
-      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span></span>
+      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
       <span class="mono time mute" id="playEnd" title="End of the path, from takeoff"></span>
       <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
         <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
@@ -365,6 +413,7 @@
 </main>
 <div id="moreMenu" class="ext-pop" role="menu" hidden></div>
 <div id="overlapMenu" class="ext-pop" hidden></div>
+<div id="mediaMenu" class="ext-pop" role="menu" hidden></div>
 <dialog class="entry-dialog" id="editDialog" aria-labelledby="editTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="editTitle">Edit flight</h2><button type="button" onclick="$('editDialog').close()">Close</button></div>
   <form id="editForm">
@@ -1231,6 +1280,7 @@ function shareLink() {
   if ($('showHiddenWaypoints').checked) url.searchParams.set('wp', '1');
   if (!$('showSectors').checked) url.searchParams.set('sectors', '0');
   if (!$('follow').checked) url.searchParams.set('follow', '0');
+  MediaSync.link(url);
   return url.href;
 }
 $('copyLink').onclick = async () => {
@@ -1770,6 +1820,7 @@ async function build3d() {
   setBuildings3d();
   setPlan3d();
   setModels3d();
+  MediaSync.scene3d();  // photo markers
 }
 // The parts of the 3D view that View ▾ changes, each changed on its own (no rebuild of the rest, no flashing).
 const ball3d = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
@@ -1987,6 +2038,7 @@ function stopPlay() {
   cancelAnimationFrame(playing.frame);
   playing = null;
   if (speechPlayer()) $('transcriptPlayer').pause();
+  MediaSync.at();  // the videos pause where the flight stopped
   $('play').textContent = '▶';
   $('play').setAttribute('aria-label', 'Play');
 }
@@ -2006,6 +2058,7 @@ function startPlay() {
     if (j !== +$('scrub').value) show(j, t);
     else { moveOverlapMarkers(j, t); placeMarkers(j, t); showSpeech(t); }  // between path points (smooth), or along an estimated part
     syncSpeechAudio(t);
+    MediaSync.at(t);
     if (playing.t >= end) { stopPlay(); return; }
     playing.frame = requestAnimationFrame(step);
   };
@@ -2133,6 +2186,7 @@ function initMap() {
   const togglePlan = () => { $('showPlan').checked ? planLayer.addTo(map) : planLayer.remove(); };
   $('showPlan').onchange = togglePlan;
   togglePlan(); fit();
+  MediaSync.map2d();  // photo markers
   mapFit = fit; mapNeedsFit = $('map').hidden;
   $('scrub').max = Math.max(D.path.length - 1, 0);
   $('playEnd').textContent = D.path.length ? rel(D.path[D.path.length - 1].time_s).replace(/\.\d$/, '') : '';
@@ -2189,6 +2243,7 @@ function show(i, t) {
   $('scrub').value = i;
   $('playNow').textContent = rel(t ?? p.time_s).replace(/\.\d$/, '');
   showSpeech(t ?? p.time_s);
+  MediaSync.at(t ?? p.time_s);
   const a = alt(p), g = gs(p), m = p.flight_mode, n = p.nav, at = p.attitude?.euler_deg;
   const cell = (k, v) => v == null || v === '' ? '' : `<div><b>${k}</b>${v}</div>`;
   $('readout').innerHTML = cell('Time', rel(p.time_s) + ' · ' + esc(Times.time(p.utc, {seconds: true})))
@@ -3001,6 +3056,7 @@ fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.rej
   runBattery();
   $('matlabMenu').innerHTML = logDownloadButtons(D.entry.sources) + IndiflightOpen.button(D.entry.sources) + MatlabExport.button(D.entry.sources);
   setupEvents();
+  MediaSync.setup(flightId);
   setAvailableSeries(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
   paintEditButton(); paintMore(); loadLogInfo(); loadTranscript();
   $('allChanges').onchange = () => { listPages.changes = 0; renderLists(); };

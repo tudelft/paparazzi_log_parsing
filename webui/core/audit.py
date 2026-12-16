@@ -135,7 +135,7 @@ def area_of(endpoint, path, method):
         return "people"
     if re.search(r"/(places|operators|authorisations|categories|tags|uas-zones|locations)\b", p):
         return "catalogs"
-    if re.search(r"/(logs|logbook|flights|historical|reparse|date-suggestions)", p):
+    if re.search(r"/(logs|logbook|flights|historical|reparse|date-suggestions|attachments)", p):
         return "logs"
     if re.search(r"/(qualification|training)", p):
         return "qualifications"
