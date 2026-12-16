@@ -3284,7 +3284,7 @@ window.Full = (() => {  // window: selectTab runs before this line on load
     setParam('fslayout', document.body.classList.contains('fs-side') ? null : 'side');
     layout(); settle();
   };
-  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && on() && !auto && !TwoScreens.on()) set(false, {browser: false}); });
+  document.addEventListener('fullscreenchange', () => { if (!document.fullscreenElement && on() && !auto && !TwoScreens.moving()) set(false, {browser: false}); });
   document.addEventListener('keydown', e => {
     if (activeTab !== 'path' || e.ctrlKey || e.metaKey || e.altKey || e.target.closest('input, select, textarea, [contenteditable]')) return;
     if (document.querySelector('dialog[open]') || [...document.querySelectorAll('.menu-pop')].some(m => !m.hidden)) return;

@@ -1076,11 +1076,11 @@ overlapping flights, charts) and says so over the view.
 it: the play bar and charts (**View and charts**, videos under the view, a single one beside it), the videos and charts (**Drone big**) or the videos
 (**Videos big**). As with ⧉, the page's own elements move into that window with its styles, so play, zoom and hover work
 on both; `$()` and `el()` look in both documents. With the window-management permission (Chrome, Edge) this screen goes
-fullscreen and the window opens over the whole other screen; **⛶** there (or F) makes it fullscreen too, which a browser only
-allows with a click in that window. Elsewhere it opens on this screen, to be dragged. The menu shows on computers only, not
+fullscreen and the window opens over the whole other screen; the first click
+in it (or F, or **⛶**) makes it fullscreen too, which a browser only allows after a click in that window. Elsewhere it opens on this screen, to be dragged. The menu shows on computers only, not
 when the browser reports one screen. **⇄ Swap the screens** (with that permission) moves
-both windows. Closing the window or **Back to one screen** puts everything back and leaves this screen fullscreen; Esc or another tab
-leaves that too; it is not kept in the address.
+both windows. Closing the window or **Back to one screen** puts everything back and leaves this screen fullscreen; Esc (in
+either window; in a fullscreen second window it first leaves that) or another tab leaves that too; it is not kept in the address.
 
 **Keys** (`playerKey()` in `flight.html`, in every window of the page; list on ⌨ in the play bar). On Path & charts ← and →
 move 5 s in time, so previous/next flight is Shift+←/→ there; Home and End only in fullscreen or on the slider, as they scroll the page.

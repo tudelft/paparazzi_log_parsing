@@ -10,6 +10,8 @@ window.TwoScreens = (() => {
   const PARTS = {charts: ['.playbar', '#charts', '#chartBar'], drone: ['#mediaPanels', '#charts', '#chartBar'], videos: ['#mediaPanels']};
   let win = null, layout = null, moved = [], watch = null;
   let screens = null;  // ScreenDetails, once allowed
+  let movedAt = -1e9;  // when windows were opened or moved: the browser may then leave fullscreen for a moment, which is no Esc
+  const moving = () => !!win && performance.now() - movedAt < 2000;
   const doc = () => win?.document || null;
   // The page's styles, and day or night, in the second window
   function dress(d) {
@@ -45,10 +47,12 @@ window.TwoScreens = (() => {
   async function swap() {
     const here = screens?.currentScreen, there = screens?.screens.find(s => s !== here);
     if (!win || !there) return;
+    movedAt = performance.now();
     if (doc().fullscreenElement) await doc().exitFullscreen().catch(() => {});  // a fullscreen window cannot be moved
     const moved = await document.documentElement.requestFullscreen({screen: there}).then(() => true, () => false);
     if (!moved) { $('twoNote').textContent = 'The browser did not move this window: drag both windows to the other screen.'; return false; }
     const at = place(here);
+    movedAt = performance.now();
     win.moveTo(at.left, at.top); win.resizeTo(at.width, at.height);
     return true;
   }
@@ -60,9 +64,10 @@ window.TwoScreens = (() => {
       const at = other || {left: screenX + 80, top: screenY + 80, width: Math.round(outerWidth * .8), height: Math.round(outerHeight * .8)};
       win = window.open('', '', `popup,left=${at.left},top=${at.top},width=${at.width},height=${at.height}`);
       if (!win) return false;
+      movedAt = performance.now();
       MediaWindows.closeAll();
       dress(doc());
-      listen(win);
+      listen(win, !!other);
     } else putBack();
     layout = name;
     const d = doc();
@@ -88,16 +93,30 @@ window.TwoScreens = (() => {
     fit();
     return true;
   }
-  function listen(w) {  // the second window's own button and keys
+  function listen(w, onOther) {  // the second window's own button and keys
     const d = w.document, button = d.createElement('button');
     button.type = 'button'; button.className = 'second-full'; button.textContent = '⛶ Fullscreen';
-    button.title = 'Fullscreen on this screen (F; Esc leaves)';
+    button.title = onOther ? 'Click anywhere in this window, or press F, to fill this screen (Esc leaves)' : 'Fullscreen on this screen (F; Esc leaves)';
     d.documentElement.append(button);
     const full = () => (d.fullscreenElement ? d.exitFullscreen() : d.documentElement.requestFullscreen?.())?.catch(() => {});
     button.onclick = full;
-    d.addEventListener('fullscreenchange', () => { button.hidden = !!d.fullscreenElement; });
+    // A browser gives a window fullscreen only after a click in it (or when the site is allowed to without): on the other
+    // screen the first click anywhere in this window does it. Not on a list, which would close.
+    let first = onOther;
+    if (onOther) d.documentElement.requestFullscreen?.().catch(() => {});
+    d.addEventListener('click', e => {
+      if (!first || e.target.closest('select, .second-full') || d.fullscreenElement) return;
+      first = false; full();
+      if (e.target.closest('.mp-body')) e.stopPropagation();  // this click does not play as well
+    }, true);
+    d.addEventListener('fullscreenchange', () => { first = false; button.hidden = !!d.fullscreenElement; });
     d.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'Escape') {  // closes an open menu, else ends two screens (in fullscreen the browser takes the key)
+        const menu = d.getElementById('mediaMenu');
+        if (menu && !menu.hidden) menu.hidden = true; else end(true);
+        return;
+      }
       if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input:not([type=checkbox]), select')) full(); else playerKey(e);
     });
     d.addEventListener('pointerdown', notTabbed, true);
@@ -161,5 +180,5 @@ window.TwoScreens = (() => {
   });
   addEventListener('nightchange', () => { if (win) doc().documentElement.className = document.documentElement.className; });
   addEventListener('pagehide', () => win?.close());
-  return {doc, end, paint, on: () => !!win, layout: () => layout};
+  return {doc, end, paint, moving, on: () => !!win, layout: () => layout};
 })();
