@@ -1598,8 +1598,8 @@ ClockAlignment align_clock(ClockDecision &clock, const std::map<int, TowClock> &
       deltas.push_back(base + std::remainder(v - start_tow - base, GPS_WEEK));
     }
     const double middle = median(deltas);
-    const size_t near = std::count_if(deltas.begin(), deltas.end(), [&](double d) { return std::fabs(d - middle) <= 1; });
-    if (deltas.size() < 3 || c.last - c.first < 10 || near < 0.7 * deltas.size()) { weak = true; continue; }
+    const size_t agreeing = std::count_if(deltas.begin(), deltas.end(), [&](double d) { return std::fabs(d - middle) <= 1; });
+    if (deltas.size() < 3 || c.last - c.first < 10 || agreeing < 0.7 * deltas.size()) { weak = true; continue; }
     medians.push_back(middle);
     out.samples += deltas.size();
   }
