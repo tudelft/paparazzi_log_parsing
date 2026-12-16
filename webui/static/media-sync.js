@@ -1,7 +1,7 @@
 // Media sync on the flight page (Path & charts): the videos and photos of the flight play and show in step with the
 // replay. Every video is on by default and shows (over the map/3D view, or side by side) only while it runs at the
-// shown time, at most two at once; photos are
-// camera markers on the map and in 3D and dots on the media lane under the time slider. The time of a file is its
+// shown time, at most two at once. Photos: a window with the photo the replay has reached (for PHOTO_HOLD_S, or until
+// the next one; ‹ › step), thumbnails under the time slider at their time, and camera markers on the map and in 3D. The time of a file is its
 // own (metadata + offset, GET /api/flights/<id>/media), changed with Sync… (PUT /api/attachments/<id>/sync).
 // flight.html calls setup() once the flight is loaded, at(t) whenever the shown time changes (play loop, seeking),
 // map2d() after drawing the map, scene3d() after building the 3D view, and link(url) for "Link to this view".
@@ -12,6 +12,7 @@ window.MediaSync = (() => {
   const COLORS = ['#e36209', '#8250df', '#1a7f37', '#bf3989', '#0969da', '#9a6700'];  // per video (lane band, window edge)
   const MAX_SHOWN = 2;   // windows at once; more videos running at the same time: the first two (onboard first)
   const WARM_S = 4;      // a video starting within this many seconds gets its (hidden) window ready
+  const PHOTO_HOLD_S = 10;  // a photo stays in its window this long after its time (unless the next one comes)
   const LOOKS = {aircraft: 'With the aircraft', north: 'Fixed north', free: 'Free'};
   let items = [], base = NaN, now = null, layer2d = null, group3d = null, flightId = null, loaded = false;
   const panels = new Map();  // video id -> panel
@@ -30,7 +31,8 @@ window.MediaSync = (() => {
   const offsetText = s => !s ? '' : (s > 0 ? '+' : '−') + (Math.abs(s) >= 3600 && Math.abs(s) % 3600 === 0
     ? Math.abs(s) / 3600 + ' h' : Math.abs(+s.toFixed(2)) + ' s');
   const videos = () => items.filter(m => m.kind !== 'photo');
-  const photos = () => items.filter(m => m.kind === 'photo' && flightTime(m) != null);
+  const photos = () => items.filter(m => m.kind === 'photo' && flightTime(m) != null).sort((a, b) => flightTime(a) - flightTime(b));
+  const photosOn = () => params().get('photos') !== '0';
   const playable = m => m.playable && m.kind !== 'photo';
   const colorOf = m => COLORS[Math.max(0, videos().indexOf(m)) % COLORS.length];
   const lengthText = s => !s ? '' : s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -91,7 +93,7 @@ window.MediaSync = (() => {
         <option value="pip">Layout: picture in picture</option><option value="side">Layout: side by side</option></select>
         <select id="mediaLook" aria-label="360° look" title="360° video. With the aircraft: looking along the heading. Fixed north: turns against the logged attitude (FlowState off, camera level and facing forward). Free: drag to look (ground cameras)">
         ${Object.entries(LOOKS).map(([k, v]) => `<option value="${k}">Look: ${v}</option>`).join('')}</select></span>` : '')
-      + (pics.length ? `<label title="Camera markers on the map and in 3D, and dots under the time slider"><input type="checkbox" id="mediaPhotos" ${params().get('photos') === '0' ? '' : 'checked'}> Photos (${pics.length})</label>` : '');
+      + (pics.length ? `<label title="A window with the photo when the replay reaches it, thumbnails under the time slider, and camera markers on the map and in 3D"><input type="checkbox" id="mediaPhotos" ${params().get('photos') === '0' ? '' : 'checked'}> Photos (${pics.length})</label>` : '');
     const layout = el('mediaLayout'), look = el('mediaLook');
     if (layout) {
       layout.value = params().get('vlayout') === 'side' ? 'side' : 'pip';
@@ -110,7 +112,7 @@ window.MediaSync = (() => {
     for (const b of el('mediaBox').querySelectorAll('[data-all]')) b.onclick = () => choose(b.dataset.all === '1' ? usable.map(m => m.id) : []);
     for (const b of el('mediaBox').querySelectorAll('[data-sync]')) b.onclick = e => { e.preventDefault(); openSync(+b.dataset.sync); };
     const pick = el('mediaPhotos');
-    if (pick) pick.onchange = () => { setParam('photos', pick.checked ? null : '0'); renderPhotos(); renderLane(); };
+    if (pick) pick.onchange = () => { setParam('photos', pick.checked ? null : '0'); renderPhotos(); renderLane(); updatePhoto(now); };
   }
 
   // ---- Media lane under the time slider: a band per chosen video, a dot per photo; a click goes there
@@ -130,13 +132,106 @@ window.MediaSync = (() => {
       return `<button type="button" class="ms-band" data-t="${Math.max(a, D.path[0].time_s)}" tabindex="-1" style="left:${left.toFixed(2)}%;width:${Math.max(.5, right - left).toFixed(2)}%;--c:${colorOf(m)};top:${k * 4}px"
         title="${h(m.filename)}: ${h(short(a))} – ${h(short(b))}"></button>`;
     }).join('');
-    const dots = params().get('photos') === '0' ? '' : photos().filter(m => inside(flightTime(m))).map(m =>
-      `<button type="button" class="ms-dot ${m.origin}" data-t="${flightTime(m)}" tabindex="-1" style="left:${pos(flightTime(m)).toFixed(2)}%"
-        title="${h(short(flightTime(m)))} ${h(m.filename)} (${m.origin === 'onboard' ? 'onboard' : 'ground'})"></button>`).join('');
-    lane.innerHTML = bands + dots;
-    lane.hidden = !bands && !dots;
+    lane.innerHTML = bands;
+    lane.hidden = !bands;
     lane.parentElement.classList.toggle('lane', !lane.hidden);
     lane.onclick = e => { const b = e.target.closest('button'); if (b) go(+b.dataset.t); };
+    renderStrip(pos, inside);
+  }
+  // ---- Photo thumbnails under the time slider, at their time; close ones fold into the first (+n); a click goes there
+  function renderStrip(pos, inside) {
+    let strip = el('photoStrip');
+    if (!strip) {
+      strip = document.createElement('span');
+      strip.className = 'photo-strip'; strip.id = 'photoStrip';
+      el('mediaLane').after(strip);
+      strip.onclick = e => { const b = e.target.closest('button'); if (b) { closedPhoto = null; go(+b.dataset.t); } };
+      new ResizeObserver(() => foldStrip()).observe(strip);
+    }
+    const list = photosOn() ? photos().filter(m => inside(flightTime(m))) : [];
+    strip.innerHTML = list.map(m => `<button type="button" class="ph ${m.origin}" data-id="${m.id}" data-t="${flightTime(m)}" tabindex="-1"
+      style="left:${pos(flightTime(m)).toFixed(2)}%" title="${h(short(flightTime(m)))} · ${h(m.filename)} (${m.origin === 'onboard' ? 'onboard' : 'ground'})"><img src="/api/attachments/${m.id}/thumb" alt="" loading="lazy" onerror="this.remove()"><span class="ph-n" hidden></span></button>`).join('');
+    strip.hidden = !list.length;
+    strip.parentElement.classList.toggle('strip', !strip.hidden);
+    foldStrip();
+    markStrip();
+  }
+  function foldStrip() {
+    const strip = el('photoStrip');
+    if (!strip || strip.hidden) return;
+    const width = strip.clientWidth, gap = 40;
+    let last = null, lastX = -1e9, n = 0;
+    const flush = () => { if (last) { const c = last.querySelector('.ph-n'); c.hidden = !n; c.textContent = `+${n}`; } };
+    for (const b of strip.querySelectorAll('.ph')) {
+      const x = parseFloat(b.style.left) / 100 * width;
+      if (x - lastX < gap) { b.hidden = true; n++; continue; }
+      flush(); b.hidden = false; last = b; lastX = x; n = 0;
+    }
+    flush();
+  }
+  function markStrip() {
+    const strip = el('photoStrip');
+    if (!strip) return;
+    for (const b of strip.querySelectorAll('.ph')) b.classList.toggle('on', +b.dataset.id === shownPhoto?.id);
+  }
+
+  // ---- Photo window: the photo the replay has reached, bottom left over the view
+  let shownPhoto = null, closedPhoto = null, photoWin = null;
+  function photoAt(t) {
+    if (t == null || !photosOn()) return null;
+    let found = null;
+    for (const m of photos()) { if (flightTime(m) <= t + .05) found = m; else break; }
+    return found && t - flightTime(found) <= PHOTO_HOLD_S ? found : null;
+  }
+  function photoWindow() {
+    if (photoWin) return photoWin;
+    const box = document.createElement('div');
+    box.className = 'media-pip photo-pip';
+    box.hidden = true;
+    box.innerHTML = `<div class="mp-head"><span class="mp-name"></span><span class="mp-time mute"></span><span class="mp-count mute"></span>
+      <button type="button" class="mp-btn" data-step="-1" aria-label="Previous photo" title="Previous photo">‹</button>
+      <button type="button" class="mp-btn" data-step="1" aria-label="Next photo" title="Next photo">›</button>
+      <a class="mp-btn mp-open" aria-label="Open the photo" title="Open the photo">↗</a>
+      <button type="button" class="mp-btn mp-close" aria-label="Hide this photo" title="Hide (the next photo shows again)">×</button></div>
+      <div class="mp-body"><img alt="" decoding="async"></div>`;
+    el('mapwrap').append(box);
+    box.querySelector('.mp-close').onclick = () => { closedPhoto = shownPhoto?.id ?? null; box.hidden = true; };
+    for (const b of box.querySelectorAll('[data-step]')) b.onclick = () => {
+      const list = photos(), at = shownPhoto ? list.indexOf(shownPhoto) : list.findIndex(m => flightTime(m) > (now ?? 0)) - (+b.dataset.step > 0 ? 1 : 0);
+      const next = list[Math.max(0, Math.min(list.length - 1, at + +b.dataset.step))];
+      if (next) { closedPhoto = null; go(flightTime(next)); }
+    };
+    box.querySelector('.mp-body').onclick = () => { if (shownPhoto) box.querySelector('.mp-open').click(); };
+    return (photoWin = box);
+  }
+  function updatePhoto(t) {
+    const m = photoAt(t);
+    if (m?.id !== closedPhoto) closedPhoto = m ? closedPhoto : null;
+    if (m === shownPhoto && (!photoWin || photoWin.hidden === !m || m?.id === closedPhoto)) return;
+    shownPhoto = m;
+    markStrip();
+    if (!m && !photoWin) return;
+    const box = photoWindow(), list = photos();
+    box.hidden = !m || m.id === closedPhoto;
+    if (!m) return;
+    box.style.setProperty('--c', m.origin === 'onboard' ? '#1f6feb' : '#1a7f37');
+    const name = box.querySelector('.mp-name');
+    name.textContent = `📷 ${m.filename}`; name.title = `${m.filename}\n${tip(m)}`;
+    box.querySelector('.mp-time').textContent = short(flightTime(m));
+    box.querySelector('.mp-count').textContent = `${list.indexOf(m) + 1} / ${list.length}`;
+    const open = box.querySelector('.mp-open');
+    open.href = `/api/attachments/${m.id}/view`;
+    for (const [k, v] of Object.entries(attrsOf(m))) open.setAttribute(k, v);
+    const img = box.querySelector('img');
+    img.src = `/api/attachments/${m.id}/thumb`;  // at once; the full photo replaces it once loaded
+    const full = new Image();
+    full.onload = () => { if (shownPhoto === m) img.src = full.src; };
+    full.src = `/api/attachments/${m.id}/view`;
+  }
+  function attrsOf(m) {  // the attributes the page's media viewer looks for (as the popup's Open link)
+    const div = document.createElement('div');
+    div.innerHTML = `<a ${mediaAttrs({filename: m.filename, download: `/api/attachments/${m.id}/download`})}></a>`;
+    return Object.fromEntries([...div.firstChild.attributes].map(a => [a.name, a.value]));
   }
   function go(t) {
     show(nearestIndex(t), t);
@@ -196,7 +291,7 @@ window.MediaSync = (() => {
     p.place = (count = 1) => {  // picture in picture: top right, the second one under it
       if (p.moved) { box.style.left = p.moved.left; box.style.top = p.moved.top; box.style.width = p.moved.width; return; }
       const wrap = el('mapwrap'), n = Math.max(1, count), head = 26;  // both fit in the view's height
-      const w = Math.max(180, Math.min(wrap.clientWidth * .36, 420, ((wrap.clientHeight - 8 * (n + 1)) / n - head) * 16 / 9));
+      const w = Math.max(Math.min(180, wrap.clientWidth * .45), Math.min(wrap.clientWidth * .36, 420, ((wrap.clientHeight - 8 * (n + 1)) / n - head) * 16 / 9));
       box.style.cssText = `--c:${p.color};width:${w}px;right:8px;top:${8 + p.slot * (w * 9 / 16 + head + 8)}px`;
     };
     const head = box.querySelector('.mp-head');
@@ -536,7 +631,8 @@ window.MediaSync = (() => {
     if (!r.ok) return;
     items = (await r.json()).media || [];
     loaded = true;
-    renderMenu(); renderPanels(); renderLane(); renderPhotos();
+    shownPhoto = null;
+    renderMenu(); renderPanels(); renderLane(); renderPhotos(); updatePhoto(now);
     el('mediaPop').hidden = true;
   }
   function setup(id) {
@@ -552,6 +648,7 @@ window.MediaSync = (() => {
     now = t;
     if (windowsAt(t).key !== windowsKey) renderPanels(t);  // a video starts or ends
     for (const p of panels.values()) p.sync(t);
+    updatePhoto(t);
   }
   function link(url) {  // "Link to this view": the chosen videos, layout and 360° look are in the address already
     for (const k of ['video', 'vlayout', 'look', 'photos']) {

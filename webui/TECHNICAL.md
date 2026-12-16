@@ -894,10 +894,17 @@ and has sound only at 1×; drift above 0.3 s (more at higher speeds) is correcte
 look, scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
 camera), *Fixed north* turns the picture back by the logged attitude (FlowState off, camera level and facing forward),
 *Free* for ground cameras. Photos: an onboard photo is placed on the path at its time (no GPS needed), a ground photo
-where it was taken (EXIF GPS, else a point picked in Edit file, else no marker); markers on the map and in 3D, dots on
-the media lane under the time slider next to a band per chosen video. Hover shows `/thumb`; a click opens a popup (time,
-height, onboard/ground, Open) and moves the replay there. The Sync dialog is not modal, so the play bar can be moved
+where it was taken (EXIF GPS, else a point picked in Edit file, else no marker); markers on the map and in 3D, and
+thumbnails (`/thumb`) under the time slider at their time (close ones fold into the first, "+n"). When the replay
+reaches a photo it shows in a window at the bottom left for 10 s or until the next photo (‹ › step through the
+photos, × hides that one, ↗ opens it); a click on a marker opens a popup (time, height, onboard/ground, Open) and
+moves the replay there. The Sync dialog is not modal, so the play bar can be moved
 while it is open: *Match these moments* sets the offset so the video's frame is at the play bar's time.
+
+**Fullscreen** (⛶ on Path & charts, or F; Esc or ⛶ leaves): the tab fills the window (the browser's own fullscreen
+where it allows, else the page), the charts below the view (default) or beside it (*Charts: beside*, from 900 px wide),
+kept in the URL as `fs=1` and `fslayout=side`. A phone turned on its side goes fullscreen by itself and back when
+upright. On a phone the toolbar shows icons and the play bar stays on one line.
 
 **Events** (Path & charts, shown when the flight has any) puts mode changes, setting changes (and invalid setting
 reports), [moved waypoints](#moved-waypoints) and messages at the top of the map or 3D view from the moment they happen: the last 3 of the past 4 s of
