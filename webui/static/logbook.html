@@ -69,6 +69,15 @@
   .nolog-detail .kv-grid { display:grid; grid-template-columns:max-content 1fr; gap:3px 14px; font-size:13px; }
   .flight-detail { display:grid; grid-template-columns:minmax(0,420px) minmax(260px,1fr); gap:20px; width:min(1200px,calc(100vw - 80px)); }
   .flight-detail .minimap { max-width:none; height:200px; margin:0; }
+  .map-wrap { position:relative; min-width:0; align-self:start; }
+  .map-go { position:absolute; right:8px; bottom:22px; z-index:500; padding:3px 9px; border-radius:6px; font-size:12.5px;
+    background:var(--card, #fff); color:var(--txt); border:1px solid var(--line); text-decoration:none; }
+  .map-go:hover { text-decoration:underline; }
+  .detail-info .note.clamp { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; white-space:pre-line; }
+  .note-more { align-self:flex-start; margin-top:-8px; padding:0; border:0; background:none; color:var(--acc); font:inherit; font-size:13px; cursor:pointer; }
+  a.to-path { margin-left:4px; text-decoration:none; opacity:.55; font-size:12px; }
+  a.to-path:hover, a.to-path:focus-visible { opacity:1; }
+  .flight-detail .minimap.leaflet-container, .flight-detail .minimap .leaflet-grab { cursor:pointer; }
   .flight-detail .minimap.no-path { height:auto; align-self:start; padding:10px; border-style:dashed; font-size:13px; }
   .detail-info { min-width:0; display:flex; flex-direction:column; gap:10px; }
   .detail-info h4 { margin:0; }
@@ -90,7 +99,7 @@
     white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   a.thumb:hover { text-decoration:none; border-color:var(--acc); }
   .thumb.more { display:flex; align-items:center; justify-content:center; color:var(--acc); }
-  .detail-info .actions { margin-top:2px; align-items:center; }
+  .detail-info .actions { margin-top:0; align-items:center; }
   .row-more { position:relative; }
   @media (max-width:760px) { .flight-detail { grid-template-columns:minmax(0,1fr); } }
   td.chk, th.chk { width:28px; padding-right:0; }
@@ -747,13 +756,16 @@ function detail(f) {
         <button type="button" class="sec" data-link="${f.manual_id}" data-flights="${d.flight_ids.join(',')}" data-same="0">Not the same</button>` : ''}</li>`).join('')}</ul>` : ''}
     <a class="btn" href="/historical/${f.manual_id}">${f.can_edit_record ? 'View / edit paper record' : 'View paper record'}</a>`;
   return `<div class="flight-detail">
-    <div class="minimap" data-fid="${f.flight_id}" role="status">Loading path...</div>
-    <div class="detail-info">${f.comment ? `<div class="note">${esc(f.comment)}</div>` : ''}
+    <div class="map-wrap"><div class="minimap" data-fid="${f.flight_id}" role="status" title="Click to open Path &amp; charts">Loading path...</div>
+      <a class="map-go" href="/flight/${f.flight_id}#path">Path &amp; charts ↗</a></div>
+    <div class="detail-info">
+      <div class="actions"><a class="btn" href="/flight/${f.flight_id}#path">📈 Path &amp; charts</a>
+        <a class="btn sec" href="/flight/${f.flight_id}">Flight page</a>
+        ${logDownloadButtons(f.sources)}${IndiflightOpen.button(f.sources)}${MatlabExport.button(f.sources)}${moreMenu(f)}</div>
+      ${f.comment ? `<div class="note clamp">${esc(f.comment)}</div>` : ''}
       <div class="facts">${sourcesInfo(f)}${linkedInfo(f)}
         <div class="lb-files" data-flights="${[...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)].filter(id => id != null))].join(',')}"></div></div>
       ${conflictsInfo(f)}${classInfo(f)}
-      <div class="actions"><a class="btn" href="/flight/${f.flight_id}">Open flight page</a>
-        ${logDownloadButtons(f.sources)}${IndiflightOpen.button(f.sources)}${MatlabExport.button(f.sources)}${moreMenu(f)}</div>
     </div>
   </div>`;
 }
@@ -851,7 +863,7 @@ function loadFiles(el) {
     const [kind, id] = targets[0];
     const url = kind === 'paper' ? () => `/historical/${id}`
       : category => `/flight/${id}${category ? '?' + new URLSearchParams({files_category: category}) : ''}#files`;
-    AttachmentFiles.summary(el, files, found[0].categories, url);
+    AttachmentFiles.summary(el, files, found[0].categories, url, kind === 'paper' ? null : `/flight/${id}#transcript`);
   });
 }
 
@@ -870,7 +882,18 @@ function loadLeaflet() {
     document.head.appendChild(tag);
   });
 }
+// A long comment shows its first 2 lines, with Show all / Show less.
+function initNotes() {
+  for (const note of document.querySelectorAll('.detail-info .note.clamp')) {
+    if (note.nextElementSibling?.classList.contains('note-more') || note.scrollHeight <= note.clientHeight + 2) continue;
+    const more = document.createElement('button');
+    more.type = 'button'; more.className = 'note-more'; more.textContent = 'Show all ▾';
+    more.onclick = () => { const open = note.classList.toggle('clamp'); more.textContent = open ? 'Show all ▾' : 'Show less ▴'; };
+    note.after(more);
+  }
+}
 function initMiniMaps() {
+  initNotes();
   miniMaps.splice(0).forEach(m => m.remove());
   document.querySelectorAll('.minimap').forEach(loadMiniMap);
 }
@@ -925,6 +948,7 @@ function loadMiniMap(el) {
     L.circleMarker(last, {radius: 4, color: '#1f6feb', fillOpacity: .9})
       .bindTooltip('Last recorded position').addTo(group);
     m.fitBounds(group.getBounds().pad(0.15), {maxZoom: 19});
+    m.on('click', () => { location.href = `/flight/${id}#path`; });  // a click (not a drag) opens Path & charts
   }).catch(error => {
     if (pathCache.get(id) === pending) pathCache.delete(id);
     if (!el.isConnected) return;
@@ -1048,7 +1072,7 @@ function numberTd(f, o) {
   if (f.flight_id == null) return '<td class="num"></td>';
   const ids = [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)])];
   const tip = ids.length > 1 ? ` title="Recordings: ${esc((f.sources || []).map(s => `${s.flight_id} (${TYPE_LABEL[s.log_type] || s.log_type})`).join(', '))}"` : '';
-  return `<td class="num mono"><span${tip}>${f.flight_id}</span>${window.copyButton(f.flight_id, `flight number ${f.flight_id}`)}</td>`;
+  return `<td class="num mono"><span${tip}>${f.flight_id}</span>${window.copyButton(f.flight_id, `flight number ${f.flight_id}`)}<a class="to-path" href="/flight/${f.flight_id}#path" title="Path &amp; charts" aria-label="Path and charts of flight ${f.flight_id}">📈</a></td>`;
 }
 const cells = (f, o, landingPlaceId) => `<td class="exp">${o.group ? (o.open ? '▾' : '▸') : ''}</td>${chk(o.ids)}${numberTd(f, o)}${dateTd(f)}<td><span${timesTip(o)}>${esc(fmtHm(f.takeoff_utc))}</span></td><td><span${timesTip(o)}>${esc(fmtHm(o.landing_utc)) || '<span class="mute">–</span>'}</span></td>
     <td>${o.count}</td><td>${fmtDur(o.duration_s)}</td><td>${fmtDist(o.distance_m)}</td><td>${o.sources}</td><td><span${f.aircraft_uid ? ` title="${esc(f.aircraft_uid)}"` : ''}>${entityLink('aircraft', f.drone_id, f.aircraft)}</span>${verdictMark(f)}</td>

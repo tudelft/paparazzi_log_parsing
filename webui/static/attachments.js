@@ -69,21 +69,38 @@
     };
   }
   // The files of the logbook's opened row, as rows of its facts grid: Media (images and videos as small thumbnails,
-  // a plain tile when there is no thumbnail) and Files (the others as chips with their category); description on
-  // hover. `url(category)` gives the page with all files (filtered to that category for "+N").
-  function summary(element, files, categories, url) {
-    const current = files.filter(file => !file.superseded);
-    if (!current.length) { element.replaceChildren(); return; }
+  // a plain tile when there is no thumbnail) and Files (the others as chips with their category; 3 or more of one
+  // category as one chip "Data · 3 files" to the Files tab filtered to it); description on hover. `url(category)` gives
+  // the page with all files (filtered to that category). With `speechUrl`, the speech files (transcripts, and the radio
+  // recordings uploaded with them: *__audio__*) are one "🗣 Transcript" chip to where they are read and played (the
+  // flight's Transcript tab).
+  function summary(element, files, categories, url, speechUrl) {
+    const isSpeech = file => /transcript\.(json|txt)$/i.test(file.filename) || /__audio__/i.test(file.filename);
+    const visible = files.filter(file => !file.superseded);
+    const speech = speechUrl && visible.some(isSpeech);
+    const current = speechUrl ? visible.filter(file => !isSpeech(file)) : visible;
+    if (!current.length && !speech) { element.replaceChildren(); return; }
     const view = file => `/api/attachments/${file.id}/${file.viewable ? 'view' : 'download'}`;
     const attrs = file => file.viewable ? (mediaKind(file.filename) ? ' ' + mediaAttrs({filename: file.filename,
       download: `/api/attachments/${file.id}/download`}) : ' target="_blank" rel="noopener"') : '';
     const tip = file => esc(file.description ? `${file.filename} · ${file.description}` : file.filename);
-    const order = groups(current, categories).flatMap(group => group.files);
+    const grouped = groups(current, categories);
+    const order = grouped.flatMap(group => group.files);
     const media = order.filter(file => file.viewable && ['image', 'video'].includes(mediaKind(file.filename)));
-    const others = order.filter(file => !media.includes(file));
     const all = url ? `<a class="files-all" href="${esc(url(''))}">Files tab →</a>` : '';
     const shownMedia = media.slice(0, 4), moreMedia = media.length - shownMedia.length;
-    const shownOthers = others.slice(0, 6), moreOthers = others.length - shownOthers.length;
+    const chips = speech ? [`<span class="fchip"><span aria-hidden="true">🗣</span><a href="${esc(speechUrl)}">Transcript</a></span>`] : [];
+    for (const group of grouped) {
+      const rest = group.files.filter(file => !media.includes(file));
+      if (rest.length >= 3 && url) {
+        chips.push(`<span class="fchip" title="${esc(rest.map(file => file.filename).join('\n'))}">${group.name ? `<span class="mute">${
+          esc(group.name)}</span>` : ''}<a href="${esc(url(group.name || '-'))}">${rest.length} files</a></span>`);
+      } else {
+        chips.push(...rest.map(file => `<span class="fchip" title="${tip(file)}">${file.category ? `<span class="mute">${esc(file.category)}</span>` : ''}<a href="${view(file)}"${
+          attrs(file)}>${esc(file.filename)}</a></span>`));
+      }
+    }
+    const shownChips = chips.slice(0, 6), moreChips = chips.length - shownChips.length;
     element.dataset.mediaGroup = "";
     element.innerHTML = (media.length ? `<span class="k">Media</span><span class="thumbs">${shownMedia.map(file =>
       // the 🖼 of an image lies under its thumbnail (seen only without one); ▶ of a video stays on top
@@ -91,10 +108,9 @@
         : '<span class="ico" aria-hidden="true">🖼</span>'}<img src="/api/attachments/${file.id}/thumb" alt=""
         loading="lazy" onerror="this.remove()">${mediaKind(file.filename) === 'video' ? '<span class="ico" aria-hidden="true">▶</span>' : ''}<span class="n">${
         esc(file.filename)}</span></a>`).join('')}${moreMedia && url ? `<a class="thumb more" href="${esc(url(''))}">+${moreMedia}</a>` : ''}${
-      others.length ? '' : all}</span>` : '')
-      + (others.length ? `<span class="k">Files</span><span class="fact-row">${shownOthers.map(file =>
-        `<span class="fchip" title="${tip(file)}">${file.category ? `<span class="mute">${esc(file.category)}</span>` : ''}<a href="${view(file)}"${
-          attrs(file)}>${esc(file.filename)}</a></span>`).join('')}${moreOthers && url ? `<a href="${esc(url(''))}">+${moreOthers} more</a>` : ''}${all}</span>` : '');
+      chips.length ? '' : all}</span>` : '')
+      + (chips.length ? `<span class="k">Files</span><span class="fact-row">${shownChips.join('')}${
+        moreChips && url ? `<a href="${esc(url(''))}">+${moreChips} more</a>` : ''}${all}</span>` : '');
   }
 
   // ---- File manager on the flight, paper record and logs pages: the grouped list with search, a category filter and

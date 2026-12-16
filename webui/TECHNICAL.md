@@ -3705,7 +3705,12 @@ and GCS log when both exist. Missing `AUTOPILOT_VERSION` falls back to the GCS `
 previous/next flight in the same project among the flights the viewer may see, by takeoff time (else the set date or
 the log's start), then log file name in natural order and flight number (`neighbour_flights`; `previous_flight_id`
 and `next_flight_id` in `/api/flights/<id>/detail`). Without a project both are greyed out. The open tab is kept.
-*Open flight page* in an expanded Logbook row opens the flight in the same tab; Back returns to the logbook with its
+Path & charts (`/flight/<id>#path`) opens from the 📈 after each Logbook flight number, from the first button of an
+expanded row and from a click on its mini-map (not a drag; also its **Path & charts ↗**); **Flight page** opens the first
+tab. The expanded row: buttons first, the comment clamped to 2 lines (**Show all**), recordings, media (4 thumbnails,
+**+N**) and files as chips; 3 or more files of one category are one chip (**Data · 3 files**, the Files tab filtered to
+it) and the transcripts with their recorded audio (`*transcript.json|txt`, `*__audio__*`) one **🗣 Transcript** chip
+(the flight's Transcript tab). All open in the same tab; Back returns to the logbook with its
 page, filters and opened rows (kept in the URL).
 Photos, videos and sound files (by extension) open in a media viewer over the page instead of a new tab, wherever a file
 name is shown (Files lists, the Logbook row, Home): `theme.js` `openMedia` for any link with `data-media` (`mediaAttrs`);
