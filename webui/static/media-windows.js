@@ -37,10 +37,10 @@ window.MediaWindows = (() => {
     doc.querySelector('[data-do=full]').onclick = full;
     doc.ondblclick = e => { if (!e.target.closest('button')) full(); };
     doc.onkeydown = e => {
-      if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button')) return;
-      if (e.key === 'f' || e.key === 'F') full();
-      else if (e.key === ' ') { e.preventDefault(); document.getElementById('play').click(); }
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key === 'f' || e.key === 'F') full(); else playerKey(e);
     };
+    doc.addEventListener('pointerdown', notTabbed, true);
     win.onresize = () => p.resize?.();
     win.onpagehide = () => {  // closed, also by the user: the picture goes back into the page
       if (!open.delete(id)) return;
