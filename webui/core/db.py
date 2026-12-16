@@ -55,6 +55,34 @@ CREATE TABLE IF NOT EXISTS attachment_links (
 CREATE INDEX IF NOT EXISTS ix_attachment_flight ON attachment_links(flight_id);
 CREATE INDEX IF NOT EXISTS ix_attachment_log ON attachment_links(log_id);
 CREATE INDEX IF NOT EXISTS ix_attachment_record ON attachment_links(record_id);
+CREATE TABLE IF NOT EXISTS attachment_media (  -- media sync (logbook/media.py): one time per video or photo, read once
+    attachment_id INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+    kind TEXT CHECK(kind IN ('video','video360','photo')),  -- as read; `projection` overrides video/video360
+    origin TEXT CHECK(origin IN ('onboard','ground')),
+    origin_set TEXT CHECK(origin_set IN ('manual','guessed')),
+    camera TEXT,                       -- make model serial, as read from the file
+    meta_start_utc TEXT,               -- start from the file's own metadata (ISO, UTC)
+    time_source TEXT,                  -- video | exif | exif-local | gps
+    duration_s REAL,
+    width INTEGER,
+    height INTEGER,
+    lat REAL,                          -- where the photo was taken: EXIF GPS, or a point picked in Edit file
+    lon REAL,
+    alt REAL,
+    position_source TEXT CHECK(position_source IN ('exif','manual')),
+    offset_s REAL NOT NULL DEFAULT 0,  -- manual correction: effective start = meta_start_utc + offset_s
+    projection TEXT CHECK(projection IN ('flat','equirect')),  -- NULL: from the file (spherical metadata or 2:1)
+    probed_at TEXT,
+    probe_error TEXT,                  -- kept, so a failed read is not retried on every page load
+    synced_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    synced_at TEXT
+);
+CREATE TABLE IF NOT EXISTS camera_origin (  -- onboard/ground chosen for a (non-360) camera: later files of it follow
+    camera TEXT PRIMARY KEY,
+    origin TEXT NOT NULL CHECK(origin IN ('onboard','ground')),
+    set_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    set_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS flight_records (
     id INTEGER PRIMARY KEY,
     hidden INTEGER NOT NULL DEFAULT 0,
@@ -1316,7 +1344,7 @@ LOGBOOK_UNRELATED = {
     "mail_outbox", "mail_prefs", "mail_sent_keys",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
     # files, qualifications and bookkeeping: shown on their own pages, not in the logbook read model
-    "attachments", "attachment_links", "qualification_submissions", "qualification_types", "setting_changes",
+    "attachments", "attachment_links", "attachment_media", "camera_origin", "qualification_submissions", "qualification_types", "setting_changes",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) or the agenda's SuperSaaS

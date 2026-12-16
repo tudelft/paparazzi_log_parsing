@@ -864,7 +864,7 @@ def no_cache_pages(resp):
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
                           "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/download.js", "/area_editor.js", "/uas_zones.js",
-                          "/edit-dialogs.js", "/person-dialog.js", "/model3d.js", "/world3d.js", "/messages-edit.js",
+                          "/edit-dialogs.js", "/person-dialog.js", "/model3d.js", "/world3d.js", "/media-sync.js", "/messages-edit.js",
                           "/model-editor.js"):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
@@ -3571,11 +3571,31 @@ def zip_stream(files):
     yield sink.take()
 
 
+def flight_track(con, flight_id):
+    """A flight's path as [(utc seconds, lat, lon, GPS altitude)], sorted (lat None where the point has no GPS), with
+    the log's date correction: media sync places photos and checks file times against it."""
+    row = con.execute(
+        "SELECT f.path_idx, l.paths_file, l.start_utc, l.date_override" + (", f.path_gz" if HAVE_PATH_GZ else "") +
+        " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id WHERE f.id=?",
+        (flight_id,)).fetchone()
+    if row is None:
+        return []
+    path = flight_path(row["paths_file"], row["path_idx"], clock_shift_days(row["start_utc"], row["date_override"]),
+                       row["path_gz"] if HAVE_PATH_GZ else None)
+    points = []
+    for p in path:
+        t, pos = utc_epoch(p.get("utc")), p.get("position") or {}
+        if t is not None:
+            ok = has_position(p)
+            points.append((t, pos["lat"] if ok else None, pos["lon"] if ok else None, pos.get("gps_alt_m")))
+    return sorted(points, key=lambda q: q[0])
+
+
 attachments.register(app, lambda: conn(), STORAGE_DIR, session_required, now, env_int("ATTACHMENT_MAX_BYTES"),
                      office=env("OFFICE"), categories=parse_categories(env("ATTACHMENT_CATEGORIES")),
                      same_day=same_day_flights, flights_on=flights_on_dates, partners=entry_partner_flights, thumbs=DATA_DIR / "thumbs",
                      ffmpeg=env("FFMPEG"), staging=DATA_DIR / "incoming-attachments",
-                     min_free=env_int("LOCAL_MIN_FREE_BYTES"))
+                     min_free=env_int("LOCAL_MIN_FREE_BYTES"), track=flight_track, zone=flights.local_zone)
 qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required,
                         history_items=lambda con, start: MODULES.collect("approval_history", con, start),
                         queue_items=lambda con, user: MODULES.collect("approval_queue", con, user))

@@ -511,6 +511,11 @@ dialog.af-dialog fieldset { gap:8px; } dialog.af-dialog form { gap:8px; }
 .af-drop.af-has { padding:14px 12px; border-style:solid; }
 .af-pick { color:var(--acc); text-decoration:underline; }
 .af-over:not(.af-drop) { outline:2px dashed var(--acc); outline-offset:4px; border-radius:6px; }
+.af-media { margin:4px 0 8px; }
+.af-media legend { font-size:13px; font-weight:600; padding:0; margin-bottom:2px; }
+.af-media-row { display:flex; align-items:center; gap:8px; justify-content:space-between; margin-top:4px; }
+.af-media-row button { flex:none; }
+.af-place-map { height:180px; border-radius:6px; border:1px solid var(--line); margin:4px 0; }
 .af-pair { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:10px; align-items:end; }
 .af-more > summary, .af-help > summary { cursor:pointer; font-size:13px; } .af-more[open] > summary { margin-bottom:6px; }
 .af-actions { display:flex; gap:10px; align-items:flex-start; justify-content:space-between; }

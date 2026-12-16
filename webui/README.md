@@ -49,6 +49,19 @@ landing, mode and setting changes. Click a line to play its audio, or its time t
 On **Path & charts** the transcript shows as subtitles while the flight plays (with the audio at 1×), as ticks above
 the time slider (click one to go there) and as dashed lines on the charts (**Speech**; hover to read the line).
 
+**Videos and photos** attached to the flight (or its log) play along on **Path & charts**. A video floats over the map
+or 3D view (drag its title to move it, its corner to resize it; **View ▾ → Video** picks up to two and the layout,
+side by side or picture in picture) and follows ▶, the speed and every jump on the time slider; sound plays at 1× only
+(🔇). Photos are camera markers on the map and in 3D and dots under the time slider: hover for the picture, click to go
+to that moment. Each file has its own time from the camera; when it is off, open **⋯ → Sync…** on the video (or
+**Sync…** in the file's Edit dialog), step the video to a moment you recognise, move the play bar to the same moment
+and click **Match these moments** (or use −1 h/+1 h: cameras often write local time). The time is the file's, so it is
+right on every flight it is linked to. **Onboard / Ground** (same menus, and a photo's popup) says where it was taken;
+other files of that camera follow (not for Insta360). **360° video:** Insta360 `.insv` files are kept but not played;
+in Insta360 Studio export the clip as an equirectangular (360°) MP4 with FlowState as you want it and upload that MP4.
+It plays as a sphere you can drag around; **View ▾ → Look** chooses *With the aircraft*, *Fixed north* (needs FlowState
+off) or *Free*. [Details](TECHNICAL.md#media-sync).
+
 The **Checklist** tab shows all recorded checklist answers (item, answer, time), including crew and flight goal.
 For Paparazzi logs with embedded checklist definitions, full descriptions replace abbreviations;
 hover over or focus a description to see its help text (dotted underline) and the original message.

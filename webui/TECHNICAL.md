@@ -850,6 +850,53 @@ On Path & charts the same lines give the subtitles (a line stays until 1.5 s aft
 above the time slider and the chart markers; the audio chosen in the Transcript tab plays along only at 1× and is
 moved back in step when it drifts more than 0.5 s from the flight's time.
 
+<a id="media-sync"></a>**Media sync** (`logbook/media.py`, routes in `logbook/attachments.py`, `static/media-sync.js`). The
+videos and photos that show in a flight's Files tab play and show in step with the replay. **One time per file**, in
+UTC: `attachment_media` keeps per attachment its start from its own metadata (`meta_start_utc`) and a manual
+`offset_s`; effective start = metadata + offset (a file without a time in its metadata gets its whole start from the
+offset). The time belongs to the file, so every flight/log it is linked to (overlapping flights too) uses it. Each file
+is read once, on first use by `GET /api/flights/<id>/media` (also files uploaded earlier), and the result is kept, a
+failed read too (`probe_error`), so it is not retried on every page load. **Video**: `ffprobe` next to the ffmpeg of
+`LOGDB_FFMPEG` (else on PATH) reads the creation time (QuickTime `creationdate` with its zone first), duration, size
+after rotation, spherical side data and the camera make/model/serial; without ffmpeg there is no video sync and a
+video stays a plain file. **Photos**: the EXIF reader of `attachments.js` in Python (no dependency): DateTimeOriginal
+with OffsetTimeOriginal, else GPS time, else the local time in `LOGDB_TIME_ZONE`; GPS position and Make/Model. When a
+file's time does not touch the flight but a whole number of hours (≤ 14) would, the answer has `suggest_offset_s` and
+the Sync dialog proposes it (never applied by itself). Video is stored uncompressed (also `.insv`, `.lrv`, `.mkv`, ...),
+so range requests (seeking) work; streaming is the normal `/view`.
+
+**Onboard or ground** (`origin`) is never asked at upload. The guess: a photo's own GPS against the aircraft at that
+time (within 30 m and 20 m of height: onboard, else ground); else Insta360 and 360° files (Make Insta360, `.insv`,
+spherical or 2:1 video) onboard; else the choice remembered for the camera (`camera_origin`, make + model + serial; not
+for Insta360/360°, which move between aircraft and the ground), else ground. A manual choice (`origin_set='manual'`)
+wins and, for other cameras, is remembered: later and guessed files of that camera follow. **Projection**: 360° when the
+video has spherical metadata or is 2:1, overridable in Edit file (`projection`). `.insv` (dual fisheye) is an archive
+only: downloadable, not played (no server-side conversion).
+
+`GET /api/flights/<id>/media` returns, per current video/photo the user may see on the flight: `id`, `filename`,
+`kind` (`video`, `video360`, `photo`), `origin`, `origin_set`, `start_utc`, `meta_start_utc`, `source`, `duration_s`,
+`offset_s`, `suggest_offset_s`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
+`height`, `camera`, `playable` and `can_sync`. `PUT /api/attachments/<id>/sync` (browser session) takes `{offset_s}`,
+`{reset: true}`, `{projection: auto|flat|equirect}`, `{origin: onboard|ground}` or `{lat, lon}` (where a ground photo
+was taken, null clears), with the right of Edit file (Edit on a linked flight/log, or Upload for one's own file), and
+is recorded in the audit log (*Logs & flights*). `GET /api/attachments` adds `media` (once read) for the Files tab's
+tooltip and Edit dialog. Access is that of the files: private qualification evidence is never involved.
+
+On the page: picture in picture by default (the panel can be moved and resized), side by side in **View ▾ → Video →
+Layout**; at most two videos. The chosen videos, layout, 360° look and photos are in the URL (`video=12,34` or
+`video=none`, `vlayout=side`, `look=aircraft|north|free`, `photos=0`), so *Link to this view* keeps them; without
+`video` the first video overlapping the flight is shown (onboard first). A video follows play/pause and every seek
+(ticks, chart clicks); its speed is `playbackRate` up to 16×, above that it follows by seeking; it is muted by default
+and has sound only at 1×; drift above 0.3 s (more at higher speeds) is corrected by seeking; outside its time the panel
+shows "Video starts at +0:06" on a dark frame. 360° video is the inside of a three.js sphere (VideoTexture, drag to
+look, scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
+camera), *Fixed north* turns the picture back by the logged attitude (FlowState off, camera level and facing forward),
+*Free* for ground cameras. Photos: an onboard photo is placed on the path at its time (no GPS needed), a ground photo
+where it was taken (EXIF GPS, else a point picked in Edit file, else no marker); markers on the map and in 3D, dots on
+the media lane under the time slider next to a band per chosen video. Hover shows `/thumb`; a click opens a popup (time,
+height, onboard/ground, Open) and moves the replay there. The Sync dialog is not modal, so the play bar can be moved
+while it is open: *Match these moments* sets the offset so the video's frame is at the play bar's time.
+
 **Events** (Path & charts, shown when the flight has any) puts mode changes, setting changes (and invalid setting
 reports), [moved waypoints](#moved-waypoints) and messages at the top of the map or 3D view from the moment they happen: the last 3 of the past 4 s of
 flight time, times the play speed while playing (at most 60 s). **View ▾** next to the title has both groups (each shown when the flight has

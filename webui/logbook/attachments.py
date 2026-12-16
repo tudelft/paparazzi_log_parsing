@@ -20,6 +20,7 @@ from werkzeug.http import dump_options_header
 from core import db
 from logbook import chunked
 from logbook import historical
+from logbook import media
 from logbook import transcripts
 from core import local_cache
 from core import storage
@@ -160,6 +161,9 @@ THUMB_TIMEOUT_S = 30
 THUMB_MAX_COMPRESSED = 200 * 2**20  # a gzip-stored file is unpacked to a temporary copy first; skip bigger ones
 _thumb_slots = threading.BoundedSemaphore(2)
 THUMBS = {"dir": None}  # set by register; prune removes the thumbnail of content that is gone
+
+
+_probe_slots = threading.BoundedSemaphore(2)
 
 
 def ffmpeg_binary(setting):
@@ -473,14 +477,82 @@ def restore(con, log_id, saved):
                         (old["superseded_by"], old["superseded_at"], old["attachment_id"], target_id))
 
 
+MEDIA_FIELDS = ("kind", "camera", "meta_start_utc", "time_source", "duration_s", "width", "height", "lat", "lon", "alt",
+                "position_source", "probed_at", "probe_error")
+
+
+def media_row(con, row, root, ffprobe, zone, stamp):
+    """The attachment_media row of a video or photo, read from the file on first use (also for files uploaded before
+    media sync) and kept, a failed read too; None for other files, and for video without ffmpeg (a plain file)."""
+    kind = media.kind_of(row["filename"])
+    if kind is None:
+        return None
+    found = con.execute("SELECT * FROM attachment_media WHERE attachment_id=?", (row["id"],)).fetchone()
+    if found is not None or (kind == "video" and not ffprobe):
+        return found
+    path = local_cache.file_path(row["path"], root, copy=False)
+    if storage.stored_file_problem(path):
+        return None  # perhaps a share that is away for a moment: try again next time
+    values = dict(kind=kind, probed_at=stamp)
+    try:
+        with _probe_slots:
+            if kind == "video":
+                info = media.probe_video(path, row["compressed"], row["size_bytes"], ffprobe)
+            else:
+                info = media.read_photo(path, row["compressed"], zone)
+    except (ValueError, OSError) as exc:
+        values["probe_error"] = str(exc)[:200]
+        info = {}
+    start = info.get("start")
+    values.update(camera=media.camera_key(info.get("make"), info.get("model"), info.get("serial")),
+                  meta_start_utc=media.iso(start) if start else None)
+    if kind == "video" and info:
+        w, h = info.get("width"), info.get("height")
+        wide = bool(w and h and abs(w / h - 2) < 0.02)
+        values.update(kind="video360" if info.get("spherical") or wide else "video", duration_s=info.get("duration"),
+                      width=w, height=h, time_source="video" if start else None)
+    elif kind == "photo":
+        values.update(time_source=info.get("time_source"), lat=info.get("lat"), lon=info.get("lon"), alt=info.get("alt"),
+                      position_source="exif" if info.get("lat") is not None else None)
+    with db.write_lock, con:
+        con.execute("BEGIN IMMEDIATE")
+        con.execute(f"INSERT OR IGNORE INTO attachment_media(attachment_id,{','.join(MEDIA_FIELDS)})"
+                    f" VALUES (?{',?' * len(MEDIA_FIELDS)})", (row["id"], *(values.get(k) for k in MEDIA_FIELDS)))
+    return con.execute("SELECT * FROM attachment_media WHERE attachment_id=?", (row["id"],)).fetchone()
+
+
+def media_start(m):
+    """The effective start (Unix seconds) of a media row: metadata time + offset; a file without a time in its
+    metadata gets its whole start from Sync (offset from 1970). None when neither is known."""
+    meta = media.epoch(m["meta_start_utc"])
+    if meta is None and not m["offset_s"]:
+        return None
+    return (meta or 0) + (m["offset_s"] or 0)
+
+
+def media_summary(m, filename):
+    """What the Files tab shows of a media file (its tooltip, the Edit file dialog)."""
+    start = media_start(m)
+    return dict(kind=media.effective_kind(m), origin=m["origin"], origin_set=m["origin_set"],
+                start_utc=media.iso(datetime.fromtimestamp(start, timezone.utc)) if start is not None else None,
+                offset_s=m["offset_s"], projection=m["projection"], lat=m["lat"], lon=m["lon"],
+                position_source=m["position_source"], camera=m["camera"],
+                playable=Path(filename).suffix.lower() not in media.ARCHIVE_360)
+
+
 def register(app, connection, root, require_session, timestamp, max_bytes, office=None, categories=None,
-             same_day=None, flights_on=None, partners=None, thumbs=None, ffmpeg=None, staging=None, min_free=0):
+             same_day=None, flights_on=None, partners=None, thumbs=None, ffmpeg=None, staging=None, min_free=0,
+             track=None, zone=None):
     """`partners(con, flight_id)`: the other flights of its logbook entry, whose files the flight's Files tab lists too.
-    `staging`: a local folder for uploads while they arrive and are compressed (else one on the share, `root`)."""
+    `staging`: a local folder for uploads while they arrive and are compressed (else one on the share, `root`).
+    `track(con, flight_id)`: the flight's [(utc seconds, lat, lon, GPS altitude)] for media sync; `zone()`: the time
+    zone of photo times without one."""
     root = Path(root)
     staging = Path(staging) if staging else root / ".incoming-attachments"
     app.config["ATTACHMENT_OFFICE"] = office_binary(office)
     app.config["ATTACHMENT_FFMPEG"] = ffmpeg_binary(ffmpeg)
+    app.config["ATTACHMENT_FFPROBE"] = media.ffprobe_binary(app.config["ATTACHMENT_FFMPEG"])
+    app.config["ATTACHMENT_TRACK"] = track
     app.config["ATTACHMENT_THUMBS"] = Path(thumbs) if thumbs else None
     THUMBS["dir"] = app.config["ATTACHMENT_THUMBS"]
     app.config["ATTACHMENT_CATEGORIES"] = list(categories or DEFAULT_CATEGORIES)
@@ -592,6 +664,8 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             item["can_share"] = all(x["can_add"] for x in links) and len(links) == con.execute(
                 "SELECT COUNT(*) FROM attachment_links WHERE attachment_id=?", (aid,)).fetchone()[0]
             item["can_edit"] = can_change(con, g.user, row, links)
+            m = con.execute("SELECT * FROM attachment_media WHERE attachment_id=?", (aid,)).fetchone()
+            item["media"] = media_summary(m, row["filename"]) if m else None  # once read (flight page)
             result.append(item)
         return jsonify(files=result, target=t, parent=parent, max_bytes=app.config["ATTACHMENT_MAX_BYTES"],
                        categories=app.config["ATTACHMENT_CATEGORIES"],
@@ -636,6 +710,112 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                        audio=[dict(a, id=audio[a["file"]]["id"]) for a in files])
             result.append(doc)
         return jsonify(transcripts=result)
+
+    @app.get("/api/flights/<int:flight_id>/media")
+    def flight_media(flight_id):
+        """The videos and photos that show in the flight's Files tab (current versions), with when (effective start in
+        UTC), where and onboard/ground, for playing them along with the replay. Each file is read once (media_row)."""
+        con = connection()
+        t = target(con, g.user, "flight", flight_id)
+        ids, _, others = shown_ids(con, "flight", t)
+        old = set()
+        for col, value in (("flight_id", t["id"]), *others):
+            old.update(r[0] for r in con.execute(f"SELECT attachment_id FROM attachment_links WHERE {col}=?"
+                                                 f" AND superseded_by IS NOT NULL", (value,)))
+        ffprobe, stamp = app.config["ATTACHMENT_FFPROBE"], timestamp()
+        tz = zone() if zone else timezone.utc
+        points = None
+        result, guesses = [], []
+        for aid in sorted(ids - old):
+            row, links = visible(con, g.user, aid)
+            m = media_row(con, row, root, ffprobe, tz, stamp)
+            if m is None:
+                continue
+            if points is None:
+                track = app.config["ATTACHMENT_TRACK"]
+                points = track(con, t["id"]) if track else []
+            positions = [p for p in points if p[1] is not None]
+            start = media_start(m)
+            origin = m["origin"]
+            if m["origin_set"] != "manual":
+                remembered = con.execute("SELECT origin FROM camera_origin WHERE camera=?", (m["camera"],)).fetchone() \
+                    if m["camera"] and not media.is_360_camera(m, row["filename"]) else None
+                origin = media.guess_origin(m, row["filename"], remembered and remembered[0], start, positions)
+                if origin != m["origin"] or m["origin_set"] != "guessed":
+                    guesses.append((origin, aid))
+            suggest = media.hours_off(media.epoch(m["meta_start_utc"]), m["duration_s"], points[0][0], points[-1][0]) \
+                if points and not m["offset_s"] else None
+            result.append(dict(media_summary(m, row["filename"]), id=aid, filename=row["filename"], origin=origin,
+                               origin_set=m["origin_set"] if m["origin_set"] == "manual" else "guessed",
+                               meta_start_utc=m["meta_start_utc"], source=m["time_source"], duration_s=m["duration_s"],
+                               width=m["width"], height=m["height"], alt=m["alt"], probe_error=m["probe_error"],
+                               suggest_offset_s=suggest, can_sync=can_change(con, g.user, row, links)))
+        if guesses:  # the latest guess, so the Files tab's tooltip shows it too
+            with db.write_lock, con:
+                con.execute("BEGIN IMMEDIATE")
+                con.executemany("UPDATE attachment_media SET origin=?, origin_set='guessed' WHERE attachment_id=?"
+                                " AND origin_set IS NOT 'manual'", guesses)
+        return jsonify(media=result, ffmpeg=bool(ffprobe))
+
+    @app.put("/api/attachments/<int:attachment_id>/sync")
+    def sync_attachment(attachment_id):
+        """Media sync of one video or photo, for every flight/log it is linked to: {offset_s}, {reset: true} (back to
+        the metadata time), {projection: auto|flat|equirect}, {origin: onboard|ground} (remembered for the camera,
+        except Insta360/360° files) or {lat, lon} (where a ground photo was taken; null clears). The same right as
+        Edit file; recorded in the audit log."""
+        require_session()
+        body = request.get_json(silent=True)
+        keys = {"offset_s", "reset", "projection", "origin", "lat", "lon"}
+        if not isinstance(body, dict) or not keys & body.keys():
+            raise Error("Send {\"offset_s\"}, {\"reset\": true}, {\"projection\"}, {\"origin\"} or {\"lat\", \"lon\"}.")
+        changes, camera = {}, None
+        if body.get("reset") is True:
+            changes["offset_s"] = 0
+        elif "offset_s" in body:
+            value = body["offset_s"]
+            if isinstance(value, bool) or not isinstance(value, (int, float)) or not abs(value) < 4e9:
+                raise Error("offset_s must be a number of seconds.")
+            changes["offset_s"] = float(value)
+        if "projection" in body:
+            if body["projection"] not in (None, "auto", "flat", "equirect"):
+                raise Error("projection must be auto, flat or equirect.")
+            changes["projection"] = None if body["projection"] in (None, "auto") else body["projection"]
+        if "origin" in body:
+            if body["origin"] not in ("onboard", "ground"):
+                raise Error("origin must be onboard or ground.")
+            changes.update(origin=body["origin"], origin_set="manual")
+        if "lat" in body or "lon" in body:
+            lat, lon = body.get("lat"), body.get("lon")
+            if lat is None and lon is None:
+                changes.update(lat=None, lon=None, alt=None, position_source=None)
+            elif (isinstance(lat, (int, float)) and isinstance(lon, (int, float)) and not isinstance(lat, bool)
+                  and not isinstance(lon, bool) and abs(lat) <= 90 and abs(lon) <= 180):
+                changes.update(lat=float(lat), lon=float(lon), alt=None, position_source="manual")
+            else:
+                raise Error("lat and lon must be a position in degrees.")
+        if "offset_s" in changes:
+            changes.update(synced_by=g.user["id"], synced_at=timestamp())
+        con = connection()
+        row, links = visible(con, g.user, attachment_id)
+        if not can_change(con, g.user, row, links):
+            raise Error("Edit access to a flight/log this file is linked to, or uploading it yourself, is required.", 403)
+        m = media_row(con, row, root, app.config["ATTACHMENT_FFPROBE"], zone() if zone else timezone.utc, timestamp())
+        if m is None:
+            raise Error("Only videos and photos can be synced (videos need ffmpeg on the server).", 404)
+        g.audit_admin = True  # every change of a file's time or origin is in the audit log
+        with db.write_lock, con:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute(f"UPDATE attachment_media SET {', '.join(f'{k}=?' for k in changes)} WHERE attachment_id=?",
+                        (*changes.values(), attachment_id))
+            if "origin" in changes and m["camera"] and not media.is_360_camera(m, row["filename"]):
+                camera = m["camera"]  # later files of this camera follow, and guessed ones now
+                con.execute("INSERT INTO camera_origin(camera,origin,set_by,set_at) VALUES (?,?,?,?) ON CONFLICT(camera)"
+                            " DO UPDATE SET origin=excluded.origin, set_by=excluded.set_by, set_at=excluded.set_at",
+                            (camera, changes["origin"], g.user["id"], timestamp()))
+                con.execute("UPDATE attachment_media SET origin=? WHERE camera=? AND origin_set IS NOT 'manual'"
+                            " AND position_source IS NOT 'exif' AND kind<>'video360'", (changes["origin"], camera))
+        m = con.execute("SELECT * FROM attachment_media WHERE attachment_id=?", (attachment_id,)).fetchone()
+        return jsonify(ok=True, camera_remembered=bool(camera), **media_summary(m, row["filename"]))
 
     def day_targets(con, kind, t, any_aircraft=False):
         """For a flight: the flights of its aircraft (or of any aircraft) that day the user may add files to, which the
@@ -695,7 +875,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                 storage.ensure_space(staging, length, min_free)
                 with open(taken, "rb") if taken else contextlib.nullcontext(request.stream) as source:
                     staged, compressed, size, stored, sha = storage.save_attachment(
-                        source, staging, limit, compress=not playable(filename))
+                        source, staging, limit, compress=not (playable(filename) or media.no_compress(filename)))
                 # gunicorn ends the body without an error when the connection drops: never keep half a file
                 if not taken and request.content_length is not None and size != request.content_length:
                     raise Error("The file did not arrive completely; send it again.")
