@@ -212,6 +212,9 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
         self.assertIsNone(self.media()["suggest_sound"])  # synced by hand
         self.change("DELETE FROM attachment_sound")
         self.assertEqual(motor_sound.waiting(self.con), [])
+        self.client.put(f"/api/attachments/{aid}/sync", json={"reset": True})  # no longer synced by hand
+        self.assertEqual(self.run_round(), 1)
+        self.assertAlmostEqual(self.media()["suggest_sound"]["offset_s"], 243, delta=1)
 
     def test_no_suggestion_when_the_time_is_right_or_from_the_ground(self):
         aid = self.upload_file([self.flight], b"\0" * 5000, "pano.mp4").json["id"]
