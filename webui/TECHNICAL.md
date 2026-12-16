@@ -2961,7 +2961,9 @@ Uploads now stage under `<WEB_DATA>/incoming` on local disk, rather than writing
 to `LOG_DIR`. Hashing and gzip compression run locally; only the finished compressed files are copied
 to a temporary file on the share and atomically published. Legacy queued uploads under
 `<LOG_DIR>/.incoming` are still processed after upgrading; no manual queue migration is needed.
-Active parsing decompresses a pair under `<WEB_DATA>/tmp`. Keep `WEB_DATA` on persistent local storage,
+Active parsing decompresses a pair under `<WEB_DATA>/tmp`. At start the service empties `<WEB_DATA>/tmp` (what a
+stopped or restarted process left there: unpacked logs, parser output, compressions, exports), before its workers
+start; logs that were queued or being parsed continue after a restart (also during **Re-parse outdated…**). Keep `WEB_DATA` on persistent local storage,
 not a RAM-backed `/tmp`. The local incoming directory is pending work, not disposable cache while
 uploads are queued. Stop uploaders and let ingestion drain before moving an installation.
 

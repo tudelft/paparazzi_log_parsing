@@ -404,9 +404,28 @@ def migrate_modules(con):
             con.commit()
 
 
+def clear_tmp():
+    """Remove what a stopped process left in TMP_DIR (unpacked logs, parser output, compressions, exports). Only this
+    one process uses it (one gunicorn worker), and it runs before the workers start, so nothing in it is in use."""
+    removed = 0
+    for entry in TMP_DIR.glob("*") if TMP_DIR.is_dir() else ():
+        try:
+            if entry.is_dir() and not entry.is_symlink():
+                shutil.rmtree(entry)
+            else:
+                entry.unlink()
+            removed += 1
+        except OSError as exc:
+            app.logger.warning("could not remove %s: %s", entry, exc)
+    if removed:
+        app.logger.warning("removed %d leftover temporary item(s) from %s", removed, TMP_DIR)
+    return removed
+
+
 def start_workers():
     global HAVE_PATH_GZ
     STORAGE_DIR.mkdir(parents=True, exist_ok=True)
+    clear_tmp()
     TMP_DIR.mkdir(parents=True, exist_ok=True)
     STAGE_DIR.mkdir(parents=True, exist_ok=True)
     LOCAL_STAGE_DIR.mkdir(parents=True, exist_ok=True)
