@@ -50,7 +50,8 @@ On **Path & charts** the transcript shows as subtitles while the flight plays (w
 the time slider (click one to go there) and as dashed lines on the charts (**Speech**; hover to read the line).
 
 **Videos and photos** attached to the flight (or its log) play along on **Path & charts**. A video floats over the map
-or 3D view while it runs (drag its title to move it, its corner to resize it); all videos are on, at most two windows at
+or 3D view while it runs (drag its title to move it, its corner to resize it; **⧉** pops it out into a floating window you
+can put anywhere, also on another screen, and it still follows the replay); all videos are on, at most two windows at
 a time, and **🎬 Video ▾** (next to View ▾) turns them off or on and sets the layout (side by side or picture in picture) and follows ▶, the speed and every jump on the time slider; sound plays at 1× only
 (🔇). Photos show in a window when the replay reaches them (‹ › for the previous/next one), as thumbnails under the
 time slider (click to go there) and as camera markers on the map and in 3D. **⛶ Fullscreen** (or F) fills the screen

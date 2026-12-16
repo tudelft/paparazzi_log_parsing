@@ -895,7 +895,10 @@ and **Sync…** for one without a time or outside the flight. The chosen videos,
 URL (`video=12,34` or `video=none`, no `video` for all; `vlayout=side`, `look=aircraft|north|free`, `photos=0`), so
 *Link to this view* keeps them. A video follows play/pause and every seek
 (ticks, chart clicks); its speed is `playbackRate` up to 16×, above that it follows by seeking; it is muted by default
-and has sound only at 1×; drift above 0.3 s (more at higher speeds) is corrected by seeking; outside its time the window is hidden. While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
+and has sound only at 1×; drift above 0.3 s (more at higher speeds) is corrected by seeking; outside its time the window is hidden. Windows stay within the view (stacked ones share its height; a moved one is
+kept inside, also when the view changes size). **⧉** moves the same `<video>` into the browser's picture-in-picture
+window (`requestPictureInPicture`; not for 360°, which is a canvas), so it keeps following the replay; its in-page
+window is hidden meanwhile and comes back when the floating one is closed. While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
 look, scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
 camera), *Fixed north* turns the picture back by the logged attitude (FlowState off, camera level and facing forward),
 *Free* for ground cameras. Photos: an onboard photo is placed on the path at its time (no GPS needed), a ground photo
