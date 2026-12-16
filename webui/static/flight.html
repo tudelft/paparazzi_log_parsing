@@ -94,6 +94,15 @@
   .ms-pop .ms-name, #mediaBox .ms-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:200px; display:inline-block; vertical-align:bottom; }
   .ms-pop select { font:inherit; font-size:12px; margin-right:6px; }
   #mediaBox .ms-hint { display:block; font-size:12px; max-width:260px; white-space:normal; }
+  #mediaBox .ms-head { display:flex; align-items:center; justify-content:space-between; gap:8px; }
+  #mediaBox .ms-all { display:flex; gap:4px; }
+  #mediaBox .ms-all button, #mediaBox .ms-fix { font:inherit; font-size:12px; padding:1px 8px; border:1px solid var(--line); border-radius:10px; background:none; color:var(--acc); cursor:pointer; }
+  #mediaBox .ms-all button:disabled { color:var(--mute); cursor:default; }
+  #mediaBox .ms-row { display:grid; grid-template-columns:auto 10px minmax(0,1fr) auto auto; align-items:center; gap:6px; }
+  #mediaBox .ms-row .ms-name { max-width:none; }
+  #mediaBox .ms-sw { width:10px; height:10px; border-radius:3px; background:var(--c); }
+  #mediaBox .ms-meta { color:var(--mute); font-size:12px; white-space:nowrap; font-variant-numeric:tabular-nums; }
+  #mediaBox .ms-off .ms-name, #mediaBox .ms-off .ms-sw { opacity:.5; }
   #mediaMenu .ms-origin { display:flex; align-items:center; gap:2px; padding:2px 6px; font-size:12px; }
   #mediaMenu .ms-origin .ext-item { padding:2px 8px; border:1px solid var(--line); border-radius:10px; }
   #mediaMenu .ms-origin .ext-item.on { background:var(--accent, #1f6feb); color:#fff; border-color:transparent; }
@@ -106,7 +115,12 @@
   .ms-file { margin:0 0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; } .ev-waypoint { --c:#8250df; }
   .show-wrap { position:relative; }
-  #showMenu { left:0; right:auto; min-width:260px; padding:8px 10px; display:grid; gap:8px; font-size:13px; }
+  #showMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; grid-template-columns:repeat(2,minmax(0,auto)); gap:10px 20px; font-size:13px; }
+  #showMenu .menu-col { display:grid; gap:12px; align-content:start; min-width:0; }
+  #showMenu .menu-col + .menu-col { border-left:1px solid var(--line); padding-left:20px; }
+  #showMenu .menu-col:empty, #showMenu .menu-col:not(:has(> .group:not([hidden]))) { display:none; }
+  #showMenu .menu-col:not(:has(> .group:not([hidden]))) + .menu-col { border-left:0; padding-left:0; }
+  @media (max-width:640px) { #showMenu { grid-template-columns:minmax(0,1fr); } #showMenu .menu-col + .menu-col { border-left:0; padding-left:0; border-top:1px solid var(--line); padding-top:10px; } }
   #showMenu[hidden] { display:none; }
   #showMenu .group { display:grid; gap:3px; }
   #showMenu .group[hidden] { display:none; }
@@ -313,13 +327,25 @@
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
         title="What the map or 3D view shows: flight plan, model, light, ground, buildings, setpoint, speech, events, videos and photos">View ▾</button>
         <div class="menu-pop" id="showMenu" hidden>
-          <div class="group" id="pathSourceBox" hidden><b>Path</b>
-            <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
-        <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
+          <div class="menu-col">
+          <div class="group" id="mediaBox" hidden></div>
+          <div class="group" id="subtitlesBox" hidden><b>Speech</b>
+            <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
+            <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label>
+            <label id="speechAudioBox" hidden title="Play the recorded audio with the flight (at 1× only), the microphone chosen in the Transcript tab"><input type="checkbox" id="speechAudio" checked> Audio while playing</label></div>
+          <div class="group" id="eventsBox" hidden><b>Events</b>
+            <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
+            <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
+            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
+          </div>
+          <div class="menu-col">
           <div class="group"><b>Flight plan</b>
             <label><input type="checkbox" id="showPlan" checked> Waypoints and sectors</label>
             <label id="hiddenWaypointsBox"><input type="checkbox" id="showHiddenWaypoints"> Hidden waypoints</label>
             <label id="sectorsBox"><input type="checkbox" id="showSectors" checked> Sectors</label></div>
+          <div class="group" id="pathSourceBox" hidden><b>Path</b>
+            <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
+        <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
           <div class="group" id="view3dBox"><b>3D</b>
             <span class="pair"><select id="model3d" aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
               <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
@@ -332,15 +358,7 @@
             <label title="Buildings around the flight: measured heights (3D BAG) in the Netherlands, else OpenStreetMap"><input type="checkbox" id="buildings3d" checked> Buildings</label>
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
 </div>
-          <div class="group" id="subtitlesBox" hidden><b>Speech</b>
-            <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
-            <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label>
-            <label id="speechAudioBox" hidden title="Play the recorded audio with the flight (at 1× only), the microphone chosen in the Transcript tab"><input type="checkbox" id="speechAudio" checked> Audio while playing</label></div>
-          <div class="group" id="eventsBox" hidden><b>Events</b>
-            <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
-            <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
-            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
-          <div class="group" id="mediaBox" hidden></div>
+          </div>
         </div></span>
       <button type="button" class="sec" id="copyLink" title="Copies a link that opens this page exactly as you see it now: the same time, 3D camera or map, view options, overlapping flights and charts. Send it to someone or keep it">🔗 Link to this view</button>
       <span class="mute" id="mapMsg"></span>

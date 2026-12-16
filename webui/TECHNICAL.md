@@ -883,12 +883,14 @@ is recorded in the audit log (*Logs & flights*). `GET /api/attachments` adds `me
 tooltip and Edit dialog. Access is that of the files: private qualification evidence is never involved.
 
 On the page: picture in picture by default (the panel can be moved and resized), side by side in **View ▾ → Video →
-Layout**; at most two videos. The chosen videos, layout, 360° look and photos are in the URL (`video=12,34` or
-`video=none`, `vlayout=side`, `look=aircraft|north|free`, `photos=0`), so *Link to this view* keeps them; without
-`video` the first video overlapping the flight is shown (onboard first). A video follows play/pause and every seek
+Layout**. Every playable video is on by default; a window shows only while its video runs, at most two at once
+(onboard first, then by start time), and a window about to be needed is created a few seconds early so it is ready.
+The menu lists each video with its colour (that of its band under the time slider), onboard/ground, start and length,
+and **Sync…** for one without a time or outside the flight. The chosen videos, layout, 360° look and photos are in the
+URL (`video=12,34` or `video=none`, no `video` for all; `vlayout=side`, `look=aircraft|north|free`, `photos=0`), so
+*Link to this view* keeps them. A video follows play/pause and every seek
 (ticks, chart clicks); its speed is `playbackRate` up to 16×, above that it follows by seeking; it is muted by default
-and has sound only at 1×; drift above 0.3 s (more at higher speeds) is corrected by seeking; outside its time the panel
-shows "Video starts at +0:06" on a dark frame. 360° video is the inside of a three.js sphere (VideoTexture, drag to
+and has sound only at 1×; drift above 0.3 s (more at higher speeds) is corrected by seeking; outside its time the window is hidden. While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
 look, scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
 camera), *Fixed north* turns the picture back by the logged attitude (FlowState off, camera level and facing forward),
 *Free* for ground cameras. Photos: an onboard photo is placed on the path at its time (no GPS needed), a ground photo
