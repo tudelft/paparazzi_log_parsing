@@ -446,6 +446,10 @@ function fig = pprz_view(logs, numbers)
             name = sprintf('%s · %s', name, ifelse(flight.index > 0, sprintf('flight %d', flight.index), 'log'));
         end
         tab = uitab(tabs, 'Title', name, 'Tooltip', get(src, 'Name'));  % background from the MATLAB theme
+        % The window reports the plots' real size only after drawing (and again after a resize): fit the mode names
+        % to it then. SizeChangedFcn needs AutoResizeChildren off; the plots are in normalized units and still
+        % follow the tab.
+        set(tab, 'AutoResizeChildren', 'off', 'SizeChangedFcn', @(h, ~) pprz.modes([], h, 'fit'));
         setappdata(tab, 'pprz_view_flight', flight);
         delete(findall(src, 'Type', 'subplottext'));  % sgtitle stays with its figure; the tab names the plot
         kids = allchild(src);
@@ -475,7 +479,8 @@ function fig = pprz_view(logs, numbers)
         if isempty(tab)
             return
         end
-        out = figure('Name', char(tab.Tooltip), 'NumberTitle', 'off');
+        out = figure('Name', char(tab.Tooltip), 'NumberTitle', 'off', 'DefaultLineLineJoin', 'chamfer', ...
+            'SizeChangedFcn', @(h, ~) pprz.modes([], h, 'fit'));  % the mode names follow the window's size
         kids = allchild(tab);  % axes and layouts; their legends and colour bars follow
         set(kids(ismember(get(kids, {'Type'}), {'axes', 'geoaxes', 'polaraxes', 'tiledlayout', 'uipanel'})), 'Parent', out);
         flight = getappdata(tab, 'pprz_view_flight');
@@ -484,8 +489,6 @@ function fig = pprz_view(logs, numbers)
             pprz.markers(flight, out, event_kinds(), event_filter.Value);
         end
         cursor.attach(out);
-        drawnow;
-        pprz.modes([], out, 'fit');  % the mode names fitted to the new window's size
         refresh_tabs();
         sync_ticks();
     end

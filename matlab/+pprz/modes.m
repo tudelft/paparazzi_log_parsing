@@ -104,17 +104,15 @@ function place(ax, names, starts, stops)
     a = max(starts, x(1));
     b = min(stops, x(2));
     room = (b - a) / diff(x) - 0.01;  % width of each shown part, as a fraction of the axes width
-    char_w = NaN;  % width of one character as a fraction of the axes width, measured once
+    % Width of one character as a fraction of the axes width: about 0.7 of the font size for capitals (text
+    % Extent is not used: before the window has drawn the plot it still gives the size of the default figure).
+    px = getpixelposition(ax);
+    char_w = 0.7 * names(1).FontSize * 96 / 72 / max(px(3), 1);
     for i = 1:numel(names)
         full = names(i).UserData;
         if room(i) <= 0
             names(i).Visible = 'off';
             continue
-        end
-        if isnan(char_w)
-            names(i).String = full;
-            e = names(i).Extent;
-            char_w = e(3) / max(1, numel(full));
         end
         n = floor(room(i) / char_w);
         if n >= numel(full)
