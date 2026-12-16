@@ -46,7 +46,6 @@ class IncompleteFlightTests(test_historical.AppTests):
         self.assertEqual(self.missing(3), {})  # view access
         self.assertEqual(self.missing(5), expected)
         self.assertEqual(self.client.get("/api/home").json["incomplete"], {"flights": 3, "date": 2, "location": 2})
-        self.assertEqual(self.client.get("/api/home").json["logs"]["undated"], 0)  # not counted twice
         since = (self.today - datetime.timedelta(days=5)).isoformat() + "T00:00:00Z"
         self.assertEqual(set(self.missing(5, "?since=" + since)), {1, 2})
         self.assertEqual(self.client.get("/api/incomplete-flights?since=x").status_code, 400)

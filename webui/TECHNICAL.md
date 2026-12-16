@@ -1549,7 +1549,7 @@ stretches each row to the full width, so a card without content leaves no gap; o
 
 - **Needs your attention:** expired training passes; own approved qualification types (not internal ones) whose newest
   validity ends within 30 days or ended at most 60 days ago; [incomplete flights](#incomplete-flights); own uploads
-  that failed, and undated ones not among those flights; open review cases;
+  that failed (undated logs without flights are not counted); open review cases;
   for admins, training passes and qualifications to approve.
 - **Flying:** with **Only mine** (on by default) real flights (no detected simulation, not judged ground/uncertain) where the user is PIC, including
   paper records (their flight count and time): days since the last one, flights in 90 days, flights and time this year

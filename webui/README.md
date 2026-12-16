@@ -16,7 +16,7 @@ name opens My account, Night mode, Times (local or UTC) and Sign out. Existing `
 ## Everyday use
 
 **Home** (first in the menu, and where signing in lands) shows what needs your attention (expired
-trainings, qualifications that expire soon, logs without a date, approvals for admins), your flying
+trainings, qualifications that expire soon, flights without a date or location, approvals for admins), your flying
 as PIC (untick **Only mine** for all flying in your projects), the coming bookings, the weather at a flying site,
 the latest flights and the latest photos and videos of your projects, your projects (your role, members and flights), and,
 when you add them with **Customize**, your qualifications, trainings, aircraft and recent documents. While your projects have

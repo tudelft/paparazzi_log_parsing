@@ -148,11 +148,6 @@ def home_data():
     where, params = web.app_py.list_clause("l.")
     mine, mine_params = web.app_py.uploader_clause("l.")
     open_flights = incomplete.missing(con)[0]
-    asked = {i for e in open_flights for i in e["date_log_ids"]}  # in the dialog; the other undated logs are on Logs
-    undated = con.execute(
-        f"SELECT l.id FROM logs l WHERE {where} AND {mine} AND l.status='done' AND l.date_override IS NULL"
-        " AND (l.start_utc IS NULL OR l.start_utc < ?)", (*params, *mine_params, f"{web.app_py.CLOCK_MIN_YEAR:04d}-01-01")).fetchall()
-    undated = sum(r["id"] not in asked for r in undated)
     failed = con.execute(f"SELECT COUNT(*) FROM logs l WHERE {where} AND {mine} AND l.status='error'",
                          (*params, *mine_params)).fetchone()[0]
     return jsonify(
@@ -168,7 +163,7 @@ def home_data():
         qualifications=home.qualification_alerts(con, g.user["id"], today),
         aircraft=home.my_aircraft(con, rows, g.user["id"]),
         cards=home_cards(con),
-        logs=dict(undated=undated, failed=failed),
+        logs=dict(failed=failed),
         incomplete=dict(flights=len(open_flights), date=sum(bool(e["date_log_ids"]) for e in open_flights),
                         location=sum(bool(e["location"]) for e in open_flights)),
         review=len(review_queue().get_json()["cases"]),
