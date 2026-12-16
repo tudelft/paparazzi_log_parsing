@@ -882,7 +882,7 @@ was taken, null clears), with the right of Edit file (Edit on a linked flight/lo
 is recorded in the audit log (*Logs & flights*). `GET /api/attachments` adds `media` (once read) for the Files tab's
 tooltip and Edit dialog. Access is that of the files: private qualification evidence is never involved.
 
-On the page: picture in picture by default (the panel can be moved and resized), side by side in **View ▾ → Video →
+On the page: picture in picture by default (the panel can be moved and resized), side by side in **Video ▾ →
 Layout**. Every playable video is on by default; a window shows only while its video runs, at most two at once
 (onboard first, then by start time), and a window about to be needed is created a few seconds early so it is ready.
 The menu lists each video with its colour (that of its band under the time slider), onboard/ground, start and length,

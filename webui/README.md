@@ -51,7 +51,7 @@ the time slider (click one to go there) and as dashed lines on the charts (**Spe
 
 **Videos and photos** attached to the flight (or its log) play along on **Path & charts**. A video floats over the map
 or 3D view while it runs (drag its title to move it, its corner to resize it); all videos are on, at most two windows at
-a time, and **View ▾ → Video** turns them off or on and sets the layout (side by side or picture in picture) and follows ▶, the speed and every jump on the time slider; sound plays at 1× only
+a time, and **🎬 Video ▾** (next to View ▾) turns them off or on and sets the layout (side by side or picture in picture) and follows ▶, the speed and every jump on the time slider; sound plays at 1× only
 (🔇). Photos are camera markers on the map and in 3D and dots under the time slider: hover for the picture, click to go
 to that moment. Each file has its own time from the camera; when it is off, open **⋯ → Sync…** on the video (or
 **Sync…** in the file's Edit dialog), step the video to a moment you recognise, move the play bar to the same moment

@@ -66,11 +66,12 @@ window.MediaSync = (() => {
     }).sort((a, b) => (a.origin === 'onboard' ? 0 : 1) - (b.origin === 'onboard' ? 0 : 1) || flightTime(a) - flightTime(b));
   }
 
-  // ---- View ▾ → Video
+  // ---- Video ▾
   function renderMenu() {
     const box = el('mediaBox');
     const list = videos(), pics = items.filter(m => m.kind === 'photo');
     box.hidden = !list.length && !pics.length;
+    el('videoWrap').hidden = box.hidden;
     if (box.hidden) return;
     const ids = chosen(), usable = list.filter(playable);
     const row = m => {
@@ -178,7 +179,7 @@ window.MediaSync = (() => {
     box.innerHTML = `<div class="mp-head"><span class="mp-name"></span><span class="mp-time mute"></span>
       <button type="button" class="mp-btn mp-sound" title="Sound: on at 1× only">🔇</button>
       <button type="button" class="mp-btn mp-more" aria-haspopup="menu" aria-label="More for this video" title="Sync…, onboard or ground, open">⋯</button>
-      <button type="button" class="mp-btn mp-close" aria-label="Hide this video" title="Hide (View ▾ → Video shows it again)">×</button></div>
+      <button type="button" class="mp-btn mp-close" aria-label="Hide this video" title="Hide (Video ▾ shows it again)">×</button></div>
       <div class="mp-body"><video muted playsinline preload="auto"></video></div>`;
     el('mediaPanels').append(box);
     const video = box.querySelector('video');
