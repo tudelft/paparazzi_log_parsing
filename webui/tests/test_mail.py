@@ -46,11 +46,11 @@ class MailTests(AgendaAppTests):
         kinds = {k["kind"]: k["mode"] for k in self.client.get("/api/account/email").json["kinds"]}
         self.assertEqual(kinds, {"account": "immediate", "expiry": "immediate", "bookings": "immediate",
                                  "booking_overlaps": "off", "booking_requests": "immediate", "reviews": "immediate",
-                                 "requests": "immediate", "preflight": "daily"})  # no admin kind
+                                 "requests": "immediate", "preflight": "daily", "incomplete": "daily"})  # no admin kind
         d = self.client.get("/api/account/email").json
         self.assertEqual([(k["kind"], k["group"]) for k in d["kinds"]],
                          [("account", "you"), ("expiry", "you"), ("bookings", "you"), ("booking_overlaps", "you"), ("reviews", "you"),
-                          ("preflight", "you"), ("booking_requests", "decisions"), ("requests", "decisions")])
+                          ("preflight", "you"), ("incomplete", "you"), ("booking_requests", "decisions"), ("requests", "decisions")])
         self.assertEqual(d["groups"]["decisions"], "Decisions waiting for you")
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"admin": "off"}}).status_code, 400)
         self.assertEqual(self.client.put("/api/account/email", json={"modes": {"account": "off"}}).status_code, 400)

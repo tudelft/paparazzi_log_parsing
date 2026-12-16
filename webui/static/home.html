@@ -328,7 +328,9 @@ async function paintTodo() {
       add('err', 1, `Training expired: ${x.name}`, 'Take it again to renew the qualification', `/training?id=${x.id}`);
   }
   if (data.logs.failed) add('', data.logs.failed, plural(data.logs.failed, 'log') + ' could not be read', 'Your uploads · see the error', '/logs?status=errors');
-  if (data.logs.undated) add('info', data.logs.undated, plural(data.logs.undated, 'log') + ' without a date', 'Your uploads · set the date', '/logs?status=date_unknown');
+  const open = data.incomplete;
+  if (open?.flights) add('', open.flights, plural(open.flights, 'flight') + ' to complete',
+    [open.date && `${open.date} without a date`, open.location && `${open.location} without a known location`].filter(Boolean).join(' · '), '/?incomplete=all');
   if (data.review) add('info', data.review, plural(data.review, 'case') + ' to review', 'Paper records next to logs', '/review');
   if (me.is_admin) {
     const pending = await api('/api/admin/qualification-pending').catch(() => null);

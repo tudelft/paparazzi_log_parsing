@@ -162,7 +162,8 @@ class HomeTests(AppTests):
         self.con.commit()
         d = self.client.get("/api/home").json
         self.assertEqual([(q["name"], q["days"]) for q in d["qualifications"]], [("A2 certificate", 10)])
-        self.assertEqual(d["logs"], {"undated": 1, "failed": 0})  # the failed log is someone else's upload
+        self.assertEqual(d["logs"], {"failed": 0})  # the failed log is someone else's upload
+        self.assertEqual(d["incomplete"]["flights"], 0)  # an undated log without flights asks for nothing
         self.sign_in(3)
         self.assertEqual(self.client.get("/api/home").json["qualifications"], [])
 

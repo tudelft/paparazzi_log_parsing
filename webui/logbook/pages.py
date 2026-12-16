@@ -112,6 +112,11 @@ def preflight_js():
     return send_from_directory(web.PAGES_DIR, "preflight.js")
 
 
+@routes.get("/incomplete.js")
+def incomplete_js():
+    return send_from_directory(web.PAGES_DIR, "incomplete.js")
+
+
 @routes.get("/download.js")
 def download_js():
     return send_from_directory(web.PAGES_DIR, "download.js")
