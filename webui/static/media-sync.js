@@ -30,6 +30,13 @@ window.MediaSync = (() => {
   const clock = m => m.start_utc ? Times.time(m.start_utc, {seconds: true}) : 'no time';
   const offsetText = s => !s ? '' : (s > 0 ? '+' : '−') + (Math.abs(s) >= 3600 && Math.abs(s) % 3600 === 0
     ? Math.abs(s) / 3600 + ' h' : Math.abs(+s.toFixed(2)) + ' s');
+  const soundText = m => {  // what the motor sound says about a video's time; '' without a suggestion
+    const s = m.suggest_sound, by = s?.shift_s && Math.abs(s.shift_s);
+    if (!s) return '';
+    return s.shift_s == null ? `Motor sound fits a start at ${Times.time(new Date(soundStart(m) * 1000).toISOString(), {seconds: true})}`
+      : `Motor sound fits ${by < 60 ? Math.round(by) + ' s' : lengthText(Math.round(by))} ${s.shift_s > 0 ? 'later' : 'earlier'}`;
+  };
+  const soundStart = m => (m.meta_start_utc ? Date.parse(m.meta_start_utc) / 1000 : 0) + m.suggest_sound.offset_s;
   const videos = () => items.filter(m => m.kind !== 'photo');
   const photos = () => items.filter(m => m.kind === 'photo' && flightTime(m) != null).sort((a, b) => flightTime(a) - flightTime(b));
   const photosOn = () => params().get('photos') !== '0';
@@ -79,7 +86,8 @@ window.MediaSync = (() => {
     const row = m => {
       const a = flightTime(m), meta = [m.origin === 'onboard' ? 'Onboard' : 'Ground', m.kind === 'video360' ? '360°' : null,
         a == null ? 'no time' : short(a), lengthText(m.duration_s)].filter(Boolean).join(' · ');
-      const fix = m.can_sync && (a == null || !during(m)) ? `<button type="button" class="ms-fix" data-sync="${m.id}" title="${
+      const fix = m.can_sync && m.suggest_sound ? `<button type="button" class="ms-fix ms-sound" data-sync="${m.id}" title="${
+        h(soundText(m))}: its time is probably off. Check it in Sync…">♪ Sync…</button>` : m.can_sync && (a == null || !during(m)) ? `<button type="button" class="ms-fix" data-sync="${m.id}" title="${
         a == null ? 'No time in this file' : m.suggest_offset_s ? `The file's time looks ${Math.abs(m.suggest_offset_s) / 3600} h off (camera on local time?)` : 'Not during this flight'}: set its time">Sync…</button>` : '';
       return `<label class="ms-row${a == null || !during(m) ? ' ms-off' : ''}" title="${h(m.filename)}&#10;${h(tip(m))}${a != null && !during(m) ? '&#10;Not during this flight' : ''}">
         <input type="checkbox" data-video="${m.id}" ${ids.includes(m.id) ? 'checked' : ''}><i class="ms-sw" style="--c:${colorOf(m)}"></i>
@@ -524,9 +532,17 @@ window.MediaSync = (() => {
       const ft = flightTime(m), t = ft == null ? 0 : Math.max(0, flightNow() - ft);
       v.addEventListener('loadedmetadata', () => { v.currentTime = Math.min(t, v.duration || t); }, {once: true});
     }
-    const s = m.suggest_offset_s;
-    el('msSyncSuggest').hidden = !s;
-    if (s) {
+    const s = m.suggest_offset_s, sound = m.suggest_sound;
+    el('msSyncSuggest').hidden = !s && !sound;
+    if (sound) {
+      el('msSyncSuggest').innerHTML = `${h(soundText(m))}.
+        <button type="button" id="msSyncSound" title="Sets the offset and shows the video at the play bar's moment; nothing changes until Save">Use this</button>`;
+      el('msSyncSound').onclick = () => {
+        setOffset(sound.offset_s);
+        const t = base + flightNow() - soundStart(m);
+        if (!v.hidden) { v.pause(); v.currentTime = Math.min(Math.max(0, t), v.duration || 0); }
+      };
+    } else if (s) {
       el('msSyncSuggest').innerHTML = `The file's time is ${Math.abs(s) / 3600} h off the flight: the camera may have written local time as UTC.
         <button type="button" id="msSyncShift">Shift ${s > 0 ? '+' : '−'}${Math.abs(s) / 3600} h</button>`;
       el('msSyncShift').onclick = () => setOffset(s);

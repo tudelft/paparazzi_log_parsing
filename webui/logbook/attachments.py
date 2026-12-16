@@ -21,6 +21,7 @@ from core import db
 from logbook import chunked
 from logbook import historical
 from logbook import media
+from logbook import motor_sound
 from logbook import transcripts
 from core import local_cache
 from core import storage
@@ -754,16 +755,18 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             # time zone, or GPS time): one taken an hour before the flight is just that.
             suggest = media.hours_off(media.epoch(m["meta_start_utc"]), m["duration_s"], points[0][0], points[-1][0]) \
                 if points and not m["offset_s"] and m["time_source"] not in ("exif", "gps") else None
+            sound = motor_sound.suggestion(con, m, origin, start)
             result.append(dict(media_summary(m, row["filename"]), id=aid, filename=row["filename"], origin=origin,
                                origin_set=m["origin_set"] if m["origin_set"] == "manual" else "guessed",
                                meta_start_utc=m["meta_start_utc"], source=m["time_source"], duration_s=m["duration_s"],
                                width=m["width"], height=m["height"], alt=m["alt"], probe_error=m["probe_error"],
-                               suggest_offset_s=suggest, can_sync=can_change(con, g.user, row, links)))
+                               suggest_offset_s=suggest, suggest_sound=sound, can_sync=can_change(con, g.user, row, links)))
         if guesses:  # the latest guess, so the Files tab's tooltip shows it too
             with db.write_lock, con:
                 con.execute("BEGIN IMMEDIATE")
                 con.executemany("UPDATE attachment_media SET origin=?, origin_set='guessed' WHERE attachment_id=?"
                                 " AND origin_set IS NOT 'manual'", guesses)
+            motor_sound.wake()  # new videos, or now known to be onboard
         return jsonify(media=result, ffmpeg=bool(ffprobe))
 
     @app.put("/api/attachments/<int:attachment_id>/sync")
