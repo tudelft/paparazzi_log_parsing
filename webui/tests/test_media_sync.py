@@ -98,6 +98,20 @@ class MediaReadingTests(unittest.TestCase):
         self.assertTrue(apple["spherical"])
         self.assertIsNone(media.parse_time("1904-01-01T00:00:00Z"))
 
+    def test_samsung_end_time_is_moved_to_the_start(self):
+        # Samsung writes creation_time when the recording stops; the name holds the local start (UTC+1 here)
+        end = datetime(2026, 12, 15, 14, 1, 52, tzinfo=timezone.utc).timestamp()
+        self.assertEqual(media.recording_start(end, 25.07, "20261215_150127.mp4"), end - 25.07)
+        self.assertEqual(media.recording_start(end, 25.07, "clip.mp4"), end)  # nothing tells
+        self.assertEqual(media.recording_start(end, 25.07, "clip.mp4", end_stamped=True), end - 25.07)
+        start = datetime(2026, 12, 15, 14, 1, 27, tzinfo=timezone.utc).timestamp()
+        self.assertEqual(media.recording_start(start, 25.07, "20261215_150127.mp4"), start)  # already the start
+        info = media.parse_probe({"format": {"duration": "25.07", "tags": {"creation_time": "2026-12-15T14:01:52.000000Z",
+                                                                         "com.samsung.android.utc_offset": "+0100"}},
+                                  "streams": [{"codec_type": "video", "width": 1920, "height": 1080}]})
+        self.assertTrue(info["end_stamped"])
+        self.assertEqual(info["make"], "Samsung")
+
     def test_whole_hours_off(self):
         self.assertEqual(media.hours_off(TAKEOFF - 7200 + 30, 300, TAKEOFF, TAKEOFF + 600), 7200)
         self.assertIsNone(media.hours_off(TAKEOFF + 30, 300, TAKEOFF, TAKEOFF + 600))  # on the flight already
@@ -143,6 +157,16 @@ class MediaSyncTests(test_historical.AppTests):
         self.assertEqual(self.sync(aid, reset=True).json["offset_s"], 0)
         audit = self.con.execute("SELECT path, area FROM admin_audit").fetchall()
         self.assertEqual([(r["path"], r["area"]) for r in audit], [(f"/api/attachments/{aid}/sync", "logs")] * 2)
+
+    def test_end_of_recording_times_corrected(self):
+        self.upload_file([self.flight], b"\0" * 5000, "20261210_135905.mp4")
+        with patch.object(media, "probe_video", return_value=probed()):  # 13:01:05Z, 120 s: the end
+            self.assertEqual(self.media()["20261210_135905.mp4"]["start_utc"], "2026-12-10T12:59:05.000Z")
+        # read before the correction existed: corrected once at start, then left alone
+        self.con.execute("UPDATE attachment_media SET meta_start_utc='2026-12-10T13:01:05.000Z'")
+        self.assertEqual(media.correct_end_times(self.con), 1)
+        self.assertEqual(media.correct_end_times(self.con), 0)
+        self.assertEqual(self.media()["20261210_135905.mp4"]["start_utc"], "2026-12-10T12:59:05.000Z")
 
     def test_failed_probe_kept_and_no_ffmpeg_means_plain_file(self):
         self.upload_file([self.flight], b"\0" * 5000, "broken.mp4")

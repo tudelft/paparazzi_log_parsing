@@ -858,7 +858,11 @@ offset). The time belongs to the file, so every flight/log it is linked to (over
 is read once, on first use by `GET /api/flights/<id>/media` (also files uploaded earlier), and the result is kept, a
 failed read too (`probe_error`), so it is not retried on every page load. **Video**: `ffprobe` next to the ffmpeg of
 `LOGDB_FFMPEG` (else on PATH) reads the creation time (QuickTime `creationdate` with its zone first), duration, size
-after rotation, spherical side data and the camera make/model/serial; without ffmpeg there is no video sync and a
+after rotation, spherical side data and the camera make/model/serial. Samsung (and some other Android) phones write
+the creation time when the recording stops: with a `com.samsung.android.*` tag, or when the date and time in the file
+name (`20261215_150127.mp4`, local time) match the creation time minus the length and not the creation time itself,
+the start is the creation time minus the length (`media.recording_start`); videos read before this are corrected the
+same way at start-up (by name, `correct_end_times`). Without ffmpeg there is no video sync and a
 video stays a plain file. **Photos**: the EXIF reader of `attachments.js` in Python (no dependency): DateTimeOriginal
 with OffsetTimeOriginal, else GPS time, else the local time in `LOGDB_TIME_ZONE`; GPS position and Make/Model. When a
 file's time does not touch the flight but a whole number of hours (≤ 14) would, the answer has `suggest_offset_s` and

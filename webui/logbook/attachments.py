@@ -504,6 +504,9 @@ def media_row(con, row, root, ffprobe, zone, stamp):
         values["probe_error"] = str(exc)[:200]
         info = {}
     start = info.get("start")
+    if kind == "video" and start is not None and info.get("duration"):
+        moved = media.recording_start(start.timestamp(), info["duration"], row["filename"], info.get("end_stamped"))
+        start = datetime.fromtimestamp(moved, timezone.utc)
     values.update(camera=media.camera_key(info.get("make"), info.get("model"), info.get("serial")),
                   meta_start_utc=media.iso(start) if start else None)
     if kind == "video" and info:
