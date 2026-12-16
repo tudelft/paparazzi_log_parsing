@@ -872,6 +872,22 @@ the Sync dialog proposes it (never applied by itself); not for a photo whose tim
 or GPS time). Video is stored uncompressed (also `.insv`, `.lrv`, `.mkv`, ...),
 so range requests (seeking) work; streaming is the normal `/view`.
 
+<a id="motor-sound"></a>**Motor sound** (`logbook/motor_sound.py`). Trimmed exports of some (360°) cameras keep the start time of the whole
+recording, so they play minutes out of step. For onboard videos not synced by hand (`synced_by`), one background thread
+compares the sound with the motor power in the logs of the linked flights: the loudness (first audio channel, dB per
+0.5 s) against log10 of the power per 0.5 s, as a normalised correlation for every start with at least 60 s (and half
+of the shorter of the two) of overlap. The power comes from the first of these with usable data: `ENERGY` (`power`, else voltage × current,
+old and new field names), `BAT`, `ESC_TELEMETRY`/`ESC` (power, else voltage × current, else rpm), `ROTORCRAFT_CMD`
+thrust, `ACTUATORS`; for other log formats, and without a message protocol, the battery power on the flight's path. A match counts (`result='match'`) when the
+correlation is at least 0.7, every start more than 15 s away leaves at least twice as much unexplained (1 − r), and the
+video then touches a linked flight. Motors going on or off weigh most: a takeoff in the video is put on a takeoff in
+the log. The answer has `suggest_sound` (`offset_s`, and `shift_s` from the current time) when that differs more than
+3 s from the current time; the Video menu marks the video with ♪ and the Sync dialog proposes it. No time is changed
+by itself. `attachment_sound` keeps the loudness (a byte per step) and the result, also an unclear or failed one: the
+sound of a video is read once (ffmpeg, one thread, `nice` 19, one video at a time, never during a page request), and
+only the comparison is repeated when its flights, their log's date or the parser version change. A video is taken up
+once its flight page was opened (then it is known to be onboard). Off without ffmpeg.
+
 **Onboard or ground** (`origin`) is never asked at upload. The guess: a photo's own GPS against the aircraft at that
 time (within 30 m and 20 m of height: onboard, else ground); else Insta360 and 360° files (Make Insta360, `.insv`,
 spherical or 2:1 video) onboard; else the choice remembered for the camera (`camera_origin`, make + model + serial; not
@@ -882,7 +898,7 @@ only: downloadable, not played (no server-side conversion).
 
 `GET /api/flights/<id>/media` returns, per current video/photo the user may see on the flight: `id`, `filename`,
 `kind` (`video`, `video360`, `photo`), `origin`, `origin_set`, `start_utc`, `meta_start_utc`, `source`, `duration_s`,
-`offset_s`, `suggest_offset_s`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
+`offset_s`, `suggest_offset_s`, `suggest_sound`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
 `height`, `camera`, `playable` and `can_sync`. `PUT /api/attachments/<id>/sync` (browser session) takes `{offset_s}`,
 `{reset: true}`, `{projection: auto|flat|equirect}`, `{origin: onboard|ground}` or `{lat, lon}` (where a ground photo
 was taken, null clears), with the right of Edit file (Edit on a linked flight/log, or Upload for one's own file), and

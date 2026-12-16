@@ -77,6 +77,18 @@ CREATE TABLE IF NOT EXISTS attachment_media (  -- media sync (logbook/media.py):
     synced_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     synced_at TEXT
 );
+CREATE TABLE IF NOT EXISTS attachment_sound (  -- motor sound of an onboard video against the log (logbook/motor_sound.py)
+    attachment_id INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
+    levels BLOB,                       -- loudness per 0.5 s, a byte each; read once from the video
+    flights TEXT NOT NULL,             -- JSON: the flights it was compared with; compared again when these change
+    result TEXT NOT NULL CHECK(result IN ('match','unclear','no-audio','no-motor','error')),
+    start_utc TEXT,                    -- the video's start that fits best; only suggested when result is 'match'
+    score REAL,                        -- correlation there, and of the best start further away
+    next_score REAL,
+    source TEXT,                       -- message the motor power came from
+    error TEXT,
+    checked_at TEXT NOT NULL
+);
 CREATE TABLE IF NOT EXISTS camera_origin (  -- onboard/ground chosen for a (non-360) camera: later files of it follow
     camera TEXT PRIMARY KEY,
     origin TEXT NOT NULL CHECK(origin IN ('onboard','ground')),
@@ -1344,7 +1356,7 @@ LOGBOOK_UNRELATED = {
     "mail_outbox", "mail_prefs", "mail_sent_keys",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
     # files, qualifications and bookkeeping: shown on their own pages, not in the logbook read model
-    "attachments", "attachment_links", "attachment_media", "camera_origin", "qualification_submissions", "qualification_types", "setting_changes",
+    "attachments", "attachment_links", "attachment_media", "attachment_sound", "camera_origin", "qualification_submissions", "qualification_types", "setting_changes",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) or the agenda's SuperSaaS

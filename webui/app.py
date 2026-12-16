@@ -52,6 +52,7 @@ from core import branding
 from logbook import historical
 from logbook import links
 from logbook import media
+from logbook import motor_sound
 from logbook import date_suggest
 from catalogs import operators
 from catalogs import categories
@@ -465,6 +466,7 @@ def start_workers():
     if configure_cache():  # STORAGE_DIR exists now
         local_cache.start(lambda: conn())
     threading.Thread(target=compress_old_messages, daemon=True, name="compress-messages").start()
+    motor_sound.start(lambda: conn(), STORAGE_DIR, app.config["ATTACHMENT_FFMPEG"], motor_log, now)
     threading.Thread(target=repair_attachments, daemon=True, name="repair-attachments").start()
     for _ in range(max(1, INGEST_WORKERS)):
         threading.Thread(target=ingest_worker, daemon=True).start()
@@ -3594,6 +3596,28 @@ def flight_track(con, flight_id):
             ok = has_position(p)
             points.append((t, pos["lat"] if ok else None, pos["lon"] if ok else None, pos.get("gps_alt_m")))
     return sorted(points, key=lambda q: q[0])
+
+
+def motor_log(con, flight_id):
+    """Where the motor power of a flight is found, for motor_sound.py: its stored log (`log` None when it is not a
+    Paparazzi log with its .log file), the UTC epoch of log time 0 (`base`, as the replay uses it), the flight's start
+    and end (UTC) and the battery power on its path [(log time, W)]. None for a flight without a clock."""
+    row = con.execute(
+        "SELECT f.path_idx, a.ac_id, l.data_path, l.log_path, l.paths_file, l.start_utc, l.date_override"
+        + (", f.path_gz" if HAVE_PATH_GZ else "") +
+        " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id WHERE f.id=?",
+        (flight_id,)).fetchone()
+    path = flight_path(row["paths_file"], row["path_idx"], clock_shift_days(row["start_utc"], row["date_override"]),
+                       row["path_gz"] if HAVE_PATH_GZ else None) if row else []
+    first = next((p for p in path if p.get("utc")), None)
+    if first is None:
+        return None
+    base = utc_epoch(first["utc"]) - first["time_s"]
+    return dict(data=STORAGE_DIR / row["data_path"],
+                log=STORAGE_DIR / row["log_path"] if row["log_path"] and row["ac_id"] is not None else None,
+                ac_id=row["ac_id"], base=base, start=base + path[0]["time_s"], end=base + path[-1]["time_s"],
+                power=[(p["time_s"], p["battery_voltage_v"] * p["battery_current_a"]) for p in path
+                       if p.get("battery_voltage_v") is not None and p.get("battery_current_a") is not None])
 
 
 attachments.register(app, lambda: conn(), STORAGE_DIR, session_required, now, env_int("ATTACHMENT_MAX_BYTES"),
