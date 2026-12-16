@@ -51,6 +51,25 @@ function failures = check_message_versions()
         'temperature', 30 * ones(n, 2), 'errors', zeros(n, 2));
     failures = failures + check('plot_servo', @() plot_servo(sv), 10);
 
+    % EFF_SCHEDULING_CARGODRONE (tilt wing): older logs have actuator force and speed, newer ones the actuator
+    % command and status instead (plus the NAV tilt schedule in CARGODRONE_PITCH_TRIM)
+    tilt = struct('t', t, 'front_deg', 80 * ones(n, 1), 'front_sp', 80 * ones(n, 1), 'front_mm', 30 * ones(n, 1), ...
+        'front_power', zeros(n, 1), 'back_deg', 85 * ones(n, 1), 'back_sp', 85 * ones(n, 1), 'back_mm', 32 * ones(n, 1), ...
+        'back_power', zeros(n, 1));
+    wt_old.EFF_SCHEDULING_CARGODRONE = tilt;
+    for w = {'front', 'back'}
+        wt_old.EFF_SCHEDULING_CARGODRONE.([w{1} '_force']) = zeros(n, 1);
+        wt_old.EFF_SCHEDULING_CARGODRONE.([w{1} '_speed']) = zeros(n, 1);
+    end
+    wt_new.EFF_SCHEDULING_CARGODRONE = tilt;
+    for w = {'front', 'back'}
+        wt_new.EFF_SCHEDULING_CARGODRONE.([w{1} '_cmd_mm']) = 30 * ones(n, 1);
+        wt_new.EFF_SCHEDULING_CARGODRONE.([w{1} '_status']) = repmat(uint32(4), n, 1);
+    end
+    wt_new.CARGODRONE_PITCH_TRIM = struct('t', t, 'tilt_sched', 40 * ones(n, 1));
+    failures = failures + check('plot_wing_tilt older', @() plot_wing_tilt(wt_old), [], 'Front force');
+    failures = failures + check('plot_wing_tilt newer', @() plot_wing_tilt(wt_new), [], 'NAV schedule');
+
     % Unreported measurements are exported as 0-by-0 arrays, even with valid idx and position samples.
     sv_empty = sv;
     for fld = {'age', 'speed', 'force', 'current', 'voltage', 'temperature', 'errors'}

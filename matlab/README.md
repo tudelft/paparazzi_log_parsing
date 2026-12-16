@@ -135,7 +135,7 @@ the cursor table. `pprz_plot()` prints the list: overview, maps coloured by heig
 flight plan waypoints, navigation circles/segments and moved waypoints; `plot_map(f, by, basemap)` for other
 backgrounds), status, setting changes, navigation (flight plan block and stage), attitude, guidance and its
 reference, wind, navigation sensors and GPS satellites, IMU and AHRS bias, actuators, commands, control
-allocation (WLS), ESC and servo telemetry, barometers, power, battery and its discharge curve, effectiveness, rotating wing, RC, bus errors,
+allocation (WLS), ESC and servo telemetry, barometers, power, battery and its discharge curve, effectiveness, rotating wing, wing tilt (tilt wing: front and back, setpoint, NAV schedule, actuator), RC, bus errors,
 datalink and link statistics per node.
 Module specific messages get a plot each (group *Modules*, `module_<message>`, e.g. `pprz_plot(f, 'module_wind_estimator')`):
 `plot_module` draws every numeric field with its unit from the log's own protocol, as these fields differ per firmware.
