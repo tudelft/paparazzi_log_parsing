@@ -120,8 +120,8 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   When other aircraft flew at the same time (formation flights, docking), **Overlapping flights ▾** lists them:
   tick one to draw its path in its own colour, with a marker that moves with this flight's time slider, and its
   values as dashed lines in the charts (hover for both aircraft's values at that moment).
-  The path opens in **3D** (switch to **Map** for the 2D map): the flight over the map or, in the Netherlands, the aerial
-  photo, with buildings, sky and the sun where it was, the ticked overlapping flights (each as its own aircraft's model,
+  The path opens in **3D** (switch to **Map** for the 2D map): the flight over the aerial photo in the Netherlands
+  (elsewhere the map), with buildings, sky and the sun where it was, the ticked overlapping flights (each as its own aircraft's model,
   in its colour), the flight-plan waypoints and a marker that follows the time slider.
   The play bar under the view has **▶** (1×–30×), the time slider and **Follow** (on: the view moves with the aircraft).
   **View ▾** holds the rest: flight plan, the 3D model (**Model**: auto picks a plane when the flight keeps an airspeed,
