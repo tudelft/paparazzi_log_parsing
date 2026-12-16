@@ -81,6 +81,7 @@ from logbook import downloads
 from fleet import fleet
 from logbook import flights
 from logbook import home
+from logbook import incomplete
 from logbook import logbook
 from logbook import logs
 from logbook import overview
@@ -461,7 +462,7 @@ def start_workers():
         ingest_jobs.put(r["id"])
     for _ in range(max(1, WORKERS)):
         threading.Thread(target=worker, daemon=True).start()
-    mail.start(lambda: conn(), daily=[queue_preflight_reminders], rounds=[lambda con: MODULES.call("mail_round", con)])
+    mail.start(lambda: conn(), daily=[queue_preflight_reminders, incomplete.queue_reminders], rounds=[lambda con: MODULES.call("mail_round", con)])
     MODULES.call("start", lambda: conn())  # background work of modules (the agenda: SuperSaaS bookings)
     if configure_cache():  # STORAGE_DIR exists now
         local_cache.start(lambda: conn())
@@ -870,7 +871,7 @@ def no_cache_pages(resp):
     if resp.mimetype == "text/html":
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
-                          "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/download.js", "/area_editor.js", "/uas_zones.js",
+                          "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/incomplete.js", "/download.js", "/area_editor.js", "/uas_zones.js",
                           "/edit-dialogs.js", "/person-dialog.js", "/model3d.js", "/world3d.js", "/media-sync.js", "/messages-edit.js",
                           "/model-editor.js"):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
@@ -3648,6 +3649,7 @@ pages.routes.register(app)
 records.routes.register(app)
 downloads.routes.register(app)
 overview.routes.register(app)
+incomplete.routes.register(app)
 flights.routes.register(app)
 logbook.routes.register(app)
 logs.routes.register(app)

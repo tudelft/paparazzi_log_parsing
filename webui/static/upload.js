@@ -287,8 +287,8 @@
     await Promise.all(Array.from({length: Math.min(UPLOAD_CONCURRENCY, packs.length)}, run));
     window.dispatchEvent(new Event('logsuploaded'));
     loadRecent();
-    if (!afterUpload) {  // once parsed: ask to confirm the pre-flight inspection of flights without a checklist
-      afterUpload = afterParsing().then(() => { afterUpload = null; askPreflight(since); });
+    if (!afterUpload) {  // once parsed: ask for missing dates and locations, then the pre-flight inspection
+      afterUpload = afterParsing().then(() => { afterUpload = null; askDetails(since); });
     }
   }
 
@@ -331,6 +331,16 @@
         quiet = rows.some(l => l.status === 'queued' || l.status === 'parsing') ? 0 : quiet + 1;
       } catch (e) { quiet = 0; }
     }
+  }
+
+  // first the dates: the pre-flight dialog only knows dated flights
+  function askDetails(since) {
+    const go = () => window.Incomplete.open({since}).catch(() => {}).then(() => askPreflight(since));
+    if (window.Incomplete) { go(); return; }
+    const tag = document.createElement('script');
+    tag.src = '/incomplete.js';
+    tag.onload = go;
+    document.head.appendChild(tag);
   }
 
   function askPreflight(since) {

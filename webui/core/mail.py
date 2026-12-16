@@ -34,6 +34,8 @@ KINDS = {
     "preflight": ("Pre-flight reminders", "Flights of the last 30 days where you are PIC or uploaded the log and no "
                   "pre-flight inspection is recorded: the morning after the flight, then weekly while any is open.",
                   ("daily", "immediate", "off"), "daily", False),
+    "incomplete": ("Incomplete flights", "Flights you uploaded without a date or location: the morning after the "
+                   "upload, then weekly while any is open.", ("daily", "immediate", "off"), "daily", False),
     "expiry_all": ("Others' expiry reminders", "A copy of everyone's expiry reminders (30 and 7 days before).",
                    ("off", "immediate", "daily"), "off", True),
     "admin": ("Administrator notices", "Qualifications waiting for approval and logs that failed to parse.",

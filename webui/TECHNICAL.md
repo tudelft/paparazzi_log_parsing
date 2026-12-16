@@ -696,6 +696,25 @@ one of them was not in an earlier reminder (`mail_sent_keys` `<user>:preflight:f
 (`<user>:preflight:day:<date>`) is at least `PREFLIGHT_REMIND_EVERY` (7) days old. Mail texts may hold
 `[label](address)` links, shown as a link with that label in the HTML part (`mail.linked`).
 
+#### Incomplete flights
+
+`logbook/incomplete.py` finds logged flights that miss a date or location (`GET /api/incomplete-flights`, `?since=<UTC
+time>` for logs the person uploaded since then). Short and uncertain flights count; simulations, ground tests and
+entries hidden by a tag do not. A person is asked about entries they may edit (`can_edit_comment`) and uploaded (also
+as co-uploader) or flew as PIC:
+
+- **date**: the entry has no usable date (`date_ok`), however old; `date_log_ids` are its logs to date.
+- **location**: until `LOCATION_DAYS` (30) days after the upload, `none` (no GPS, and no location on the flight or its
+  project) or `unknown` (GPS puts the takeoff outside every location). A wrong location that matches a known one is not
+  detected. Only asked when the person has locations to choose (`origin_places`).
+
+`static/incomplete.js` shows the notice above the Logbook (**Fill in…**) and the dialog **Complete your flights**, also
+opened after an upload (before the pre-flight dialog, which only knows dated flights), from Home and by the link in the
+email (`/?incomplete=all`, optional like `?preflight=`). It saves with `PUT /api/logs/<id>/date` per log and
+`PUT /api/logbook/records` per location. The reminder email (kind `incomplete`, default daily summary;
+`incomplete.queue_reminders` in the daily mail run) goes to the uploaders only, not the PIC: from the day after the
+upload (UTC), when a flight was not in an earlier reminder or the last one is at least `REMIND_EVERY` (7) days old.
+
 **Additional files.** Use the **Files** tab on a flight, **Additional files** on a paper record,
 or **Additional files** in an expanded upload. Photos, videos, wind-tunnel measurements, offboard
 computer logs and other files can be uploaded there. Search by aircraft, date, filename or numeric
@@ -1529,7 +1548,8 @@ into rows of 12 columns (small a third, Recent flights and Latest media half; on
 stretches each row to the full width, so a card without content leaves no gap; on a phone each card is full width.
 
 - **Needs your attention:** expired training passes; own approved qualification types (not internal ones) whose newest
-  validity ends within 30 days or ended at most 60 days ago; own uploads that failed or have no date; open review cases;
+  validity ends within 30 days or ended at most 60 days ago; [incomplete flights](#incomplete-flights); own uploads
+  that failed, and undated ones not among those flights; open review cases;
   for admins, training passes and qualifications to approve.
 - **Flying:** with **Only mine** (on by default) real flights (no detected simulation, not judged ground/uncertain) where the user is PIC, including
   paper records (their flight count and time): days since the last one, flights in 90 days, flights and time this year

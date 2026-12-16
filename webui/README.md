@@ -84,6 +84,10 @@ your flights of the last 30 days (as PIC, or you uploaded the log) have no inspe
 **Confirm…**, the same dialog after an upload once the logs are parsed, and a reminder email the morning after the
 flight and then weekly, with a Confirm link per flight. Rules: [technical guide](TECHNICAL.md#pre-flight-reminders).
 
+**Incomplete flights:** when your flights miss a date or a (known) location, the Logbook and Home say so; **Fill in…** sets
+them for several flights at once. The same dialog follows an upload, and who uploaded the logs gets a reminder email the
+next morning and then weekly. Rules: [technical guide](TECHNICAL.md#incomplete-flights).
+
 | Page | What to do |
 |---|---|
 | **Logbook** | Filter flights (also by a paper record's reference, e.g. F00090), review flight time, go straight to **Path & charts** with the 📈 after a flight number (or expand the row: button, or click its map) or open its flight page (Back returns to the logbook as you left it; ← / → there go to the previous/next flight of the project). Click aircraft, crew, project or location names for their detail pages. |
@@ -425,7 +429,7 @@ it: who to call after an incident, per location and kind of incident, with tap-t
 ## Email
 
 When the server sends email, you get reminders 30 and 7 days before a qualification or your expected end date
-expires, reminders to record the pre-flight inspection of your flights, and mails about your bookings. Choose per kind under **My account**, tab **Email**: immediately,
+expires, reminders to record the pre-flight inspection of your flights and to complete the flights you uploaded, and mails about your bookings. Choose per kind under **My account**, tab **Email**: immediately,
 in one daily summary, or off. Admins also choose how they get notices about approvals and failed logs (unless these
 go to a shared mailbox) and can follow everyone's expiry reminders; the **Audit log** (tab Emails) lists the mails sent. Rules:
 [technical guide](TECHNICAL.md#email-notifications).

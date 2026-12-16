@@ -9,6 +9,7 @@
 <script src="/indiflight.js"></script>
 <script src="/attachments.js"></script>
 <script src="/preflight.js"></script>
+<script src="/incomplete.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --ok:#1a7f37; --warn:#9a6700; --warnbg:#fff8c5; }
@@ -155,6 +156,7 @@
 </header>
 <main>
   <div id="parseNotice" class="parse-notice" role="status" hidden></div>
+  <div id="incompleteNotice" class="parse-notice" role="status" hidden></div>
   <div id="preflightNotice" class="parse-notice" role="status" hidden></div>
   <section class="card">
     <div class="bar">
@@ -307,6 +309,8 @@ let earlyLogbook = fetch('/api/logbook?compact=1');
 earlyLogbook.catch(() => {});
 // a link in a pre-flight reminder email: /?preflight=<flight> or /?preflight=all (read before the filters rewrite the address)
 const preflightWanted = new URLSearchParams(location.search).get('preflight');
+// /?incomplete=all: the link in the incomplete flights email and on Home
+const incompleteWanted = new URLSearchParams(location.search).has('incomplete');
 fetch('/api/me').then(r => r.json()).then(async d => {
   me = d.user;
   $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
@@ -320,6 +324,14 @@ fetch('/api/me').then(r => r.json()).then(async d => {
   checkParsing();
   window.Preflight.notice($('preflightNotice'));
   if (preflightWanted) window.Preflight.open(preflightWanted === 'all' ? {all: true} : {flight: +preflightWanted || -1});
+  window.Incomplete.notice($('incompleteNotice'));
+  if (incompleteWanted) window.Incomplete.open({all: true});
+});
+// a date set here can bring a flight under the pre-flight reminder too
+window.addEventListener('flightscompleted', () => {
+  window.Incomplete.notice($('incompleteNotice'));
+  window.Preflight.notice($('preflightNotice'));
+  loadFlights();
 });
 window.addEventListener('preflightconfirmed', () => { window.Preflight.notice($('preflightNotice')); loadFlights(); });
 async function loadFlights() {
