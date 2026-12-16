@@ -878,7 +878,7 @@ deletes the older file once nothing links it, instead of keeping it as an earlie
 stay readable. Older readable `<time>__transcript.txt` files are shown too when the flight has no JSON transcript;
 their local clock times are placed in UTC from their `Takeoff` line and the flight's takeoff.
 On Path & charts the same lines give the subtitles (a line stays until 1.5 s after it ends, at least 3 s), the ticks
-above the time slider and the chart markers; the audio chosen in the Transcript tab plays along only at 1× and is
+above the time slider and the chart markers; the audio chosen in the Transcript tab plays along only at 1× (🔊/🔇 **Speech** in the play bar) and is
 moved back in step when it drifts more than 0.5 s from the flight's time.
 
 <a id="media-sync"></a>**Media sync** (`logbook/media.py`, routes in `logbook/attachments.py`, `static/media-sync.js`). The
@@ -1057,9 +1057,13 @@ sign-out) always saves it, and pages and API answers keep refreshing it. The ser
 **Play bar and View ▾.** **Setpoint** is a toggle next to the title (3D, when the flight has setpoints); the
 path source (GPS or OptiTrack/INS) is in View ▾. Changing a View ▾ option changes only that part of the 3D scene
 (ground, buildings, waypoints, aircraft); **Height ×**, the path source and overlapping flights rebuild it, keeping
-the camera. The play bar under the view has ▶, the time from takeoff, the time slider (speech ticks
-above, event ticks below), the end time, the speed and **Follow** (on by default; a link turns it off with
-`follow=0`). **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
+the camera. The play bar under the view has ▶, the time from takeoff and the end time, the speed, 🔊 **Speech** and
+**Follow** (on by default; a link turns it off with `follow=0`), and below them the time slider (speech ticks above,
+event ticks below). The slider is in seconds and has the margins of the charts, so a moment is at the same place in
+both; it always shows the whole flight, also when the charts are zoomed. **Flight mode:** the band under it has a part per `ap_mode`, and per block in
+NAV and AUTO2 (hover for the name and times, click to go there), with a fixed colour per mode (`MODE_COLORS`). It zooms with the
+charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ → Colours in the charts** (off by default,
+kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
 
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
