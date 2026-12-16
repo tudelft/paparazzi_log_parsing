@@ -1,14 +1,17 @@
 // Media sync on the flight page (Path & charts): the videos and photos of the flight play and show in step with the
-// replay. Videos float over the map/3D view (picture in picture, or side by side), at most two at once; photos are
+// replay. Every video is on by default and shows (over the map/3D view, or side by side) only while it runs at the
+// shown time, at most two at once; photos are
 // camera markers on the map and in 3D and dots on the media lane under the time slider. The time of a file is its
 // own (metadata + offset, GET /api/flights/<id>/media), changed with Sync… (PUT /api/attachments/<id>/sync).
 // flight.html calls setup() once the flight is loaded, at(t) whenever the shown time changes (play loop, seeking),
 // map2d() after drawing the map, scene3d() after building the 3D view, and link(url) for "Link to this view".
-// URL: ?video=12,34 (chosen videos; none: video=none), ?vlayout=side, ?look=aircraft|north|free (360°), ?photos=0.
+// URL: ?video=12,34 (chosen videos; none: video=none; without it all), ?vlayout=side, ?look=aircraft|north|free (360°), ?photos=0.
 window.MediaSync = (() => {
   const MAX_RATE = 16;  // the highest playbackRate browsers accept; above it the video is moved by seeking
   const DRIFT_S = .3;   // a playing video further off the flight's time than this is moved back
-  const COLORS = ['#e36209', '#8250df'];  // the two video slots (lane bands, panel edges)
+  const COLORS = ['#e36209', '#8250df', '#1a7f37', '#bf3989', '#0969da', '#9a6700'];  // per video (lane band, window edge)
+  const MAX_SHOWN = 2;   // windows at once; more videos running at the same time: the first two (onboard first)
+  const WARM_S = 4;      // a video starting within this many seconds gets its (hidden) window ready
   const LOOKS = {aircraft: 'With the aircraft', north: 'Fixed north', free: 'Free'};
   let items = [], base = NaN, now = null, layer2d = null, group3d = null, flightId = null, loaded = false;
   const panels = new Map();  // video id -> panel
@@ -29,6 +32,11 @@ window.MediaSync = (() => {
   const videos = () => items.filter(m => m.kind !== 'photo');
   const photos = () => items.filter(m => m.kind === 'photo' && flightTime(m) != null);
   const playable = m => m.playable && m.kind !== 'photo';
+  const colorOf = m => COLORS[Math.max(0, videos().indexOf(m)) % COLORS.length];
+  const lengthText = s => !s ? '' : s >= 3600 ? `${Math.floor(s / 3600)}:${String(Math.floor(s % 3600 / 60)).padStart(2, '0')}:${String(Math.floor(s % 60)).padStart(2, '0')}`
+    : `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+  const span = () => [D.path[0]?.time_s, D.path[D.path.length - 1]?.time_s];
+  const during = m => { const a = flightTime(m), [t0, t1] = span(); return a != null && a <= t1 && a + (m.duration_s || 0) >= t0; };
   const lookOf = m => LOOKS[params().get('look')] ? params().get('look') : m.origin === 'onboard' ? 'aircraft' : 'free';
   function tip(m) {  // the tooltip line of a file: origin, time and offset
     return [m.origin === 'onboard' ? 'Onboard' : 'Ground', m.kind === 'video360' ? '360°' : null,
@@ -36,20 +44,26 @@ window.MediaSync = (() => {
       .filter(Boolean).join(' · ');
   }
 
-  // ---- Chosen videos: ?video=ids, else the first one that overlaps the flight (onboard first)
+  // ---- Chosen videos: ?video=ids (none: video=none), else all of them
   function chosen() {
     const raw = params().get('video');
     if (raw === 'none') return [];
-    const ids = (raw || '').split(',').map(Number).filter(id => videos().some(m => m.id === id && playable(m)));
-    if (raw != null) return ids.slice(0, 2);
-    const span = [D.path[0]?.time_s, D.path[D.path.length - 1]?.time_s];
-    const over = videos().filter(m => playable(m) && flightTime(m) != null && flightTime(m) <= span[1]
-      && flightTime(m) + (m.duration_s || 0) >= span[0]).sort((a, b) => (a.origin === 'onboard' ? 0 : 1) - (b.origin === 'onboard' ? 0 : 1));
-    return over.slice(0, 1).map(m => m.id);
+    const all = videos().filter(playable).map(m => m.id);
+    if (raw == null) return all;
+    const ids = raw.split(',').map(Number);
+    return all.filter(id => ids.includes(id));
   }
   function choose(ids) {
-    setParam('video', ids.length ? ids.join(',') : 'none');
+    const all = videos().filter(playable).map(m => m.id);
+    setParam('video', !ids.length ? 'none' : all.every(id => ids.includes(id)) ? null : ids.join(','));
     renderMenu(); renderPanels(); renderLane();
+  }
+  // The chosen videos running at time t (onboard first, then by start), and those about to start (WARM_S).
+  function running(t, ahead = 0) {
+    return chosen().map(id => items.find(m => m.id === id)).filter(m => {
+      const a = flightTime(m);
+      return a != null && t >= a - ahead && t <= a + (m.duration_s || 0);
+    }).sort((a, b) => (a.origin === 'onboard' ? 0 : 1) - (b.origin === 'onboard' ? 0 : 1) || flightTime(a) - flightTime(b));
   }
 
   // ---- View ▾ → Video
@@ -58,12 +72,21 @@ window.MediaSync = (() => {
     const list = videos(), pics = items.filter(m => m.kind === 'photo');
     box.hidden = !list.length && !pics.length;
     if (box.hidden) return;
-    const ids = chosen(), full = ids.length >= 2;
-    box.innerHTML = '<b>Video</b>' + list.map(m => playable(m)
-      ? `<label title="${h(m.filename)}&#10;${h(tip(m))}"><input type="checkbox" data-video="${m.id}" ${ids.includes(m.id) ? 'checked' : full ? 'disabled' : ''}>
-        <span class="ms-name">${h(m.filename)}</span>${m.kind === 'video360' ? ' <span class="mute">360°</span>' : ''}</label>`
+    const ids = chosen(), usable = list.filter(playable);
+    const row = m => {
+      const a = flightTime(m), meta = [m.origin === 'onboard' ? 'Onboard' : 'Ground', m.kind === 'video360' ? '360°' : null,
+        a == null ? 'no time' : short(a), lengthText(m.duration_s)].filter(Boolean).join(' · ');
+      const fix = m.can_sync && (a == null || !during(m)) ? `<button type="button" class="ms-fix" data-sync="${m.id}" title="${
+        a == null ? 'No time in this file' : m.suggest_offset_s ? `The file's time looks ${Math.abs(m.suggest_offset_s) / 3600} h off (camera on local time?)` : 'Not during this flight'}: set its time">Sync…</button>` : '';
+      return `<label class="ms-row${a == null || !during(m) ? ' ms-off' : ''}" title="${h(m.filename)}&#10;${h(tip(m))}${a != null && !during(m) ? '&#10;Not during this flight' : ''}">
+        <input type="checkbox" data-video="${m.id}" ${ids.includes(m.id) ? 'checked' : ''}><i class="ms-sw" style="--c:${colorOf(m)}"></i>
+        <span class="ms-name">${h(m.filename)}</span><span class="ms-meta">${h(meta)}</span>${fix}</label>`;
+    };
+    box.innerHTML = (list.length ? `<div class="ms-head"><b>Video</b>${usable.length > 1 ? `<span class="ms-all">
+        <button type="button" data-all="1" ${ids.length === usable.length ? 'disabled' : ''}>All</button><button type="button" data-all="0" ${ids.length ? '' : 'disabled'}>None</button></span>` : ''}</div>` : '')
+      + list.map(m => playable(m) ? row(m)
       : `<span class="mute ms-hint" title="${h(m.filename)}">${h(m.filename)}: 360° archive; export an equirectangular MP4 from Insta360 Studio to sync it</span>`).join('')
-      + (list.some(playable) ? `<span class="pair"><select id="mediaLayout" aria-label="Video layout" title="Picture in picture: the video floats over the map or 3D view (drag its title to move it, its corner to resize it); side by side: next to it">
+      + (usable.length ? `<span class="pair"><select id="mediaLayout" aria-label="Video layout" title="Picture in picture: the video floats over the map or 3D view (drag its title to move it, its corner to resize it); side by side: next to it. A window shows while its video runs, two at most">
         <option value="pip">Layout: picture in picture</option><option value="side">Layout: side by side</option></select>
         <select id="mediaLook" aria-label="360° look" title="360° video. With the aircraft: looking along the heading. Fixed north: turns against the logged attitude (FlowState off, camera level and facing forward). Free: drag to look (ground cameras)">
         ${Object.entries(LOOKS).map(([k, v]) => `<option value="${k}">Look: ${v}</option>`).join('')}</select></span>` : '')
@@ -81,8 +104,10 @@ window.MediaSync = (() => {
     }
     for (const box of el('mediaBox').querySelectorAll('[data-video]')) box.onchange = () => {
       const now = chosen().filter(id => id !== +box.dataset.video);
-      choose(box.checked ? [...now, +box.dataset.video].slice(-2) : now);
+      choose(box.checked ? [...now, +box.dataset.video] : now);
     };
+    for (const b of el('mediaBox').querySelectorAll('[data-all]')) b.onclick = () => choose(b.dataset.all === '1' ? usable.map(m => m.id) : []);
+    for (const b of el('mediaBox').querySelectorAll('[data-sync]')) b.onclick = e => { e.preventDefault(); openSync(+b.dataset.sync); };
     const pick = el('mediaPhotos');
     if (pick) pick.onchange = () => { setParam('photos', pick.checked ? null : '0'); renderPhotos(); renderLane(); };
   }
@@ -93,14 +118,15 @@ window.MediaSync = (() => {
     if (!n) return;
     const pos = t => (nearestIndex(t) / last * 100);
     const inside = t => t >= D.path[0].time_s - 1 && t <= D.path[n - 1].time_s + 1;
-    const ids = chosen();
-    const bands = ids.map((id, k) => {
-      const m = items.find(x => x.id === id), a = flightTime(m);
-      if (a == null) return '';
-      const b = a + (m.duration_s || 0);
-      if (b < D.path[0].time_s || a > D.path[n - 1].time_s) return '';
+    const rows = [];  // the end of the last band in each row: overlapping videos go on a row below (at most 2 rows)
+    const bands = chosen().map(id => items.find(x => x.id === id)).filter(m => flightTime(m) != null && during(m))
+      .sort((x, y) => flightTime(x) - flightTime(y)).map(m => {
+      const a = flightTime(m), b = a + (m.duration_s || 0);
+      let k = rows.findIndex(end => end < a);
+      if (k < 0) k = rows.length < 2 ? rows.length : 1;
+      rows[k] = b;
       const left = pos(Math.max(a, D.path[0].time_s)), right = pos(Math.min(b, D.path[n - 1].time_s));
-      return `<button type="button" class="ms-band" data-t="${Math.max(a, D.path[0].time_s)}" tabindex="-1" style="left:${left.toFixed(2)}%;width:${Math.max(.5, right - left).toFixed(2)}%;--c:${COLORS[k]};top:${k * 4}px"
+      return `<button type="button" class="ms-band" data-t="${Math.max(a, D.path[0].time_s)}" tabindex="-1" style="left:${left.toFixed(2)}%;width:${Math.max(.5, right - left).toFixed(2)}%;--c:${colorOf(m)};top:${k * 4}px"
         title="${h(m.filename)}: ${h(short(a))} – ${h(short(b))}"></button>`;
     }).join('');
     const dots = params().get('photos') === '0' ? '' : photos().filter(m => inside(flightTime(m))).map(m =>
@@ -117,50 +143,60 @@ window.MediaSync = (() => {
   }
 
   // ---- Video panels
+  const shown = () => [...panels.values()].filter(p => !p.box.hidden);
+  let layoutKey = '';
   function applyLayout() {
-    const side = params().get('vlayout') === 'side' && panels.size;
+    const visible = shown(), side = params().get('vlayout') === 'side' && visible.length;
     el('mapwrap').classList.toggle('media-side', !!side);
-    for (const p of panels.values()) if (!side) p.place(); else p.box.style.cssText = `--c:${p.color}`;
-    map?.invalidateSize();
+    visible.forEach((p, k) => { p.slot = k; if (!side) p.place(visible.length); else p.box.style.cssText = `--c:${p.color}`; });
+    const key = (side ? 's' : 'p') + visible.length;
+    if (key !== layoutKey) { layoutKey = key; map?.invalidateSize(); }
   }
-  function renderPanels() {
-    const ids = chosen();
-    for (const [id, p] of panels) if (!ids.includes(id)) { p.close(); panels.delete(id); }
-    ids.forEach((id, k) => {
-      const m = items.find(x => x.id === id);
-      const p = panels.get(id);
-      if (p && p.item.kind === m.kind) { p.update(m, k); return; }
-      p?.close();
-      panels.set(id, panel(m, k));
-    });
+  // Windows for the chosen videos running at the shown time (MAX_SHOWN at most); the ones about to start are made
+  // ready, hidden, so they play at once. Others are closed.
+  function windowsAt(t) {
+    const run = running(t), soon = running(t, WARM_S).filter(m => !run.includes(m));
+    const show = run.slice(0, MAX_SHOWN), keep = [...show, ...soon.slice(0, MAX_SHOWN)];
+    return {show, keep, key: show.map(m => m.id).join() + '|' + keep.map(m => m.id).sort().join()};
+  }
+  let windowsKey = '';
+  function renderPanels(t = now ?? D.path[0]?.time_s) {
+    if (t == null) return;
+    const {show, keep, key} = windowsAt(t);
+    windowsKey = key;
+    for (const [id, p] of panels) if (!keep.some(m => m.id === id) || p.item.kind !== items.find(m => m.id === id)?.kind) { p.close(); panels.delete(id); }
+    for (const m of keep) {
+      const p = panels.get(m.id) || panels.set(m.id, panel(m)).get(m.id);
+      p.update(m);
+      p.box.hidden = !show.includes(m);
+    }
     applyLayout();
-    if (now != null) at(now);
   }
-  function panel(m, slot) {
+  function panel(m) {
     const box = document.createElement('div');
     box.className = 'media-pip';
     box.innerHTML = `<div class="mp-head"><span class="mp-name"></span><span class="mp-time mute"></span>
       <button type="button" class="mp-btn mp-sound" title="Sound: on at 1× only">🔇</button>
       <button type="button" class="mp-btn mp-more" aria-haspopup="menu" aria-label="More for this video" title="Sync…, onboard or ground, open">⋯</button>
       <button type="button" class="mp-btn mp-close" aria-label="Hide this video" title="Hide (View ▾ → Video shows it again)">×</button></div>
-      <div class="mp-body"><video muted playsinline preload="auto"></video><div class="mp-out" hidden></div></div>`;
+      <div class="mp-body"><video muted playsinline preload="auto"></video></div>`;
     el('mediaPanels').append(box);
-    const video = box.querySelector('video'), out = box.querySelector('.mp-out');
+    const video = box.querySelector('video');
     video.src = `/api/attachments/${m.id}/view`;
-    const p = {item: m, box, video, slot, color: COLORS[slot], sound: false, ft: null};
-    p.update = (item, k) => {
-      p.item = item; p.slot = k; p.color = COLORS[k]; p.ft = flightTime(item);
+    const p = {item: m, box, video, slot: 0, color: colorOf(m), sound: false, ft: null};
+    p.update = item => {
+      p.item = item; p.color = colorOf(item); p.ft = flightTime(item);
       box.style.setProperty('--c', p.color);
       box.querySelector('.mp-name').textContent = item.filename;
       box.querySelector('.mp-name').title = `${item.filename}\n${tip(item)}`;
       box.querySelector('.mp-time').textContent = item.offset_s ? offsetText(item.offset_s) : '';
     };
-    p.update(m, slot);
-    p.place = () => {  // picture in picture: top right, the second one under it
+    p.update(m);
+    p.place = (count = 1) => {  // picture in picture: top right, the second one under it
       if (p.moved) { box.style.left = p.moved.left; box.style.top = p.moved.top; box.style.width = p.moved.width; return; }
-      const wrap = el('mapwrap'), n = Math.max(1, panels.size), head = 26;  // both fit in the view's height
+      const wrap = el('mapwrap'), n = Math.max(1, count), head = 26;  // both fit in the view's height
       const w = Math.max(180, Math.min(wrap.clientWidth * .36, 420, ((wrap.clientHeight - 8 * (n + 1)) / n - head) * 16 / 9));
-      box.style.cssText = `--c:${p.color};width:${w}px;right:8px;top:${8 + slot * (w * 9 / 16 + head + 8)}px`;
+      box.style.cssText = `--c:${p.color};width:${w}px;right:8px;top:${8 + p.slot * (w * 9 / 16 + head + 8)}px`;
     };
     const head = box.querySelector('.mp-head');
     head.onpointerdown = e => {  // drag the panel by its title
@@ -177,24 +213,21 @@ window.MediaSync = (() => {
     new ResizeObserver(() => { if (p.moved && box.style.width) p.moved.width = box.style.width; p.resize?.(); }).observe(box);
     const sound = box.querySelector('.mp-sound');
     sound.onclick = () => { p.sound = !p.sound; sound.textContent = p.sound ? '🔊' : '🔇'; if (now != null) p.sync(now); };
-    box.querySelector('.mp-close').onclick = () => choose(chosen().filter(id => id !== p.item.id));
+    box.querySelector('.mp-close').onclick = () => choose(chosen().filter(id => id !== p.item.id));  // unticks it in View ▾
     box.querySelector('.mp-more').onclick = e => { e.stopPropagation(); moreMenu(p, e.currentTarget); };
     video.addEventListener('loadedmetadata', () => { if (now != null) p.sync(now); });
     video.addEventListener('seeked', () => { if (!playing && now != null) p.sync(now); });  // land on the paused time
     p.sync = t => {
       const v = video, vt = p.ft == null ? null : t - p.ft, dur = p.item.duration_s || v.duration || 0;
-      const outside = vt == null ? 'No time in this file: use Sync…' : vt < 0 ? `Video starts at ${short(p.ft)}`
-        : dur && vt > dur ? `Video ended at ${short(p.ft + dur)}` : '';
-      out.hidden = !outside;
-      out.textContent = outside;
-      if (outside && p.item.suggest_offset_s && p.item.can_sync)  // a camera writing local time as UTC
-        out.textContent += ` · the file's time looks ${Math.abs(p.item.suggest_offset_s) / 3600} h off: ⋯ → Sync…`;
-      box.classList.toggle('mp-dark', !!outside);
-      if (outside) { if (!v.paused) v.pause(); return; }
-      const speed = +el('playSpeed').value;
-      if (!playing) {
+      if (vt == null || box.hidden || vt < 0 || (dur && vt > dur)) {  // not running (yet): ready at its first frame
         if (!v.paused) v.pause();
-        if (Math.abs(v.currentTime - vt) > .04) v.currentTime = vt;  // also while an earlier seek runs
+        if (vt != null && vt < 0 && v.currentTime > .05 && !v.seeking) v.currentTime = 0;
+        return;
+      }
+      const speed = +el('playSpeed').value;
+      if (!playing) {  // paused or scrubbing: one seek at a time; 'seeked' then goes on to the latest time
+        if (!v.paused) v.pause();
+        if (!v.seeking && Math.abs(v.currentTime - vt) > .04) v.currentTime = vt;
       } else if (speed <= MAX_RATE) {
         if (v.playbackRate !== speed) { try { v.playbackRate = speed; } catch { /* over this browser's limit */ } }
         v.muted = !(p.sound && speed === 1);
@@ -516,6 +549,7 @@ window.MediaSync = (() => {
   function at(t = now) {
     if (t == null) return;
     now = t;
+    if (windowsAt(t).key !== windowsKey) renderPanels(t);  // a video starts or ends
     for (const p of panels.values()) p.sync(t);
   }
   function link(url) {  // "Link to this view": the chosen videos, layout and 360° look are in the address already
