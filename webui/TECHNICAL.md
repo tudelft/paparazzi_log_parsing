@@ -849,9 +849,14 @@ from above, for dark models or night flights.
 
 <a id="3d-world"></a>**3D world** (`static/world3d.js`, `logbook/world.py`). The flight page's 3D view has a sky
 (zenith blue to a hazy horizon, a glow around the sun; darker at dusk and night, always day with **Light: bright**) and
-exponential haze in the horizon's colour. The ground is two layers of tiles: the area of the flight and 1.5 × its size
-around it (at most 12 × 12 tiles), on a coarser layer reaching at least 2.5 km further (8 × 8) whose edges fade into
-a plain in its average colour, so there is no straight edge. **Ground: map** (OpenStreetMap) or **Ground: aerial
+exponential haze in the horizon's colour. The ground is three layers of tiles: the area of the flight and 1.5 × its
+size around it (at most 12 × 12 tiles), on a coarser layer reaching at least 2.5 km further (8 × 8) whose edges fade
+into a plain in its average colour, so there is no straight edge, and a sharp layer (8 × 8, up to zoom 19) around the
+point looked at, 1.5 × the camera's distance across (150–1200 m), fading out at its edges; it is built again when
+that point moves a third of the way out or the distance changes much, and replaces the old one once its tiles are in.
+The layers write no depth and are drawn in a fixed order (plain, coarse, detailed, sharp), so they never flicker.
+Aircraft are drawn larger than life, 0.8 % of the flight's size (at least 1 m); with **Follow** on, the view opens
+close behind the aircraft (14 × that size), otherwise over the whole flight. **Ground: map** (OpenStreetMap) or **Ground: aerial
 photo** (`?ground=aerial`, PDOK, offered in the Netherlands only). **Buildings** (on; `?buildings=0` hides them) are
 extruded footprints: the 3D BAG (measured height: 70th percentile of the roof minus the ground) in the Netherlands,
 elsewhere and where the 3D BAG has none OpenStreetMap from Overpass (`height`, else `building:levels` × 3 m + 1 m,
@@ -861,13 +866,26 @@ buildings, built one block per frame and drawn as one mesh per block.
 The browser fetches all of it from this server: `GET /api/world/tile/<map|aerial>/<z>/<x>/<y>` and
 `GET /api/world/buildings/<x>/<y>` (browser session only). Every 2D map (flight page, Logbook, Locations, detail
 pages, the area editor, the Agenda) takes its OpenStreetMap tiles from the same cache. The server fetches each tile or block once (User-Agent
-naming this project, at most 4 requests at once) and keeps it in `WEB_DATA/world_cache`, as flights are mostly at
+naming this project, at most 4 tile and 2 building requests at once; a second request for the same file waits for
+the first and reuses it) and keeps it in `WEB_DATA/world_cache`, as flights are mostly at
 the same places: a copy is used for `LOGDB_WORLD_CACHE_DAYS` (90), then fetched again (the old copy is still served
-when the service fails; buildings that could not be fetched are not kept). At most `LOGDB_WORLD_CACHE_MB` (2000):
-an hourly sweep removes the copies used longest ago. The server needs outgoing https to `tile.openstreetmap.org`,
+when the service fails; buildings that could not be fetched are not kept, and are asked again only after a day: until then that block
+answers empty at once). At most `LOGDB_WORLD_CACHE_MB` (2000):
+an hourly sweep removes the copies used longest ago. Browsers keep tiles and buildings 30 days
+(`private, max-age=2592000`, with an ETag: 304 when checked again).
+
+<a id="browser-cache"></a>**Browser cache and the session cookie.** The signed session cookie is refreshed on nearly
+every answer, and an answer that reads the session varies by it (`Vary: Cookie`), so a browser could never reuse a
+copy. `web.SessionInterface` therefore leaves the cookie alone on answers meant to be kept (`max-age` > 0,
+`immutable`, or `no-cache` with an ETag, and not `no-store`): scripts and styles (`no-cache`: checked on every page,
+304 while unchanged), thumbnails, aircraft models and map tiles. A request that changed the session (sign-in,
+sign-out) always saves it, and pages and API answers keep refreshing it. The server needs outgoing https to `tile.openstreetmap.org`,
 `service.pdok.nl`, `data.3dbag.nl` and the Overpass server (`LOGDB_OVERPASS_URL`).
 
-**Play bar and View ▾.** The play bar under the view has ▶, the time from takeoff, the time slider (speech ticks
+**Play bar and View ▾.** **Setpoint** is a toggle next to the title (3D, when the flight has setpoints); the
+path source (GPS or OptiTrack/INS) is in View ▾. Changing a View ▾ option changes only that part of the 3D scene
+(ground, buildings, waypoints, aircraft); **Height ×**, the path source and overlapping flights rebuild it, keeping
+the camera. The play bar under the view has ▶, the time from takeoff, the time slider (speech ticks
 above, event ticks below), the end time, the speed and **Follow** (on by default; a link turns it off with
 `follow=0`). **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
@@ -1480,8 +1498,9 @@ a part file in the same coordinates as the model (**Part file…**), moved by on
 **Pivot** (file coordinates; empty: an object's origin, a part file's middle; **⌖** picks it on the model): the angle
 goes linearly from 0° at the neutral value to the angle at the lowest or highest value, or with **Curve** straight
 between points of value and angle (`curve`, 2 to 20 `[value, angle]`, typed as `1000:-30, 1500:0, 2000:45`; the end
-angles beyond them), for a non-linear linkage. **Spin** turns it at up to two
-turns per second at the highest value (a visual hint, not the real rotor speed). A part inside another moving part (a
+angles beyond them), for a non-linear linkage. **Spin** turns it at up to five
+turns per second at the highest value, along a curve (command fraction ^1.5: half command 35 %) so faster and slower
+rotors differ clearly (a visual hint, not the real rotor speed; faster would alias at normal frame rates). A part inside another moving part (a
 rotor in a tilting motor) follows it; so does a part set to **Moves with** another (`on`, that part's index), for
 objects side by side in the file and part files (an aileron on a tilting wing; no circles). A new part guesses its actuator from its name and starts with that servo's
 `min`/`neutral`/`max` from the newest airframe of the aircraft's logs (Paparazzi, `GET /api/drones/<id>/actuators`),

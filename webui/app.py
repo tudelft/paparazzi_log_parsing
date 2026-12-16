@@ -182,6 +182,7 @@ app.config.update(
     PERMANENT_SESSION_LIFETIME=env_int("SESSION_HOURS") * 3600,
     MAX_CONTENT_LENGTH=None,
 )
+app.session_interface = web.SessionInterface()  # files browsers keep get no session cookie (see there)
 jobs: "queue.Queue[int]" = queue.Queue()
 ingest_jobs: "queue.Queue[int]" = queue.Queue()
 HAVE_PATH_GZ = False  # older databases kept each flight path on the flight row
