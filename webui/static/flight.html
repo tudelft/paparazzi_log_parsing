@@ -134,7 +134,7 @@
   .ms-suggest { background:var(--warnbg, #fff8c5); padding:4px 8px; border-radius:4px; font-size:13px; }
   .ms-quiet { background:none; padding:0; }
   .ms-file { margin:0 0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-  .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; } .ev-waypoint { --c:#8250df; }
+  .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; } .ev-warning { --c:#c27c0e; } .ev-error { --c:var(--err); } .ev-waypoint { --c:#8250df; }
   .show-wrap { position:relative; }
   #showMenu, #videoMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; gap:10px; font-size:13px; }
   #showMenu[hidden], #videoMenu[hidden] { display:none; }
@@ -149,16 +149,24 @@
   #showMenu .key i { width:3px; height:9px; border-radius:1px; background:var(--c); }
   .mapwrap { position:relative; }
   .tip-speech { max-width:320px; white-space:normal; font-style:italic; }
-  .subtitle { position:absolute; left:50%; bottom:32px; transform:translateX(-50%); max-width:calc(100% - 40px); z-index:500;
+  .subtitle { position:absolute; left:50%; bottom:32px; transform:translateX(-50%); width:max-content; max-width:min(calc(100% - 40px), 900px); z-index:902;  /* over the videos and the photo */
     background:rgba(20,25,35,.82); color:#fff; padding:5px 12px; border-radius:6px; font-size:14px; line-height:1.35;
     pointer-events:none; text-align:center; }
   .subtitle b { color:hsl(var(--h) 80% 78%); }
-  .events { position:absolute; left:50%; top:10px; transform:translateX(-50%); max-width:calc(100% - 120px); z-index:500;
+  .events { position:absolute; left:50%; top:10px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 40px); z-index:902;
     display:flex; flex-direction:column; gap:3px; align-items:center; pointer-events:none; }
+  .mapwrap:has(.media-pip:not([hidden], .popped)) .events { top:40px; }  /* under the videos' title bars */
   .events div { background:rgba(20,25,35,.78); color:#fff; padding:3px 10px; border-radius:6px; font-size:13px; line-height:1.35;
     max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .events .mono { font-size:12px; }
   .events .warn { color:#ffb86b; }
+  /* Messages of the autopilot, as the alerts of PprzGCS: errors red, warnings amber, with a label */
+  .events .message, .events .warning, .events .error { white-space:normal; border:1px solid rgba(110,119,129,.8); text-align:left; }
+  .events .warning { background:rgba(42,34,20,.88); border-color:#c27c0e; border-left-width:4px; color:#f2c46d; font-weight:600; }
+  .events .error { background:rgba(58,26,24,.9); border-color:#b42318; border-left-width:4px; color:#ff8a80; font-weight:600; }
+  .msg-tag { display:inline-block; margin-right:6px; padding:0 6px; border-radius:4px; background:#57606a; color:#fff; font-size:11px; font-weight:700; line-height:16px; }
+  .msg-tag.warning { background:#9a6700; } .msg-tag.error { background:#b42318; }
+  #msgs .warning td:last-child { color:var(--warn); } #msgs .error td:last-child { color:var(--err); }
   .playbar { margin-top:6px; font-size:13px; }
   .play-row { display:flex; align-items:center; gap:8px; }
   .modes { position:relative; height:17px; margin:8px 58px 2px; border-radius:4px; overflow:hidden; background:var(--line); cursor:pointer; }
@@ -414,7 +422,7 @@
           <div class="group" id="eventsBox" hidden><b>Events</b>
             <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
             <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
-            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
+            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-warning"></i></span> warning</span><span><span class="key"><i class="ev-error"></i></span> error</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
           <div class="group" id="modesBox" hidden><b>Flight mode</b>
             <label title="The colour of the flight mode behind the charts, as in the band under the time slider"><input type="checkbox" id="modeColors" data-show> Colours in the charts</label></div>
           <div class="group"><b>Flight plan</b>
@@ -2974,7 +2982,7 @@ function renderLists() {
   const ms = D.info_messages.filter(m => allM || near(m.time_s));
   $('messagesBadge').textContent = D.info_messages.filter(m => near(m.time_s)).length;
   $('msgCount').textContent = `${ms.length} of ${D.info_messages.length}`;
-  $('msgs').innerHTML = pageRows(ms, 'msgs').map(m => `<tr class="${inFlight(m.time_s) ? '' : 'out'}"><td class="mono" style="white-space:nowrap">${rel(m.time_s)}</td><td>${esc(m.text)}${fromLog(m)}</td></tr>`).join('')
+  $('msgs').innerHTML = pageRows(ms, 'msgs').map(m => [m, messageLevel(m.text)]).map(([m, l]) => `<tr class="${inFlight(m.time_s) ? '' : 'out'} ${l.kind}"><td class="mono" style="white-space:nowrap">${rel(m.time_s)}</td><td>${l.kind === 'message' ? '' : messageTag(l)}${esc(l.text)}${fromLog(m)}</td></tr>`).join('')
     || '<tr><td colspan="2" class="mute">No messages around this flight.</td></tr>';
 }
 
@@ -3187,6 +3195,14 @@ function showSpeech(t) {
 // D.waypoint_moves, D.info_messages) at the top of the map or 3D view for a few seconds after they happen (longer in
 // flight time when playing faster), at most 3.
 let playEvents = null;
+// The level of a message by its start, as PprzGCS reads it: "Warning: ..." or "Error: ..." / "Alarm: ..."
+function messageLevel(text) {
+  const m = /^\s*(warning|error|alarm)\s*:\s*(?=\S)/i.exec(text);
+  if (!m) return {kind: 'message', label: 'Message', text};
+  const rest = text.slice(m[0].length), kind = m[1].toLowerCase() === 'warning' ? 'warning' : 'error';
+  return {kind, label: kind === 'error' ? 'Error' : 'Warning', text: rest[0].toUpperCase() + rest.slice(1)};
+}
+const messageTag = l => `<span class="msg-tag ${l.kind}">${l.label}</span>`;
 function setupEvents() {
   const n = D.path?.length, first = n && D.path[0].time_s - 1, last = n && D.path[n - 1].time_s + 1;
   const setting = c => c.var || 'setting #' + (c.idx ?? c.index);
@@ -3195,7 +3211,7 @@ function setupEvents() {
       html: `⚙ ${esc(setting(c))}: <span class="mono">${esc(settingText(c, 'from'))} → ${esc(settingText(c, 'to'))}</span>`})),
     ...(D.invalid_setting_reports || []).map(r => ({t: r.time_s, kind: 'invalid', text: `${setting(r)}: invalid value ${r.invalid_value ?? ''}`,
       html: `<span class="warn">⚠ ${esc(setting(r))}: invalid value <span class="mono">${esc(r.invalid_value)}</span></span>`})),
-    ...(D.info_messages || []).map(m => ({t: m.time_s, kind: 'message', text: m.text, html: `✉ ${esc(m.text)}`})),
+    ...(D.info_messages || []).map(m => { const l = messageLevel(m.text); return {t: m.time_s, kind: l.kind, text: m.text, html: messageTag(l) + esc(l.text)}; }),
     ...[...movedWaypoints.values()].flatMap(w => w.moves.map(m => ({t: m.time_s, kind: 'waypoint', text: `WP ${w.name} moved`,
       html: `⌖ WP <b>${esc(w.name)}</b> moved`}))),
     ...(D.path || []).filter((p, i) => i && p.flight_mode?.ap_mode && D.path[i - 1].flight_mode?.ap_mode
@@ -3356,10 +3372,12 @@ function drawModeBand(band, i) {
 function showEvents(t) {
   const box = $('eventLines');
   if (!playEvents?.length || !$('events').checked || t == null) { box.hidden = true; return; }
-  const window = Math.min(60, 4 * (playing ? +$('playSpeed').value : 1));
-  const lines = playEvents.filter(e => e.t <= t && e.t > t - window).slice(-3);
+  const speed = playing ? +$('playSpeed').value : 1, problem = e => e.kind === 'error' || e.kind === 'warning';
+  const recent = playEvents.filter(e => e.t <= t && e.t > t - Math.min(60, (problem(e) ? 10 : 4) * speed));  // errors and warnings longer
+  const kept = new Set([...recent.filter(e => !problem(e)), ...recent.filter(problem)].slice(-3));  // and not pushed out by others
+  const lines = recent.filter(e => kept.has(e));
   box.hidden = !lines.length;
-  box.innerHTML = lines.map(e => `<div title="${esc(rel(e.t))}">${e.html}</div>`).join('');
+  box.innerHTML = lines.map(e => `<div class="${e.kind}" title="${esc(rel(e.t))}">${e.html}</div>`).join('');
 }
 const speechPlayer = () => transcript?.current && !$('speechAudio').hidden;
 const speechSoundOn = () => $('speechAudio').getAttribute('aria-pressed') === 'true';
