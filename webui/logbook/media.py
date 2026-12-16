@@ -94,6 +94,21 @@ def name_time(filename):
         return None
 
 
+GCS_VIDEO = re.compile(r"^(\d\d_\d\d_\d\d__\d\d_\d\d_\d\d)__video__")
+
+
+def gcs_start(filename, zone):
+    """The start of a video recorded by PprzGCS, from its name (26_12_14__11_47_05__video__Top_view.mp4: local time of
+    the start, also of a part cut for a flight; the file itself has no time). None for other names."""
+    m = GCS_VIDEO.match(Path(filename or "").name)
+    if not m:
+        return None
+    try:
+        return datetime.strptime(m.group(1), "%y_%m_%d__%H_%M_%S").replace(tzinfo=zone).astimezone(timezone.utc)
+    except ValueError:
+        return None
+
+
 def _zone_off(a, b):
     """How far a and b (seconds) are from differing by a whole time zone (a multiple of 15 minutes)."""
     d = (a - b) % 900
@@ -127,6 +142,20 @@ def correct_end_times(con):
         if start is not None and fixed != start:
             con.execute("UPDATE attachment_media SET meta_start_utc=? WHERE attachment_id=?",
                         (iso(datetime.fromtimestamp(fixed, timezone.utc)), row["attachment_id"]))
+            changed += 1
+    return changed
+
+
+def fill_gcs_times(con, zone):
+    """PprzGCS videos read before gcs_start existed have no time: filled in from their name, unless someone synced
+    them by hand (offset_s is then their whole start). Idempotent. Returns how many were changed."""
+    changed = 0
+    for row in con.execute("SELECT m.attachment_id, a.filename FROM attachment_media m JOIN attachments a"
+                           " ON a.id=m.attachment_id WHERE m.kind IN ('video','video360')"
+                           " AND m.meta_start_utc IS NULL AND m.offset_s=0").fetchall():
+        if start := gcs_start(row["filename"], zone):
+            con.execute("UPDATE attachment_media SET meta_start_utc=?, time_source='name' WHERE attachment_id=?",
+                        (iso(start), row["attachment_id"]))
             changed += 1
     return changed
 

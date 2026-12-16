@@ -435,6 +435,8 @@ def start_workers():
     migrate_modules(con)
     if fixed := media.correct_end_times(con):
         app.logger.warning("moved %d video time(s) from the end of the recording to its start", fixed)
+    if filled := media.fill_gcs_times(con, flights.local_zone()):
+        app.logger.warning("read the start of %d PprzGCS video(s) from their name", filled)
     HAVE_PATH_GZ = "path_gz" in {r[1] for r in con.execute("PRAGMA table_info(flights)")}
     backfill_gps_positions(con)
     seed_drone_projects_from_defaults(con)
