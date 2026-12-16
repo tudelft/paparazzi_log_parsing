@@ -941,7 +941,14 @@ The Sync dialog always has a motor sound row (`motor_sound.state`, in the answer
 /api/attachments/<id>/motor-sound`, with the right to sync it; the dialog then reads the same address every 2 s while
 it is `busy`); or *none* with the `reason`. A time nearer than `near_s` (twice the error, at least 0.1 s by pitch and
 0.5 s by loudness) is in step. The Video menu marks a video with ♪ only for a clear match that differs from a time not
-set by hand (`mark`).
+set by hand or by the match itself (`mark`).
+
+**Set by itself:** a clear match by pitch (not by loudness, not an uncertain one) sets `offset_s` and `by_sound=1`
+(`follow`), also for videos compared before. When a later comparison gives another clear match, for example after the
+log's clock moved, the time moves along; without a clear one it stays. A time set by hand (`synced_at`) is never
+touched, and **Reset to metadata** sets `by_sound=0`: the sound then only suggests. Saving exactly the matched time
+(*Use this*) makes the video follow it again (`is_fit`). The search for a ground video stays near the file's own
+time, not the one found. These changes are in the service log, not in the audit log.
 
 `attachment_sound` keeps the loudness (a byte per 0.1 s), the tones (about 0.25 kB per second of video, 0.9 MB per
 hour) and the result, also an unclear or failed one: the sound of a video is read once (ffmpeg, one thread, `nice` 19,

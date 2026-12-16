@@ -57,8 +57,9 @@ a time, and **🎬 Video ▾** (next to View ▾) turns them off or on and sets 
 time slider (click to go there) and as camera markers on the map and in 3D. **⛶ Fullscreen** (or F) fills the screen
 with the view and the charts, below it or beside it; a phone turned sideways goes fullscreen by itself. **⧉** on a video, or dragging it out of the view, opens it in its own window, also on a second screen. Each file has its own time from the camera; when it is off, open **⋯ → Sync…** on the video (or
 **Sync…** in the file's Edit dialog), step the video to a moment you recognise, move the play bar to the same moment
-and click **Match these moments** (or use −1 h/+1 h: cameras often write local time). A **♪** at a video means its motor sound fits the log
-at another time: **Sync…** proposes it, with how exact it is (about 0.1 s when the log has the motor speeds, also for a phone on the ground). The time is the file's, so it is
+and click **Match these moments** (or use −1 h/+1 h: cameras often write local time). When the log has the motor speeds and the pitch of
+the motors clearly fits, the time is set by itself (a **♪** at the offset; about 0.1 s exact, also for a phone on the ground) and follows the log; a time you set
+yourself, or **Reset to metadata**, stays. A **♪ Sync…** button in the menu means the motor sound fits another time: **Sync…** proposes it. The time is the file's, so it is
 right on every flight it is linked to. The **♪** row in **Sync…** always says what the motor sound gives: in step, uncertain (use it and
 check by eye), not compared yet (**Try motor sound**) or why there is no result. **Onboard / Ground** (same menus, and a photo's popup) says where it was taken;
 other files of that camera follow (not for Insta360). **360° video:** Insta360 `.insv` files are kept but not played;

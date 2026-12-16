@@ -323,15 +323,19 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
         root = self.ns["STORAGE_DIR"]
         root.mkdir(parents=True, exist_ok=True)
         write_log(root, self.power)
-        path = [dict(time_s=float(t), utc=media.iso(datetime.fromtimestamp(BASE + t, timezone.utc)))
-                for t in range(100, 700, 2)]
-        (root / "paths.json.gz").write_bytes(gzip.compress(json.dumps([path]).encode()))
-        self.con.execute("UPDATE logs SET paths_file='paths.json.gz'")
+        self.write_path()
         self.con.execute("UPDATE flights SET path_idx=0")
         self.con.commit()
         config = patch.dict(self.app.config, ATTACHMENT_FFPROBE="ffprobe", ATTACHMENT_FFMPEG="ffmpeg")
         config.start()
         self.addCleanup(config.stop)
+
+    def write_path(self, clock=0):
+        """The flight's path as parsed, with the log's clock this many seconds later."""
+        path = [dict(time_s=float(t), utc=self.at(t + clock)) for t in range(100, 700, 2)]
+        name = f"paths{clock}.json.gz"
+        (self.ns["STORAGE_DIR"] / name).write_bytes(gzip.compress(json.dumps([path]).encode()))
+        self.change(f"UPDATE logs SET paths_file='{name}'")
 
     def media(self, **probe):
         with patch.object(media, "probe_video", return_value=test_media_sync.probed(
@@ -456,22 +460,65 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
             self.assertEqual(self.client.get(f"/api/attachments/{aid}/motor-sound").status_code, 200)
         self.assertEqual(motor_sound._asked, set())
 
-    def test_ground_video_by_pitch_near_its_own_time(self):
+    def phone(self):
+        """A phone video that starts 120 s into the log, with a file time 1.3 s late; compared once."""
         t, speeds = motor_speeds()
         write_speeds(self.ns["STORAGE_DIR"], t, speeds)
-        self.upload_file([self.flight], b"\0" * 5000, "phone.mp4")
-        phone = dict(start=media.iso(datetime.fromtimestamp(BASE + 121.3, timezone.utc)), duration=90.0, make="Phone")
-        self.assertEqual(self.media(**phone)["origin"], "ground")
+        aid = self.upload_file([self.flight], b"\0" * 5000, "phone.mp4").json["id"]
+        self.media(start=self.at(121.3), duration=90.0, make="Phone")
         self.assertEqual(self.run_round(video(propellers(t, speeds, 120, 90))), 1)
+        return aid
+
+    @staticmethod
+    def at(seconds):
+        return media.iso(datetime.fromtimestamp(BASE + seconds, timezone.utc))
+
+    def sync(self, aid, **body):
+        """(offset_s, by_sound) after a change in the Sync dialog."""
+        answer = self.client.put(f"/api/attachments/{aid}/sync", json=body).json
+        return answer["offset_s"], answer["by_sound"]
+
+    def test_clear_pitch_sets_the_time_and_follows_the_log(self):
+        self.phone()
         clip = self.media()
-        self.assertAlmostEqual(clip["motor_sound"]["offset_s"], -1.3, delta=0.06)
-        self.assertEqual((clip["motor_sound"]["method"], clip["offset_s"]), ("pitch", 0))
-        self.assertEqual(motor_sound.waiting(self.con), [])
-        for off, suggested in ((0.05, False), (0.2, True)):  # nearly right already
-            self.change("UPDATE attachment_media SET meta_start_utc='%s'" % media.iso(
-                datetime.fromtimestamp(BASE + 120 + off, timezone.utc)))
-            self.assertEqual(self.run_round(), 0)  # compared again, not read again
-            self.assertEqual(self.said(), ("match", suggested))
+        self.assertEqual((clip["origin"], clip["motor_sound"]["method"], clip["by_sound"]), ("ground", "pitch", True))
+        self.assertAlmostEqual(clip["offset_s"], -1.3, delta=0.06)
+        self.assertEqual(self.said(), ("match", False))  # no mark: it is in step
+        self.assertEqual(motor_sound.waiting(self.con), [])  # the new time is no reason to compare again
+        # a re-parse moved the log's clock by half a second: compared again, not read again, and moved along
+        self.write_path(clock=0.5)
+        self.change("UPDATE logs SET start_utc='%s', parser_version='next'" % self.at(0.5))
+        self.assertEqual(self.run_round(), 0)
+        self.assertAlmostEqual(self.media()["offset_s"], -0.8, delta=0.06)
+        # no clear match any more: the time stays
+        self.change("UPDATE attachment_sound SET flights='old'")
+        with patch.object(motor_sound, "clear_pitch", return_value=False):
+            self.run_round()
+        clip = self.media()
+        self.assertEqual((clip["motor_sound"]["state"], clip["by_sound"]), ("unclear", True))
+        self.assertAlmostEqual(clip["offset_s"], -0.8, delta=0.06)
+
+    def test_time_set_by_hand_or_reset_is_left_alone(self):
+        aid = self.phone()
+        fits = self.media()["offset_s"]
+        for body, saved in ((dict(offset_s=5), (5, False)), (dict(reset=True), (0, False))):
+            self.assertEqual(self.sync(aid, **body), saved)
+            self.run_round()
+            self.assertEqual(motor_sound.follow(self.con), [])
+            self.assertEqual(self.media()["offset_s"], saved[0])
+        self.assertEqual(self.said(), ("match", True))  # after a reset it is suggested again
+        self.assertEqual(self.sync(aid, offset_s=fits), (fits, True))  # Use this: it follows again
+
+    def test_compared_before_is_set_once_current(self):
+        self.phone()
+        self.change("UPDATE attachment_media SET offset_s=0, by_sound=NULL")
+        flights = self.con.execute("SELECT flights FROM attachment_sound").fetchone()[0]
+        self.change("UPDATE attachment_sound SET flights='old'")
+        self.assertEqual(motor_sound.follow(self.con), [])
+        self.change(f"UPDATE attachment_sound SET flights='{flights}'")
+        self.assertEqual(len(motor_sound.follow(self.con)), 1)
+        self.assertEqual(motor_sound.follow(self.con), [])
+        self.assertAlmostEqual(self.media()["offset_s"], -1.3, delta=0.06)
 
     def test_ground_video_without_motor_speed_is_not_read(self):
         self.upload_file([self.flight], b"\0" * 5000, "phone.mp4")
@@ -486,6 +533,7 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
         self.run_round()
         for column in ("tones", "method", "error_s"):
             self.change(f"ALTER TABLE attachment_sound DROP COLUMN {column}")
+        self.change("ALTER TABLE attachment_media DROP COLUMN by_sound")
         with self.con:
             db.sound_columns(self.con)
         self.assertEqual(self.run_round(), 1)

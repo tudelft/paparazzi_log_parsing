@@ -543,7 +543,7 @@ def media_summary(m, filename):
     start = media_start(m)
     return dict(kind=media.effective_kind(m), origin=m["origin"], origin_set=m["origin_set"],
                 start_utc=media.iso(datetime.fromtimestamp(start, timezone.utc)) if start is not None else None,
-                offset_s=m["offset_s"], projection=m["projection"], lat=m["lat"], lon=m["lon"],
+                offset_s=m["offset_s"], by_sound=m["by_sound"] == 1, projection=m["projection"], lat=m["lat"], lon=m["lon"],
                 position_source=m["position_source"], camera=m["camera"],
                 playable=Path(filename).suffix.lower() not in media.ARCHIVE_360)
 
@@ -789,7 +789,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
     @app.put("/api/attachments/<int:attachment_id>/sync")
     def sync_attachment(attachment_id):
         """Media sync of one video or photo, for every flight/log it is linked to: {offset_s}, {reset: true} (back to
-        the metadata time), {projection: auto|flat|equirect}, {origin: onboard|ground} (remembered for the camera,
+        the metadata time, and the motor sound leaves it there), {projection: auto|flat|equirect}, {origin: onboard|ground} (remembered for the camera,
         except Insta360/360° files) or {lat, lon} (where a ground photo was taken; null clears). The same right as
         Edit file; recorded in the audit log."""
         require_session()
@@ -823,8 +823,9 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             else:
                 raise Error("lat and lon must be a position in degrees.")
         if "offset_s" in changes:
-            by_hand = body.get("reset") is not True  # after a reset the motor sound may suggest a time again
-            changes.update(synced_by=g.user["id"] if by_hand else None, synced_at=timestamp() if by_hand else None)
+            by_hand = body.get("reset") is not True  # after a reset the motor sound only suggests a time
+            changes.update(synced_by=g.user["id"] if by_hand else None, synced_at=timestamp() if by_hand else None,
+                           by_sound=None if by_hand else 0)
         con = connection()
         row, links = visible(con, g.user, attachment_id)
         if not can_change(con, g.user, row, links):
@@ -832,6 +833,8 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         m = media_row(con, row, root, app.config["ATTACHMENT_FFPROBE"], zone() if zone else timezone.utc, timestamp())
         if m is None:
             raise Error("Only videos and photos can be synced (videos need ffmpeg on the server).", 404)
+        if changes.get("synced_at") and motor_sound.is_fit(con, m, changes["offset_s"]):  # Use this: it follows the sound
+            changes.update(synced_by=None, synced_at=None, by_sound=1)
         g.audit_admin = True  # every change of a file's time or origin is in the audit log
         with db.write_lock, con:
             con.execute("BEGIN IMMEDIATE")
