@@ -247,7 +247,7 @@ window.MediaSync = (() => {
   }
 
   // ---- Video panels
-  const shown = () => [...panels.values()].filter(p => !p.box.hidden && !p.popped);  // popped out: in the browser's own window
+  const shown = () => [...panels.values()].filter(p => !p.box.hidden && !p.popped);  // popped out: in a window of its own
   let layoutKey = '';
   function applyLayout() {
     const visible = shown(), side = params().get('vlayout') === 'side' && visible.length;
@@ -257,10 +257,11 @@ window.MediaSync = (() => {
     if (key !== layoutKey) { layoutKey = key; map?.invalidateSize(); }
   }
   // Windows for the chosen videos running at the shown time (MAX_SHOWN at most); the ones about to start are made
-  // ready, hidden, so they play at once. Others are closed.
+  // ready, hidden, so they play at once. Others are closed. One in its own window stays there, running or not.
   function windowsAt(t) {
-    const run = running(t), soon = running(t, WARM_S).filter(m => !run.includes(m));
-    const show = run.slice(0, MAX_SHOWN), keep = [...show, ...soon.slice(0, MAX_SHOWN)];
+    const out = chosen().map(id => panels.get(id)).filter(p => p?.popped).map(p => p.item), inPage = m => !out.includes(m);
+    const run = running(t).filter(inPage), soon = running(t, WARM_S).filter(m => inPage(m) && !run.includes(m));
+    const show = run.slice(0, MAX_SHOWN), keep = [...out, ...show, ...soon.slice(0, MAX_SHOWN)];
     return {show, keep, key: show.map(m => m.id).join() + '|' + keep.map(m => m.id).sort().join()};
   }
   let windowsKey = '';
@@ -272,7 +273,7 @@ window.MediaSync = (() => {
     for (const m of keep) {
       const p = panels.get(m.id) || panels.set(m.id, panel(m)).get(m.id);
       p.update(m);
-      p.box.hidden = !show.includes(m);
+      p.box.hidden = !p.popped && !show.includes(m);
     }
     applyLayout();
   }
@@ -281,7 +282,7 @@ window.MediaSync = (() => {
     box.className = 'media-pip';
     box.innerHTML = `<div class="mp-head"><span class="mp-name"></span><span class="mp-time mute"></span>
       <button type="button" class="mp-btn mp-sound" title="Sound: on at 1× only">🔇</button>
-      <button type="button" class="mp-btn mp-pop" hidden aria-label="Pop out" title="Pop out: a floating window you can put anywhere, also outside the page (the browser's picture in picture); it stays in step">⧉</button>
+      <button type="button" class="mp-btn mp-pop" hidden aria-label="Own window" title="Open in a window of its own, also on another screen; it stays in step. Or drag the video out of the view">⧉</button>
       <button type="button" class="mp-btn mp-more" aria-haspopup="menu" aria-label="More for this video" title="Sync…, onboard or ground, open">⋯</button>
       <button type="button" class="mp-btn mp-close" aria-label="Hide this video" title="Hide (Video ▾ shows it again)">×</button></div>
       <div class="mp-body"><video muted playsinline preload="auto"></video></div>`;
@@ -321,24 +322,43 @@ window.MediaSync = (() => {
       if (e.target.closest('button') || el('mapwrap').classList.contains('media-side')) return;
       const wrap = el('mapwrap').getBoundingClientRect(), r = box.getBoundingClientRect(), dx = e.clientX - r.left, dy = e.clientY - r.top;
       head.setPointerCapture(e.pointerId);
+      const outside = ev => canPop && (ev.clientX < wrap.left - 30 || ev.clientX > wrap.right + 30 || ev.clientY < wrap.top - 30 || ev.clientY > wrap.bottom + 30);
       head.onpointermove = ev => {
         box.style.right = 'auto';
         box.style.left = Math.max(0, Math.min(wrap.width - r.width, ev.clientX - wrap.left - dx)) + 'px';
         box.style.top = Math.max(0, Math.min(wrap.height - r.height, ev.clientY - wrap.top - dy)) + 'px';
+        say(outside(ev) ? 'Let go: opens in its own window' : '');
       };
-      head.onpointerup = () => { head.onpointermove = null; p.moved = {left: box.style.left, top: box.style.top, width: box.style.width}; };
+      head.onpointercancel = () => { head.onpointermove = head.onpointerup = null; say(''); };
+      head.onpointerup = ev => {
+        head.onpointermove = head.onpointerup = null; say('');
+        p.moved = {left: box.style.left, top: box.style.top, width: box.style.width};
+        if (outside(ev)) popOut({x: ev.screenX - dx, y: ev.screenY - dy});
+      };
+    };
+    const say = text => {  // a line over the picture
+      let line = box.querySelector('.mp-say');
+      if (text && !line) { line = document.createElement('div'); line.className = 'mp-say'; box.append(line); }
+      if (line) { line.textContent = text; line.hidden = !text; }
     };
     new ResizeObserver(() => { if (p.moved && box.style.width) p.moved.width = box.style.width; p.resize?.(); }).observe(box);
-    // ⧉ Pop out: the same video element in the browser's picture-in-picture window, so it keeps following the replay
-    const pop = box.querySelector('.mp-pop');
-    pop.hidden = !document.pictureInPictureEnabled || m.kind === 'video360' || video.disablePictureInPicture;
-    pop.onclick = () => (document.pictureInPictureElement === video ? document.exitPictureInPicture()
-      : video.requestPictureInPicture()).catch(() => {});
-    video.addEventListener('enterpictureinpicture', () => { p.popped = true; box.classList.add('popped'); applyLayout(); });
-    video.addEventListener('leavepictureinpicture', () => {
-      p.popped = false; box.classList.remove('popped'); applyLayout();
-      if (now != null) p.sync(now);
-    });
+    // ⧉ A window of its own (media-windows.js): the same video or 360° view, so it keeps following the replay. Phones
+    // and tablets have no such windows: there the browser's picture in picture (not for 360°, which is a canvas).
+    const pop = box.querySelector('.mp-pop'), canPop = matchMedia('(pointer: fine)').matches;
+    const popped = on => {
+      p.popped = on; box.classList.toggle('popped', on);
+      renderPanels(now ?? undefined);
+      if (now != null && panels.get(p.item.id) === p) p.sync(now);
+    };
+    const popOut = async at => {
+      const done = await MediaWindows.show(p, {at, back: () => popped(false)});
+      if (done) popped(true);
+      else { say('The browser blocked the window: click ⧉'); setTimeout(() => say(''), 5000); }
+    };
+    pop.hidden = !canPop && (!document.pictureInPictureEnabled || m.kind === 'video360' || video.disablePictureInPicture);
+    pop.onclick = () => (canPop ? popOut() : video.requestPictureInPicture()).catch(() => {});
+    video.addEventListener('enterpictureinpicture', () => { if (!canPop) popped(true); });
+    video.addEventListener('leavepictureinpicture', () => { if (!canPop) popped(false); });
     const sound = box.querySelector('.mp-sound');
     sound.onclick = () => { p.sound = !p.sound; sound.textContent = p.sound ? '🔊' : '🔇'; if (now != null) p.sync(now); };
     box.querySelector('.mp-close').onclick = () => choose(chosen().filter(id => id !== p.item.id));  // unticks it in View ▾
@@ -347,7 +367,9 @@ window.MediaSync = (() => {
     video.addEventListener('seeked', () => { if (!playing && now != null) p.sync(now); });  // land on the paused time
     p.sync = t => {
       const v = video, vt = p.ft == null ? null : t - p.ft, dur = p.item.duration_s || v.duration || 0;
-      if (vt == null || box.hidden || vt < 0 || (dur && vt > dur)) {  // not running (yet): ready at its first frame
+      const runs = vt != null && vt >= 0 && !(dur && vt > dur);
+      if (p.popped) MediaWindows.running(p.item.id, runs);
+      if (!runs || box.hidden) {  // not running (yet): ready at its first frame
         if (!v.paused) v.pause();
         if (vt != null && vt < 0 && v.currentTime > .05 && !v.seeking) v.currentTime = 0;
         return;
@@ -367,7 +389,7 @@ window.MediaSync = (() => {
       }
       p.draw?.(t);
     };
-    p.close = () => { p.dispose?.(); video.pause(); video.removeAttribute('src'); video.load(); box.remove(); };
+    p.close = () => { p.popped = false; MediaWindows.close(p.item.id); p.dispose?.(); video.pause(); video.removeAttribute('src'); video.load(); box.remove(); };
     if (m.kind === 'video360') sphere(p);
     return p;
   }
@@ -397,6 +419,7 @@ window.MediaSync = (() => {
     p.resize = () => {
       const w = body.clientWidth, hh = body.clientHeight;
       if (!w || !hh) return;
+      renderer.setPixelRatio(body.ownerDocument.defaultView?.devicePixelRatio || 1);  // of the screen it is on
       renderer.setSize(w, hh); camera.aspect = w / hh; camera.updateProjectionMatrix(); p.draw(now);
     };
     p.draw = t => {

@@ -55,7 +55,7 @@ can put anywhere, also on another screen, and it still follows the replay); all 
 a time, and **🎬 Video ▾** (next to View ▾) turns them off or on and sets the layout (side by side or picture in picture) and follows ▶, the speed and every jump on the time slider; sound plays at 1× only
 (🔇). Photos show in a window when the replay reaches them (‹ › for the previous/next one), as thumbnails under the
 time slider (click to go there) and as camera markers on the map and in 3D. **⛶ Fullscreen** (or F) fills the screen
-with the view and the charts, below it or beside it; a phone turned sideways goes fullscreen by itself. Each file has its own time from the camera; when it is off, open **⋯ → Sync…** on the video (or
+with the view and the charts, below it or beside it; a phone turned sideways goes fullscreen by itself. **⧉** on a video, or dragging it out of the view, opens it in its own window, also on a second screen. Each file has its own time from the camera; when it is off, open **⋯ → Sync…** on the video (or
 **Sync…** in the file's Edit dialog), step the video to a moment you recognise, move the play bar to the same moment
 and click **Match these moments** (or use −1 h/+1 h: cameras often write local time). A **♪** at an onboard video means its motor sound fits the logged
 motor power at another time: **Sync…** proposes it. The time is the file's, so it is
