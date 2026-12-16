@@ -79,6 +79,58 @@ def parse_time(value):
     return moment if moment.year >= 2000 else None
 
 
+NAME_TIME = re.compile(r"(?<!\d)(20\d\d)(\d\d)(\d\d)[_-]?(\d\d)(\d\d)(\d\d)(?!\d)")
+
+
+def name_time(filename):
+    """The date and time in a camera's file name (20261215_150430.mp4, VID_20261215_150430123.mp4, PXL_…): the
+    recording's start in the camera's local time, as Unix seconds read as if it were UTC; None without one."""
+    m = NAME_TIME.search(Path(filename or "").name)
+    if not m:
+        return None
+    try:
+        return datetime(*map(int, m.groups()), tzinfo=timezone.utc).timestamp()
+    except ValueError:
+        return None
+
+
+def _zone_off(a, b):
+    """How far a and b (seconds) are from differing by a whole time zone (a multiple of 15 minutes)."""
+    d = (a - b) % 900
+    return min(d, 900 - d)
+
+
+def recording_start(start, duration, filename, end_stamped=False):
+    """The start of a video whose metadata time may be the END of the recording (Samsung and other Android phones
+    write creation_time when they stop): end_stamped (the file says so: Samsung tags), or the time in the file name
+    matches the metadata time minus the length and not the metadata time itself. start: Unix seconds or None."""
+    if start is None or not duration:
+        return start
+    if end_stamped:
+        return start - duration
+    named = name_time(filename)
+    if named is not None and _zone_off(start - duration, named) <= 2.5 < _zone_off(start, named):
+        return start - duration
+    return start
+
+
+def correct_end_times(con):
+    """Videos read before recording_start existed whose time is their end (the name gives it away): moved to their
+    start. Idempotent (a corrected time matches the name itself). Returns how many were changed."""
+    changed = 0
+    rows = con.execute("SELECT m.attachment_id, m.meta_start_utc, m.duration_s, a.filename FROM attachment_media m"
+                       " JOIN attachments a ON a.id=m.attachment_id WHERE m.kind IN ('video','video360')"
+                       " AND m.meta_start_utc IS NOT NULL AND m.duration_s > 0").fetchall()
+    for row in rows:
+        start = epoch(row["meta_start_utc"])
+        fixed = recording_start(start, row["duration_s"], row["filename"])
+        if start is not None and fixed != start:
+            con.execute("UPDATE attachment_media SET meta_start_utc=? WHERE attachment_id=?",
+                        (iso(datetime.fromtimestamp(fixed, timezone.utc)), row["attachment_id"]))
+            changed += 1
+    return changed
+
+
 def parse_probe(info):
     """What ffprobe's JSON says about a video: start, duration, size (as shown, after rotation), 360°, camera."""
     fmt = info.get("format") or {}
@@ -128,8 +180,12 @@ def parse_probe(info):
     serial = tag("com.apple.quicktime.camera.identifier", "serial_number", "serialnumber", "camera_serial_number")
     if not make and any("insta360" in str(v).lower() for v in [*tags.values(), *vtags.values()]):
         make = "Insta360"
+    # Samsung writes creation_time when the recording stops (its files carry com.samsung.android.* tags)
+    end_stamped = any(str(k).startswith("com.samsung.android") for k in [*tags, *vtags])
+    if not make and end_stamped:
+        make = "Samsung"
     return dict(start=start, duration=duration, width=width, height=height, spherical=spherical,
-                make=make, model=model, serial=serial)
+                make=make, model=model, serial=serial, end_stamped=end_stamped)
 
 
 def probe_video(source, compressed, size_bytes, ffprobe):

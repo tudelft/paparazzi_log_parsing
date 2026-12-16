@@ -51,6 +51,7 @@ from logbook import chunked
 from core import branding
 from logbook import historical
 from logbook import links
+from logbook import media
 from logbook import date_suggest
 from catalogs import operators
 from catalogs import categories
@@ -432,6 +433,8 @@ def start_workers():
     db.init(DB_PATH)
     con = conn()
     migrate_modules(con)
+    if fixed := media.correct_end_times(con):
+        app.logger.warning("moved %d video time(s) from the end of the recording to its start", fixed)
     HAVE_PATH_GZ = "path_gz" in {r[1] for r in con.execute("PRAGMA table_info(flights)")}
     backfill_gps_positions(con)
     seed_drone_projects_from_defaults(con)
