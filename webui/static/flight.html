@@ -315,7 +315,9 @@
   @media (orientation:landscape) and (max-height:500px) {
     body.fs #map, body.fs #map3d { height:calc(100dvh - 80px); }
     body.fs #panel-path { padding:4px 8px; }
-    body.fs .playbar { display:flex; align-items:center; gap:8px; } body.fs .scrubwrap { flex:1; min-width:0; margin:0; } body.fs .modes { display:none; }
+    body.fs .playbar { display:flex; align-items:flex-start; gap:8px; }  /* the buttons and the slider on one line */
+    body.fs .scrubwrap { flex:1; min-width:0; margin-top:5px; margin-left:0; margin-right:0; } body.fs .modes, body.fs #playEnd { display:none; }
+    .play-row .btn-text { display:none; } .play-row .btn-icon { display:inline; }
   }
   .tabs-end-items { display:flex; gap:6px; align-items:center; }
   .flight-nav { display:flex; gap:2px; }
@@ -3244,12 +3246,12 @@ function setupModes() {
 const modeSpan = () => document.body.matches('.fs.fs-side') ? fullT() : spanT();
 function drawModes(i) {
   if (!modeParts.length) return;
-  const [t0, t1] = modeSpan(), at = t => (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * 100, key = t0 + ' ' + t1;
+  const [t0, t1] = modeSpan(), at = t => (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * 100, width = $('modes').clientWidth, key = [t0, t1, width].join(' ');
   if (key !== modesDrawn) {
     modesDrawn = key;
     $('modes').innerHTML = modeParts.filter(m => m.t1 > t0 && m.t0 < t1).map(m => {
       const name = esc(m.mode + (m.block ? ' · ' + m.block : ''));
-      return `<span style="left:${at(m.t0).toFixed(3)}%;width:${(at(m.t1) - at(m.t0)).toFixed(3)}%;--c:${m.color}" title="${name}&#10;${esc(rel(m.t0))} – ${esc(rel(m.t1))}">${name}</span>`;
+      return `<span style="left:${at(m.t0).toFixed(3)}%;width:${(at(m.t1) - at(m.t0)).toFixed(3)}%;--c:${m.color}" title="${name}&#10;${esc(rel(m.t0))} – ${esc(rel(m.t1))}">${(at(m.t1) - at(m.t0)) / 100 * width < 44 ? '' : name}</span>`;
     }).join('') + '<i></i>';
   }
   const t = D.path[i ?? shownAt]?.time_s, mark = $('modes').lastElementChild;
