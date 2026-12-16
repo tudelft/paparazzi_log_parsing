@@ -418,6 +418,18 @@ struct SettingSample {
   bool in_flight;
 };
 
+// One report of a waypoint's position (WP_MOVED in UTM, WP_MOVED_ENU from the navigation origin, WP_MOVED_LLA), in log
+// order. Aircraft also re-send unchanged waypoints periodically; waypoint_moves_json keeps only the moves.
+struct WpReport {
+  enum Form { UTM, ENU, LLA } form;
+  double t;
+  int id;
+  double a, b, c;            // as logged, in metres/degrees: utm east/north/alt, east/north/up or lat/lon/alt
+  double ref_east = NAN, ref_north = NAN;  // UTM: the navigation reference (NAVIGATION_REF) when known
+  bool has_geo = false;      // lat/lon/alt resolved (ENU: from INS_REF; without it from the flight plan at output)
+  double lat = NAN, lon = NAN, alt = NAN;  // degrees, metres above mean sea level
+};
+
 // One AUTOPILOT_VERSION seen in the log. raw is "version desc" as before; newer protocols add the full git
 // hash, the build time and the MCU unique ID (empty / -1 when the log's protocol or the board has none).
 struct FirmwareInfo {
@@ -495,6 +507,7 @@ struct AircraftState {
   InsState ins;
   std::vector<Flight> flights;
   std::vector<SettingSample> setting_samples;  // DL_VALUE reports, in log order
+  std::vector<WpReport> wp_reports;            // WP_MOVED / WP_MOVED_ENU / WP_MOVED_LLA, in log order
 };
 
 // Split off next space separated token
@@ -1127,9 +1140,35 @@ std::string setting_var_json(const std::vector<SettingInfo> &info, int i)
   return "null";
 }
 
+// Local east/north metres around lat0/lon0 to lat/lon: WGS84 local tangent plane approximation (accurate to cm over
+// a few km)
+void enu_to_geo(double lat0, double lon0, double east, double north, double &lat, double &lon)
+{
+  const double a = 6378137.0, e2 = 6.69437999014e-3;
+  double phi = lat0 * M_PI / 180.0, s = sin(phi);
+  double w = sqrt(1 - e2 * s * s);
+  double rn = a / w, rm = a * (1 - e2) / (w * w * w);
+  lat = lat0 + (north / rm) * 180.0 / M_PI;
+  lon = lon0 + (east / (rn * cos(phi))) * 180.0 / M_PI;
+}
+
+// Waypoints of the flight plan as the moved-waypoint reports need them (index = position in the plan; the autopilot's
+// waypoint id is one more: the generated code puts a "dummy" waypoint first).
+struct PlanWp {
+  std::string name;
+  bool has_xy = false, has_geo = false;
+  double x = 0, y = 0, lat = 0, lon = 0, alt = 0;  // alt above mean sea level
+};
+struct PlanInfo {
+  bool has_ref = false;
+  double lat0 = 0, lon0 = 0, ground_alt = 0;
+  std::vector<PlanWp> wps;
+};
+
 // Flight plan reduced to its reference point, waypoints, sectors and indexed blocks.
-// Waypoints given as local x (east) / y (north) in meters are converted to lat/lon around lat0/lon0.
-std::string flight_plan_summary_json(const std::string &x)
+// Waypoints given as local x (east) / y (north) in meters are converted to lat/lon around lat0/lon0; plan (optional)
+// receives the waypoints.
+std::string flight_plan_summary_json(const std::string &x, PlanInfo *plan = nullptr)
 {
   double lat0 = 0, lon0 = 0, default_alt = 0, ground_alt = 0;
   bool has_ref = false;
@@ -1144,16 +1183,6 @@ std::string flight_plan_summary_json(const std::string &x)
     char *endp;
     out = strtod(value.c_str(), &endp);
     return endp != value.c_str() && std::isfinite(out);
-  };
-
-  // WGS84 local tangent plane approximation (accurate to cm over a few km)
-  auto enu_to_geo = [&](double east, double north, double &lat, double &lon) {
-    const double a = 6378137.0, e2 = 6.69437999014e-3;
-    double phi = lat0 * M_PI / 180.0, s = sin(phi);
-    double w = sqrt(1 - e2 * s * s);
-    double rn = a / w, rm = a * (1 - e2) / (w * w * w);
-    lat = lat0 + (north / rm) * 180.0 / M_PI;
-    lon = lon0 + (east / (rn * cos(phi))) * 180.0 / M_PI;
   };
 
   for_each_tag(x, [&](const std::string &tag, const XmlAttrs &at, bool closing, bool selfclose) {
@@ -1195,9 +1224,17 @@ std::string flight_plan_summary_json(const std::string &x)
       double wx, wy, wlat, wlon, walt = default_alt;
       bool has_xy = num_attr(at, "x", wx) && num_attr(at, "y", wy);
       bool has_geo = num_attr(at, "lat", wlat) && num_attr(at, "lon", wlon);
-      if (!has_geo && has_xy && has_ref) { enu_to_geo(wx, wy, wlat, wlon); has_geo = true; }
+      if (!has_geo && has_xy && has_ref) { enu_to_geo(lat0, lon0, wx, wy, wlat, wlon); has_geo = true; }
       if (!has_geo) { wlat = wlon = 0; }
-      num_attr(at, "alt", walt);
+      double height;  // height: above the flight plan's ground_alt
+      if (!num_attr(at, "alt", walt) && num_attr(at, "height", height)) { walt = ground_alt + height; }
+      if (plan) {
+        PlanWp w;
+        w.name = attr_ci(at, "name");
+        w.has_xy = has_xy; w.has_geo = has_geo;
+        w.x = has_xy ? wx : 0; w.y = has_xy ? wy : 0; w.lat = wlat; w.lon = wlon; w.alt = walt;
+        plan->wps.push_back(w);
+      }
       char buf[200];
       std::string pos;
       if (has_xy) {
@@ -1222,6 +1259,7 @@ std::string flight_plan_summary_json(const std::string &x)
     }
   });
 
+  if (plan) { plan->has_ref = has_ref; plan->lat0 = lat0; plan->lon0 = lon0; plan->ground_alt = ground_alt; }
   char buf[160];
   snprintf(buf, sizeof(buf), "\"lat0\": %.7f, \"lon0\": %.7f, \"default_alt_m\": %.1f, \"ground_alt_m\": %.1f", lat0, lon0,
            default_alt, ground_alt);
@@ -1329,6 +1367,64 @@ std::string settings_changes_json(const AircraftState &s, const std::vector<Sett
   return o.str();
 }
 
+// Waypoints moved during the log, from the aircraft's own reports of their position. Aircraft re-send every waypoint
+// periodically, so a report counts as a move only when it differs from that waypoint's previous report; the first
+// report of a waypoint only when it differs from the flight plan (compared in the report's own frame where the plan
+// gives x/y, which keeps a reset of the navigation origin from looking like a move). Waypoint id 0 is the generated
+// "dummy" waypoint; id k is the plan's waypoint k - 1. Times and positions: [{time_s, utc, wp_id, name, lat, lon,
+// alt_m (above mean sea level)}].
+template <typename F>
+std::string waypoint_moves_json(const AircraftState &s, const PlanInfo &plan, F utc)
+{
+  struct Last { double lat, lon, alt; };
+  std::map<int, Last> last;
+  std::ostringstream o;
+  o << "[";
+  bool first = true;
+  for (const WpReport &r : s.wp_reports) {
+    if (r.id <= 0) { continue; }
+    const PlanWp *pw = (size_t)r.id <= plan.wps.size() ? &plan.wps[r.id - 1] : nullptr;
+    double lat = r.lat, lon = r.lon, alt = r.alt;
+    if (!r.has_geo) {  // WP_MOVED_ENU without INS_REF: from the flight plan's reference and ground altitude
+      if (r.form != WpReport::ENU || !plan.has_ref) { continue; }
+      enu_to_geo(plan.lat0, plan.lon0, r.a, r.b, lat, lon);
+      alt = plan.ground_alt + r.c;
+    }
+    if (!std::isfinite(lat) || !std::isfinite(lon) || !Flight::plausible_ll(lat, lon)) { continue; }
+    auto it = last.find(r.id);
+    if (it == last.end()) {
+      last[r.id] = {lat, lon, alt};
+      bool same = true;  // without a way to compare, the first report is the starting position
+      if (pw) {
+        const bool alt_ok = !std::isfinite(alt) || std::fabs(alt - pw->alt) <= 1.0;
+        // x/y of the plan are offsets in the UTM grid (fixed wing) or the local frame: allow its few % of rotation
+        const double xy_tol = 1.0 + 0.04 * std::hypot(pw->x, pw->y);
+        if (pw->has_xy && r.form == WpReport::ENU) {
+          same = std::hypot(r.a - pw->x, r.b - pw->y) <= xy_tol && std::fabs(r.c - (pw->alt - plan.ground_alt)) <= 1.0;
+        } else if (pw->has_xy && r.form == WpReport::UTM && std::isfinite(r.ref_east)) {
+          same = std::hypot(r.a - r.ref_east - pw->x, r.b - r.ref_north - pw->y) <= xy_tol && alt_ok;
+        } else if (pw->has_geo) {
+          same = earth_distance_m(lat, lon, pw->lat, pw->lon) <= (pw->has_xy ? xy_tol : 1.5) && alt_ok;
+        }
+      }
+      if (same) { continue; }
+    } else {
+      Last &l = it->second;
+      const bool alt_same = std::isfinite(alt) == std::isfinite(l.alt) && (!std::isfinite(alt) || std::fabs(alt - l.alt) <= 0.1);
+      if (earth_distance_m(lat, lon, l.lat, l.lon) <= 0.1 && alt_same) { continue; }
+      l = {lat, lon, alt};
+    }
+    char buf[160];
+    snprintf(buf, sizeof(buf), ", \"lat\": %.7f, \"lon\": %.7f, \"alt_m\": ", lat, lon);
+    o << (first ? "" : ",") << "\n        {\"time_s\": " << num(r.t) << ", \"utc\": " << utc(r.t) << ", \"wp_id\": " << r.id
+      << ", \"name\": " << (pw ? json_escape(pw->name) : "null") << buf
+      << (std::isfinite(alt) ? num(round(alt * 100) / 100) : "null") << "}";
+    first = false;
+  }
+  o << (first ? "" : "\n      ") << "]";
+  return o.str();
+}
+
 // Wind vector plus derived speed and the compass direction the wind comes from; null when not valid
 std::string wind_json(const Wind &w)
 {
@@ -1361,7 +1457,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.21.0";
+constexpr const char *PARSER_VERSION = "1.22.0";
 
 struct GpsClock {
   size_t count = 0;
@@ -1772,6 +1868,31 @@ int main(int argc, char *argv[])
       ? resolve_fields(hdr, "GPS_SOL", {"Pacc?", "PDOP?", "numSV?"}) : MsgFields{};
   enum { DL_INDEX, DL_VALUE_ };
   const MsgFields dl_f = resolve_fields(hdr, "DL_VALUE", {"index", "value"});
+  // Moved waypoints, in the forms of the log's own protocol: WP_MOVED (UTM, fixed wing), WP_MOVED_ENU (from the
+  // navigation origin, rotorcraft) and WP_MOVED_LLA (global waypoints); scaled by the units the protocol gives.
+  enum { WP_ID, WP_A, WP_B, WP_C, WP_ZONE };
+  const MsgFields wp_utm_f = hdr.telemetry.count("WP_MOVED")
+      ? resolve_fields(hdr, "WP_MOVED", {"wp_id", "utm_east", "utm_north", "alt", "utm_zone"}) : MsgFields{};
+  const MsgFields wp_enu_f = hdr.telemetry.count("WP_MOVED_ENU")
+      ? resolve_fields(hdr, "WP_MOVED_ENU", {"wp_id", "east", "north", "up"}) : MsgFields{};
+  const MsgFields wp_lla_f = hdr.telemetry.count("WP_MOVED_LLA")
+      ? resolve_fields(hdr, "WP_MOVED_LLA", {"wp_id", "lat", "lon", "alt"}) : MsgFields{};
+  auto unit_of = [&](const char *msg, const char *field) {
+    const auto m = hdr.units.find(msg);
+    return m == hdr.units.end() || !m->second.count(field) ? std::string() : m->second.at(field);
+  };
+  auto length_scale = [&](const std::string &u, double fallback) {
+    if (u == "m") { return 1.0; }
+    if (u == "cm") { return 0.01; }
+    if (u == "mm") { return 0.001; }
+    if (u == "2^8m" || u == "1/2^8m" || u == "m/256") { return 1 / 256.0; }
+    return fallback;
+  };
+  const double wp_enu_scale = length_scale(unit_of("WP_MOVED_ENU", "east"), 1 / 256.0);  // int32 with 8 fraction bits
+  const double wp_enu_up_scale = length_scale(unit_of("WP_MOVED_ENU", "up"), 1 / 256.0);
+  const std::string wp_lla_unit = unit_of("WP_MOVED_LLA", "lat");
+  const double wp_lla_scale = wp_lla_unit == "deg" ? 1.0 : wp_lla_unit == "rad" ? 180 / M_PI : 1e-7;
+  const double wp_lla_alt_scale = length_scale(unit_of("WP_MOVED_LLA", "alt"), 0.001);
   enum { WI_FLAGS, WI_EAST, WI_NORTH, WI_UP, WI_TEMP };
   const MsgFields wind_f = resolve_fields(hdr, "WIND_INFO_RET", {"flags", "east", "north", "up?", "temp?"});
   const MsgFields ins_f = resolve_fields(hdr, "INS", {"ins_x", "ins_y", "ins_z", "ins_xd", "ins_yd", "ins_zd",
@@ -2670,7 +2791,45 @@ int main(int argc, char *argv[])
         }
         break;
       case 'W':
-        if (name == "WIND_INFO_RET") {
+        if (name == "WP_MOVED" || name == "WP_MOVED_ENU" || name == "WP_MOVED_LLA") {
+          const bool utm = name == "WP_MOVED", enu = name == "WP_MOVED_ENU";
+          const MsgFields &mf = utm ? wp_utm_f : enu ? wp_enu_f : wp_lla_f;
+          if (!mf.split) { break; }
+          const Picked f = pick(mf, q, eol);
+          int id;
+          double a, b, c;
+          if (!to_num(f[WP_ID], id) || !to_num(f[WP_A], a) || !to_num(f[WP_B], b) || !to_num(f[WP_C], c)) { break; }
+          WpReport r{utm ? WpReport::UTM : enu ? WpReport::ENU : WpReport::LLA, t, id, a, b, c};
+          if (utm) {
+            int zone;
+            if (!to_num(f[WP_ZONE], zone) || !utm_to_lla(a, b, zone, r.lat, r.lon)) { break; }
+            r.has_geo = true;
+            r.alt = c;
+            if (const NavReference &ref = nav_references[ac]; ref.zone == zone) { r.ref_east = ref.east; r.ref_north = ref.north; }
+          } else if (enu) {
+            r.a = a * wp_enu_scale; r.b = b * wp_enu_scale; r.c = c * wp_enu_up_scale;
+            // From the navigation origin (INS_REF): the current one, else the first one logged after this report
+            const Origin *o = origins[ac].valid ? &origins[ac] : nullptr;
+            if (!o) {
+              for (const Reference &ref : references[ac]) {
+                if (ref.origin.valid) { o = &ref.origin; if (ref.t >= t) { break; } }
+              }
+            }
+            if (o) {
+              const double sp = std::sin(o->lat), cp = std::cos(o->lat), sl = std::sin(o->lon), cl = std::cos(o->lon);
+              const double e = r.a, no = r.b, u = r.c;
+              double h;
+              r.has_geo = ecef_to_lla(o->x - sl * e - sp * cl * no + cp * cl * u, o->y + cl * e - sp * sl * no + cp * sl * u,
+                                      o->z + cp * no + sp * u, r.lat, r.lon, h);
+              r.alt = o->hmsl + u;
+            }
+          } else {
+            r.lat = a * wp_lla_scale; r.lon = b * wp_lla_scale; r.alt = c * wp_lla_alt_scale;
+            r.a = r.lat; r.b = r.lon; r.c = r.alt;
+            r.has_geo = true;
+          }
+          touch(ac, t).wp_reports.push_back(r);
+        } else if (name == "WIND_INFO_RET") {
           if (!wind_f.split) { break; }
           const Picked f = pick(wind_f, q, eol);
           int flags;
@@ -3299,10 +3458,12 @@ int main(int argc, char *argv[])
 
     // Configuration: parsed summaries, then the raw XML as embedded in the log
     auto xml_or_null = [&](const std::string &x) { return x.empty() ? std::string("null") : json_escape(x); };
+    PlanInfo plan;
     o << ",\n      \"flight_plan\": "
-      << (cf && !cf->flight_plan_xml.empty() ? flight_plan_summary_json(cf->flight_plan_xml) : "null")
+      << (cf && !cf->flight_plan_xml.empty() ? flight_plan_summary_json(cf->flight_plan_xml, &plan) : "null")
       << ",\n      \"settings\": " << (cf && !cf->settings_xml.empty() ? settings_list_json(cf->settings_xml) : "null")
       << ",\n      \"settings_changes\": " << settings_changes_json(s, cf ? merge_settings_entries(cf->settings_xml) : std::vector<SettingInfo>(), utc)
+      << ",\n      \"waypoint_moves\": " << waypoint_moves_json(s, plan, utc)
       << ",\n      \"xml\": {\n        \"airframe\": " << (cf ? xml_or_null(cf->airframe_xml) : "null")
       << ",\n        \"flight_plan\": " << (cf ? xml_or_null(cf->flight_plan_xml) : "null")
       << ",\n        \"settings\": " << (cf ? xml_or_null(cf->settings_xml) : "null")

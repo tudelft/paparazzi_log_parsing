@@ -531,8 +531,8 @@ def overlapping_flights(rows, entry):
 
 @routes.get("/api/flights/<int:flight_id>/detail")
 def flight_detail(flight_id):
-    """Everything for the flight page: the logbook entry (merged sources), this log's path, flight plan,
-    setting changes and messages."""
+    """Everything for the flight page: the logbook entry (merged sources), this log's path, flight plan, moved
+    waypoints, setting changes and messages."""
     rows = web.app_py.logbook_rows(copy=False)
     entry = next((dict(r) for r in rows if any(s["flight_id"] == flight_id for s in r["sources"])), None)
     if entry is None:
@@ -562,6 +562,7 @@ def flight_detail(flight_id):
     name_setting_values(changes, config.get("settings"))
     invalid_reports = config.get("invalid_setting_reports") or []
     web.app_py.apply_clock_to_obj(invalid_reports, days)
+    waypoint_moves = web.app_py.apply_clock_to_obj(config.get("waypoint_moves") or [], days)  # parser 1.22.0
     versions, from_gcs = web.app_py.with_gcs_autopilot_fallback(json.loads(row["autopilot_versions"] or "[]"), row["log_path"])
     origin = None
     if has_local_track(path):  # no GPS, only a local position: drawn from the flight's or project's location
@@ -585,7 +586,7 @@ def flight_detail(flight_id):
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],
         path=path, flight_plan=config.get("flight_plan"),
         battery=battery.airframe_battery((config.get("xml") or {}).get("airframe")),
-        setting_changes=changes, invalid_setting_reports=invalid_reports,
+        setting_changes=changes, invalid_setting_reports=invalid_reports, waypoint_moves=waypoint_moves,
         info_messages=messages, path_points_from_other_log=from_other,
         preflight_checks=json.loads(row["preflight_checks"] or "[]"),
         autopilot_versions=versions, autopilot_versions_from_gcs=from_gcs))

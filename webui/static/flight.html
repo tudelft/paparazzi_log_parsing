@@ -58,7 +58,7 @@
   .event-ticks button { position:absolute; top:0; width:3px; height:6px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
     background:var(--c); cursor:pointer; }
   .scrubwrap.below { margin-bottom:6px; }
-  .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; }
+  .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; } .ev-waypoint { --c:#8250df; }
   .show-wrap { position:relative; }
   #showMenu { left:0; right:auto; min-width:260px; padding:8px 10px; display:grid; gap:8px; font-size:13px; }
   #showMenu[hidden] { display:none; }
@@ -291,9 +291,9 @@
             <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label>
             <label id="speechAudioBox" hidden title="Play the recorded audio with the flight (at 1× only), the microphone chosen in the Transcript tab"><input type="checkbox" id="speechAudio" checked> Audio while playing</label></div>
           <div class="group" id="eventsBox" hidden><b>Events</b>
-            <label title="Mode changes, setting changes and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
+            <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
             <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
-            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span></span></div>
+            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
         </div></span>
       <button type="button" class="sec" id="copyLink" title="Copies a link that opens this page exactly as you see it now: the same time, 3D camera or map, view options, overlapping flights and charts. Send it to someone or keep it">🔗 Link to this view</button>
       <span class="mute" id="mapMsg"></span>
@@ -1248,6 +1248,31 @@ function fmtAxis(v) {
   return String(parseFloat(v.toFixed(a >= 100 ? 0 : a >= 10 ? 1 : 2)));  // 2.5, not 2.50
 }
 
+// Waypoints moved during the log (D.waypoint_moves, parser 1.22.0) by waypoint id: the flight-plan entry (null when
+// the plan has none), the name and the moves in time order. Waypoint id k is the plan's waypoint k - 1.
+let movedWaypoints = new Map();
+function setupWaypointMoves() {
+  const plan = D.flight_plan?.waypoints || [];
+  movedWaypoints = new Map();
+  for (const m of [...(D.waypoint_moves || [])].sort((a, b) => a.time_s - b.time_s)) {
+    if (!geographicPosition(m) || !Number.isFinite(m.time_s)) continue;
+    let w = movedWaypoints.get(m.wp_id);
+    if (!w) {
+      const p = plan.find(x => x.index === m.wp_id - 1 && (m.name == null || x.name === m.name));
+      movedWaypoints.set(m.wp_id, w = {plan: geographicPosition(p) ? p : null, name: m.name ?? p?.name ?? `#${m.wp_id}`, moves: []});
+    }
+    w.moves.push(m);
+  }
+}
+const movedOf = w => [...movedWaypoints.values()].find(m => m.plan === w) || null;
+// Where moved waypoint w is at time t: its last move up to t, else its flight-plan position (null: not known yet).
+function waypointAt(w, t) {
+  let at = w.plan;
+  for (const m of w.moves) { if (m.time_s > t) break; at = m; }
+  return at;
+}
+const sameSpot = (a, b) => Math.abs(a.lat - b.lat) < 5e-6 && Math.abs(a.lon - b.lon) < 8e-6
+  && Math.abs((a.alt_m ?? 0) - (b.alt_m ?? 0)) < .5;
 function geographicPosition(p) {
   return p && Number.isFinite(p.lat) && Number.isFinite(p.lon)
     && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && (p.lat !== 0 || p.lon !== 0);
@@ -1571,16 +1596,22 @@ function addTrack(scene, track, color, opacity = 1) {
 }
 // Flight-plan waypoints (not the hidden ones, named _...) at their altitude: the plan gives it above sea level, so it
 // is placed against this flight's first GPS altitude (on the ground without one), with a line down and the name.
+// Waypoints moved during the log get their own objects, returned for moveWaypoints3d to move with the time.
 function addWaypoints(scene, at, size, ball) {
   const first = D.path.find(p => p.position?.gps_alt_m != null && geographicPosition(mapPos(p)));
   const h0 = first ? first.position.gps_alt_m : null;
-  const color = '#8250df', lines = [];
-  for (const w of (D.flight_plan?.waypoints || []).filter(geographicPosition)) {
+  const place = w => at(w.lat, w.lon, h0 != null && w.alt_m != null ? Math.max(0, w.alt_m - h0) * heightScale() : 0);
+  const color = '#8250df', lines = [], movers = [];
+  const dashed = (points, opacity) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
+    new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity})).computeLineDistances();
+  const plan = (D.flight_plan?.waypoints || []).filter(geographicPosition);
+  const items = [...plan.map(w => ({w, moved: movedOf(w)})),
+    ...[...movedWaypoints.values()].filter(m => !m.plan).map(m => ({w: {name: m.name}, moved: m}))];
+  for (const {w, moved} of items) {
     if (typeof w.name === 'string' && w.name.startsWith('_')) continue;
-    const h = h0 != null && w.alt_m != null ? Math.max(0, w.alt_m - h0) * heightScale() : 0;
-    const v = at(w.lat, w.lon, h);
+    const v = geographicPosition(w) ? place(w) : new THREE.Vector3();
     const dot = ball(color, size * .007); dot.position.copy(v); scene.add(dot);
-    if (h > 0) lines.push(v, new THREE.Vector3(v.x, 0, v.z));
+    if (!moved && v.y > 0) lines.push(v, new THREE.Vector3(v.x, 0, v.z));
     const canvas = document.createElement('canvas'), g = canvas.getContext('2d'), text = String(w.name ?? '');
     g.font = '600 36px system-ui';
     canvas.width = Math.ceil(g.measureText(text).width) + 16; canvas.height = 48;
@@ -1594,10 +1625,37 @@ function addWaypoints(scene, at, size, ball) {
     label.center.set(.5, -.15);
     label.position.copy(v);
     scene.add(label);
+    if (!moved) continue;
+    // Moved: its own line down, and its flight-plan position faint with a dashed line to where it is now.
+    const drop = heightLine(dashed([v, v], .6)), link = dashed([v, v], .5);
+    const ghost = moved.plan ? ball(color, size * .007) : null;
+    if (ghost) {
+      ghost.material.transparent = true; ghost.material.opacity = .3;
+      ghost.position.copy(v); ghost.visible = link.visible = false; scene.add(ghost);
+    }
+    scene.add(drop, link);
+    movers.push({moved, dot, label, drop, link, ghost, place, shown: undefined});
   }
   if (lines.length) scene.add(heightLine(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(lines),
     new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity: .6}))
     .computeLineDistances()));
+  return movers;
+}
+// The moved waypoints in 3D at time t: only the ones whose position changed since the last call are touched.
+function moveWaypoints3d(t) {
+  for (const m of view3d?.waypoints || []) {
+    const pos = t == null ? m.moved.plan : waypointAt(m.moved, t);
+    if (pos === m.shown) continue;
+    m.shown = pos;
+    m.dot.visible = m.label.visible = !!pos;
+    if (!pos) { m.link.visible = false; if (m.ghost) m.ghost.visible = false; continue; }
+    const v = m.place(pos), off = !!m.moved.plan && !sameSpot(pos, m.moved.plan);
+    m.dot.position.copy(v); m.label.position.copy(v);
+    m.drop.geometry.setFromPoints([v, new THREE.Vector3(v.x, 0, v.z)]); m.drop.computeLineDistances();
+    if (m.ghost) m.ghost.visible = off;
+    m.link.visible = off;
+    if (off) { m.link.geometry.setFromPoints([m.ghost.position, v]); m.link.computeLineDistances(); }
+  }
 }
 // Screen-size labels: a sprite without size attenuation of scale 1 is 1 / tan(fov / 2) half viewport heights high.
 function scaleLabels(scene, camera, height) {
@@ -1656,7 +1714,7 @@ async function build3d() {
   const size = Math.max(box.max.x - box.min.x, box.max.z - box.min.z, box.max.y, 40);
   // The ground covers the paths and the waypoints, with a wide margin around them (at least 300 m).
   const ground = box.clone();
-  for (const w of (D.flight_plan?.waypoints || []).filter(geographicPosition)) {
+  for (const w of [...(D.flight_plan?.waypoints || []), ...(D.waypoint_moves || [])].filter(geographicPosition)) {
     if (!(typeof w.name === 'string' && w.name.startsWith('_'))) ground.expandByPoint(at(w.lat, w.lon, 0));
   }
   const bridges = main.pieces.slice(1).flatMap((piece, k) => [main.pieces[k][main.pieces[k].length - 1], piece[0]]);
@@ -1756,9 +1814,10 @@ function setPlan3d() {
   if (v.plan) v.plan.visible = on;
   else if (on) {
     v.plan = new THREE.Group();
-    addWaypoints(v.plan, v.at, v.size, ball3d);
+    v.waypoints = addWaypoints(v.plan, v.at, v.size, ball3d);  // the moved ones follow the time (moveWaypoints3d)
     v.scene.add(v.plan);
     scaleLabels(v.scene, v.camera, $('map3d').clientHeight);
+    if (v.marker) update3d(+$('scrub').value);
   }
   v.render();
 }
@@ -1842,6 +1901,7 @@ function update3d(i, t = D.path[i]?.time_s) {
   }
   fade(view3d.marker, !!(a && b));
   placeGhost(a && b ? null : nearest(view3d.main.samples));
+  moveWaypoints3d(t);
   aimSun();
   if ($('follow').checked && view3d.marker.visible) {  // keep the camera's offset to the aircraft
     const move = view3d.marker.position.clone().sub(view3d.controls.target);
@@ -2033,11 +2093,24 @@ function initMap() {
   const toggleSectors = () => { $('showSectors').checked ? sectorLayer.addTo(map) : sectorLayer.remove(); };
   $('showSectors').onchange = toggleSectors;
   toggleSectors();
+  const wpLabel = (name, alt) => `<span${alt != null ? ' title="Altitude: ' + esc(alt) + ' m"' : ''}>${esc(name)}</span>`;
+  const wpMarker = (w, group) => L.circleMarker([w.lat ?? 0, w.lon ?? 0], {radius: 4, color: '#8250df', weight: 2, fillColor: '#fff', fillOpacity: 1})
+    .bindTooltip(wpLabel(w.name, w.alt_m), {permanent: true, interactive: true, direction: 'top', offset: [0, -5], opacity: 1, className: 'wp'})
+    .addTo(group);
+  const wpGroup = name => typeof name === 'string' && name.startsWith('_') ? hiddenWaypoints : visibleWaypoints;
+  for (const m of movedWaypoints.values()) m.map = null;  // markers of an earlier map
   for (const w of wps) {
-    L.circleMarker([w.lat, w.lon], {radius: 4, color: '#8250df', weight: 2, fillColor: '#fff', fillOpacity: 1})
-      .bindTooltip(`<span${w.alt_m != null ? ' title="Altitude: ' + esc(w.alt_m) + ' m"' : ''}>${esc(w.name)}</span>`,
-        {permanent: true, interactive: true, direction: 'top', offset: [0, -5], opacity: 1, className: 'wp'})
-      .addTo(typeof w.name === 'string' && w.name.startsWith('_') ? hiddenWaypoints : visibleWaypoints);
+    const marker = wpMarker(w, wpGroup(w.name)), moved = movedOf(w);
+    if (moved) moved.map = {marker};
+  }
+  // Moved waypoints: where they are at the play time (moveWaypoints2d), the flight-plan position faint and dashed.
+  for (const m of movedWaypoints.values()) {
+    const group = wpGroup(m.name), style = {color: '#8250df', weight: 1.5, dashArray: '3 4', opacity: .6};
+    m.map = {group, shown: undefined, label: wpLabel,
+      marker: m.map?.marker || wpMarker({name: m.name}, group).remove(),
+      plan: m.plan && L.circleMarker([m.plan.lat, m.plan.lon], {...style, radius: 4, fill: false})
+        .bindTooltip(`${esc(m.name)}: flight-plan position`),
+      link: m.plan && L.polyline([[m.plan.lat, m.plan.lon], [m.plan.lat, m.plan.lon]], style)};
   }
   if (!wps.length) { $('showPlan').disabled = true; $('showPlan').parentElement.title = 'No flight plan in the log'; }
   $('showHiddenWaypoints').disabled = !hiddenWaypoints.getLayers().length;
@@ -2073,8 +2146,23 @@ function initMap() {
 
 // Markers at path point i, or at time t (playback) on the estimate when t falls in a break of the path.
 let estimate = null;
+// The moved waypoints on the map at time t: only the ones whose position changed since the last call are touched.
+function moveWaypoints2d(t) {
+  for (const m of movedWaypoints.values()) {
+    const g = m.map, pos = g && waypointAt(m, t);
+    if (!g || pos === g.shown) continue;
+    g.shown = pos;
+    const off = !!(pos && m.plan) && !sameSpot(pos, m.plan);
+    if (pos) g.marker.setLatLng([pos.lat, pos.lon]).setTooltipContent(g.label(m.name, pos.alt_m)).addTo(g.group);
+    else g.marker.remove();
+    if (!m.plan) continue;
+    if (off) { g.plan.addTo(g.group); g.link.setLatLngs([[m.plan.lat, m.plan.lon], [pos.lat, pos.lon]]).addTo(g.group); }
+    else { g.plan.remove(); g.link.remove(); }
+  }
+}
 function placeMarkers(i, t = pt(i).time_s) {
   const p = pt(i);
+  moveWaypoints2d(t);
   estimate = estimateAt(t);
   if (marker) {
     if (estimate || geographicPosition(mapPos(p))) {
@@ -2827,8 +2915,9 @@ function showSpeech(t) {
   box.hidden = !line;
   if (line) box.innerHTML = (line.speaker ? `<b style="--h:${speakerHue(line.speaker)}">${esc(line.speaker)}:</b> ` : '') + esc(line.text);
 }
-// Path: mode changes, setting changes and messages (D.setting_changes, invalid setting reports, D.info_messages) at the top of the
-// map or 3D view for a few seconds after they happen (longer in flight time when playing faster), at most 3.
+// Path: mode changes, setting changes, moved waypoints and messages (D.setting_changes, invalid setting reports,
+// D.waypoint_moves, D.info_messages) at the top of the map or 3D view for a few seconds after they happen (longer in
+// flight time when playing faster), at most 3.
 let playEvents = null;
 function setupEvents() {
   const n = D.path?.length, first = n && D.path[0].time_s - 1, last = n && D.path[n - 1].time_s + 1;
@@ -2839,6 +2928,8 @@ function setupEvents() {
     ...(D.invalid_setting_reports || []).map(r => ({t: r.time_s, kind: 'invalid', text: `${setting(r)}: invalid value ${r.invalid_value ?? ''}`,
       html: `<span class="warn">⚠ ${esc(setting(r))}: invalid value <span class="mono">${esc(r.invalid_value)}</span></span>`})),
     ...(D.info_messages || []).map(m => ({t: m.time_s, kind: 'message', text: m.text, html: `✉ ${esc(m.text)}`})),
+    ...[...movedWaypoints.values()].flatMap(w => w.moves.map(m => ({t: m.time_s, kind: 'waypoint', text: `WP ${w.name} moved`,
+      html: `⌖ WP <b>${esc(w.name)}</b> moved`}))),
     ...(D.path || []).filter((p, i) => i && p.flight_mode?.ap_mode && D.path[i - 1].flight_mode?.ap_mode
       && p.flight_mode.ap_mode !== D.path[i - 1].flight_mode.ap_mode)
       .map(p => ({t: p.time_s, kind: 'mode', text: `Mode ${p.flight_mode.ap_mode}`, html: `▸ Mode ${esc(p.flight_mode.ap_mode)}`}))]
@@ -2906,6 +2997,7 @@ function showOnPath(time_s) {
 fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
   D = d;
   deriveGroundspeed(D.path || []);
+  setupWaypointMoves();
   runBattery();
   $('matlabMenu').innerHTML = logDownloadButtons(D.entry.sources) + IndiflightOpen.button(D.entry.sources) + MatlabExport.button(D.entry.sources);
   setupEvents();

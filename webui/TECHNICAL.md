@@ -252,6 +252,19 @@ Waypoint dots and labels whose names start with `_` are hidden by default and ca
 with **Show hidden waypoints** while **Show flight plan** is enabled. Hidden waypoints remain
 available as sector corners; their visibility does not change sector geometry. This display-only
 rule also applies to existing parsed waypoints without reparsing.
+<a id="moved-waypoints"></a>**Moved waypoints (parser 1.22.0).** Waypoints moved from the GCS during a log come from the aircraft's own position
+reports in the log's protocol: `WP_MOVED` (fixed wing: `utm_east`, `utm_north`, `alt` above mean sea level, `utm_zone`),
+`WP_MOVED_ENU` (rotorcraft: `east`, `north`, `up` in 1/256 m from the navigation origin; placed with `INS_REF`, else the
+flight plan's `lat0`/`lon0`/`ground_alt`) and `WP_MOVED_LLA` (global waypoints: `lat`, `lon` in 1e-7 deg, `alt` in mm
+above mean sea level), each scaled by the unit its field definition gives. Aircraft re-send every waypoint
+periodically, so a report counts only when it differs from that waypoint's previous one; the first report only when
+it differs from the flight plan (in the report's own frame where the plan gives `x`/`y`, so a reset navigation origin is
+no move). Waypoint id *k* is the plan's waypoint *k* − 1 (the generated code puts `dummy` first; id 0 is ignored). The
+parser writes `waypoint_moves` per aircraft (`time_s`, `utc`, `wp_id`, `name`, `lat`, `lon`, `alt_m`); the Web UI keeps it
+in the aircraft's `config_gz` and returns it in `GET /api/flights/<id>/detail`, only from the flight's own log. The flight
+page draws each moved waypoint where it is at the play time (2D and 3D; its flight-plan position faint and dashed while
+it is elsewhere) and lists the moves in **Events** (*WP HOME moved*). Logs parsed before 1.22.0 show the flight plan only
+until reparsed. Waypoints given with `height` now get `ground_alt + height` as `alt_m`.
 Parser 1.7.7 also accepts legacy uppercase and mixed-case flight-plan attributes, including
 reference coordinates, waypoint positions/names, blocks and sector corner references.
 Rebuild the parser and reparse affected older logs to restore their mapped flight plans.
@@ -835,7 +848,7 @@ above the time slider and the chart markers; the audio chosen in the Transcript 
 moved back in step when it drifts more than 0.5 s from the flight's time.
 
 **Events** (Path & charts, shown when the flight has any) puts mode changes, setting changes (and invalid setting
-reports) and messages at the top of the map or 3D view from the moment they happen: the last 3 of the past 4 s of
+reports), [moved waypoints](#moved-waypoints) and messages at the top of the map or 3D view from the moment they happen: the last 3 of the past 4 s of
 flight time, times the play speed while playing (at most 60 s). **View ▾** next to the title has both groups (each shown when the flight has
 it): speech subtitles and its ticks above the time slider (a colour per speaker), and events in the view and their ticks
 below the time slider (coloured by kind, legend in the menu); a tick's tooltip names it and a click goes there. The

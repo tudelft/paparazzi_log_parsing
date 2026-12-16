@@ -115,7 +115,8 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
 - On a flight's **Path & charts** tab, use **Show sectors** to hide/show flight-plan sector
   boundaries independently of the flight-plan waypoint markers. Waypoint names appear above
   their dots with a subtle text halo; **Show flight plan** hides/shows both the dots and names. Waypoints whose names
-  start with `_` are hidden by default; enable **Show hidden waypoints** to reveal them.
+  start with `_` are hidden by default; enable **Show hidden waypoints** to reveal them. A waypoint moved during the
+  flight follows the time slider, with its flight-plan position faint and dashed ([details](TECHNICAL.md#moved-waypoints)).
   When other aircraft flew at the same time (formation flights, docking), **Overlapping flights ▾** lists them:
   tick one to draw its path in its own colour, with a marker that moves with this flight's time slider, and its
   values as dashed lines in the charts (hover for both aircraft's values at that moment).
@@ -127,7 +128,7 @@ flight and then weekly, with a Confirm link per flight. Rules: [technical guide]
   or the aircraft's own model uploaded in **Edit aircraft → Edit model…**, with control surfaces and rotors moved by
   the logged actuators, [details](TECHNICAL.md#aircraft-3d-model)), **Light** (sun or bright), **Ground** (map or
   aerial photo), **Buildings**, **Height ×2–×10**, **Height lines**, and speech and events
-  (subtitles, mode and setting changes, messages, their ticks on the time slider, audio; [details](TECHNICAL.md#3d-world)).
+  (subtitles, mode and setting changes, moved waypoints, messages, their ticks on the time slider, audio; [details](TECHNICAL.md#3d-world)).
   **Setpoint** next to the title adds an orange copy of the aircraft at the requested attitude and a dot at the
   position target ([details](TECHNICAL.md#setpoint)). **🔗 Link to this view** copies a link that opens the page exactly as you see it: time, camera or map, options and charts.
   Flights with an INS position show the **OptiTrack / INS path** by default; switch to **GPS path** in **View ▾**

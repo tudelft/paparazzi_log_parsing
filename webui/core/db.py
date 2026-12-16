@@ -262,7 +262,7 @@ CREATE TABLE IF NOT EXISTS aircraft (
     info_messages TEXT,                -- JSON (older rows; new ones use info_messages_gz)
     info_messages_gz BLOB,             -- gzip JSON list of the log's text messages (see info_messages())
     simulation TEXT,                   -- JSON detection/evidence; NULL = not assessed
-    config_gz BLOB,                    -- gzip JSON: flight_plan, settings, xml
+    config_gz BLOB,                    -- gzip JSON: flight_plan, settings, xml, waypoint_moves
     mcu_uid TEXT                       -- autopilot board unique ID (hex) from AUTOPILOT_VERSION, parser 1.9.0+
 );
 CREATE TABLE IF NOT EXISTS flights (
@@ -1488,7 +1488,8 @@ def store_parsed(con, log_id, doc, paths_file):
         span = ac.get("data_span") or {}
         summ = ac.get("summary") or {}
         config = {"flight_plan": ac.get("flight_plan"), "settings": ac.get("settings"), "xml": ac.get("xml"),
-                  "invalid_setting_reports": (ac.get("settings_changes") or {}).get("invalid_reports", [])}
+                  "invalid_setting_reports": (ac.get("settings_changes") or {}).get("invalid_reports", []),
+                  "waypoint_moves": ac.get("waypoint_moves") or []}
         cur = con.execute(
             "INSERT INTO aircraft (log_id, ac_id, name, pic, pac, gcs, goal, autopilot_versions, first_utc, last_utc,"
             " num_flights, total_flight_time_s, total_flight_distance_m, preflight_checks, info_messages_gz, config_gz, simulation,"
