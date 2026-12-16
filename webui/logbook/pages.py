@@ -78,6 +78,12 @@ def media_sync_js():
     return send_from_directory(web.PAGES_DIR, "media-sync.js")
 
 
+@routes.get("/media-windows.js")
+def media_windows_js():
+    """A video of the flight page in a browser window of its own."""
+    return send_from_directory(web.PAGES_DIR, "media-windows.js")
+
+
 @routes.get("/model-editor.js")
 def model_editor_js():
     """The 3D model dialog of Edit aircraft: model file, axes and moving parts."""

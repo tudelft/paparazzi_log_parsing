@@ -933,9 +933,14 @@ URL (`video=12,34` or `video=none`, no `video` for all; `vlayout=side`, `look=ai
 *Link to this view* keeps them. A video follows play/pause and every seek
 (ticks, chart clicks); its speed is `playbackRate` up to 16×, above that it follows by seeking; it is muted by default
 and has sound only at 1×; drift above 0.3 s (more at higher speeds) is corrected by seeking; outside its time the window is hidden. Windows stay within the view (stacked ones share its height; a moved one is
-kept inside, also when the view changes size). **⧉** moves the same `<video>` into the browser's picture-in-picture
-window (`requestPictureInPicture`; not for 360°, which is a canvas), so it keeps following the replay; its in-page
-window is hidden meanwhile and comes back when the floating one is closed. While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
+kept inside, also when the view changes size). **⧉**, or letting go of a window dragged
+out of the view, moves the same `<video>` or 360° canvas into a browser window of its own (`static/media-windows.js`),
+so it keeps following the replay; several at once, each with its own sound and fullscreen (⛶, F or a double-click;
+Space plays or pauses). It stays open when its video is not running and does not count for the two in the page;
+closing it puts the video back, and leaving the page closes it. With two screens, ⧉ asks once whether the site may
+manage windows (`getScreenDetails`, Chrome and Edge) and then opens on the other screen; without that the browser
+may keep it on the page's screen. Browsers allow a window only within seconds of a press, so after a long drag the
+window asks to click ⧉. Phones and tablets use the browser's picture in picture instead (not for 360°). While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
 look, scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
 camera), *Fixed north* turns the picture back by the logged attitude (FlowState off, camera level and facing forward),
 *Free* for ground cameras. Photos: an onboard photo is placed on the path at its time (no GPS needed), a ground photo
