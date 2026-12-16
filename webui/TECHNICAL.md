@@ -645,7 +645,8 @@ source even if the main telemetry source is unlinked. Sources linked to differen
 are kept separate rather than choosing an identity.
 Tabs separate the path/charts, weather, settings, messages, the checklist (with a count) and files.
 Messages and settings show 25 rows per page, scoped to the flight by default; their checkboxes include
-the whole log. Tab counts reflect the flight scope (messages also include 30 seconds either side).
+the whole log. A message that starts with `Warning:` is amber and one with `Error:` or `Alarm:` red, as in PprzGCS
+(`messageLevel`), in the tab, in the view (10 s instead of 4 s) and as a tick on the slider. Tab counts reflect the flight scope (messages also include 30 seconds either side).
 Tabs support keyboard arrows and can be linked directly, for example `/flight/42#messages`.
 
 **Paparazzi pre-flight checklist (parser 1.8.1).** All recorded `[PFC]` events, including

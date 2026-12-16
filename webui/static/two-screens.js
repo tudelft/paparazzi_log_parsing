@@ -10,6 +10,7 @@ window.TwoScreens = (() => {
   const PARTS = {charts: ['.playbar', '#charts', '#chartBar'], drone: ['#mediaPanels', '#charts', '#chartBar'], videos: ['#mediaPanels']};
   let win = null, layout = null, moved = [], watch = null;
   let screens = null;  // ScreenDetails, once allowed
+  let fillOnClick = () => {};  // the next click in the second window makes it fullscreen
   let movedAt = -1e9;  // when windows were opened or moved: the browser may then leave fullscreen for a moment, which is no Esc
   const moving = () => !!win && performance.now() - movedAt < 2000;
   const doc = () => win?.document || null;
@@ -54,13 +55,15 @@ window.TwoScreens = (() => {
     const at = place(here);
     movedAt = performance.now();
     win.moveTo(at.left, at.top); win.resizeTo(at.width, at.height);
+    fillOnClick();  // it had to leave fullscreen to move
     return true;
   }
   async function start(name) {
     if (!win) {
       const other = await otherScreen();
-      // this screen first: the browser then still allows the window on the other one with the same click
-      if (other && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({screen: other.here}).catch(() => {});
+      // this screen first: the browser then still allows the window on the other one with the same click. Not when it is
+      // fullscreen already: asking again changes nothing but uses up the click, and the window is blocked.
+      if (other && !document.fullscreenElement && document.documentElement.requestFullscreen) await document.documentElement.requestFullscreen({screen: other.here}).catch(() => {});
       const at = other || {left: screenX + 80, top: screenY + 80, width: Math.round(outerWidth * .8), height: Math.round(outerHeight * .8)};
       win = window.open('', '', `popup,left=${at.left},top=${at.top},width=${at.width},height=${at.height}`);
       if (!win) return false;
@@ -102,14 +105,19 @@ window.TwoScreens = (() => {
     button.onclick = full;
     // A browser gives a window fullscreen only after a click in it (or when the site is allowed to without): on the other
     // screen the first click anywhere in this window does it. Not on a list, which would close.
-    let first = onOther;
+    let first = false;
+    fillOnClick = () => {
+      first = true;
+      button.hidden = false; button.textContent = '⛶ Click anywhere to fill this screen';
+    };
+    if (onOther) fillOnClick();
     if (onOther) d.documentElement.requestFullscreen?.().catch(() => {});
     d.addEventListener('click', e => {
       if (!first || e.target.closest('select, .second-full') || d.fullscreenElement) return;
       first = false; full();
       if (e.target.closest('.mp-body')) e.stopPropagation();  // this click does not play as well
     }, true);
-    d.addEventListener('fullscreenchange', () => { first = false; button.hidden = !!d.fullscreenElement; });
+    d.addEventListener('fullscreenchange', () => { first = false; button.hidden = !!d.fullscreenElement; button.textContent = '⛶ Fullscreen'; });
     d.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') {  // closes an open menu, else ends two screens (in fullscreen the browser takes the key)
