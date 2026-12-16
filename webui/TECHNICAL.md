@@ -866,7 +866,8 @@ same way at start-up (by name, `correct_end_times`). Without ffmpeg there is no 
 video stays a plain file. **Photos**: the EXIF reader of `attachments.js` in Python (no dependency): DateTimeOriginal
 with OffsetTimeOriginal, else GPS time, else the local time in `LOGDB_TIME_ZONE`; GPS position and Make/Model. When a
 file's time does not touch the flight but a whole number of hours (≤ 14) would, the answer has `suggest_offset_s` and
-the Sync dialog proposes it (never applied by itself). Video is stored uncompressed (also `.insv`, `.lrv`, `.mkv`, ...),
+the Sync dialog proposes it (never applied by itself); not for a photo whose time is certain (EXIF with its time zone,
+or GPS time). Video is stored uncompressed (also `.insv`, `.lrv`, `.mkv`, ...),
 so range requests (seeking) work; streaming is the normal `/view`.
 
 **Onboard or ground** (`origin`) is never asked at upload. The guess: a photo's own GPS against the aircraft at that

@@ -184,6 +184,13 @@ class MediaSyncTests(test_historical.AppTests):
         with patch.object(media, "probe_video", return_value=probed(start="2026-12-10T15:01:05Z")):
             clip = self.media()["gopro.mp4"]
         self.assertEqual((clip["suggest_offset_s"], clip["offset_s"]), (-7200, 0))
+        # a photo with its time zone (or GPS time) taken an hour before the flight is not "an hour off"
+        self.upload_file([self.flight], b"\0" * 5000, "early.jpg")
+        early = dict(start=media.parse_time("2026-12-10T12:01:05Z"), time_source="exif")
+        with patch.object(media, "read_photo", return_value=early):
+            self.assertIsNone(self.media()["early.jpg"]["suggest_offset_s"])
+        self.con.execute("UPDATE attachment_media SET time_source='exif-local' WHERE time_source='exif'")
+        self.assertEqual(self.media()["early.jpg"]["suggest_offset_s"], 3600)
 
     def test_origin_guess_and_memory_per_camera(self):
         first = self.upload_file([self.flight], exif_jpeg(), "a.jpg").json["id"]
