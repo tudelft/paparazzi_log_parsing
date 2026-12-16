@@ -115,21 +115,16 @@
   .ms-file { margin:0 0 6px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; } .ev-waypoint { --c:#8250df; }
   .show-wrap { position:relative; }
-  #showMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; grid-template-columns:repeat(2,minmax(0,auto)); gap:10px 20px; font-size:13px; }
-  #showMenu .menu-col { display:grid; gap:12px; align-content:start; min-width:0; }
-  #showMenu .menu-col + .menu-col { border-left:1px solid var(--line); padding-left:20px; }
-  #showMenu .menu-col:empty, #showMenu .menu-col:not(:has(> .group:not([hidden]))) { display:none; }
-  #showMenu .menu-col:not(:has(> .group:not([hidden]))) + .menu-col { border-left:0; padding-left:0; }
-  @media (max-width:640px) { #showMenu { grid-template-columns:minmax(0,1fr); } #showMenu .menu-col + .menu-col { border-left:0; padding-left:0; border-top:1px solid var(--line); padding-top:10px; } }
-  #showMenu[hidden] { display:none; }
-  #showMenu .group { display:grid; gap:3px; }
-  #showMenu .group[hidden] { display:none; }
-  #showMenu label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
-  #showMenu .key { display:inline-flex; gap:2px; }
+  #showMenu, #videoMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; gap:10px; font-size:13px; }
+  #showMenu[hidden], #videoMenu[hidden] { display:none; }
+  #showMenu .group, #videoMenu .group { display:grid; gap:3px; }
+  #showMenu .group[hidden], #videoMenu .group[hidden] { display:none; }
+  #showMenu label, #videoMenu label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  #showMenu .key, #videoMenu .key { display:inline-flex; gap:2px; }
   #showMenu .legend { font-size:12px; display:flex; flex-wrap:wrap; gap:2px 10px; }
   #showMenu .legend span { white-space:nowrap; }
-  #showMenu .pair { display:flex; gap:6px; }
-  #showMenu select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
+  #showMenu .pair, #videoMenu .pair { display:flex; gap:6px; }
+  #showMenu select, #videoMenu select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   #showMenu .key i { width:3px; height:9px; border-radius:1px; background:var(--c); }
   .mapwrap { position:relative; }
   .tip-speech { max-width:320px; white-space:normal; font-style:italic; }
@@ -324,11 +319,12 @@
       <button type="button" class="sec" id="overlapBtn" hidden aria-haspopup="true" aria-expanded="false"
         title="Other aircraft in the air during this flight: show their paths on the map, moving with this flight's time">Overlapping flights ▾</button>
       <label class="toggle" id="ghostBox" hidden title="An orange copy of the aircraft at the requested attitude, and an orange dot at the position target (logged setpoints)"><input type="checkbox" id="ghost"> Setpoint</label>
+      <span class="show-wrap" id="videoWrap" hidden><button type="button" class="sec" id="videoBtn" aria-haspopup="true" aria-expanded="false"
+        title="Videos and photos of this flight: which play along, and the layout">🎬 Video ▾</button>
+        <div class="menu-pop" id="videoMenu" hidden><div class="group" id="mediaBox" hidden></div></div></span>
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
-        title="What the map or 3D view shows: flight plan, model, light, ground, buildings, setpoint, speech, events, videos and photos">View ▾</button>
+        title="What the map or 3D view shows: speech, events, flight plan, path, model, light, ground and buildings">View ▾</button>
         <div class="menu-pop" id="showMenu" hidden>
-          <div class="menu-col">
-          <div class="group" id="mediaBox" hidden></div>
           <div class="group" id="subtitlesBox" hidden><b>Speech</b>
             <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
             <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label>
@@ -337,8 +333,6 @@
             <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
             <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
             <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
-          </div>
-          <div class="menu-col">
           <div class="group"><b>Flight plan</b>
             <label><input type="checkbox" id="showPlan" checked> Waypoints and sectors</label>
             <label id="hiddenWaypointsBox"><input type="checkbox" id="showHiddenWaypoints"> Hidden waypoints</label>
@@ -358,7 +352,6 @@
             <label title="Buildings around the flight: measured heights (3D BAG) in the Netherlands, else OpenStreetMap"><input type="checkbox" id="buildings3d" checked> Buildings</label>
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
 </div>
-          </div>
         </div></span>
       <button type="button" class="sec" id="copyLink" title="Copies a link that opens this page exactly as you see it now: the same time, 3D camera or map, view options, overlapping flights and charts. Send it to someone or keep it">🔗 Link to this view</button>
       <span class="mute" id="mapMsg"></span>
@@ -3071,14 +3064,17 @@ $('showMenu').onchange = () => {
   showOptions();
   if (D?.path?.length) showSpeech(D.path[+$('scrub').value]?.time_s);
 };
-$('showBtn').onclick = e => {
-  e.stopPropagation();
-  const open = $('showMenu').hidden;
-  $('showMenu').hidden = !open;
-  $('showBtn').setAttribute('aria-expanded', String(open));
-};
-document.addEventListener('click', e => { if (!e.target.closest('#showWrap')) { $('showMenu').hidden = true; $('showBtn').setAttribute('aria-expanded', 'false'); } });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('showMenu').hidden) { $('showMenu').hidden = true; $('showBtn').focus(); } });
+for (const [wrap, btn, menu] of [['showWrap', 'showBtn', 'showMenu'], ['videoWrap', 'videoBtn', 'videoMenu']]) {
+  $(btn).onclick = e => {
+    e.stopPropagation();
+    const open = $(menu).hidden;
+    for (const other of ['showMenu', 'videoMenu']) if (other !== menu) $(other).hidden = true;
+    $(menu).hidden = !open;
+    $(btn).setAttribute('aria-expanded', String(open));
+  };
+  document.addEventListener('click', e => { if (!e.target.closest('#' + wrap)) { $(menu).hidden = true; $(btn).setAttribute('aria-expanded', 'false'); } });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$(menu).hidden) { $(menu).hidden = true; $(btn).focus(); } });
+}
 function showEvents(t) {
   const box = $('eventLines');
   if (!playEvents?.length || !$('events').checked || t == null) { box.hidden = true; return; }
