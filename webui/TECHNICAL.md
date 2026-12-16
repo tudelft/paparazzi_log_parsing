@@ -866,9 +866,11 @@ buildings, built one block per frame and drawn as one mesh per block.
 The browser fetches all of it from this server: `GET /api/world/tile/<map|aerial>/<z>/<x>/<y>` and
 `GET /api/world/buildings/<x>/<y>` (browser session only). Every 2D map (flight page, Logbook, Locations, detail
 pages, the area editor, the Agenda) takes its OpenStreetMap tiles from the same cache. The server fetches each tile or block once (User-Agent
-naming this project, at most 4 requests at once) and keeps it in `WEB_DATA/world_cache`, as flights are mostly at
+naming this project, at most 4 tile and 2 building requests at once; a second request for the same file waits for
+the first and reuses it) and keeps it in `WEB_DATA/world_cache`, as flights are mostly at
 the same places: a copy is used for `LOGDB_WORLD_CACHE_DAYS` (90), then fetched again (the old copy is still served
-when the service fails; buildings that could not be fetched are not kept). At most `LOGDB_WORLD_CACHE_MB` (2000):
+when the service fails; buildings that could not be fetched are not kept, and are asked again only after a day: until then that block
+answers empty at once). At most `LOGDB_WORLD_CACHE_MB` (2000):
 an hourly sweep removes the copies used longest ago. Browsers keep tiles and buildings 30 days
 (`private, max-age=2592000`, with an ETag: 304 when checked again).
 

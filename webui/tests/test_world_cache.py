@@ -1,6 +1,7 @@
 import json
 import os
 import tempfile
+import threading
 import time
 import unittest
 from pathlib import Path
@@ -106,11 +107,37 @@ class WorldCacheTests(unittest.TestCase):
                                                                                   [52.171, 4.411], [52.17, 4.41]]})
         self.assertEqual((de["source"], de["buildings"][0]["h"]), ("osm", 7.0))
 
-    def test_buildings_not_kept_when_unreachable(self):
-        with patch.object(world, "_get", side_effect=URLError("offline")):
-            r = self.client.get("/api/world/buildings/16786/10798")
-        self.assertEqual((r.status_code, r.get_json()["buildings"]), (200, []))
-        self.assertFalse((world.cache_dir() / "buildings").exists())
+    def test_buildings_failure_remembered_for_a_day(self):
+        with patch.object(world, "_get", side_effect=URLError("offline")) as get:
+            for _ in range(2):  # the second view answers at once, without asking the services again
+                r = self.client.get("/api/world/buildings/16786/10798")
+                self.assertEqual((r.status_code, r.get_json()["buildings"]), (200, []))
+        self.assertEqual(get.call_count, 2)  # 3D BAG, then OpenStreetMap, once
+        tile = world.cache_dir() / "buildings/15/16786"
+        self.assertFalse((tile / "10798.json").exists())
+        old = time.time() - world.FAILED_WAIT - 1
+        os.utime(tile / "10798.json.failed", (old, old))
+        with patch.object(world, "_get", return_value=b'{"features": [], "elements": []}') as get:
+            self.assertEqual(self.client.get("/api/world/buildings/16786/10798").get_json()["source"], "osm")
+        self.assertTrue((tile / "10798.json").is_file())
+
+    def test_one_fetch_per_file_at_a_time(self):
+        calls, started = [], threading.Event()
+
+        def fetch():
+            calls.append(1)
+            started.set()
+            time.sleep(.2)
+            return b"data"
+        path = world.cache_dir() / "x.bin"
+        results = []
+        threads = [threading.Thread(target=lambda: results.append(world.cached(path, fetch))) for _ in range(3)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join()
+        self.assertEqual((len(calls), results), (1, [b"data"] * 3))
+        self.assertEqual(world._busy["paths"], {})
 
     def test_heights_and_sweep(self):
         self.assertEqual(world._height({"height": "21 m"}), 21)
