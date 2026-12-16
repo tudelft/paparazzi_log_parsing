@@ -507,13 +507,17 @@ def media_row(con, row, root, ffprobe, zone, stamp):
     if kind == "video" and start is not None and info.get("duration"):
         moved = media.recording_start(start.timestamp(), info["duration"], row["filename"], info.get("end_stamped"))
         start = datetime.fromtimestamp(moved, timezone.utc)
+    named = media.gcs_start(row["filename"], zone) if kind == "video" else None
+    if named:  # recorded by PprzGCS: the time is only in the name
+        start = named
+        values.update(time_source="name")
     values.update(camera=media.camera_key(info.get("make"), info.get("model"), info.get("serial")),
                   meta_start_utc=media.iso(start) if start else None)
     if kind == "video" and info:
         w, h = info.get("width"), info.get("height")
         wide = bool(w and h and abs(w / h - 2) < 0.02)
         values.update(kind="video360" if info.get("spherical") or wide else "video", duration_s=info.get("duration"),
-                      width=w, height=h, time_source="video" if start else None)
+                      width=w, height=h, time_source="name" if named else "video" if start else None)
     elif kind == "photo":
         values.update(time_source=info.get("time_source"), lat=info.get("lat"), lon=info.get("lon"), alt=info.get("alt"),
                       position_source="exif" if info.get("lat") is not None else None)

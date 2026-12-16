@@ -7,6 +7,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 from unittest.mock import patch
+from zoneinfo import ZoneInfo
 
 from logbook import media
 from . import test_attachments, test_historical
@@ -167,6 +168,26 @@ class MediaSyncTests(test_historical.AppTests):
         self.assertEqual(media.correct_end_times(self.con), 1)
         self.assertEqual(media.correct_end_times(self.con), 0)
         self.assertEqual(self.media()["20261210_135905.mp4"]["start_utc"], "2026-12-10T12:59:05.000Z")
+
+    def test_gcs_video_starts_at_the_time_in_its_name(self):
+        amsterdam = ZoneInfo("Europe/Amsterdam")
+        self.assertEqual(media.iso(media.gcs_start("26_07_14__11_47_05__video__ISO_view.mp4", amsterdam)),
+                         "2026-07-14T09:47:05.000Z")  # summer time
+        for other in ("clip.mp4", "26_12_10__14_01_05__audio__GCS.opus", "26_13_40__14_01_05__video__Top.mp4"):
+            self.assertIsNone(media.gcs_start(other, amsterdam))
+        names = [f"26_12_10__14_01_05__video__{label}.mp4" for label in ("Top_view", "ISO_view")]
+        ids = [self.upload_file([self.flight], bytes([i]) * 5000, n).json["id"] for i, n in enumerate(names)]
+        with patch.object(media, "probe_video", return_value=dict(probed(), start=None)):
+            found = self.media()
+        for n in names:
+            self.assertEqual((found[n]["start_utc"], found[n]["source"]), ("2026-12-10T13:01:05.000Z", "name"))
+        # read before this existed: filled in once at start-up, but not over a start set by hand
+        self.con.execute("UPDATE attachment_media SET meta_start_utc=NULL, time_source=NULL")
+        self.con.execute("UPDATE attachment_media SET offset_s=1 WHERE attachment_id=?", (ids[1],))
+        self.assertEqual(media.fill_gcs_times(self.con, amsterdam), 1)
+        self.assertEqual(media.fill_gcs_times(self.con, amsterdam), 0)
+        found = self.media()
+        self.assertEqual([found[n]["meta_start_utc"] for n in names], ["2026-12-10T13:01:05.000Z", None])
 
     def test_failed_probe_kept_and_no_ffmpeg_means_plain_file(self):
         self.upload_file([self.flight], b"\0" * 5000, "broken.mp4")

@@ -62,7 +62,7 @@ CREATE TABLE IF NOT EXISTS attachment_media (  -- media sync (logbook/media.py):
     origin_set TEXT CHECK(origin_set IN ('manual','guessed')),
     camera TEXT,                       -- make model serial, as read from the file
     meta_start_utc TEXT,               -- start from the file's own metadata (ISO, UTC)
-    time_source TEXT,                  -- video | exif | exif-local | gps
+    time_source TEXT,                  -- video | name | exif | exif-local | gps
     duration_s REAL,
     width INTEGER,
     height INTEGER,
