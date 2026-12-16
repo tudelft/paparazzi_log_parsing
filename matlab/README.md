@@ -123,10 +123,12 @@ aircraft `a` explicitly.
 | `pprz.rates(d)` | Body rates p, q, r in rad/s from `IMU_GYRO`, `IMU_GYRO_SCALED` or `BODY_RATES_ACCEL`. |
 | `pprz.lowpass(x, fc, fs)`, `pprz.step_info(t, y, t0, t1)`, `pprz.freq_response(u, y, fs, n)` | Zero-phase Butterworth low-pass, step response metrics and Welch frequency response, as used by `pprz_sysid`. |
 | `pprz.spectrogram(t, x, n)` | Power spectral density over time (Hann windows, no toolbox). |
-| `pprz.has(d, msg, ...)` | True when the messages were logged; `'AIR_DATA.wind'` also needs that field with a finite value. |
+| `pprz.has(d, msg, ...)` | True when the messages were logged; `'AIR_DATA.wind'` also needs that field with a finite value, `'A+B'` needs both. |
 | `pprz.track(f, by)` | The flown path (lat/lon and local east/north) with a value per point to colour by, and the flight plan waypoints. |
 | `pprz.flight_state(f)` | The flight on one uniform time base (10 Hz, `pprz.flight_state(f, rate)` for another), for analysis that combines messages: mode and NAV block names, attitude and rates with references (deg), position and speeds, pitot and differential pressure, wing tilt and NAV schedule, battery, the stab allocation (WLS_U as % of range, at a limit, names and servo/motor from the airframe) and the wind with the pitot scale fitted on steady wing-borne flight (else the logged wind), giving the airspeed as ground velocity − wind. |
 | `pprz.tilt_changes(s)` | The wing tilt changes of a tilt-wing flight (from `pprz.flight_state`) and the lag of each wing behind its setpoint (at 50 % and 90 % of the change). |
+| `pprz.tilt_bins(tilt)` | Masks and labels per 10° of wing tilt; the first and last bin are open (below 0°, 90° and more). |
+| `pprz.ink(ax, color)` | A line colour that stands out in MATLAB's light and dark theme: near black or white, or a stronger shade of `color` for a setpoint. Use it instead of fixed black or dark colours. |
 | `pprz.round_empty_lines(fig)` | Round corners for lines without a finite point: with the chamfered corners `pprz_plot` uses, a long all-NaN line blanks the whole figure (R2025b). `pprz_plot`, `pprz_compare` and undocking in `pprz_view` call it. |
 | `pprz.airframe(f, name, prefix)` | A define of the airframe in the export as numbers, a list of names or text, e.g. `pprz.airframe(f, 'ACT_FREQ', 'STABILIZATION_INDI')`. |
 
@@ -167,7 +169,7 @@ analysed next to new ones. A message or field can be missing, renamed or replace
 became `ESC_TELEMETRY`, `INS_EKF2_EXT` swapped its vibration metrics for EKF status, `BARO_RAW` became one message
 per sensor, `WIND_INFO_RET` became the wind in `AIR_DATA` plus `WIND_RAW` per source). So: check fields with `isfield` before use and leave out panels without data; read a replaced message
 through one helper that gives the same fields for both versions (`pprz.esc`, `pprz.wind`); register a plot with every message
-name that can feed it (`needs` in `pprz_plots.m`; `'MESSAGE.field'` for a field that only newer logs have). `tests/check_message_versions.m` runs the plotters on synthetic
+name that can feed it (`needs` in `pprz_plots.m`; `'MESSAGE.field'` for a field that only newer logs have, `'A+B'` when it needs both). `tests/check_message_versions.m` runs the plotters on synthetic
 old- and new-format messages without drawing (stand-ins in a temporary folder for the run only, the path is
 restored; MATLAB: `check_message_versions` in `tests/`; Octave:
 `octave-cli --eval check_message_versions` there); extend it when a message changes.

@@ -28,18 +28,14 @@ function plot_tracking(f)
     modes = unique(s.mode_name(flying & ~cellfun(@isempty, s.mode_name)), 'stable');
     by_mode = cellfun(@(m) strcmp(s.mode_name, m), modes, 'UniformOutput', false);
     if s.has.tilt
-        edges = 0:10:90;
-        x = s.tilt;
+        [by_bin, bin_names] = pprz.tilt_bins(s.tilt);
         what = 'Mean tilt [deg]';
-        fmt = '%d–%d';
     else
         edges = 0:2:max(2, 2 * ceil(max(s.vair(flying)) / 2));
-        x = s.vair;
+        by_bin = arrayfun(@(e) s.vair >= e & s.vair < e + 2, edges(1:end - 1), 'UniformOutput', false);
+        bin_names = arrayfun(@(e) sprintf('%d–%d', e, e + 2), edges(1:end - 1), 'UniformOutput', false);
         what = 'Airspeed [m/s]';
-        fmt = '%d–%d';
     end
-    by_bin = arrayfun(@(e) x >= e & x < e + edges(2) - edges(1), edges(1:end - 1), 'UniformOutput', false);
-    bin_names = arrayfun(@(e) sprintf(fmt, e, e + edges(2) - edges(1)), edges(1:end - 1), 'UniformOutput', false);
     grouped(axs(2), err, flying, by_mode, modes, names, colors, 'Attitude error RMS [deg]', 'Mode');
     grouped(axs(3), err, flying, by_bin, bin_names, names, colors, 'Attitude error RMS [deg]', what);
     if s.has.rate_ref

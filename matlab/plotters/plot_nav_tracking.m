@@ -37,13 +37,13 @@ function plot_nav_tracking(f)
     end
     rows = unique(seg.v, 'rows');
     for r = 1:size(rows, 1)
-        plot(ax, rows(r, [1 3]), rows(r, [2 4]), 'k-', 'LineWidth', 2, 'DisplayName', 'Segment', ...
+        plot(ax, rows(r, [1 3]), rows(r, [2 4]), '-', 'Color', pprz.ink(ax), 'LineWidth', 2, 'DisplayName', 'Segment', ...
             'HandleVisibility', on_off(r == 1));
     end
     rows = unique(circ.v, 'rows');
     a = linspace(0, 2 * pi, 181)';
     for r = 1:size(rows, 1)
-        plot(ax, rows(r, 1) + abs(rows(r, 3)) * cos(a), rows(r, 2) + abs(rows(r, 3)) * sin(a), 'k--', ...
+        plot(ax, rows(r, 1) + abs(rows(r, 3)) * cos(a), rows(r, 2) + abs(rows(r, 3)) * sin(a), '--', 'Color', pprz.ink(ax), ...
             'LineWidth', 1.2, 'DisplayName', 'Circle', 'HandleVisibility', on_off(r == 1));
     end
     axis(ax, 'equal');
@@ -72,10 +72,10 @@ function plot_nav_tracking(f)
         va = s.vair;
         gs(~nav) = NaN;
         va(~nav) = NaN;
-        plot(ax, s.t, hypot(sp(:, 1), sp(:, 2)), '--', 'Color', 0.7 * [0.85 0.33 0.10], 'LineWidth', 1.3, ...
+        plot(ax, s.t, hypot(sp(:, 1), sp(:, 2)), '--', 'Color', pprz.ink(ax, [0.85 0.33 0.10]), 'LineWidth', 1.3, ...
             'DisplayName', 'Speed setpoint');
         plot(ax, s.t, gs, '-', 'Color', [0.85 0.33 0.10], 'DisplayName', 'Ground speed');
-        plot(ax, s.t, need, '--', 'Color', 0.7 * [0 0.45 0.74], 'LineWidth', 1.3, 'DisplayName', 'Needed airspeed');
+        plot(ax, s.t, need, '--', 'Color', pprz.ink(ax, [0 0.45 0.74]), 'LineWidth', 1.3, 'DisplayName', 'Needed airspeed');
         plot(ax, s.t, va, '-', 'Color', [0 0.45 0.74], 'DisplayName', 'Airspeed');
         legend(ax, 'Location', 'eastoutside');
     end

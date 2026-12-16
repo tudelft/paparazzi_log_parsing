@@ -64,7 +64,7 @@ function plot_airspeed_check(f)
     fly = s.airborne & isfinite(s.vair) & isfinite(s.pitot);
     scatter(ax, s.vair(fly), s.pitot(fly), 8, angle(fly), 'filled', 'DisplayName', 'In flight (colour: angle)');
     top = max([s.vair(fly); s.pitot(fly); 1]);
-    plot(ax, [0 top], [0 top], 'k--', 'DisplayName', 'Pitot = airspeed');
+    plot(ax, [0 top], [0 top], '--', 'Color', pprz.ink(ax), 'DisplayName', 'Pitot = airspeed');
     if k ~= 1
         plot(ax, [0 top], [0 top] / k, '-', 'Color', [0.47 0.67 0.19], 'LineWidth', 1.5, ...
             'DisplayName', sprintf('Pitot = airspeed / %.2f (fit)', k));

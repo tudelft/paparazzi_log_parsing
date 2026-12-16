@@ -1,6 +1,7 @@
 function list = pprz_plots(flights)
 %PPRZ_PLOTS The plots pprz_plot and pprz_view offer, as a struct array with
-%   name (for pprz_plot), group, title, needs (messages, or 'MESSAGE.field' for a field newer logs added; any one is enough) and fn (called as fn(f.data, f)).
+%   name (for pprz_plot), group, title, needs (messages, or 'MESSAGE.field' for a field newer logs added; any one is
+%   enough, 'A+B' needs both) and fn (called as fn(f.data, f)).
 %   Add a plot by writing plotters/plot_xxx.m and a line here.
 %   pprz_plots(flights) (one flight, or a struct or cell array) adds a plot per module specific message of those
 %   flights (group Modules, name module_<message>, plot_module), as their fields differ per log.
@@ -69,10 +70,10 @@ function list = pprz_plots(flights)
         p('power_curve',    'Analysis',            'Power against airspeed',        {'ENERGY.current', 'ENERGY.amps', 'BAT.amps'}, @(d, f) plot_power_curve(f))
         p('battery_health', 'Analysis',            'Battery health (resistance, sag)', {'ENERGY.current', 'ENERGY.amps', 'BAT.amps'}, @(d, f) plot_battery_health(f))
         p('saturation',     'Analysis',            'Control saturation',            {'WLS_U'}, @(d, f) plot_saturation(f))
-        p('yaw_control',    'Analysis',            'Yaw control (asked and given)', {'WLS_V'}, @(d, f) plot_yaw_control(f))
+        p('yaw_control',    'Analysis',            'Yaw control (asked and given)', {'WLS_V.v+WLS_U.u+EFF_MAT_STAB.G1_yaw'}, @(d, f) plot_yaw_control(f))
         p('tracking',       'Analysis',            'Attitude tracking per phase',   {'STAB_ATTITUDE.att_ref'}, @(d, f) plot_tracking(f))
         p('oscillation',    'Analysis',            'Roll and pitch oscillations',   {'IMU_GYRO', 'IMU_GYRO_SCALED', 'BODY_RATES_ACCEL'}, @(d, f) plot_oscillation(f))
-        p('model_check',    'Analysis',            'INDI effectiveness check',      {'EFF_MAT_STAB'}, @(d, f) plot_model_check(f))
+        p('model_check',    'Analysis',            'INDI effectiveness check',      {'EFF_MAT_STAB+WLS_U+IMU_GYRO', 'EFF_MAT_STAB+WLS_U+IMU_GYRO_SCALED', 'EFF_MAT_STAB+WLS_U+BODY_RATES_ACCEL'}, @(d, f) plot_model_check(f))
         p('airspeed_check', 'Analysis',            'Airspeed sensor check',         {'AIR_DATA.airspeed', 'AIRSPEED_RAW'}, @(d, f) plot_airspeed_check(f))
         p('nav_tracking',   'Analysis',            'NAV tracking',                  {'SEGMENT', 'CIRCLE'}, @(d, f) plot_nav_tracking(f))
         p('turns',          'Analysis',            'Turn coordination',             {'ROTORCRAFT_FP'}, @(d, f) plot_turns(f))

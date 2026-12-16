@@ -51,7 +51,7 @@ function plot_turns(f)
     scatter(ax, coordinated(ok), measured(ok), 6, colour(ok), 'filled', 'DisplayName', 'In flight above 6 m/s');
     lim = max([abs(coordinated(ok)); abs(measured(ok)); 10]);
     lim = min(lim, 90);
-    plot(ax, [-lim lim], [-lim lim], 'k--', 'DisplayName', 'Coordinated');
+    plot(ax, [-lim lim], [-lim lim], '--', 'Color', pprz.ink(ax), 'DisplayName', 'Coordinated');
     set(ax, 'XLim', [-lim lim], 'YLim', [-lim lim]);
     colormap(ax, parula(256));
     ylabel(ax, 'Turn rate [deg/s]');

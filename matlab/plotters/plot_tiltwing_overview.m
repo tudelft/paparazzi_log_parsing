@@ -7,7 +7,6 @@ function plot_tiltwing_overview(f)
     s = pprz.flight_state(f);
     blue = [0 0.45 0.74];
     orange = [0.85 0.33 0.10];
-    grey = [0.15 0.15 0.15];
     panels = {'tilt', 'speed', 'height', 'pitch', 'roll'};
     if s.has.wls && any(~s.u_servo), panels{end + 1} = 'motors'; end
     if s.has.wls && any(s.u_servo), panels{end + 1} = 'surfaces'; end
@@ -17,9 +16,9 @@ function plot_tiltwing_overview(f)
         ax = axs(p);
         switch panels{p}
             case 'tilt'
-                plot(ax, s.t, s.tilt_front_sp, '--', 'Color', 0.7 * blue, 'LineWidth', 1.3, 'DisplayName', 'Front setpoint');
+                plot(ax, s.t, s.tilt_front_sp, '--', 'Color', pprz.ink(ax, blue), 'LineWidth', 1.3, 'DisplayName', 'Front setpoint');
                 plot(ax, s.t, s.tilt_front, '-', 'Color', blue, 'DisplayName', 'Front');
-                plot(ax, s.t, s.tilt_back_sp, '--', 'Color', 0.7 * orange, 'LineWidth', 1.3, 'DisplayName', 'Back setpoint');
+                plot(ax, s.t, s.tilt_back_sp, '--', 'Color', pprz.ink(ax, orange), 'LineWidth', 1.3, 'DisplayName', 'Back setpoint');
                 plot(ax, s.t, s.tilt_back, '-', 'Color', orange, 'DisplayName', 'Back');
                 nav = strcmp(s.mode_name, 'NAV');
                 if ~any(~cellfun(@isempty, regexp(s.mode_name, '[A-Za-z]', 'once')))
@@ -28,7 +27,7 @@ function plot_tiltwing_overview(f)
                 if any(isfinite(s.tilt_sched) & nav)
                     sched = s.tilt_sched;
                     sched(~nav) = NaN;  % it is used in NAV only
-                    plot(ax, s.t, sched, '-.', 'Color', grey, 'LineWidth', 1.3, 'DisplayName', 'NAV schedule');
+                    plot(ax, s.t, sched, '-.', 'Color', pprz.ink(ax), 'LineWidth', 1.3, 'DisplayName', 'NAV schedule');
                 end
                 ylabel(ax, 'Tilt [deg]');
             case 'speed'
@@ -70,7 +69,7 @@ end
 
 function ref_and(ax, s, name, label, color)
     if s.has.att_ref
-        plot(ax, s.t, s.([name '_ref']), '--', 'Color', [0.15 0.15 0.15], 'LineWidth', 1.2, 'DisplayName', 'Reference');
+        plot(ax, s.t, s.([name '_ref']), '--', 'Color', pprz.ink(ax), 'LineWidth', 1.2, 'DisplayName', 'Reference');
     end
     plot(ax, s.t, s.(name), '-', 'Color', color, 'DisplayName', label);
 end

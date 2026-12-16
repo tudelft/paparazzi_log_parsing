@@ -60,7 +60,7 @@ function out = plot_yaw_control(f)
     blue = [0 0.45 0.74];
     orange = [0.85 0.33 0.10];
     green = [0.47 0.67 0.19];
-    dark = [0.15 0.15 0.15];
+    dark = pprz.ink(axs(1));
 
     ax = axs(1);
     if s.has.rate_ref
@@ -91,9 +91,7 @@ function out = plot_yaw_control(f)
 
     % Time each axis falls short, per tilt bin or mode
     if s.has.tilt
-        edges = 0:10:90;
-        groups = arrayfun(@(e) s.tilt >= e & s.tilt < e + 10, edges(1:end - 1), 'UniformOutput', false);
-        labels = arrayfun(@(e) sprintf('%d–%d', e, e + 10), edges(1:end - 1), 'UniformOutput', false);
+        [groups, labels] = pprz.tilt_bins(s.tilt);
         what = 'Mean tilt [deg]';
     else
         labels = unique(s.mode_name(flying & ~cellfun(@isempty, s.mode_name)), 'stable')';

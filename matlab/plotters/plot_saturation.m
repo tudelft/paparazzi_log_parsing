@@ -70,10 +70,7 @@ function plot_saturation(f)
     any_sat = any(upper(:, which) | lower(:, which), 2);
     if s.has.tilt
         tilt = interp1(s.t, s.tilt, t, 'linear', NaN);
-        edges = 0:10:90;
-        labels = arrayfun(@(e) sprintf('%d–%d', e, e + 10), edges(1:end - 1), 'UniformOutput', false);
-        groups = arrayfun(@(e) tilt >= e & tilt < e + 10, edges(1:end - 1), 'UniformOutput', false);
-        groups{end} = groups{end} | tilt >= 90;
+        [groups, labels] = pprz.tilt_bins(tilt);
         xname = 'Mean tilt [deg]';
     else
         mode = interp1(s.t, s.mode, t, 'previous', NaN);

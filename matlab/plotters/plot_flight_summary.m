@@ -107,9 +107,13 @@ function table_(ax, cols, rows)
     m = numel(cols);
     widths = [2.2, 1.15 * ones(1, m - 1)];
     x = [0, cumsum(widths)];
+    band = [0.94 0.94 0.94];
+    if all(pprz.ink(ax) > 0.5)
+        band = [0.2 0.2 0.2];  % dark theme: the text is white
+    end
     for r = 1:n
         if mod(r, 2) == 1
-            patch(ax, [0 x(end) x(end) 0], -[r - 0.5, r - 0.5, r + 0.5, r + 0.5], [0.94 0.94 0.94], ...
+            patch(ax, [0 x(end) x(end) 0], -[r - 0.5, r - 0.5, r + 0.5, r + 0.5], band, ...
                 'EdgeColor', 'none');
         end
     end

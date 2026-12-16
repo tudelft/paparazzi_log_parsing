@@ -43,7 +43,7 @@ function out = plot_pitch_trim(f)
     axs = pprz.tiles(5, title_);
     blue = [0 0.45 0.74];
     orange = [0.85 0.33 0.10];
-    dark = [0.15 0.15 0.15];
+    dark = pprz.ink(axs(1));
 
     ax = axs(1);
     stairs(ax, t, shown(m.tilt_sched), '-.', 'Color', dark, 'LineWidth', 1.2, 'DisplayName', 'Airspeed schedule');

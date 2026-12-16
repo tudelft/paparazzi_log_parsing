@@ -22,9 +22,9 @@ function plot_trim_map(f)
             scatter(ax, pts.tilt(k), pts.(rows{p, 1})(k), 40, pts.t(k), 'filled', ...
                 'Marker', markers{1 + mod(m - 1, numel(markers))}, 'DisplayName', modes{m});
         end
-        trend(ax, pts.tilt, pts.(rows{p, 1}), [0.15 0.15 0.15], 'Trend');
+        trend(ax, pts.tilt, pts.(rows{p, 1}), pprz.ink(ax), 'Trend');
         if p == 1 && ~isempty(s.schedule.speed)
-            plot(ax, s.schedule.deg, s.schedule.speed, '-.', 'Color', [0.15 0.15 0.15], 'LineWidth', 1.3, ...
+            plot(ax, s.schedule.deg, s.schedule.speed, '-.', 'Color', pprz.ink(ax), 'LineWidth', 1.3, ...
                 'DisplayName', 'NAV schedule (airframe)');
         end
         ylabel(ax, rows{p, 2});

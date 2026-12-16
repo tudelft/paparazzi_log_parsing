@@ -102,7 +102,7 @@ end
 
 function schedule(ax, s)
     if ~isempty(s.schedule.speed)
-        plot(ax, s.schedule.deg, s.schedule.speed, '-.', 'Color', [0.1 0.1 0.1], 'LineWidth', 1.5, ...
+        plot(ax, s.schedule.deg, s.schedule.speed, '-.', 'Color', pprz.ink(ax), 'LineWidth', 1.5, ...
             'DisplayName', 'NAV schedule (airframe)');
     end
 end

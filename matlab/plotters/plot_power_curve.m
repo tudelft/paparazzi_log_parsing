@@ -28,7 +28,7 @@ function plot_power_curve(f)
     ax = axs(1);
     scatter(ax, v(level), power(level), 14, colour(level), 'filled', 'DisplayName', '1 s means');
     [bx, by] = binned(v(level), power(level));
-    plot(ax, bx, by, 'k-o', 'LineWidth', 1.5, 'MarkerFaceColor', 'k', 'DisplayName', 'Median per 1 m/s');
+    plot(ax, bx, by, '-o', 'Color', pprz.ink(ax), 'LineWidth', 1.5, 'MarkerFaceColor', pprz.ink(ax), 'DisplayName', 'Median per 1 m/s');
     colormap(ax, parula(256));
     cb = colorbar(ax);
     try
@@ -44,7 +44,7 @@ function plot_power_curve(f)
     per_km = power ./ (3.6 * v);  % W / (m/s) = J/m; Wh/km = J/m / 3.6
     scatter(ax, v(fast), per_km(fast), 14, colour(fast), 'filled', 'DisplayName', '1 s means');
     [bx, by] = binned(v(fast), per_km(fast));
-    plot(ax, bx, by, 'k-o', 'LineWidth', 1.5, 'MarkerFaceColor', 'k', 'DisplayName', 'Median per 1 m/s');
+    plot(ax, bx, by, '-o', 'Color', pprz.ink(ax), 'LineWidth', 1.5, 'MarkerFaceColor', pprz.ink(ax), 'DisplayName', 'Median per 1 m/s');
     colormap(ax, parula(256));
     ylabel(ax, 'Energy per air km [Wh/km]');
     xlabel(ax, 'Airspeed [m/s] (above 3)');

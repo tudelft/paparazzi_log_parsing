@@ -27,18 +27,18 @@ function plot_wing_tilt(ac_data, f)
             case 'tilt'
                 for w = 1:2
                     line_of(ax, m, [wings{w, 1} '_deg'], [wings{w, 2} ' measured'], wings{w, 3}, '-', 1);
-                    line_of(ax, m, [wings{w, 1} '_sp'], [wings{w, 2} ' setpoint'], 0.7 * wings{w, 3}, '--', 1.3);
+                    line_of(ax, m, [wings{w, 1} '_sp'], [wings{w, 2} ' setpoint'], pprz.ink(ax, wings{w, 3}), '--', 1.3);
                 end
                 if schedule
                     s = ac_data.CARGODRONE_PITCH_TRIM;
-                    plot(ax, s.t, double(s.tilt_sched), '-.', 'Color', [0.15 0.15 0.15], 'LineWidth', 1.3, ...
+                    plot(ax, s.t, double(s.tilt_sched), '-.', 'Color', pprz.ink(ax), 'LineWidth', 1.3, ...
                         'DisplayName', 'NAV schedule');
                 end
                 ylabel(ax, 'Tilt [deg]');
             case 'mm'
                 for w = 1:2
                     line_of(ax, m, [wings{w, 1} '_mm'], [wings{w, 2} ' position'], wings{w, 3}, '-', 1);
-                    line_of(ax, m, [wings{w, 1} '_cmd_mm'], [wings{w, 2} ' command'], 0.7 * wings{w, 3}, '--', 1.3);
+                    line_of(ax, m, [wings{w, 1} '_cmd_mm'], [wings{w, 2} ' command'], pprz.ink(ax, wings{w, 3}), '--', 1.3);
                 end
                 ylabel(ax, 'Actuator [mm]');
             case 'power'
@@ -66,7 +66,7 @@ function plot_wing_tilt(ac_data, f)
             case 'force'
                 for w = 1:2
                     line_of(ax, m, [wings{w, 1} '_force'], [wings{w, 2} ' force'], wings{w, 3}, '-', 1);
-                    line_of(ax, m, [wings{w, 1} '_speed'], [wings{w, 2} ' speed'], 0.7 * wings{w, 3}, '--', 1.3);
+                    line_of(ax, m, [wings{w, 1} '_speed'], [wings{w, 2} ' speed'], pprz.ink(ax, wings{w, 3}), '--', 1.3);
                 end
                 ylabel(ax, 'Actuator force, speed');
         end

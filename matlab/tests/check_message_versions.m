@@ -175,6 +175,8 @@ function failures = check_message_versions()
     failures = failures + check('pprz.flight_state wind and pitot fit', @() flight_state_fit(tw_new));
     failures = failures + check('pprz.flight_state older', @() flight_state_fit(tw_old));
     failures = failures + check('pprz.tilt_changes', @() tilt_change_lags(tw_new));
+    failures = failures + check('pprz.tilt_bins', @() tilt_bin_edges());
+    failures = failures + check('needs of combined plots', @() combined_needs(tw_new));
     failures = failures + check('pprz.airframe', @() airframe_defines());
     for form = {tw_new, 'newer'; tw_old, 'older'}'
         d = form{1};
@@ -377,6 +379,22 @@ function tilt_change_lags(d)
     % a 75° step at 25°/s: the wing passes 50 % of it 1.5 s after the (stepped) setpoint
     assert(abs(ev(1).front_delay50 - 1.5) <= 0.15 && abs(ev(1).back_delay50 - 1.5) <= 0.15, ...
         'lags %g, %g', ev(1).front_delay50, ev(1).back_delay50);
+end
+
+function tilt_bin_edges()
+    % Every sample is in one bin, also just below 0° and at 90° or more
+    [groups, labels] = pprz.tilt_bins([-0.5; 0; 45; 90; 90.5; NaN]);
+    assert(numel(groups) == numel(labels) && isequal(sum([groups{:}], 2), [1; 1; 1; 1; 1; 0]));
+    assert(isequal(find(groups{1}), [1; 2]) && isequal(find(groups{end}), [4; 5]));
+end
+
+function combined_needs(d)
+    % Plots that combine messages are offered only when all of them are logged
+    list = pprz_plots();
+    offered = @(name, d) any(cellfun(@(m) pprz.has(d, m), list(strcmp({list.name}, name)).needs));
+    for name = {'model_check', 'yaw_control'}
+        assert(offered(name{1}, d) && ~offered(name{1}, rmfield(d, 'WLS_U')), '%s', name{1});
+    end
 end
 
 function airframe_defines()

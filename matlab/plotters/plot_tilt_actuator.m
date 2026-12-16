@@ -38,7 +38,7 @@ function plot_tilt_actuator(f)
         plot(ax, s.t, err, '-', 'Color', wings{w, 3}, 'DisplayName', [wings{w, 2} ' (measured − setpoint)']);
         bad = err;
         bad(~stuck.(wings{w, 1})) = NaN;
-        plot(ax, s.t, bad, '-', 'Color', 0.6 * wings{w, 3}, 'LineWidth', 3, 'DisplayName', [wings{w, 2} ' not moving']);
+        plot(ax, s.t, bad, '-', 'Color', pprz.ink(ax, wings{w, 3}), 'LineWidth', 3, 'DisplayName', [wings{w, 2} ' not moving']);
     end
     ylabel(ax, 'Tilt error [deg]');
 
@@ -59,7 +59,7 @@ function plot_tilt_actuator(f)
             'DisplayName', [wings{w, 2} ' lag at 50 %']);
     end
     lag = reshape([ev.back_delay50] - [ev.front_delay50], [], 1);
-    plot(ax, t0, lag, 'kd', 'DisplayName', 'Back − front');
+    plot(ax, t0, lag, 'd', 'Color', pprz.ink(ax), 'DisplayName', 'Back − front');
     ylabel(ax, 'Lag behind setpoint [s]');
     xlabel(ax, 'Time [s]');
 

@@ -12,8 +12,8 @@ function plot_guidance_ref(ac_data)
         for i = 1:4
             [c, d] = deal(rows{i, 1}, rows{i, 3});
             k = k + 1;
-            % fixed colours, the setpoint dark and wide: it reads on every mode shading
-            plot(axs(k), r.t, r.(['sp_' c d]), '-.', 'Color', [0.15 0.15 0.15], 'LineWidth', 1.3, 'DisplayName', 'Setpoint');
+            % fixed colours, the setpoint strong and wide: it reads on every mode shading
+            plot(axs(k), r.t, r.(['sp_' c d]), '-.', 'Color', pprz.ink(axs(k)), 'LineWidth', 1.3, 'DisplayName', 'Setpoint');
             plot(axs(k), r.t, r.(['ref_' c d]), '--', 'Color', [0.85 0.33 0.10], 'LineWidth', 1.2, 'DisplayName', 'Reference');
             if has_ins
                 plot(axs(k), ac_data.INS.t, ac_data.INS.(['ins_' c d]), 'Color', [0 0.45 0.74], 'DisplayName', 'Estimate');

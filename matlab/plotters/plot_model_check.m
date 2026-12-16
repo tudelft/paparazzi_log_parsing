@@ -82,9 +82,7 @@ function plot_model_check(f)
 
     if s.has.tilt
         x = interp1(s.t, s.tilt, t, 'linear', NaN);
-        edges = 0:10:90;
-        groups = arrayfun(@(e) x >= e & x < e + 10, edges(1:end - 1), 'UniformOutput', false);
-        labels = arrayfun(@(e) sprintf('%d–%d', e, e + 10), edges(1:end - 1), 'UniformOutput', false);
+        [groups, labels] = pprz.tilt_bins(x);
         xname = 'Mean tilt [deg]';
     else
         mode = interp1(s.t, s.mode, t, 'previous', NaN);
@@ -135,7 +133,7 @@ function plot_model_check(f)
             catch  % the test stand-in
             end
         end
-        plot(ax, [0.5 n + 0.5], [1 1], 'k--', 'DisplayName', 'Model right');
+        plot(ax, [0.5 n + 0.5], [1 1], '--', 'Color', pprz.ink(ax), 'DisplayName', 'Model right');
         legend(ax, [names, {'Model right'}], 'Location', 'eastoutside');
     end
     set(ax, 'XTick', 1:nnz(keep), 'XTickLabel', labels(keep), 'TickLabelInterpreter', 'none');

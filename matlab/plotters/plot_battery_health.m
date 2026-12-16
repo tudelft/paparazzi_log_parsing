@@ -51,7 +51,7 @@ function plot_battery_health(f)
         if b.resistance_fitted
             name = 'Whole log (pprz.battery)';
         end
-        plot(ax, t([1 end]), b.resistance_mohm * [1 1], '--', 'Color', [0.15 0.15 0.15], 'DisplayName', name);
+        plot(ax, t([1 end]), b.resistance_mohm * [1 1], '--', 'Color', pprz.ink(ax), 'DisplayName', name);
     end
     ylabel(ax, 'R per cell [mΩ]');
     xlabel(ax, 'Time [s]');

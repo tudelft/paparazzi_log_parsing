@@ -555,14 +555,17 @@ function fig = pprz_view(logs, numbers)
         end
         shown = tabs.SelectedTab;
         try
-            if isfile(file)
-                delete(file);  % the dialog asked before replacing it; the pages are appended below
-            end
+            part = [tempname '.pdf'];  % an existing file is replaced only once every page is written
+            remove = onCleanup(@() delete_file(part));
             for k = 1:numel(pages)
                 status.Text = sprintf('PDF: page %d of %d (%s)…', k, numel(pages), pages(k).Title);
                 tabs.SelectedTab = pages(k);  % a tab is drawn only while it is shown
                 drawnow;
-                exportgraphics(pages(k), file, 'ContentType', 'image', 'Resolution', 200, 'Append', k > 1);
+                exportgraphics(pages(k), part, 'ContentType', 'image', 'Resolution', 200, 'Append', k > 1);
+            end
+            [moved, message] = movefile(part, file, 'f');
+            if ~moved
+                error('pprz_view:pdf', 'PDF not saved: %s', message);
             end
             [~, name, ext] = fileparts(file);
             status.Text = sprintf('Saved %s%s (%d pages).', name, ext, numel(pages));
@@ -736,6 +739,12 @@ function fig = pprz_view(logs, numbers)
                 status.Text = err.message;
             end
         end
+    end
+end
+
+function delete_file(file)
+    if isfile(file)
+        delete(file);
     end
 end
 
