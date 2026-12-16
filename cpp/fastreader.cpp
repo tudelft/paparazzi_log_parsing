@@ -1457,7 +1457,13 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.22.0";
+constexpr const char *PARSER_VERSION = "1.23.0";
+
+// UTC instants at which GPS-UTC increased, from July 1981 through January 2017.
+constexpr double LEAPS[] = {362793600, 394329600, 425865600, 489024000, 567993600,
+  631152000, 662688000, 709948800, 741484800, 773020800, 820454400, 867715200,
+  915148800, 1136073600, 1230768000, 1341100800, 1435708800, 1483228800};
+constexpr double GPS_EPOCH = 315964800.0, GPS_WEEK = 604800.0;
 
 struct GpsClock {
   size_t count = 0;
@@ -1483,13 +1489,9 @@ struct GpsClock {
       tow_high = std::max(tow_high, start);
       tow_mean += (start - tow_mean) / ++tow_count;
     }
-    const double gps = 315964800.0 + week * 604800.0 + itow / 1000;
-    // UTC instants at which GPS-UTC increased, from July 1981 through January 2017.
-    static const double leaps[] = {362793600, 394329600, 425865600, 489024000, 567993600,
-      631152000, 662688000, 709948800, 741484800, 773020800, 820454400, 867715200,
-      915148800, 1136073600, 1230768000, 1341100800, 1435708800, 1483228800};
+    const double gps = GPS_EPOCH + week * GPS_WEEK + itow / 1000;
     int offset = 0;
-    for (double leap : leaps) {
+    for (double leap : LEAPS) {
       if (gps >= leap + offset + 1) { ++offset; }
     }
     const double utc = gps - offset;
@@ -1507,10 +1509,11 @@ struct ClockDecision {
   double start;
   const char *source;
   std::string warning;
+  bool insufficient = false, aircraft_conflict = false;
 };
 
 ClockDecision choose_clock(double companion, const std::map<int, GpsClock> &clocks) {
-  ClockDecision out{companion, companion < 0 ? "unknown" : "companion", ""};
+  ClockDecision out{companion, companion < 0 ? "unknown" : "companion", "", false, false};
   double low = 0, high = 0, sum = 0;
   size_t aircraft = 0;
   for (const auto &entry : clocks) {
@@ -1518,6 +1521,7 @@ ClockDecision choose_clock(double companion, const std::map<int, GpsClock> &cloc
     if (!c.count) { continue; }
     if (c.count < 3 || c.last - c.first < 30 || c.high - c.low > 5) {
       out.warning = "GPS clock evidence is insufficient or inconsistent; companion timing retained.";
+      out.insufficient = true;
       return out;
     }
     low = aircraft ? std::min(low, c.low) : c.low;
@@ -1528,6 +1532,7 @@ ClockDecision choose_clock(double companion, const std::map<int, GpsClock> &cloc
   if (!aircraft) { return out; }
   if (high - low > 5) {
     out.warning = "Aircraft GPS clocks conflict; companion timing retained.";
+    out.aircraft_conflict = true;
     return out;
   }
   const double gps_start = sum / aircraft;
@@ -1544,8 +1549,83 @@ ClockDecision choose_clock(double companion, const std::map<int, GpsClock> &cloc
   return out;
 }
 
-std::string timing_evidence(const ClockDecision &clock, double companion,
-                            const std::map<int, GpsClock> &clocks, bool conversion_time = false)
+// GPS time of week against log time of one aircraft, from every message with a 3D fix that has it (GPS_INT has no week)
+struct TowClock {
+  std::vector<double> starts;  // time of week [s] at log time 0
+  double first = 0, last = 0;
+
+  void add(double t, double tow_ms, int fix) {
+    if (fix < 3 || !std::isfinite(t) || !(tow_ms >= 0 && tow_ms < GPS_WEEK * 1000)) { return; }
+    if (starts.empty()) { first = last = t; }
+    first = std::min(first, t);
+    last = std::max(last, t);
+    starts.push_back(tow_ms / 1000 - t);
+  }
+};
+
+double median(std::vector<double> v)
+{
+  const size_t half = v.size() / 2;
+  std::nth_element(v.begin(), v.begin() + half, v.end());
+  if (v.size() % 2) { return v[half]; }
+  return (v[half] + *std::max_element(v.begin(), v.begin() + half)) / 2;
+}
+
+struct ClockAlignment {
+  const char *result = "gps_absent";  // "aligned", or why the start was kept
+  size_t aircraft = 0, samples = 0;
+  double correction = NAN;
+};
+
+// Put the log start exactly on GPS time when it is at most 5 s off. The time of week is compared in the week nearest
+// to the start. The median ignores messages that arrived late over the telemetry link; a steady delay stays in, as the
+// other messages of that log have it too.
+ClockAlignment align_clock(ClockDecision &clock, const std::map<int, TowClock> &clocks, const std::map<int, GpsClock> &weeks)
+{
+  ClockAlignment out;
+  if (clock.start < 0) { return out; }
+  double start_tow = clock.start - GPS_EPOCH;
+  for (double leap : LEAPS) { start_tow += clock.start >= leap; }
+  std::vector<double> medians;
+  bool weak = false;
+  for (const auto &entry : clocks) {
+    const TowClock &c = entry.second;
+    if (c.starts.empty()) { continue; }
+    std::vector<double> deltas;
+    // Around one of the samples, so that they stay together at the edge of half a week
+    const double base = std::remainder(c.starts[c.starts.size() / 2] - start_tow, GPS_WEEK);
+    for (double v : c.starts) {
+      deltas.push_back(base + std::remainder(v - start_tow - base, GPS_WEEK));
+    }
+    const double middle = median(deltas);
+    const size_t agreeing = std::count_if(deltas.begin(), deltas.end(), [&](double d) { return std::fabs(d - middle) <= 1; });
+    if (deltas.size() < 3 || c.last - c.first < 10 || agreeing < 0.7 * deltas.size()) { weak = true; continue; }
+    medians.push_back(middle);
+    out.samples += deltas.size();
+  }
+  out.aircraft = medians.size();
+  if (medians.empty()) {
+    if (weak) { out.result = "gps_insufficient_or_inconsistent"; }
+    return out;
+  }
+  const auto range = std::minmax_element(medians.begin(), medians.end());
+  if (clock.aircraft_conflict || *range.second - *range.first > 1) { out.result = "aircraft_conflict"; return out; }
+  const double correction = median(medians);
+  if (std::fabs(correction) > 5) { out.result = "more_than_5_s"; return out; }
+  if (clock.insufficient && std::all_of(weeks.begin(), weeks.end(), [&](const auto &entry) {
+        return !entry.second.count || std::fabs(entry.second.mean - clock.start) <= 5; })) {
+    clock.warning.clear();  // too few samples to correct the date by, but all evidence confirms the header
+  }
+  if (!clock.warning.empty() && std::string(clock.source) == "companion") { out.result = "date_uncertain"; return out; }
+  out.result = "aligned";
+  out.correction = correction;
+  clock.start += correction;
+  if (std::string(clock.source) == "companion") { clock.source = "gps_aligned"; }
+  return out;
+}
+
+std::string timing_evidence(const ClockDecision &clock, double companion, const std::map<int, GpsClock> &clocks,
+                            const ClockAlignment &alignment, bool conversion_time = false)
 {
   std::set<std::string> reasons;
   if (conversion_time) { reasons.insert("header_conversion_time"); }
@@ -1595,7 +1675,11 @@ std::string timing_evidence(const ClockDecision &clock, double companion,
   const bool plausible = clock.start >= 631152000 && clock.start <= std::time(nullptr) + 86400.0;
   const char *status = !plausible ? "unknown" : corrected ? "corrected" :
     !clock.warning.empty() ? "conflicting" : "valid";
-  o << "], \"status\": " << json_escape(status) << ", \"reasons\": [";
+  if (std::string(alignment.result) == "aligned") { reasons.insert("gps_clock_alignment"); }
+  o << "], \"gps_alignment\": {\"result\": " << json_escape(alignment.result)
+    << ", \"correction_s\": " << (std::isfinite(alignment.correction) ? std::to_string(alignment.correction) : "null")
+    << ", \"samples\": " << alignment.samples << ", \"aircraft\": " << alignment.aircraft << "}";
+  o << ", \"status\": " << json_escape(status) << ", \"reasons\": [";
   first = true;
   for (const auto &reason : reasons) { o << (first ? "" : ", ") << json_escape(reason); first = false; }
   o << "]";
@@ -1933,6 +2017,7 @@ int main(int argc, char *argv[])
   const MsgFields gpsu_f = resolve_fields(hdr, "GPS", {"mode", "utm_east", "utm_north", "alt", "speed?", "utm_zone"});
   const MsgFields gps_clock_f = resolve_fields(hdr, "GPS", {"mode?", "week?", "itow?"});
   const MsgFields lla_clock_f = resolve_fields(hdr, "GPS_LLA", {"mode?", "week?", "itow?"});
+  const MsgFields int_clock_f = resolve_fields(hdr, "GPS_INT", {"fix?", "tow?"});
   enum { AT_PHI, AT_THETA, AT_PSI };
   const MsgFields att_f = resolve_fields(hdr, "ATTITUDE", {"phi", "theta", "psi"});
   enum { AS_EAS };
@@ -1999,6 +2084,7 @@ int main(int argc, char *argv[])
 
   std::map<int, AircraftState> acs;
   std::map<int, GpsClock> gps_clocks;
+  std::map<int, TowClock> tow_clocks;
   double first_time = -1, last_time = 0;
   double prev_raw_time = -1, time_offset = 0;
 
@@ -2637,6 +2723,12 @@ int main(int argc, char *argv[])
           if (!to_num(clock[1], week)) { week = -1; }
           if (!to_num(clock[2], itow)) { itow = std::numeric_limits<double>::quiet_NaN(); }
           gps_clocks[ac].add(t, week, itow, fix);
+          tow_clocks[ac].add(t, itow, fix);
+        } else if (name == "GPS_INT") {
+          const Picked clock = pick(int_clock_f, q, eol);
+          int fix;
+          double tow;
+          if (to_num(clock[0], fix) && to_num(clock[1], tow)) { tow_clocks[ac].add(t, tow, fix); }
         }
         if (name == "GPS_SOL") {
           auto it = acs.find(ac);
@@ -3010,6 +3102,7 @@ int main(int argc, char *argv[])
               << " navigation positions without a recent GPS-validated UTM reference or plausible movement\n";
   }
   ClockDecision clock = choose_clock(hdr.start_epoch, gps_clocks);
+  const ClockAlignment alignment = align_clock(clock, tow_clocks, gps_clocks);
   if (hdr.conversion_epoch >= 0 && clock.start < 0) {
     clock.warning = "Converted by sd2log without a GPS date (*_no_GPS): the time in the .log header is when the log "
                     "was converted, not when it was recorded, so the date is unknown.";
@@ -3104,7 +3197,7 @@ int main(int argc, char *argv[])
     << ", \"effective_start_utc\": " << utc(0)
     << ", \"correction_s\": " << (hdr.start_epoch < 0 || clock.start < 0 ? "null" : num(clock.start - hdr.start_epoch))
     << ", \"warning\": " << json_escape(clock.warning)
-    << timing_evidence(clock, hdr.start_epoch, gps_clocks, hdr.conversion_epoch >= 0)
+    << timing_evidence(clock, hdr.start_epoch, gps_clocks, alignment, hdr.conversion_epoch >= 0)
     << ", \"firmware\": [";
   bool first_firmware = true;
   for (const auto &entry : acs) {

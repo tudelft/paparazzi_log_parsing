@@ -25,6 +25,18 @@ def gps_line(t, utc, ac=5, fix=3, message="GPS"):
     return f"{t:.4f} {ac} {message} {fix} {int(week)} {tow * 1000:.0f}\n"
 
 
+INT_FIELDS = ("fix", "tow")
+
+
+def int_lines(start, ac=5, fix=3, count=20, step=3, leaps=18, late=()):
+    """GPS_INT messages (time of week only) of a log that really started at `start`; `late`: {index: delay [s]}."""
+    lines = []
+    for i in range(count):
+        tow = ((start - GPS_EPOCH).total_seconds() + leaps + i * step) % 604800
+        lines.append(f"{i * step + (late[i] if i in late else 0):.4f} {ac} GPS_INT {fix} {tow * 1000:.0f}\n")
+    return lines
+
+
 def parse_fixture(lines, start=START, message="GPS", fields=("mode", "week", "itow"), extra_messages=(),
                   time_attribute="time_of_day"):
     with tempfile.TemporaryDirectory() as folder:
@@ -77,13 +89,73 @@ class ParserClockTests(unittest.TestCase):
         self.assertEqual(doc["aircraft"][0]["flights"][0]["takeoff"]["utc"], "2023-09-08T14:25:01.000Z")
         self.assertEqual(doc["aircraft"][0]["flights"][0]["landing"]["utc"], "2023-09-08T14:26:01.000Z")
 
-    def test_correct_clock_and_small_delays_are_preserved(self):
-        for seconds in (0, 2, 5):
+    def aligned(self, lines, start=START, fields=INT_FIELDS, message="GPS_INT", **kwargs):
+        """(correction in seconds, gps_alignment) of a log; the start on the pages moves by the same time."""
+        log = parse_fixture(lines, start, message=message, fields=fields, **kwargs)["log"]
+        moved = datetime.fromisoformat(log["start_utc"].replace("Z", "+00:00")) - start
+        self.assertAlmostEqual(moved.total_seconds(), log["timing"]["correction_s"], delta=0.002)
+        return log["timing"]["correction_s"], log["timing"]
+
+    def test_up_to_five_seconds_goes_to_gps_time(self):
+        for seconds in (0, 0.6, -0.16, 2, 5):
             with self.subTest(seconds=seconds):
-                doc = parse_fixture(self.samples(), START + timedelta(seconds=seconds))
-                self.assertEqual(doc["log"]["timing"]["source"], "companion")
-                self.assertEqual(doc["log"]["timing"]["correction_s"], 0)
-                self.assertEqual(doc["log"]["timing"]["warning"], "")
+                correction, timing = self.aligned(self.samples(), START + timedelta(seconds=seconds),
+                                                  ("mode", "week", "itow"), "GPS")
+                self.assertAlmostEqual(correction, -seconds, places=3)
+                self.assertEqual((timing["source"], timing["status"], timing["warning"]), ("gps_aligned", "valid", ""))
+                self.assertEqual(timing["gps_alignment"]["result"], "aligned")
+                self.assertAlmostEqual(timing["gps_alignment"]["correction_s"], -seconds, places=3)
+                self.assertIn("gps_clock_alignment", timing["reasons"])
+
+    def test_time_of_week_without_week(self):
+        for start in (START, datetime(2023, 9, 9, 23, 59, 41, tzinfo=timezone.utc),  # the GPS week starts during the log
+                      datetime(2015, 6, 30, 12, tzinfo=timezone.utc), datetime(2015, 7, 1, 12, tzinfo=timezone.utc),
+                      datetime(2016, 12, 31, 12, tzinfo=timezone.utc), datetime(2026, 12, 15, tzinfo=timezone.utc)):
+            with self.subTest(start=start):  # 16, 17, 17 and 18 leap seconds
+                leaps = 16 + (start.isoformat() >= "2015-07") + (start.isoformat() >= "2017")
+                correction, timing = self.aligned(int_lines(start, leaps=leaps), start - timedelta(seconds=0.6))
+                self.assertAlmostEqual(correction, 0.6, places=3)
+                self.assertEqual(timing["gps_evidence"], [])  # it gives no date
+
+    def test_late_messages_do_not_move_the_start(self):
+        lines = int_lines(START, late={3: 4.0, 7: 2.5, 12: 1.5})
+        correction, _ = self.aligned(lines, START - timedelta(seconds=0.5))
+        self.assertAlmostEqual(correction, 0.5, places=3)
+
+    def test_poor_time_of_week_keeps_the_header(self):
+        start = START - timedelta(seconds=0.6)
+        for reason, lines in (
+                ("gps_absent", int_lines(START, fix=2)),
+                ("gps_insufficient_or_inconsistent", int_lines(START, count=2)),
+                ("gps_insufficient_or_inconsistent", int_lines(START, count=9, step=1)),
+                ("gps_insufficient_or_inconsistent", int_lines(START, late={i: 2.0 * i for i in range(20)})),
+                ("more_than_5_s", int_lines(START + timedelta(seconds=10))),
+                ("aircraft_conflict", int_lines(START) + int_lines(START + timedelta(seconds=2), ac=6))):
+            with self.subTest(reason=reason):
+                correction, timing = self.aligned(lines, start)
+                self.assertEqual((correction, timing["source"]), (0, "companion"))
+                self.assertEqual(timing["gps_alignment"]["result"], reason)
+                self.assertIsNone(timing["gps_alignment"]["correction_s"])
+
+    def test_several_aircraft_and_other_fields(self):
+        correction, timing = self.aligned(int_lines(START) + int_lines(START + timedelta(seconds=0.2), ac=6)
+                                          + int_lines(START + timedelta(seconds=0.1), ac=7), START)
+        self.assertAlmostEqual(correction, 0.1, places=3)
+        self.assertEqual(timing["gps_alignment"]["aircraft"], 3)
+        correction, _ = self.aligned([" ".join(line.split()[:4]) + "\n" for line in int_lines(START)], START,
+                                     fields=("fix",))  # no time of week in this protocol
+        self.assertEqual(correction, 0)
+
+    def test_short_log_confirmed_by_time_of_week_gives_no_warning(self):
+        lines = self.samples()[:2] + int_lines(START)
+        correction, timing = self.aligned(lines, START - timedelta(seconds=0.3), ("mode", "week", "itow"), "GPS",
+                                          extra_messages=(("GPS_INT", INT_FIELDS),))
+        self.assertAlmostEqual(correction, 0.3, places=3)
+        self.assertEqual((timing["status"], timing["warning"]), ("valid", ""))
+        _, timing = self.aligned(lines, START + timedelta(days=7), ("mode", "week", "itow"), "GPS",
+                                 extra_messages=(("GPS_INT", INT_FIELDS),))
+        self.assertEqual(timing["gps_alignment"]["result"], "date_uncertain")
+        self.assertIn("insufficient", timing["warning"])  # the same time of week, but another week
 
     def test_missing_companion_clock_is_recovered_only_with_evidence(self):
         recovered = parse_fixture(self.samples(), start=None)["log"]

@@ -455,9 +455,21 @@ log start within a five-second range. Aircraft contributing usable clock evidenc
 Invalid fixes and implausible dates (before 2000 or more than a day in the future) are excluded.
 With consistent evidence, an offset within 60 seconds of a nonzero whole number of days is corrected
 using the GPS-derived start, including its small seconds offset. Other offsets greater than five seconds
-only produce a warning; smaller differences leave companion timing unchanged.
+only produce a warning.
 Missing companion timing can be recovered from consistent GPS evidence. Insufficient/inconsistent
 evidence or conflicting aircraft clocks retain the companion clock with a warning.
+
+Differences up to five seconds are corrected too (parser 1.23.0), so that all logs of a flight, and videos next to
+them, are on GPS time: onboard headers are up to 1 s early, and a ground station has its computer's clock. This also
+uses the time of week in `GPS_INT` (no week), in the week nearest to the header. Per aircraft the median difference
+counts, from at least three messages with a 3D fix over 10 seconds, of which 70% lie within 1 s; messages that a
+ground station received late therefore do not matter. The header time is kept when this evidence is missing or poor,
+when it is more than five seconds off, when the date itself is in doubt, or when aircraft in one log differ by more
+than 1 s. The source is then `gps_aligned`, and `gps_alignment` in the timing evidence has the result, correction and
+number of messages. Takeoff and landing are the in-flight flag of the autopilot, seen at its next status message
+(about 0.4 s apart in ground logs, 1.2 s onboard), so those of two logs of one flight can still differ by about a
+second. Reparse logs to put them on GPS time. The offset of a video synced by hand is not changed by that: check it
+again when its log moved.
 
 Logs details and the flight Overview's **Log sources and upload details** show the original
 companion start, effective start, parser correction in seconds, source and any warning for the selected
