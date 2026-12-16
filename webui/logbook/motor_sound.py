@@ -38,6 +38,8 @@ MIN_OVERLAP_S = 60      # at least this much of the video must lie in the log (a
 MIN_SCORE = 0.7         # a match is clear from this correlation, ...
 MIN_LEAD = 2            # ... when every start further away than NEAR_S leaves this many times more unexplained (1 - r)
 NEAR_S = 15
+LOUD_CLEAR_S = 240      # in a shorter video one takeoff or landing is as loud as another: never clear
+MAYBE = (0.6, 1.5)      # not clear, but worth a look in the Sync dialog, from this correlation and lead
 MIN_SOUND_DB = 0.5      # an overlap where the sound (standard deviation) ...
 MIN_POWER = 0.03        # ... or the power (log10: 7%) hardly changes proves nothing
 GAP_S = 5               # gaps in the power up to this long are bridged
@@ -92,8 +94,11 @@ MIN_PARTS = 3
 PITCH_LEAD = 1.5        # ... and it stands out from the usual score this many times more than every start ...
 PITCH_NEAR_S = 1        # ... further away than this
 PITCH_SCORE = 0.04      # ... and this share of the expected tones is there, above chance
+PITCH_MAYBE = (0.5, 1.2, 0.02)  # worth a look in the Sync dialog from this share of the parts, lead and score
 
 _wake = threading.Event()
+_asked = set()          # attachments somebody waits for in the Sync dialog: compared first
+_busy = None            # the attachment that is compared now
 
 
 class NoAudio(ValueError):
@@ -429,6 +434,10 @@ def clear(found):
     return score >= MIN_SCORE and score - rival >= 0.05 and 1 - rival >= MIN_LEAD * (1 - score)
 
 
+def maybe_loud(found):
+    return found["score"] >= MAYBE[0] and 1 - max(found["next"], 0) >= MAYBE[1] * (1 - found["score"])
+
+
 # ---- The comparison of pitch and motor speed
 def heard(speeds, track=None, place=None):
     """The motor speeds as heard at `place` (lat, lon, height or None) on the ground: (time of the first step, array
@@ -602,6 +611,12 @@ def clear_pitch(found):
             and found["score"] >= PITCH_SCORE)
 
 
+def maybe_pitch(found):
+    """Not clear, but more often right than wrong when the video is of this flight: for the user to judge by eye."""
+    share, lead, score = PITCH_MAYBE
+    return found["agree"] >= max(2, share * found["parts"]) and found["lead"] >= lead and found["score"] >= score
+
+
 # ---- The background work
 def linked_flights(con, attachment_id):
     """The flights a video is linked to, itself or by their log (current versions only), with what their clock
@@ -613,30 +628,37 @@ def linked_flights(con, attachment_id):
         " WHERE x.attachment_id=? AND x.superseded_by IS NULL ORDER BY f.id", (attachment_id,))]
 
 
-def waiting(con):
-    """[(attachment row, what it is compared with as JSON)] of the videos not compared yet with the flights they have
-    now, newest first: the flights, and for a ground video also ["ground", its own start, lat, lon]. Not those synced
-    by hand, without sound or that could not be read, and no ground video without a time."""
+def compared_with(con, m, origin):
+    """What a video (its attachment_media row) is compared with, as JSON: its flights, and for a ground video also
+    ["ground", its own start, lat, lon]. None without flights, and for a ground video without a time."""
+    compared = linked_flights(con, m["attachment_id"])
+    if not compared:
+        return None
+    if origin == "ground":
+        start = media.epoch(m["meta_start_utc"])
+        if start is None and not m["offset_s"]:
+            return None
+        compared.append(["ground", (start or 0) + (m["offset_s"] or 0), m["lat"], m["lon"]])
+    return json.dumps(compared)
+
+
+def waiting(con, asked=()):
+    """[(attachment row, compared_with())] of the videos not compared yet with the flights they have now: those asked
+    for (also when that failed before), then the newest first, those synced by hand last. Not those without sound or
+    that could not be read."""
     rows = con.execute(
-        "SELECT a.id, a.path, a.compressed, a.size_bytes, s.levels, s.tones, s.flights, s.result, m.origin, m.lat,"
-        " m.lon, m.meta_start_utc, m.offset_s FROM attachment_media m"
+        "SELECT a.id, a.path, a.compressed, a.size_bytes, s.levels, s.tones, s.flights, s.result, m.attachment_id,"
+        " m.origin, m.lat, m.lon, m.meta_start_utc, m.offset_s FROM attachment_media m"
         " JOIN attachments a ON a.id=m.attachment_id LEFT JOIN attachment_sound s ON s.attachment_id=a.id"
-        " WHERE m.kind IN ('video','video360') AND m.origin IN ('onboard','ground') AND m.synced_by IS NULL"
-        " AND m.probe_error IS NULL AND COALESCE(s.result, '') <> 'no-audio' ORDER BY a.id DESC").fetchall()
+        " WHERE m.kind IN ('video','video360') AND m.origin IN ('onboard','ground')"
+        " AND m.probe_error IS NULL AND COALESCE(s.result, '') <> 'no-audio'"
+        " ORDER BY m.synced_by IS NOT NULL, a.id DESC").fetchall()
     found = []
     for row in rows:
-        compared = linked_flights(con, row["id"])
-        if not compared:
-            continue
-        if row["origin"] == "ground":
-            start = media.epoch(row["meta_start_utc"])
-            if start is None:
-                continue
-            compared.append(["ground", start + (row["offset_s"] or 0), row["lat"], row["lon"]])
-        key = json.dumps(compared)
-        if key != row["flights"]:
+        key = compared_with(con, row, row["origin"])
+        if key and (key != row["flights"] or row["result"] == "error" and row["id"] in asked):
             found.append((row, key))
-    return found
+    return sorted(found, key=lambda item: item[0]["id"] not in asked)
 
 
 def read_motors(flights):
@@ -663,14 +685,16 @@ def read_motors(flights):
 
 def compare(sound_of_video, motors, flights, ground=None):
     """dict(result, method, start, score, next, error, source) of a video, (levels, tones), with read_motors() of its
-    flights. `ground`: (own start, lat, lon) of a video from the ground. A match must touch a flight."""
+    flights. `ground`: (own start, lat, lon) of a video from the ground. A match must touch a flight. Not clear: the
+    start only when it is worth a look."""
     levels, peaks = sound_of_video
     best = dict(result="no-motor", method=None, start=None, score=None, next=None, error=None, source=None)
 
-    def judge(found, good, method, source):
+    def judge(found, good, maybe, method, source):
         end = found["start"] + len(levels) * FINE_S
         touches = any(found["start"] < f["end"] and end > f["start"] for f in flights)
-        return dict(result="match" if good and touches else "unclear", method=method, start=found["start"],
+        return dict(result="match" if good and touches else "unclear", method=method,
+                    start=found["start"] if (good or maybe) and touches else None,
                     score=found["score"], next=found["next"], error=found["error"], source=source)
     turning = [(f, m) for f, m in motors if m["speeds"]]
     if turning:
@@ -686,7 +710,8 @@ def compare(sound_of_video, motors, flights, ground=None):
             logs.append((f["base"] + first, speeds))
         found = match_pitch(peaks, logs, ground and ground[0])
         if found:
-            best = judge(found, clear_pitch(found), "pitch", turning[found["log"]][1]["speed_source"])
+            best = judge(found, clear_pitch(found), maybe_pitch(found), "pitch",
+                         turning[found["log"]][1]["speed_source"])
     if ground or best["result"] == "match":
         return best
     powered = [(f, m) for f, m in motors if m["power"]]
@@ -698,10 +723,12 @@ def compare(sound_of_video, motors, flights, ground=None):
     if not found:
         return best
     f, m = powered[found["log"]]
-    if clear(found):
+    good, maybe = clear(found), maybe_loud(found)
+    if good or maybe:
         first, series = power_series(m["power"], FINE_S)
         found["start"], found["error"] = refine(levels, found["start"], (f["base"] + first, series))
-    by_power = judge({"error": None, **found}, clear(found), "loudness", m["power_source"])
+    long = len(levels) * FINE_S >= LOUD_CLEAR_S
+    by_power = judge({"error": None, **found}, good and long, good or maybe, "loudness", m["power_source"])
     return by_power if by_power["result"] == "match" or best["start"] is None else best
 
 
@@ -740,26 +767,65 @@ def check(con, row, key, root, ffmpeg, motor_log, stamp):
     return True
 
 
-def suggestion(con, m, origin, start):
-    """What flight_media says about a video (its attachment_media row, onboard/ground, effective start): the offset
-    that fits its motor sound, how far that moves it (None without a time now), the method (pitch or loudness) and how
-    exact it is; None without a suggestion."""
-    if m["kind"] == "photo" or m["synced_by"] is not None:
+def state(con, m, origin, start):
+    """What the Sync dialog says about the motor sound of a video (its attachment_media row, onboard/ground, effective
+    start); None for a photo or a video without a flight. `state`:
+    match, unclear (worth a look): `offset_s` fits, `method`, `error_s`; a time nearer than `near_s` is in step. `mark`:
+      the ♪ in the Video menu, only for a match that differs from a time that was not set by hand;
+    waiting: not compared yet with what it is linked to now; `busy`: somebody asked for it, or it is being compared;
+    none: with the `reason`."""
+    if m["kind"] == "photo":
         return None
+    key = compared_with(con, m, origin)
+    if key is None:
+        return dict(state="none", reason="no-time") if linked_flights(con, m["attachment_id"]) else None
     row = con.execute("SELECT result, start_utc, flights, method, error_s FROM attachment_sound WHERE attachment_id=?",
                       (m["attachment_id"],)).fetchone()
-    if row is None or row["result"] != "match":
-        return None
-    fits, compared = media.epoch(row["start_utc"]), json.loads(row["flights"])[-1]
-    if (origin == "ground") != (compared[0] == "ground"):
-        return None  # changed since; compared again soon
-    if origin == "ground" and (start is None or abs(fits - start) > OWN_S):
-        return None
-    if start is not None and abs(fits - start) <= max(SHIFT_S[row["method"]], 2 * row["error_s"]):
-        return None
-    return dict(offset_s=round(fits - (media.epoch(m["meta_start_utc"]) or 0), 3),
-                shift_s=round(fits - start, 3) if start is not None else None,
-                method=row["method"], error_s=round(row["error_s"], 2))
+    if row and row["result"] == "no-audio":
+        return dict(state="none", reason="no-audio")
+    if m["probe_error"]:
+        return dict(state="none", reason="unreadable")
+    busy = m["attachment_id"] in _asked or _busy == m["attachment_id"]
+    if row is None or row["flights"] != key or busy:
+        return dict(state="waiting", busy=busy)
+    if row["start_utc"] is None:
+        return dict(state="none", reason={"unclear": "nothing-fits"}.get(row["result"], row["result"]))
+    fits, near = media.epoch(row["start_utc"]), max(SHIFT_S[row["method"]], 2 * row["error_s"])
+    return dict(state=row["result"], offset_s=round(fits - (media.epoch(m["meta_start_utc"]) or 0), 3),
+                method=row["method"], error_s=round(row["error_s"], 2), near_s=round(near, 3),
+                mark=(row["result"] == "match" and m["synced_by"] is None
+                      and (start is None or abs(fits - start) > near)))
+
+
+def ask(attachment_id):
+    """Compare this video first; state() is `busy` until that is done."""
+    _asked.add(attachment_id)
+    wake()
+
+
+def work(con, root, ffmpeg, motor_log, stamp, pause=1):
+    """Compare the videos that wait for it, one at a time; what is asked for meanwhile comes next."""
+    global _busy
+    tried, again = set(), True
+    while again:
+        again, asked = False, set(_asked)
+        todo = waiting(con, asked)
+        _asked.difference_update(asked - {row["id"] for row, _ in todo})  # done already, or impossible
+        for row, key in todo:
+            if row["id"] in tried and row["id"] not in asked:
+                continue
+            tried.add(row["id"])
+            _busy = row["id"]
+            db.activity.what = f"comparing the motor sound of attachment {_busy}"
+            try:
+                check(con, row, key, root, ffmpeg, motor_log, stamp)
+            finally:
+                _busy = None
+                _asked.discard(row["id"])
+            if _asked - asked:
+                again = True
+                break
+            time.sleep(pause)
 
 
 def start(connection, root, ffmpeg, motor_log, stamp):
@@ -771,11 +837,7 @@ def start(connection, root, ffmpeg, motor_log, stamp):
         while True:
             _wake.clear()
             try:
-                con = connection()
-                for row, key in waiting(con):
-                    db.activity.what = f"comparing the motor sound of attachment {row['id']}"
-                    check(con, row, key, Path(root), ffmpeg, motor_log, stamp)
-                    time.sleep(1)
+                work(connection(), Path(root), ffmpeg, motor_log, stamp)
             except Exception:
                 log.exception("comparing motor sound failed")
             finally:

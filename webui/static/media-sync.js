@@ -35,15 +35,24 @@ window.MediaSync = (() => {
   const clock = m => m.start_utc ? Times.time(m.start_utc, {seconds: true}) : 'no time';
   const offsetText = s => !s ? '' : (s > 0 ? '+' : '−') + (Math.abs(s) >= 3600 && Math.abs(s) % 3600 === 0
     ? Math.abs(s) / 3600 + ' h' : Math.abs(+s.toFixed(2)) + ' s');
-  const soundText = m => {  // what the motor sound says about a video's time; '' without a suggestion
-    const s = m.suggest_sound, by = s?.shift_s && Math.abs(s.shift_s);
-    if (!s) return '';
-    const tenth = v => v.toFixed(1);
-    return (s.shift_s == null ? `Motor sound fits a start at ${tenths(soundStart(m))}`
-      : `Motor sound fits ${by < 60 ? tenth(by) : lengthText(Math.floor(by + .05)) + '.' + tenth(by).slice(-1)} s ${s.shift_s > 0 ? 'later' : 'earlier'}`)
-      + ` (± ${tenth(Math.max(.1, s.error_s))} s)`;
+  const apart = (seconds, digits = 1) => {  // how far apart two times are: "1.3 s later", "4:06.2 earlier"
+    const by = +Math.abs(seconds).toFixed(digits);
+    return `${by < 60 ? `${by.toFixed(digits)} s` : lengthText(Math.floor(by)) + (by % 1).toFixed(1).slice(1)} ${seconds > 0 ? 'later' : 'earlier'}`;
   };
-  const soundStart = m => (m.meta_start_utc ? Date.parse(m.meta_start_utc) / 1000 : 0) + m.suggest_sound.offset_s;
+  // What the motor sound says about a video's time, against the given offset (the saved one, or the one in the dialog).
+  const soundShift = (m, offset_s) => m.meta_start_utc || offset_s ? m.motor_sound.offset_s - (offset_s || 0) : null;
+  const soundStart = m => (m.meta_start_utc ? Date.parse(m.meta_start_utc) / 1000 : 0) + m.motor_sound.offset_s;
+  const soundError = m => ` (± ${Math.max(.1, m.motor_sound.error_s).toFixed(1)} s)`;
+  const soundFits = (m, offset_s) => {
+    const by = soundShift(m, offset_s);
+    return `Motor sound fits ${by == null ? `a start at ${tenths(soundStart(m))}` : apart(by)}${soundError(m)}`;
+  };
+  const NO_SOUND = {  // why the motor sound says nothing
+    'no-audio': () => 'this video has no sound', 'nothing-fits': () => 'nothing in the log fits it',
+    'no-motor': m => m.origin === 'ground' ? 'the log has no motor speed' : 'the log has no motor data',
+    'no-time': () => 'set a time first; a video from the ground is compared near its own time',
+    unreadable: () => 'the video could not be read', error: () => 'comparing it failed',
+  };
   const videos = () => items.filter(m => m.kind !== 'photo');
   const photos = () => items.filter(m => m.kind === 'photo' && flightTime(m) != null).sort((a, b) => flightTime(a) - flightTime(b));
   const photosOn = () => params().get('photos') !== '0';
@@ -93,8 +102,8 @@ window.MediaSync = (() => {
     const row = m => {
       const a = flightTime(m), meta = [m.origin === 'onboard' ? 'Onboard' : 'Ground', m.kind === 'video360' ? '360°' : null,
         a == null ? 'no time' : rel(a), lengthText(m.duration_s)].filter(Boolean).join(' · ');
-      const fix = m.can_sync && m.suggest_sound ? `<button type="button" class="ms-fix ms-sound" data-sync="${m.id}" title="${
-        h(soundText(m))}: its time is probably off. Check it in Sync…">♪ Sync…</button>` : m.can_sync && (a == null || !during(m)) ? `<button type="button" class="ms-fix" data-sync="${m.id}" title="${
+      const fix = m.can_sync && m.motor_sound?.mark ? `<button type="button" class="ms-fix ms-sound" data-sync="${m.id}" title="${
+        h(soundFits(m, m.offset_s))}: its time is probably off. Check it in Sync…">♪ Sync…</button>` : m.can_sync && (a == null || !during(m)) ? `<button type="button" class="ms-fix" data-sync="${m.id}" title="${
         a == null ? 'No time in this file' : m.suggest_offset_s ? `The file's time looks ${Math.abs(m.suggest_offset_s) / 3600} h off (camera on local time?)` : 'Not during this flight'}: set its time">Sync…</button>` : '';
       return `<label class="ms-row${a == null || !during(m) ? ' ms-off' : ''}" title="${h(m.filename)}&#10;${h(tip(m))}${a != null && !during(m) ? '&#10;Not during this flight' : ''}">
         <input type="checkbox" data-video="${m.id}" ${ids.includes(m.id) ? 'checked' : ''}><i class="ms-sw" style="--c:${colorOf(m)}"></i>
@@ -482,6 +491,7 @@ window.MediaSync = (() => {
   <div class="ms-match"><span>Flight at <b class="mono" id="msSyncFlightAt"></b> <span class="mute">(move the play bar)</span></span>
     <button type="button" id="msSyncMatch" title="The moment shown in the video is the moment on the play bar">Match these moments</button></div>
   <p class="ms-suggest" id="msSyncSuggest" hidden></p>
+  <p class="ms-suggest ms-sound-row" id="msSyncSound" aria-live="polite" hidden><span></span> <button type="button"></button></p>
   <div class="ms-offset"><label>Offset <input type="number" id="msSyncOffset" step="0.01" aria-label="Offset in seconds"> s</label>
     <button type="button" data-hours="-1">−1 h</button><button type="button" data-hours="1">+1 h</button>
     <button type="button" id="msSyncReset">Reset to metadata</button></div>
@@ -491,7 +501,8 @@ window.MediaSync = (() => {
     <details class="af-help"><summary class="mute">Help</summary><p>Step the video to a moment you can recognise (takeoff, a turn, a
     flash), move the play bar to the same moment, then <b>Match these moments</b>. Or type the offset. The time belongs to
     the file: every flight and log it is linked to uses it. <b>Motor sound</b>: where the pitch or loudness
-    of the motors fits the log; for a video from the ground the time the sound needs to get there is taken off.</p></details></div></dialog>`);
+    of the motors fits the log; for a video from the ground the time the sound needs to get there is taken off. When it is
+    uncertain, use it and check a recognisable moment by eye. Nothing changes until <b>Save</b>.</p></details></div></dialog>`);
     const d = el('msSync'), v = el('msSyncVideo');
     el('msSyncClose').onclick = el('msSyncCancel').onclick = () => d.close();
     d.addEventListener('close', () => { v.pause(); syncing = null; });
@@ -524,6 +535,59 @@ window.MediaSync = (() => {
     const start = meta == null && !offset() ? null : (meta || 0) + offset();
     el('msSyncStart').textContent = start == null ? 'No time in the file: match a moment or type the start as an offset.'
       : `Starts ${tenths(start)} (${rel(start - base)} from takeoff)` + (meta != null ? ` · metadata ${tenths(meta)}` : '');
+    paintSound();
+  }
+  // The motor sound row: always there for a video of which the sound can be compared, or with the reason why not.
+  function paintSound() {
+    const m = syncing.item, s = m.motor_sound, row = el('msSyncSound'), button = row.querySelector('button');
+    row.hidden = !s;
+    if (!s) return;
+    const say = (text, label, title, act) => {
+      const span = row.querySelector('span');
+      if (span.textContent !== `♪ ${text}`) span.textContent = `♪ ${text}`;  // not read out again at every repaint
+      button.hidden = !label;
+      if (label) Object.assign(button, {textContent: label, title, onclick: act});
+    };
+    const TRY = 'Compares the sound of this video with the log now; this can take a minute';
+    let differs = false;
+    if (s.state === 'waiting') {
+      if (s.busy) say('Comparing the motor sound…');
+      else say(syncing.asked ? 'Not compared: a file could not be reached.' : 'Motor sound not compared yet.',
+        syncing.asked ? 'Try again' : 'Try motor sound', TRY, trySound);
+    } else if (s.state === 'none') {
+      say(`Motor sound: ${(NO_SOUND[s.reason] || NO_SOUND.error)(m)}.`, s.reason === 'error' && 'Try again', TRY, trySound);
+    } else {
+      const by = soundShift(m, offset()), step = by != null && Math.abs(by) <= s.near_s, same = step && Math.abs(by) < .01;
+      differs = !step;
+      const text = step ? `${s.state === 'match' ? 'In step with' : 'Uncertain, but in step with'} the motor sound${same ? '' : `: ${apart(by, 2)}`}${soundError(m)}.`
+        : s.state === 'match' ? `${soundFits(m, offset())}.` : `Uncertain: motor sound may fit ${by == null ? `a start at ${tenths(soundStart(m))}` : apart(by)}.`;
+      const use = `Sets the offset and shows the video at the play bar's moment${s.state === 'match' ? '' : ': check it by eye'}; nothing changes until Save`;
+      say(text, !same && 'Use this', use, () => {
+        const v = el('msSyncVideo'), t = base + flightNow() - soundStart(m);
+        setOffset(s.offset_s);
+        if (!v.hidden) { v.pause(); v.currentTime = Math.min(Math.max(0, t), v.duration || 0); }
+      });
+    }
+    row.classList.toggle('ms-quiet', !(s.state === 'match' && differs));
+  }
+  async function trySound(event, method = 'POST') {  // asks for it, then looks every 2 s while the dialog is open
+    const mine = syncing, m = mine.item, before = m.motor_sound;
+    mine.asked = true;
+    el('msSyncError').textContent = '';
+    if (method === 'POST') { m.motor_sound = {state: 'waiting', busy: true}; paintSound(); }
+    try {
+      const r = await fetch(`/api/attachments/${m.id}/motor-sound`, {method}), answer = await r.json();
+      if (!r.ok) throw new Error(answer.error || 'Comparing the motor sound failed.');
+      m.motor_sound = answer.motor_sound;
+    } catch (error) {
+      m.motor_sound = method === 'POST' ? before : {state: 'waiting', busy: false};
+      if (syncing === mine) { el('msSyncError').textContent = error.message; paintSound(); }
+      return;
+    }
+    if (syncing !== mine) return;
+    paintSound();
+    if (m.motor_sound?.busy) setTimeout(() => { if (syncing === mine) trySound(null, 'GET'); }, 2000);
+    else renderMenu();
   }
   function openSync(id) {
     const m = items.find(x => x.id === id);
@@ -542,22 +606,15 @@ window.MediaSync = (() => {
       const ft = flightTime(m), t = ft == null ? 0 : Math.max(0, flightNow() - ft);
       v.addEventListener('loadedmetadata', () => { v.currentTime = Math.min(t, v.duration || t); }, {once: true});
     }
-    const s = m.suggest_offset_s, sound = m.suggest_sound;
-    el('msSyncSuggest').hidden = !s && !sound;
-    if (sound) {
-      el('msSyncSuggest').innerHTML = `${h(soundText(m))}.
-        <button type="button" id="msSyncSound" title="Sets the offset and shows the video at the play bar's moment; nothing changes until Save">Use this</button>`;
-      el('msSyncSound').onclick = () => {
-        setOffset(sound.offset_s);
-        const t = base + flightNow() - soundStart(m);
-        if (!v.hidden) { v.pause(); v.currentTime = Math.min(Math.max(0, t), v.duration || 0); }
-      };
-    } else if (s) {
+    const s = m.suggest_offset_s;
+    el('msSyncSuggest').hidden = !s || !!m.motor_sound?.mark;
+    if (s) {
       el('msSyncSuggest').innerHTML = `The file's time is ${Math.abs(s) / 3600} h off the flight: the camera may have written local time as UTC.
         <button type="button" id="msSyncShift">Shift ${s > 0 ? '+' : '−'}${Math.abs(s) / 3600} h</button>`;
       el('msSyncShift').onclick = () => setOffset(s);
     }
     paintSync();
+    if (m.motor_sound?.busy) trySound(null, 'GET');
     if (!d.open) d.show();
   }
 

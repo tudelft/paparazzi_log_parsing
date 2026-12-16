@@ -893,8 +893,8 @@ so range requests (seeking) work; streaming is the normal `/view`.
 
 <a id="motor-sound"></a>**Motor sound** (`logbook/motor_sound.py`). The sound of a video tells when it was taken:
 trimmed exports of some (360°) cameras keep the start time of the whole recording, and the clock of a phone is a
-second or two off. For videos not synced by hand (`synced_by`; *Reset to metadata* clears it), one background thread
-compares the sound with the logs of the linked flights. No time is changed by itself.
+second or two off. One background thread compares the sound with the logs of the linked flights; videos synced by hand
+(`synced_by`; *Reset to metadata* clears it) come last. No time is changed by itself.
 
 *Pitch*, when the log has the speed of the motors (`ESC_TELEMETRY` with its `age`, `ESC`, `BEBOP_ACTUATORS`,
 `ACTUATORS_T4_IN`), for onboard and ground videos. The 20 strongest tones per 0.1 s of the sound (47 to 2000 Hz) are
@@ -915,12 +915,21 @@ of the shorter of the two) of overlap, then in steps of 0.1 s. The power comes f
 data: `ENERGY` (`power`, else voltage × current, old and new field names), `BAT`, `ESC_TELEMETRY`/`ESC` (power, else
 voltage × current, else rpm), `ROTORCRAFT_CMD` thrust, `ACTUATORS`; for other log formats, and without a message
 protocol, the battery power on the flight's path. It is clear when the correlation is at least 0.7 and every start
-more than 15 s away leaves at least twice as much unexplained (1 − r).
+more than 15 s away leaves at least twice as much unexplained (1 − r), for a video of at least 240 s: in pieces of
+70 to 120 s, one takeoff or landing was as loud as another (9 wrong matches in 92; none from 240 s, in 16).
 
 A match (`result='match'`) must also touch a linked flight. Its error (`error_s`) is how far the parts of the video
-are from it: about 0.03 s by pitch and 0.4 s by loudness. The answer has `suggest_sound` (`offset_s`, `shift_s` from
-the current time, `method`, `error_s`) when it moves the video by more than twice its error, and by more than 0.1 s
-(pitch) or 0.5 s (loudness); the Video menu marks the video with ♪ and the Sync dialog proposes it.
+are from it: about 0.03 s by pitch and 0.4 s by loudness. An unclear result keeps its start only when it is worth a
+look (`PITCH_MAYBE`, `MAYBE`): of the test pieces without a clear match, 114 of 159 with the right moment and 95 of
+3609 with a wrong one.
+
+The Sync dialog always has a motor sound row (`motor_sound.state`, in the answer as `motor_sound`): *match* or
+*unclear* (marked as uncertain) with the `offset_s` that fits, against the offset in the field, and *Use this*;
+*waiting* with **Try motor sound**, which puts the video first in the queue (`POST
+/api/attachments/<id>/motor-sound`, with the right to sync it; the dialog then reads the same address every 2 s while
+it is `busy`); or *none* with the `reason`. A time nearer than `near_s` (twice the error, at least 0.1 s by pitch and
+0.5 s by loudness) is in step. The Video menu marks a video with ♪ only for a clear match that differs from a time not
+set by hand (`mark`).
 
 `attachment_sound` keeps the loudness (a byte per 0.1 s), the tones (about 0.25 kB per second of video, 0.9 MB per
 hour) and the result, also an unclear or failed one: the sound of a video is read once (ffmpeg, one thread, `nice` 19,
@@ -939,7 +948,7 @@ only: downloadable, not played (no server-side conversion).
 
 `GET /api/flights/<id>/media` returns, per current video/photo the user may see on the flight: `id`, `filename`,
 `kind` (`video`, `video360`, `photo`), `origin`, `origin_set`, `start_utc`, `meta_start_utc`, `source`, `duration_s`,
-`offset_s`, `suggest_offset_s`, `suggest_sound`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
+`offset_s`, `suggest_offset_s`, `motor_sound`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
 `height`, `camera`, `playable` and `can_sync`. `PUT /api/attachments/<id>/sync` (browser session) takes `{offset_s}`,
 `{reset: true}`, `{projection: auto|flat|equirect}`, `{origin: onboard|ground}` or `{lat, lon}` (where a ground photo
 was taken, null clears), with the right of Edit file (Edit on a linked flight/log, or Upload for one's own file), and

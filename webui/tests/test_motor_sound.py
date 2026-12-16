@@ -302,6 +302,9 @@ class PitchTests(unittest.TestCase):
                 (12, 12, 2, .1, True), (9, 12, 2, .1, True), (8, 12, 4, .1, False), (3, 3, 2, .1, True),
                 (2, 3, 4, .1, False), (2, 2, 4, .1, False), (12, 12, 1.4, .1, False), (3, 3, 2, .03, False)):
             self.assertEqual(motor_sound.clear_pitch(dict(agree=agree, parts=parts, lead=lead, score=score)), clear)
+        for agree, parts, lead, score, maybe in ((3, 3, 1.2, .02, True), (4, 6, 3, .06, True), (2, 6, 3, .06, False),
+                                                 (3, 3, 1.1, .02, False), (3, 3, 2, .01, False)):
+            self.assertEqual(motor_sound.maybe_pitch(dict(agree=agree, parts=parts, lead=lead, score=score)), maybe)
 
     def test_ground_video_is_not_compared_by_loudness(self):
         power = motor_power()
@@ -326,7 +329,7 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
         self.con.execute("UPDATE logs SET paths_file='paths.json.gz'")
         self.con.execute("UPDATE flights SET path_idx=0")
         self.con.commit()
-        config = patch.dict(self.app.config, ATTACHMENT_FFPROBE="ffprobe")
+        config = patch.dict(self.app.config, ATTACHMENT_FFPROBE="ffprobe", ATTACHMENT_FFMPEG="ffmpeg")
         config.start()
         self.addCleanup(config.stop)
 
@@ -349,40 +352,109 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
         with self.con:
             self.con.execute(sql)
 
-    def test_suggested_once_compared_and_gone_after_sync(self):
+    def said(self, **probe):
+        """The motor sound row of the Sync dialog, without the numbers."""
+        found = self.media(**probe)["motor_sound"]
+        return found["state"], found.get("reason", found.get("mark", found.get("busy")))
+
+    def test_suggested_once_compared_also_after_sync_by_hand(self):
         aid = self.upload_file([self.flight], b"\0" * 5000, "pano.mp4").json["id"]
-        self.assertIsNone(self.media()["suggest_sound"])  # not compared during the request
+        self.assertEqual(self.said(), ("waiting", False))  # not compared during the request
         self.assertEqual(self.run_round(), 1)
         clip = self.media()
         # 12:57:00 in the file; the sound fits 163 s into the log: 13:01:03
-        self.assertAlmostEqual(clip["suggest_sound"]["offset_s"], 243, delta=1)
-        self.assertEqual(clip["suggest_sound"]["offset_s"], clip["suggest_sound"]["shift_s"])
+        self.assertAlmostEqual(clip["motor_sound"]["offset_s"], 243, delta=1)
+        self.assertEqual(self.said(), ("match", True))
         self.assertEqual((clip["offset_s"], clip["start_utc"]), (0, "2026-12-10T12:57:00.000Z"))  # nothing changed
         self.assertEqual(motor_sound.waiting(self.con), [])
-        # linked to its log too, or the log got another date: compared again without reading the sound again
+        # the log got another date: compared again without reading the sound again, and the old result is not shown
         self.change("UPDATE logs SET date_override='2026-12-10', start_utc='2026-12-10T12:00:00Z'")
+        self.assertEqual(self.said(), ("waiting", False))
         self.assertEqual((len(motor_sound.waiting(self.con)), self.run_round()), (1, 0))
+        # synced by hand: still in the dialog, without the mark in the menu
         self.client.put(f"/api/attachments/{aid}/sync", json={"offset_s": 100})
-        self.assertIsNone(self.media()["suggest_sound"])  # synced by hand
+        self.assertEqual(self.said(), ("match", False))
         self.change("DELETE FROM attachment_sound")
-        self.assertEqual(motor_sound.waiting(self.con), [])
-        self.client.put(f"/api/attachments/{aid}/sync", json={"reset": True})  # no longer synced by hand
         self.assertEqual(self.run_round(), 1)
-        self.assertAlmostEqual(self.media()["suggest_sound"]["offset_s"], 243, delta=1)
+        self.assertAlmostEqual(self.media()["motor_sound"]["offset_s"], 243, delta=1)
+        self.client.put(f"/api/attachments/{aid}/sync", json={"reset": True})
+        self.assertEqual(self.said(), ("match", True))
 
-    def test_no_suggestion_when_the_time_is_right_or_from_the_ground(self):
+    def test_no_mark_when_the_time_is_right(self):
         aid = self.upload_file([self.flight], b"\0" * 5000, "pano.mp4").json["id"]
         self.media(start="2026-12-10T13:01:02.700Z")
         self.run_round()
-        self.assertEqual(self.con.execute("SELECT result FROM attachment_sound").fetchone()[0], "match")
-        self.assertIsNone(self.media()["suggest_sound"])
+        self.assertEqual(self.said(), ("match", False))
         self.change("UPDATE attachment_media SET meta_start_utc=NULL")  # no time in the file at all
-        found = self.media()["suggest_sound"]
-        self.assertIsNone(found["shift_s"])
-        self.assertAlmostEqual(found["offset_s"], BASE + 163, delta=1)
+        self.assertEqual(self.said(), ("match", True))
+        self.assertAlmostEqual(self.media()["motor_sound"]["offset_s"], BASE + 163, delta=1)
         self.client.put(f"/api/attachments/{aid}/sync", json={"origin": "ground"})
-        self.assertIsNone(self.media()["suggest_sound"])
-        self.assertEqual(motor_sound.waiting(self.con), [])  # from the ground and without a time
+        self.assertEqual(self.said(), ("none", "no-time"))
+        self.assertEqual(motor_sound.waiting(self.con), [])
+
+    def test_uncertain_match_is_shown_without_a_mark(self):
+        self.upload_file([self.flight], b"\0" * 5000, "pano.mp4")
+        self.media()
+        self.run_round(sound_of(self.power, 163, 200))  # too short to be clear by loudness
+        self.assertEqual(self.said(), ("unclear", False))
+        self.assertAlmostEqual(self.media()["motor_sound"]["offset_s"], 243, delta=1.5)
+
+    def test_reasons_without_a_result(self):
+        self.upload_file([self.flight], b"\0" * 5000, "pano.mp4")
+        self.media()
+        noise = -40 + np.random.default_rng(3).normal(0, 4, 3000)
+        silent = dict(side_effect=motor_sound.NoAudio("-"))
+        for levels, kw, reason in ((noise, {}, "nothing-fits"), (None, silent, "no-audio")):
+            self.change("DELETE FROM attachment_sound")
+            self.run_round(levels, **kw)
+            self.assertEqual(self.said(), ("none", reason))
+        self.change("DELETE FROM attachment_sound")
+        with patch.object(motor_sound, "read_motors", return_value=[]):
+            self.run_round()
+        self.assertEqual(self.said(), ("none", "no-motor"))
+        with patch.dict(self.app.config, ATTACHMENT_FFMPEG=None):
+            self.assertIsNone(self.media()["motor_sound"])
+
+    def test_asked_for_in_the_dialog_comes_first(self):
+        ids = [self.upload_file([self.flight], bytes([n]) * 5000, f"pano{n}.mp4").json["id"] for n in range(3)]
+        self.media()
+        url = f"/api/attachments/{ids[0]}/motor-sound"
+        self.change(f"UPDATE attachment_media SET synced_by=1 WHERE attachment_id={ids[2]}")
+        order = []
+
+        def check(con, row, key, *rest):
+            order.append(row["id"])
+            if len(order) == 1:  # somebody asks while another video is compared
+                self.assertEqual(self.client.post(url).json["motor_sound"], dict(state="waiting", busy=True))
+            return real(con, row, key, *rest)
+        real = motor_sound.check
+        args = self.ns["STORAGE_DIR"], "ffmpeg", self.ns["motor_log"], self.ns["now"]
+        extra = self.upload_file([self.flight], b"\4" * 5000, "pano4.mp4").json["id"]
+        self.media()
+        with patch.object(motor_sound, "check", check), \
+                patch.object(motor_sound, "sound", return_value=stored(sound_of(self.power, 163, 300))) as read:
+            motor_sound.work(self.con, *args, pause=0)
+            self.assertEqual(order, [extra, ids[0], ids[1], ids[2]])  # asked for, newest, synced by hand
+            self.assertEqual(self.client.get(url).json["motor_sound"]["state"], "match")
+            self.client.post(url)  # nothing to do: not read again, and not busy for ever
+            motor_sound.work(self.con, *args, pause=0)
+            self.assertEqual((read.call_count, self.client.get(url).json["motor_sound"]["state"]), (4, "match"))
+            # a failed one is tried again only when asked
+            self.change(f"UPDATE attachment_sound SET result='error', start_utc=NULL WHERE attachment_id={ids[0]}")
+            self.assertEqual(self.client.get(url).json["motor_sound"], dict(state="none", reason="error"))
+            motor_sound.work(self.con, *args, pause=0)
+            self.assertEqual(len(order), 4)
+            self.client.post(url)
+            motor_sound.work(self.con, *args, pause=0)
+            self.assertEqual((len(order), self.client.get(url).json["motor_sound"]["state"]), (5, "match"))
+
+    def test_asking_needs_the_right_to_sync(self):
+        aid = self.upload_file([self.flight], b"\0" * 5000, "pano.mp4").json["id"]
+        self.media()
+        with patch("logbook.attachments.can_change", return_value=False):
+            self.assertEqual(self.client.post(f"/api/attachments/{aid}/motor-sound").status_code, 403)
+            self.assertEqual(self.client.get(f"/api/attachments/{aid}/motor-sound").status_code, 200)
+        self.assertEqual(motor_sound._asked, set())
 
     def test_ground_video_by_pitch_near_its_own_time(self):
         t, speeds = motor_speeds()
@@ -392,14 +464,14 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
         self.assertEqual(self.media(**phone)["origin"], "ground")
         self.assertEqual(self.run_round(video(propellers(t, speeds, 120, 90))), 1)
         clip = self.media()
-        self.assertAlmostEqual(clip["suggest_sound"]["shift_s"], -1.3, delta=0.06)
-        self.assertEqual((clip["suggest_sound"]["method"], clip["offset_s"]), ("pitch", 0))
+        self.assertAlmostEqual(clip["motor_sound"]["offset_s"], -1.3, delta=0.06)
+        self.assertEqual((clip["motor_sound"]["method"], clip["offset_s"]), ("pitch", 0))
         self.assertEqual(motor_sound.waiting(self.con), [])
         for off, suggested in ((0.05, False), (0.2, True)):  # nearly right already
             self.change("UPDATE attachment_media SET meta_start_utc='%s'" % media.iso(
                 datetime.fromtimestamp(BASE + 120 + off, timezone.utc)))
             self.assertEqual(self.run_round(), 0)  # compared again, not read again
-            self.assertEqual(self.media()["suggest_sound"] is not None, suggested)
+            self.assertEqual(self.said(), ("match", suggested))
 
     def test_ground_video_without_motor_speed_is_not_read(self):
         self.upload_file([self.flight], b"\0" * 5000, "phone.mp4")
@@ -442,7 +514,7 @@ class MotorSoundSuggestionTests(test_historical.AppTests):
                 self.run_round(side_effect=error)
             self.assertEqual(self.con.execute("SELECT result FROM attachment_sound").fetchone()[0], result)
             self.assertEqual(motor_sound.waiting(self.con), [])
-            self.assertIsNone(self.media()["suggest_sound"])
+            self.assertEqual(self.said(), ("none", result))
 
 
 if __name__ == "__main__":
