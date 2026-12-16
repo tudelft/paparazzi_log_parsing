@@ -239,7 +239,7 @@ window.MediaSync = (() => {
   }
 
   // ---- Video panels
-  const shown = () => [...panels.values()].filter(p => !p.box.hidden);
+  const shown = () => [...panels.values()].filter(p => !p.box.hidden && !p.popped);  // popped out: in the browser's own window
   let layoutKey = '';
   function applyLayout() {
     const visible = shown(), side = params().get('vlayout') === 'side' && visible.length;
@@ -273,6 +273,7 @@ window.MediaSync = (() => {
     box.className = 'media-pip';
     box.innerHTML = `<div class="mp-head"><span class="mp-name"></span><span class="mp-time mute"></span>
       <button type="button" class="mp-btn mp-sound" title="Sound: on at 1× only">🔇</button>
+      <button type="button" class="mp-btn mp-pop" hidden aria-label="Pop out" title="Pop out: a floating window you can put anywhere, also outside the page (the browser's picture in picture); it stays in step">⧉</button>
       <button type="button" class="mp-btn mp-more" aria-haspopup="menu" aria-label="More for this video" title="Sync…, onboard or ground, open">⋯</button>
       <button type="button" class="mp-btn mp-close" aria-label="Hide this video" title="Hide (Video ▾ shows it again)">×</button></div>
       <div class="mp-body"><video muted playsinline preload="auto"></video></div>`;
@@ -288,11 +289,24 @@ window.MediaSync = (() => {
       box.querySelector('.mp-time').textContent = item.offset_s ? offsetText(item.offset_s) : '';
     };
     p.update(m);
-    p.place = (count = 1) => {  // picture in picture: top right, the second one under it
-      if (p.moved) { box.style.left = p.moved.left; box.style.top = p.moved.top; box.style.width = p.moved.width; return; }
-      const wrap = el('mapwrap'), n = Math.max(1, count), head = 26;  // both fit in the view's height
-      const w = Math.max(Math.min(180, wrap.clientWidth * .45), Math.min(wrap.clientWidth * .36, 420, ((wrap.clientHeight - 8 * (n + 1)) / n - head) * 16 / 9));
-      box.style.cssText = `--c:${p.color};width:${w}px;right:8px;top:${8 + p.slot * (w * 9 / 16 + head + 8)}px`;
+    p.place = (count = 1) => {  // picture in picture: top right, the second one under it; all within the view
+      const wrap = el('mapwrap'), n = Math.max(1, count), gap = 8;
+      const head = (box.querySelector('.mp-head').offsetHeight || 24) + 4;  // title bar and the border
+      const room = (wrap.clientHeight - gap * (n + 1)) / n;                 // height for each window
+      if (p.moved) {
+        box.style.left = p.moved.left; box.style.top = p.moved.top; box.style.width = p.moved.width;
+        p.keepInside();
+        return;
+      }
+      const w = Math.max(Math.min(180, wrap.clientWidth * .45), Math.min(wrap.clientWidth * .36, 420, (room - head) * 16 / 9));
+      box.style.cssText = `--c:${p.color};width:${w}px;right:8px;top:${gap + p.slot * (room + gap)}px`;
+    };
+    p.keepInside = () => {  // a moved or resized window stays within the view (the time slider stays free)
+      const wrap = el('mapwrap');
+      if (box.hidden || p.popped || wrap.classList.contains('media-side')) return;
+      const maxTop = Math.max(0, wrap.clientHeight - box.offsetHeight), maxLeft = Math.max(0, wrap.clientWidth - box.offsetWidth);
+      if (box.offsetTop > maxTop) box.style.top = maxTop + 'px';
+      if (box.offsetLeft > maxLeft) { box.style.right = 'auto'; box.style.left = maxLeft + 'px'; }
     };
     const head = box.querySelector('.mp-head');
     head.onpointerdown = e => {  // drag the panel by its title
@@ -302,11 +316,21 @@ window.MediaSync = (() => {
       head.onpointermove = ev => {
         box.style.right = 'auto';
         box.style.left = Math.max(0, Math.min(wrap.width - r.width, ev.clientX - wrap.left - dx)) + 'px';
-        box.style.top = Math.max(0, Math.min(wrap.height - 30, ev.clientY - wrap.top - dy)) + 'px';
+        box.style.top = Math.max(0, Math.min(wrap.height - r.height, ev.clientY - wrap.top - dy)) + 'px';
       };
       head.onpointerup = () => { head.onpointermove = null; p.moved = {left: box.style.left, top: box.style.top, width: box.style.width}; };
     };
     new ResizeObserver(() => { if (p.moved && box.style.width) p.moved.width = box.style.width; p.resize?.(); }).observe(box);
+    // ⧉ Pop out: the same video element in the browser's picture-in-picture window, so it keeps following the replay
+    const pop = box.querySelector('.mp-pop');
+    pop.hidden = !document.pictureInPictureEnabled || m.kind === 'video360' || video.disablePictureInPicture;
+    pop.onclick = () => (document.pictureInPictureElement === video ? document.exitPictureInPicture()
+      : video.requestPictureInPicture()).catch(() => {});
+    video.addEventListener('enterpictureinpicture', () => { p.popped = true; box.classList.add('popped'); applyLayout(); });
+    video.addEventListener('leavepictureinpicture', () => {
+      p.popped = false; box.classList.remove('popped'); applyLayout();
+      if (now != null) p.sync(now);
+    });
     const sound = box.querySelector('.mp-sound');
     sound.onclick = () => { p.sound = !p.sound; sound.textContent = p.sound ? '🔊' : '🔇'; if (now != null) p.sync(now); };
     box.querySelector('.mp-close').onclick = () => choose(chosen().filter(id => id !== p.item.id));  // unticks it in View ▾
@@ -635,8 +659,17 @@ window.MediaSync = (() => {
     renderMenu(); renderPanels(); renderLane(); renderPhotos(); updatePhoto(now);
     el('mediaPop').hidden = true;
   }
+  let watched = false;
   function setup(id) {
     flightId = id;
+    if (!watched && window.ResizeObserver) {  // the view changes size (fullscreen, window): the windows are placed again
+      watched = true;
+      let size = '';
+      new ResizeObserver(() => {
+        const wrap = el('mapwrap'), dims = `${wrap.clientWidth}x${wrap.clientHeight}`;
+        if (dims !== size) { size = dims; applyLayout(); }
+      }).observe(el('mapwrap'));
+    }
     const own = (D.path || []).find(p => p.utc);
     base = own ? Date.parse(own.utc) / 1000 - own.time_s : NaN;
     if (!D.path?.length) return;

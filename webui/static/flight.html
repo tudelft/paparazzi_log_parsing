@@ -80,6 +80,8 @@
   .photo-pip .mp-name { flex:1; min-width:0; }
   .photo-pip a.mp-btn { color:#fff; text-decoration:none; }
   #mediaPanels { position:absolute; inset:0; pointer-events:none; z-index:900; }
+  .media-pip.popped { display:none; }  /* ⧉: shown in the browser's own picture-in-picture window */
+  #mediaPanels .media-pip { max-width:calc(100% - 8px); max-height:calc(100% - 8px); }
   .media-pip { position:absolute; pointer-events:auto; display:flex; flex-direction:column; min-width:180px; min-height:120px; resize:both; overflow:hidden;
     background:#000; border:2px solid var(--c); border-radius:6px; box-shadow:0 2px 10px rgba(0,0,0,.35); }
   .mp-head { display:flex; align-items:center; gap:4px; padding:2px 4px 2px 8px; background:rgba(20,25,35,.9); color:#fff; font-size:12px; cursor:move; user-select:none; touch-action:none; }
