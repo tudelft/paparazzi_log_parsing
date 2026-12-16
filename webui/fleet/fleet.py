@@ -279,7 +279,8 @@ def _group_unlinked_by_board(entries):
 def fleet_payload(con, include_unlinked=False, project_ids=None, manager_id=None):
     """Fleet list. Unlinked log names and the project menu are only filled when include_unlinked is true.
     project_ids, if given, keeps only aircraft whose default or timeline project is in that set, plus the ones
-    manager_id is the responsible person of (issue 225: everyone sees the drones they are responsible for)."""
+    manager_id is the responsible person of (issue 225: everyone sees the drones they are responsible for), and
+    leaves out the other projects of those aircraft."""
     drones, names = web.app_py.drone_name_map(con)
     if project_ids is None:
         rows = con.execute("SELECT * FROM drones ORDER BY name")
@@ -293,6 +294,8 @@ def fleet_payload(con, include_unlinked=False, project_ids=None, manager_id=None
     flies = web.app_py.drone_autopilot_counts(con) if include_unlinked else {}
     for d in rows:
         item = web.app_py.drone_payload(con, d)
+        if project_ids is not None:
+            web.app_py.hide_other_projects(item, project_ids)
         item["can_edit"] = web.app_py.can_edit_drone_details(con, d)
         if include_unlinked:  # for the Link to aircraft list: the same autopilot first
             item["autopilots"] = sorted(flies.get(d["id"], {}))

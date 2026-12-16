@@ -1975,6 +1975,18 @@ def drone_payload(con, d):
             "boards": board_payload(con, d["id"])}
 
 
+def hide_other_projects(item, mine):
+    """Leave only the projects in mine (ids) in a drone_payload: others must not learn the names of the rest
+    (nor from the free-text inventory project, when it is one of those names)."""
+    hidden = {p["project_name"].casefold() for p in item["projects"] if p["project_id"] not in mine}
+    if item["default_project_id"] not in mine:
+        hidden.add((item["default_project_name"] or "").casefold())
+        item["default_project_id"] = item["default_project_name"] = None
+    item["projects"] = [p for p in item["projects"] if p["project_id"] in mine]
+    if (item["inventory_project"] or "").strip().casefold() in hidden:
+        item["inventory_project"] = None
+
+
 def board_payload(con, drone_id):
     """Autopilot board IDs known for an aircraft, with how many logs carry them and how many of those are linked
     to another aircraft (a board moved, or a name that says otherwise)."""

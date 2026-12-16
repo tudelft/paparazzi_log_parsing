@@ -439,7 +439,7 @@ end date (for example at most 2 years ahead for a Master student; admins set thi
 indefinite. Change it under
 **My account**. Only you, admins and your supervisors see it (supervisors without your number): on your person
 page, and on People (the profile columns and filters, and the **Supervision** tab), which show supervisors the people
-they supervise.
+they supervise. Your role and department are also in the People table for everyone who shares a project with you.
 
 **Welcome message and notices:** when admins have written a welcome message or notices for you, they are at the top
 of your Home page until you hide them (**Got it** or ✕; some notices cannot be closed and stay until their end date).

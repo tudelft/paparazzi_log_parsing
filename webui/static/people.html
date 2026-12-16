@@ -275,7 +275,7 @@
         <div id="peopleFilters" hidden>
         <label class="field">Role<select id="dirRole" data-filter="role" onchange="setDirFilter(this)"></select></label>
         <label class="field">Department<select id="dirDept" data-filter="dept" onchange="setDirFilter(this)"></select></label>
-        <label class="field">Profile<select id="dirStatus" data-filter="status" onchange="setDirFilter(this)">
+        <label class="field" id="dirStatusLabel">Profile<select id="dirStatus" data-filter="status" onchange="setDirFilter(this)">
           <option value="">Any status</option><option value="missing">Incomplete</option><option value="soon" title="The expected end is within 3 months">Ending soon</option><option value="ended">Ended</option></select></label></div>
         <label class="field" id="dirAccessLabel" hidden>Sign-in<select id="dirAccess" data-filter="access" onchange="setDirFilter(this)"></select></label>
         <label class="field" id="dirQualLabel" hidden>Qualification<select id="dirQual" data-filter="qual" onchange="setDirFilter(this)"></select></label>
@@ -483,13 +483,13 @@ let qualificationTypes = [], pendingQualifications = [];
 let qualImportToken = null;
 let picFlights = null, picError = '';
 let dirTimer = 0;  // the search redraws once typing pauses
-// The table columns. Profile columns only for viewers who see profiles (admins: everyone; a supervisor: the people
+// The table columns. Role and Department for everyone (`shared`); the other profile columns only for viewers who see profiles (admins: everyone; a supervisor: the people
 // they supervise), Number only for admins, Current licences and Sign-in only for admins (who check who may fly; others
 // see licences on the pilot page). `on`: shown by default; `phone`: kept on a narrow screen. `w`: relative width.
 const PEOPLE_COLUMNS = [
   {key: 'name', label: 'Name', on: true, phone: true, w: 20},
-  {key: 'role', label: 'Role', on: true, profile: true, w: 13},
-  {key: 'dept', label: 'Department', on: true, profile: true, w: 15},
+  {key: 'role', label: 'Role', on: true, shared: true, w: 13},
+  {key: 'dept', label: 'Department', on: true, shared: true, w: 15},
   {key: 'licences', label: 'Current licences', on: true, admin: true, w: 20, nosort: true},
   {key: 'flights', label: 'Flights', on: true, phone: true, num: true, w: 7, title: 'Flights as PIC, within the flight filters'},
   {key: 'hours', label: 'Hours', on: true, num: true, w: 7, title: 'Flight hours as PIC, within the flight filters'},
@@ -664,7 +664,7 @@ function render() {
   if (selectedPerson && me && !admin) { location.replace(`/people/${selectedPerson}`); return; }  // ?person=<id>: its page
   $('peopleHint').textContent = admin
     ? 'Click a row for the person page; Edit in the row (or Edit person on that page) opens the person: Details (account), Profile, Qualifications, API keys and Aliases. The Edit button follows the tab: Edit account, Edit profile or Edit aliases (a click on a value opens it there too); ⋯ has password, sign-in, merge and remove. Users submit their own evidence on My account. Removing a user keeps their uploaded logs. Flights, hours and last flight are as PIC within the flight filters. Columns adds profile fields (research / work, supervisors, expected end, number, last confirmed); Everyone is listed; Filters → Only with flights hides people without logs, paper records or qualifications. Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.'
-    : showsRoles() ? 'Flights, hours and last flight are as PIC within the shared flight filters. You see the profiles of the people you supervise (Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). Click a person for their pilot page.'
+    : showsRoles() ? 'Flights, hours and last flight are as PIC within the shared flight filters. You see the full profiles of the people you supervise (Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). Click a person for their pilot page.'
     : 'Flights, hours and last flight are as PIC within the shared flight filters. Click a person for their pilot page.';
   if (admin) {
     $('newProject').innerHTML = '<option value="">No default</option>' + (people.projects || []).map(p =>
@@ -749,7 +749,7 @@ function matchingPeople(query) {
 
 // The columns this viewer may get; which are shown is a per-browser preference (Columns), like on Aircraft.
 const showsRoles = () => profileOn && profileList.some(x => !x.self || me?.is_admin);
-const peopleColumns = () => PEOPLE_COLUMNS.filter(c => (!c.profile || showsRoles()) && (!c.admin || me?.is_admin));
+const peopleColumns = () => PEOPLE_COLUMNS.filter(c => (!c.shared || profileOn) && (!c.profile || showsRoles()) && (!c.admin || me?.is_admin));
 const COLUMNS_KEY = 'people.columns';
 let columnChoice = {};
 try { columnChoice = JSON.parse(localStorage.getItem(COLUMNS_KEY) || '{}') || {}; } catch (e) {}
@@ -796,9 +796,10 @@ $('filterClear').onclick = () => {
 };
 document.addEventListener('click', e => { if (!$('filterForm').hidden && !e.target.closest('#filterMenu')) $('filterButton').click(); });
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('filterForm').hidden) { $('filterButton').click(); $('filterButton').focus(); } });
-// Role, Department and profile status: only for viewers who see profiles; the choices come from those profiles.
+// Role and Department for everyone, profile status only for viewers who see profiles; the choices come from the people listed.
 function paintDirFilters() {
-  $('peopleFilters').hidden = !showsRoles();
+  $('peopleFilters').hidden = !profileOn;
+  $('dirStatusLabel').hidden = !showsRoles();
   const active = [dirFilter.access && ACCESS_FILTERS[dirFilter.access][0], dirFilter.qual, dirFilter.role, dirFilter.dept, dirFilter.status && $('dirStatus').querySelector(`[value="${dirFilter.status}"]`)?.textContent,
     $('showExternal').checked && 'Show external', $('onlyWithFlights').checked && 'Only with flights'].filter(Boolean);
   $('filterButton').textContent = active.length ? `Filters · ${active.length}` : 'Filters';
@@ -809,8 +810,8 @@ function paintDirFilters() {
       .map(v => `<option>${esc(v)}</option>`).join('');
     sel.value = dirFilter[key];
   };
-  opts($('dirRole'), 'All roles', 'role', profileList.map(x => x.profile?.role), byRole);
-  opts($('dirDept'), 'All departments', 'dept', profileList.map(x => x.profile?.department));
+  opts($('dirRole'), 'All roles', 'role', directoryUsers().map(roleOf), byRole);
+  opts($('dirDept'), 'All departments', 'dept', directoryUsers().map(deptOf));
   // Qualification (admins, like the Current licences column): the types people hold now
   $('dirQualLabel').hidden = $('dirAccessLabel').hidden = !me?.is_admin;
   $('dirAccess').innerHTML = '<option value="">Any sign-in</option>' + Object.entries(ACCESS_FILTERS)
@@ -858,11 +859,15 @@ const profileOf = u => {
   if (profileIndex.list !== profileList) profileIndex = {list: profileList, byId: new Map(profileList.map(p => [p.id, p]))};
   return profileIndex.byId.get(u.id);
 };
+// Role and department: of the profile when the viewer sees it, else from the directory (everyone gets those two).
+const roleOf = u => (profileOf(u)?.profile || u).role || '', deptOf = u => (profileOf(u)?.profile || u).department || '';
 // The value a profile column sorts and exports by ('' without a profile).
 function profileValue(key, u) {
+  if (key === 'role') return roleOf(u);
+  if (key === 'dept') return deptOf(u);
   const p = profileOf(u)?.profile;
   if (!p) return '';
-  return {role: p.role, dept: p.department, sup: supervisorText(p), end: p.indefinite ? '9999' : p.end_date, number: p.number, work: p.work,
+  return {sup: supervisorText(p), end: p.indefinite ? '9999' : p.end_date, number: p.number, work: p.work,
     confirmed: p.updated_at}[key] || '';
 }
 function renderDirectory() {
@@ -873,9 +878,8 @@ function renderDirectory() {
     if (dirFilter.access && !ACCESS_FILTERS[dirFilter.access][1](u)) return false;
     if (!(dirFilter.role || dirFilter.dept || dirFilter.status)) return true;
     const x = profileOf(u);
-    if (!x) return false;
-    return (!dirFilter.role || x.profile?.role === dirFilter.role) && (!dirFilter.dept || x.profile?.department === dirFilter.dept)
-      && (!dirFilter.status || (dirFilter.status === 'missing' ? profileStatus(x) === 'missing' : endStatus(x) === dirFilter.status));
+    return (!dirFilter.role || roleOf(u) === dirFilter.role) && (!dirFilter.dept || deptOf(u) === dirFilter.dept)
+      && (!dirFilter.status || !!x && (dirFilter.status === 'missing' ? profileStatus(x) === 'missing' : endStatus(x) === dirFilter.status));
   });
   $('directoryCount').textContent = rows.length === all.length ? String(rows.length) : `${rows.length} of ${all.length}`;
   $('directoryCount').classList.toggle('tab-title', rows.length === all.length);  // the tab has the total; "x of y" stays
@@ -921,9 +925,10 @@ function renderDirectory() {
       case 'login': return td(c, u.last_login ? `<span class="mute">${esc(Times.date(u.last_login))}</span>` : '<span class="mute">never</span>',
         u.last_login ? Times.dateTime(u.last_login, {seconds: true, label: true}) : 'Never signed in');
     }
+    if (c.key === 'role' && roleOf(u)) return td(c, esc(roleOf(u)), roleOf(u));
+    if (c.key === 'dept') return td(c, esc(deptOf(u)), [deptOf(u), (p || u).department_group].filter(Boolean).join(' · '));
     // profile columns: one profile per person; none yet (not signed in since profiles were turned on, external crew)
     if (!p) return c.key === 'role' && x ? td(c, '<span class="mute missing">not filled in</span>') : td(c, '');
-    if (c.key === 'dept') return td(c, esc(p.department || ''), [p.department, p.department_group].filter(Boolean).join(' · '));
     if (c.key === 'sup') return td(c, (p.supervisors || []).map(v => v.id ? `<a href="/people/${v.id}">${esc(v.name)}</a>` : `${esc(v.name)} <span class="mute">(ext.)</span>`).join(', ') || none, supervisorText(p));
     if (c.key === 'end') {
       const st = profileStatus(x);

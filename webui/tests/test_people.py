@@ -81,6 +81,27 @@ class PeopleDirectoryTests(AppTests):
             self.con.commit()
             self.assertEqual(sign_in(), label, change)
 
+    def test_account_fields_are_for_the_person_and_administrators(self):
+        self.con.execute("UPDATE users SET subject='sso-2', is_admin=1 WHERE id=2")
+        self.con.commit()
+        private = {"is_admin", "provider", "has_sso", "pending", "email", "created_at", "last_login"}
+        get = lambda uid: self.client.get(f"/api/detail/people/{uid}").json["item"]
+        self.sign_in(3)
+        item = get(2)
+        self.assertFalse(private & item.keys())
+        self.assertEqual((item["self"], item["sign_in"]), (False, None))
+        for url in ("/api/people", "/api/people-directory"):
+            people = self.client.get(url).json
+            for person in people["users"] if isinstance(people, dict) else people:
+                self.assertFalse(private & person.keys(), url)
+        own = get(3)
+        self.assertTrue(own["self"] and private <= own.keys())
+        self.con.execute("UPDATE users SET is_external=1 WHERE id=2")
+        self.con.commit()
+        self.assertEqual(get(2)["sign_in"], "External crew")
+        self.sign_in(1)
+        self.assertTrue(private <= get(2).keys())
+
     def test_admin_people_has_last_sign_in_but_the_directory_does_not(self):
         self.con.execute("UPDATE users SET last_login='2026-11-20T08:00:00Z' WHERE id=2")
         self.con.commit()

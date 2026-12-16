@@ -16,6 +16,7 @@ from core import branding
 from core import config
 from core import db
 from core import mail
+from accounts import profiles
 from catalogs import operators
 from training import qualifications
 import web
@@ -30,34 +31,35 @@ routes = web.Routes()
 def list_people():
     """Active accounts for PIC/PAC/GCS menus and the People directory (name and username only)."""
     rows = web.conn().execute(
-        "SELECT id, username, display_name, is_admin, is_external FROM users WHERE is_active=1"
+        "SELECT id, username, display_name, is_external FROM users WHERE is_active=1"
         " ORDER BY COALESCE(display_name, username), username")
     return jsonify([{"id": r["id"], "username": r["username"],
                      "display_name": r["display_name"] or r["username"],
-                     "is_admin": bool(r["is_admin"]), "is_external": bool(r["is_external"])} for r in rows])
+                     "is_external": bool(r["is_external"])} for r in rows])
 
 
 @routes.get("/api/people-directory")
 def people_directory():
-    """People the current user may open, with aliases and qualifications they are allowed to see."""
+    """People the current user may open, with aliases and qualifications they are allowed to see, and (with profiles
+    on) their role and department; the rest of a profile is in GET /api/profiles, for who may see it."""
     con = web.conn()
     allowed = qualifications.directory_user_ids(con, g.user)
     with_logs = people_with_logs(con)
     aliases = user_aliases(con)
+    roles = profiles.roles_and_departments(con) if profiles.enabled() else {}
     quals = qualifications.qualifications_payloads(
         con, g.user, [uid for uid in allowed if qualifications.can_see_quals(con, g.user, uid)])
     users = []
     for r in con.execute(
-            "SELECT id, username, display_name, is_admin, is_external, provider FROM users WHERE is_active=1"
+            "SELECT id, username, display_name, is_external FROM users WHERE is_active=1"
             " ORDER BY COALESCE(display_name, username), username"):
         if r["id"] not in allowed:
             continue
         users.append({"id": r["id"], "username": r["username"],
                       "display_name": r["display_name"] or r["username"],
-                      "is_admin": bool(r["is_admin"]), "is_external": bool(r["is_external"]),
-                      "provider": r["provider"] or "local",
-                      "pending": (r["provider"] or "") == "log", "qualifications": quals.get(r["id"]),
-                      "has_logs": r["id"] in with_logs, "aliases": aliases.get(r["id"], [])})
+                      "is_external": bool(r["is_external"]), "qualifications": quals.get(r["id"]),
+                      "has_logs": r["id"] in with_logs, "aliases": aliases.get(r["id"], []),
+                      **roles.get(r["id"], {})})
     # the qualification types once, not with each person's qualifications
     return jsonify(users=users, qualification_types=qualifications.qualification_types(con) if quals else [])
 

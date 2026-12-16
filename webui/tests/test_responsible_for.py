@@ -42,3 +42,18 @@ class ResponsibleForTests(AppTests):
         self.assertEqual(self.client.get("/api/detail/aircraft/3").status_code, 404)
         self.sign_in(5)  # no drones of their own: only their project's (same as before)
         self.assertEqual({d["name"] for d in self.client.get("/api/drones").json["drones"]}, {"Quad X1", "Bebop"})
+
+    def test_projects_of_an_aircraft_are_limited_to_the_viewers(self):
+        self.con.execute("UPDATE drones SET default_project_id=2, inventory_project='private' WHERE id=4")
+        self.con.executemany("INSERT INTO drone_projects(drone_id,project_id,start_date,end_date) VALUES (4,?,?,?)",
+                             [(1, None, "2026-01-31"), (2, "2026-02-01", None)])
+        self.con.commit()
+
+        def seen():
+            listed = next(d for d in self.client.get("/api/drones").json["drones"] if d["id"] == 4)
+            return [([p["project_name"] for p in d["projects"]], d["default_project_name"], d["inventory_project"])
+                    for d in (listed, self.client.get("/api/detail/aircraft/4").json["item"])]
+        self.sign_in(3)
+        self.assertEqual(seen(), [(["Research"], None, None)] * 2)
+        self.sign_in(1)
+        self.assertEqual(seen(), [(["Research", "Private"], "Private", "private")] * 2)
