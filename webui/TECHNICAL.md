@@ -903,21 +903,52 @@ the Sync dialog proposes it (never applied by itself); not for a photo whose tim
 or GPS time). Video is stored uncompressed (also `.insv`, `.lrv`, `.mkv`, ...),
 so range requests (seeking) work; streaming is the normal `/view`.
 
-<a id="motor-sound"></a>**Motor sound** (`logbook/motor_sound.py`). Trimmed exports of some (360°) cameras keep the start time of the whole
-recording, so they play minutes out of step. For onboard videos not synced by hand (`synced_by`; *Reset to metadata* clears it), one background thread
-compares the sound with the motor power in the logs of the linked flights: the loudness (first audio channel, dB per
+<a id="motor-sound"></a>**Motor sound** (`logbook/motor_sound.py`). The sound of a video tells when it was taken:
+trimmed exports of some (360°) cameras keep the start time of the whole recording, and the clock of a phone is a
+second or two off. One background thread compares the sound with the logs of the linked flights; videos synced by hand
+(`synced_by`; *Reset to metadata* clears it) come last. No time is changed by itself.
+
+*Pitch*, when the log has the speed of the motors (`ESC_TELEMETRY` with its `age`, `ESC`, `BEBOP_ACTUATORS`,
+`ACTUATORS_T4_IN`), for onboard and ground videos. The 20 strongest tones per 0.1 s of the sound (47 to 2000 Hz) are
+compared with the blade frequency of every motor and three harmonics, for every possible start at once (one FFT per
+tone), then in steps of 0.025 s. The unit of the speed (rpm, 10 or 100 rpm, electrical rpm with 7 pole pairs) and the
+number of blades (2 to 6) are the combination that fits best. For a ground video the speeds are first changed to what
+is heard there: later by the distance (0.3 s per 100 m) and higher or lower by the Doppler shift, from the flight's
+path and the video's own position, else the takeoff point. Its start is only looked for within 10 s of its own time.
+The video is then cut in 3 to 12 parts of about 20 s that each find their own start. The match is clear when three
+quarters of the parts (at least 3) are within 0.15 s of the whole, it stands out at least 1.5 times more than
+any start more than 1 s away, and at least 4% more of the expected tones are there than by chance. These limits come
+from 9 videos of two flights of one aircraft, cut in pieces of 25 s and longer: none of the 3609 comparisons with a
+wrong moment or the other flight was clear, and of the 492 with the right one 333 were, all within 0.2 s.
+
+*Loudness*, for onboard videos without motor speed or without a clear pitch: the loudness (first audio channel, dB per
 0.5 s) against log10 of the power per 0.5 s, as a normalised correlation for every start with at least 60 s (and half
-of the shorter of the two) of overlap. The power comes from the first of these with usable data: `ENERGY` (`power`, else voltage × current,
-old and new field names), `BAT`, `ESC_TELEMETRY`/`ESC` (power, else voltage × current, else rpm), `ROTORCRAFT_CMD`
-thrust, `ACTUATORS`; for other log formats, and without a message protocol, the battery power on the flight's path. A match counts (`result='match'`) when the
-correlation is at least 0.7, every start more than 15 s away leaves at least twice as much unexplained (1 − r), and the
-video then touches a linked flight. Motors going on or off weigh most: a takeoff in the video is put on a takeoff in
-the log. The answer has `suggest_sound` (`offset_s`, and `shift_s` from the current time) when that differs more than
-3 s from the current time; the Video menu marks the video with ♪ and the Sync dialog proposes it. No time is changed
-by itself. `attachment_sound` keeps the loudness (a byte per step) and the result, also an unclear or failed one: the
-sound of a video is read once (ffmpeg, one thread, `nice` 19, one video at a time, never during a page request), and
-only the comparison is repeated when its flights, their log's date or the parser version change. A video is taken up
-once its flight page was opened (then it is known to be onboard). Off without ffmpeg.
+of the shorter of the two) of overlap, then in steps of 0.1 s. The power comes from the first of these with usable
+data: `ENERGY` (`power`, else voltage × current, old and new field names), `BAT`, `ESC_TELEMETRY`/`ESC` (power, else
+voltage × current, else rpm), `ROTORCRAFT_CMD` thrust, `ACTUATORS`; for other log formats, and without a message
+protocol, the battery power on the flight's path. It is clear when the correlation is at least 0.7 and every start
+more than 15 s away leaves at least twice as much unexplained (1 − r), for a video of at least 240 s: in pieces of
+70 to 120 s, one takeoff or landing was as loud as another (9 wrong matches in 92; none from 240 s, in 16).
+
+A match (`result='match'`) must also touch a linked flight. Its error (`error_s`) is how far the parts of the video
+are from it: about 0.03 s by pitch and 0.4 s by loudness. An unclear result keeps its start only when it is worth a
+look (`PITCH_MAYBE`, `MAYBE`): of the test pieces without a clear match, 114 of 159 with the right moment and 95 of
+3609 with a wrong one.
+
+The Sync dialog always has a motor sound row (`motor_sound.state`, in the answer as `motor_sound`): *match* or
+*unclear* (marked as uncertain) with the `offset_s` that fits, against the offset in the field, and *Use this*;
+*waiting* with **Try motor sound**, which puts the video first in the queue (`POST
+/api/attachments/<id>/motor-sound`, with the right to sync it; the dialog then reads the same address every 2 s while
+it is `busy`); or *none* with the `reason`. A time nearer than `near_s` (twice the error, at least 0.1 s by pitch and
+0.5 s by loudness) is in step. The Video menu marks a video with ♪ only for a clear match that differs from a time not
+set by hand (`mark`).
+
+`attachment_sound` keeps the loudness (a byte per 0.1 s), the tones (about 0.25 kB per second of video, 0.9 MB per
+hour) and the result, also an unclear or failed one: the sound of a video is read once (ffmpeg, one thread, `nice` 19,
+one video at a time, never during a page request; a sound track that starts later than the picture is filled with
+silence), and only the comparison is repeated when its flights, their log's date, the parser version or a ground
+video's time or position change. The log is read first, so a video without motor data is not read at all. A video is
+taken up once its flight page was opened (then it is known to be onboard or from the ground). Off without ffmpeg.
 
 **Onboard or ground** (`origin`) is never asked at upload. The guess: a photo's own GPS against the aircraft at that
 time (within 30 m and 20 m of height: onboard, else ground); else Insta360 and 360° files (Make Insta360, `.insv`,
@@ -929,7 +960,7 @@ only: downloadable, not played (no server-side conversion).
 
 `GET /api/flights/<id>/media` returns, per current video/photo the user may see on the flight: `id`, `filename`,
 `kind` (`video`, `video360`, `photo`), `origin`, `origin_set`, `start_utc`, `meta_start_utc`, `source`, `duration_s`,
-`offset_s`, `suggest_offset_s`, `suggest_sound`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
+`offset_s`, `suggest_offset_s`, `motor_sound`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
 `height`, `camera`, `playable` and `can_sync`. `PUT /api/attachments/<id>/sync` (browser session) takes `{offset_s}`,
 `{reset: true}`, `{projection: auto|flat|equirect}`, `{origin: onboard|ground}` or `{lat, lon}` (where a ground photo
 was taken, null clears), with the right of Edit file (Edit on a linked flight/log, or Upload for one's own file), and

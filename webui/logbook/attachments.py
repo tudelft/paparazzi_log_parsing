@@ -755,12 +755,12 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             # time zone, or GPS time): one taken an hour before the flight is just that.
             suggest = media.hours_off(media.epoch(m["meta_start_utc"]), m["duration_s"], points[0][0], points[-1][0]) \
                 if points and not m["offset_s"] and m["time_source"] not in ("exif", "gps") else None
-            sound = motor_sound.suggestion(con, m, origin, start)
+            sound = motor_sound.state(con, m, origin, start) if app.config["ATTACHMENT_FFMPEG"] else None
             result.append(dict(media_summary(m, row["filename"]), id=aid, filename=row["filename"], origin=origin,
                                origin_set=m["origin_set"] if m["origin_set"] == "manual" else "guessed",
                                meta_start_utc=m["meta_start_utc"], source=m["time_source"], duration_s=m["duration_s"],
                                width=m["width"], height=m["height"], alt=m["alt"], probe_error=m["probe_error"],
-                               suggest_offset_s=suggest, suggest_sound=sound, can_sync=can_change(con, g.user, row, links)))
+                               suggest_offset_s=suggest, motor_sound=sound, can_sync=can_change(con, g.user, row, links)))
         if guesses:  # the latest guess, so the Files tab's tooltip shows it too
             with db.write_lock, con:
                 con.execute("BEGIN IMMEDIATE")
@@ -768,6 +768,23 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                                 " AND origin_set IS NOT 'manual'", guesses)
             motor_sound.wake()  # new videos, or now known to be onboard
         return jsonify(media=result, ffmpeg=bool(ffprobe))
+
+    @app.route("/api/attachments/<int:attachment_id>/motor-sound", methods=["GET", "POST"])
+    def attachment_motor_sound(attachment_id):
+        """GET: what the motor sound of a video says about its time (motor_sound.state). POST: compare it first, in the
+        background, with the right to sync it; the dialog then asks again until it is no longer `busy`."""
+        con = connection()
+        row, links = visible(con, g.user, attachment_id)
+        m = con.execute("SELECT * FROM attachment_media WHERE attachment_id=?", (attachment_id,)).fetchone()
+        if m is None or m["kind"] == "photo" or not app.config["ATTACHMENT_FFMPEG"]:
+            raise Error("Only the motor sound of videos can be compared (with ffmpeg on the server).", 404)
+        if request.method == "POST":
+            require_session()
+            if not can_change(con, g.user, row, links):
+                raise Error("Edit access to a flight/log this file is linked to, or uploading it yourself, is required.",
+                            403)
+            motor_sound.ask(attachment_id)
+        return jsonify(motor_sound=motor_sound.state(con, m, m["origin"], media_start(m)))
 
     @app.put("/api/attachments/<int:attachment_id>/sync")
     def sync_attachment(attachment_id):
@@ -827,8 +844,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                             (camera, changes["origin"], g.user["id"], timestamp()))
                 con.execute("UPDATE attachment_media SET origin=? WHERE camera=? AND origin_set IS NOT 'manual'"
                             " AND position_source IS NOT 'exif' AND kind<>'video360'", (changes["origin"], camera))
-        if body.get("reset") is True:
-            motor_sound.wake()
+        motor_sound.wake()  # a ground video is compared near its own time
         m = con.execute("SELECT * FROM attachment_media WHERE attachment_id=?", (attachment_id,)).fetchone()
         return jsonify(ok=True, camera_remembered=bool(camera), **media_summary(m, row["filename"]))
 
