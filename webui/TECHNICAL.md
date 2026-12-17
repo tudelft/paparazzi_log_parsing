@@ -1026,7 +1026,7 @@ cast on each other (no shadow on the ground). **Light: sun** puts the sun where 
 low-precision solar position, about 1°), dimmer at dusk and night; **Light: bright** (`?light=bright`) lights evenly
 from above, for dark models or night flights.
 
-<a id="3d-world"></a>**3D world** (`static/world3d.js`, `logbook/world.py`). The flight page's 3D view has a sky
+<a id="3d-world"></a>**3D world** (`static/world3d.js`, `logbook/world.py`). A location can have its own [3D model](#location-3d-model), drawn with the buildings. The flight page's 3D view has a sky
 (zenith blue to a hazy horizon, a glow around the sun; darker at dusk and night, always day with **Light: bright**) and
 exponential haze in the horizon's colour. The ground is three layers of tiles: the area of the flight and 1.5 × its
 size around it (at most 12 × 12 tiles), on a coarser layer reaching at least 2.5 km further (8 × 8) whose edges fade
@@ -3320,6 +3320,16 @@ The Locations unnamed-dot review is available only to admins. It filters on `unn
 keeps named boundaries visible as context. It uses the same accessible flights and
 non-flight toggle as the normal map. Saving a place refreshes the review without changing
 flight records or requiring reparse.
+
+<a id="location-3d-model"></a>**3D model of a location** (`fleet/places.py`). An administrator adds one in **Edit location**
+(**3D model**: Upload…/Replace…, removed with ⋯ → **Remove 3D model…**): a GLB, STL or OBJ file of at most 10 MB, such as an
+indoor flight arena, stored as aircraft models are (`LOG_DIR/models/<sha256>.<ext>`, shared by content, removed when no
+aircraft or location uses it). It is placed in metres around the centre of the location: **Up** (the model's up axis:
++Y in glTF, mostly +Z in CAD and Gazebo; a Z-up model is turned so its +Y points north), **Heading °** (turned clockwise
+seen from above; 0: the model's +X to the east), **East m**, **North m**, **Up m** and **Scale** (0.001 for millimetres).
+The flight page draws the model of the location the flight landed at (else took off from, else whose centre its track
+without GPS is drawn around) with **Buildings**, stretched with the heights. Gazebo models (COLLADA with textures) are
+converted to one GLB first, e.g. in Blender or with three.js's ColladaLoader and GLTFExporter.
 
 The Locations map groups named-place centres into 64-pixel projected grid cells below
 zoom 13, using built-in Leaflet markers (no additional map dependency). Counts represent

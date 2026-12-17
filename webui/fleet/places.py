@@ -5,15 +5,19 @@ app.py adds the routes (web.Routes).
 import csv
 from datetime import datetime
 import json
+import math
+import os
 import re
 
 from flask import Response, abort, g, jsonify, request, send_from_directory
 
+
 from catalogs import categories
 from core import countries
+from core import storage
 from core import db
-from fleet import ground_risk
-from logbook import historical
+from fleet import fleet, ground_risk
+from logbook import historical, home
 from catalogs import operators
 import web
 from core.config import env_bool
@@ -112,7 +116,7 @@ def list_places():
                    flight_area_inside=ground_risk.assess(json.loads(r["flight_area"]) if r["flight_area"] else None,
                                                          r["max_height_m"], json.loads(r["shape"]))["inside"],
                    **web.MODULES.extend("place", con, r, admin),  # e.g. the agenda's booking settings
-                   shape=json.loads(r["shape"]),
+                   shape=json.loads(r["shape"]), model=model_payload(r) if admin else None,
                    country=r["country"], operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
                    **stats.get(r["id"], {"flights": 0, "seconds": 0.0, "last": None}))
               for r in con.execute("SELECT * FROM places ORDER BY name") if admin or r["id"] in visible_places]
@@ -214,6 +218,105 @@ def admin_delete_place(place_id):
     con.execute("DELETE FROM places WHERE id=?", (place_id,))
     con.commit()
     return jsonify(ok=True)
+
+
+# A 3D model of a location (an indoor flight arena, a building) drawn in the 3D view of the flights there, in metres
+# around the location's centre: its up axis (+y: glTF, +z: CAD and Gazebo), turned clockwise by heading_deg (0: the
+# model's +x to the east and its other level axis to the north), moved east/north/up and scaled (0.001: millimetres).
+MODEL_PLACE = dict(up="+y", heading_deg=0.0, east_m=0.0, north_m=0.0, height_m=0.0, scale=1.0)
+MODEL_LIMITS = dict(heading_deg=360, east_m=5000, north_m=5000, height_m=1000, scale=1000)
+
+
+def parse_model_place(raw, current=None):
+    """The placement of a location's model (JSON text or dict, missing keys as `current`), checked; raises ValueError."""
+    try:
+        given = json.loads(raw) if isinstance(raw, str) else (raw or {})
+    except ValueError:
+        given = None
+    if not isinstance(given, dict):
+        raise ValueError("the placement of the 3D model is not valid")
+    place = {**MODEL_PLACE, **(current or {}), **{k: v for k, v in given.items() if k in MODEL_PLACE}}
+    if place["up"] not in ("+x", "-x", "+y", "-y", "+z", "-z"):
+        raise ValueError("choose the up axis of the 3D model")
+    for key, limit in MODEL_LIMITS.items():
+        value = place[key]
+        if isinstance(value, bool) or not isinstance(value, (int, float)) or not math.isfinite(value) or abs(value) > limit:
+            raise ValueError(f"{key.split('_')[0]} of the 3D model is not a number in range")
+        place[key] = float(value)
+    if place["scale"] <= 0:
+        raise ValueError("the scale of the 3D model must be above 0")
+    return place
+
+
+def model_payload(row):
+    """What a 3D view needs to draw a location's model: its file, the location's centre and the placement; or None."""
+    if not row or not row["model_file"]:
+        return None
+    rel = row["model_file"]
+    lat, lon = home.place_centre(row["shape"])
+    return dict(url=f"/api/places/{row['id']}/model?v={rel.rsplit('/', 1)[-1][:12]}", format=rel.rsplit(".", 1)[-1],
+                name=row["model_file_name"], place_id=row["id"], place=row["name"], lat=lat, lon=lon,
+                **parse_model_place(row["model_place"] or "{}"))
+
+
+@routes.post("/api/admin/places/<int:place_id>/model")
+def upload_place_model(place_id):
+    """Save the location's 3D model: a model file (GLB, STL or OBJ, at most 10 MB; optional when it has one) and its
+    placement (JSON, see MODEL_PLACE)."""
+    web.admin_required()
+    con = web.conn()
+    row = con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone()
+    if row is None:
+        abort(404)
+    upload = request.files.get("file")
+    if (upload is None or not upload.filename) and not row["model_file"]:
+        return jsonify(error="choose a 3D model file (.glb, .stl or .obj)"), 400
+    try:
+        current = json.loads(row["model_place"]) if row["model_place"] else None
+        if upload is not None and upload.filename:
+            data, fmt = fleet.read_model_upload(upload, fleet.MODEL_MAX_BYTES)
+            current = current or dict(MODEL_PLACE, up="+y" if fmt == "glb" else "+z")
+        placement = parse_model_place(request.form.get("placement") or "{}", current)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
+    rel, name = row["model_file"], row["model_file_name"]
+    if upload is not None and upload.filename:
+        rel, name = fleet._store(data, fmt), os.path.basename(upload.filename.replace("\\", "/"))[:120]
+    con.execute("UPDATE places SET model_file=?, model_file_name=?, model_place=? WHERE id=?",
+                (rel, name, json.dumps(placement), place_id))
+    if row["model_file"] and row["model_file"] != rel:
+        fleet.drop_model_files(con, [row["model_file"]], None)
+    con.commit()
+    return jsonify(ok=True, model=model_payload(con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone()))
+
+
+@routes.delete("/api/admin/places/<int:place_id>/model")
+def delete_place_model(place_id):
+    """Remove the location's 3D model."""
+    web.admin_required()
+    con = web.conn()
+    row = con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone()
+    if row is None:
+        abort(404)
+    con.execute("UPDATE places SET model_file=NULL, model_file_name=NULL, model_place=NULL WHERE id=?", (place_id,))
+    if row["model_file"]:
+        fleet.drop_model_files(con, [row["model_file"]], None)
+    con.commit()
+    return jsonify(ok=True)
+
+
+@routes.get("/api/places/<int:place_id>/model")
+def get_place_model(place_id):
+    """The location's 3D model file, for the 3D view of flights there (any signed-in browser)."""
+    web.session_required()
+    row = web.conn().execute("SELECT model_file FROM places WHERE id=?", (place_id,)).fetchone()
+    if row is None or not row["model_file"] or not (web.STORAGE_DIR / row["model_file"]).is_file():
+        abort(404)
+    fmt = row["model_file"].rsplit(".", 1)[-1]
+    response = storage.send_stored(web.STORAGE_DIR / row["model_file"], False, fleet.MODEL_FORMATS[fmt])
+    if request.args.get("v"):
+        response.headers["Cache-Control"] = "private, max-age=31536000, immutable"
+    return response
 
 
 PLACE_CSV_COLUMNS = ("place", "lat", "lon", "radius_m", "indoor", "country")

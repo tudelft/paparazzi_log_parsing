@@ -441,7 +441,7 @@
               <option value="aerial">Ground: aerial photo</option><option value="map">Ground: map</option></select>
             <select id="heightScale" aria-label="Height exaggeration" title="Stretch heights in the 3D view, to see height changes of flat flights">
               <option value="1">Height ×1</option><option value="2">Height ×2</option><option value="5">Height ×5</option><option value="10">Height ×10</option></select></span>
-            <label title="Buildings around the flight: measured heights (3D BAG) in the Netherlands, else OpenStreetMap"><input type="checkbox" id="buildings3d" checked> Buildings</label>
+            <label title="Buildings around the flight: measured heights (3D BAG) in the Netherlands, else OpenStreetMap; and the location's own 3D model when it has one"><input type="checkbox" id="buildings3d" checked> Buildings</label>
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
 </div>
         </div></span>
@@ -1872,7 +1872,7 @@ async function build3d() {
   const run = ++build3dRun;
   try { await loadThree(); await Model3d.prepare(); } catch { fallbackToMap(); return; }
   const items = await Promise.all([...overlapShown()].map(loadOverlap));
-  await Promise.all([...(modelKind() === 'custom' ? [D.aircraft_model_file] : []),
+  await Promise.all([...(modelKind() === 'custom' ? [D.aircraft_model_file] : []), D.place_model,
     ...items.filter(item => item.model === 'custom').map(item => item.file)].map(Model3d.load));
   if (run !== build3dRun || !is3d()) return;
   const saved = view3d && {position: view3d.camera.position.clone(), target: view3d.controls.target.clone()};
@@ -2001,7 +2001,29 @@ function setBuildings3d() {
       .filter(geographicPosition).map(q => [q.lat, q.lon]);
     World3d.buildings(v.buildings, v.groundBox, v.ref, v.at, v.render, {scale: heightScale(), within, live: () => view3d === v});
   }
+  setPlace3d(on);
   v.render();
+}
+// The location's own 3D model (an indoor flight arena), shown with the buildings: in metres around the location's
+// centre, its up axis turned up, then turned clockwise by its heading (0: the model's +x to the east).
+function setPlace3d(on) {
+  const v = view3d, m = D.place_model, template = Model3d.loaded(m);
+  if (!v || !template) return;
+  if (!v.place && on) {
+    const model = template.clone(true), up = {x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1]}[m.up[1]];
+    const grey = new THREE.MeshStandardMaterial({color: '#b8bcc2', roughness: .8, metalness: 0, side: THREE.DoubleSide});
+    model.traverse(o => { if (o.isMesh && !o.userData.ownMaterial) o.material = grey; });
+    model.quaternion.setFromUnitVectors(new THREE.Vector3(...up).multiplyScalar(m.up[0] === '-' ? -1 : 1), new THREE.Vector3(0, 1, 0));
+    const turned = new THREE.Group();
+    turned.add(model);
+    turned.rotation.y = -m.heading_deg * Math.PI / 180;
+    v.place = new THREE.Group();
+    v.place.add(turned);
+    v.place.scale.set(m.scale, m.scale * heightScale(), m.scale);
+    v.place.position.copy(v.at(m.lat, m.lon, m.height_m * heightScale())).add(new THREE.Vector3(m.east_m, 0, -m.north_m));
+    v.scene.add(v.place);
+  }
+  if (v.place) v.place.visible = on;
 }
 // Flight-plan waypoints: made once when first shown, then only shown or hidden.
 function setPlan3d() {

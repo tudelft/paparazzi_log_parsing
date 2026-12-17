@@ -623,13 +623,15 @@ def model_files(d):
 
 
 def drop_model_files(con, rels, drone_id):
-    """Remove stored model files no aircraft uses any more (files are named by content, so aircraft can share one)."""
+    """Remove stored model files no aircraft or location uses any more (files are named by content, so they can
+    share one)."""
     for rel in rels:
         used = con.execute("SELECT 1 FROM drones WHERE id<>? AND (model_file=? OR instr(model_parts, ?) > 0)",
                            (drone_id, rel, rel)).fetchone()
         mine = con.execute("SELECT 1 FROM drones WHERE id=? AND (model_file=? OR instr(model_parts, ?) > 0)",
                            (drone_id, rel, rel)).fetchone()
-        if not used and not mine:
+        place = con.execute("SELECT 1 FROM places WHERE model_file=?", (rel,)).fetchone()
+        if not used and not mine and not place:
             (web.STORAGE_DIR / rel).unlink(missing_ok=True)
 
 
