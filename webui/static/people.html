@@ -269,7 +269,7 @@
   <section class="card" id="peopleCard">
     <div class="people-title-row"><h2 class="tab-title">People</h2>
     <span class="mute" id="directoryCount" role="status"></span>
-    <label class="directory-search" id="directorySearchLabel"><input type="search" id="directorySearch" aria-label="Search people" placeholder="Search name, username, alias…" oninput="clearTimeout(dirTimer); dirTimer = setTimeout(() => { dirPage = 0; dirUrl(false); renderDirectory(); }, 150)"></label>
+    <label class="directory-search" id="directorySearchLabel"><input type="search" id="directorySearch" aria-label="Search people" placeholder="Search name, role, work, project…" oninput="clearTimeout(dirTimer); dirTimer = setTimeout(() => { dirPage = 0; dirUrl(false); renderDirectory(); }, 150)"></label>
     <span class="col-menu" id="filterMenu"><button type="button" class="sec" id="filterButton" aria-expanded="false" aria-controls="filterForm">Filters</button>
       <form id="filterForm" class="filter-pop" hidden aria-label="Filters" onsubmit="event.preventDefault()">
         <div id="peopleFilters" hidden>
@@ -743,8 +743,11 @@ document.addEventListener('keydown', e => {
 
 function matchingPeople(query) {
   query = query.trim().toLocaleLowerCase();
-  return shownPeople().filter(u => [u.display_name,u.username,u.email,...(u.aliases || [])].filter(Boolean)
-    .some(v => v.toLocaleLowerCase().includes(query)));
+  if (!query) return shownPeople();
+  // Also the profile text the viewer may see: role, department, research / work, supervisors, number and projects.
+  return shownPeople().filter(u => [u.display_name, u.username, u.email, ...(u.aliases || []),
+    ...['role', 'dept', 'work', 'sup', 'number'].map(k => profileValue(k, u)), ...(profileOf(u)?.projects || []).map(p => p.name)]
+    .some(v => v && String(v).toLocaleLowerCase().includes(query)));
 }
 
 // The columns this viewer may get; which are shown is a per-browser preference (Columns), like on Aircraft.
