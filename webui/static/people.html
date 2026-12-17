@@ -744,10 +744,16 @@ document.addEventListener('keydown', e => {
 function matchingPeople(query) {
   query = query.trim().toLocaleLowerCase();
   if (!query) return shownPeople();
-  // Also the profile text the viewer may see: role, department, research / work, supervisors, number and projects.
-  return shownPeople().filter(u => [u.display_name, u.username, u.email, ...(u.aliases || []),
-    ...['role', 'dept', 'work', 'sup', 'number'].map(k => profileValue(k, u)), ...(profileOf(u)?.projects || []).map(p => p.name)]
-    .some(v => v && String(v).toLocaleLowerCase().includes(query)));
+  const hit = values => values.some(v => v && String(v).toLocaleLowerCase().includes(query));
+  // Also the profile text the viewer may see: role, department, research / work, number and projects (not supervisors: searching a supervisor's name should find them, not everyone they supervise).
+  return shownPeople().filter(u => hit(nameValues(u)) || hit([...['role', 'dept', 'work', 'number'].map(k => profileValue(k, u)),
+    ...(profileOf(u)?.projects || []).map(p => p.name)]));
+}
+const nameValues = u => [u.display_name, u.username, u.email, ...(u.aliases || [])];
+// Whether the search matches the person themself rather than only their profile; those come first.
+function nameMatch(u, query) {
+  query = query.trim().toLocaleLowerCase();
+  return !!query && nameValues(u).some(v => v && v.toLocaleLowerCase().includes(query));
 }
 
 // The columns this viewer may get; which are shown is a per-browser preference (Columns), like on Aircraft.
@@ -898,7 +904,8 @@ function renderDirectory() {
     role: (a, b) => { const x = profileValue('role', a), y = profileValue('role', b);
       return x && y ? byRole(x, y) || (dirDesc ? -1 : 1) * byEndDesc(profileOf(a)?.profile, profileOf(b)?.profile) : !x - !y; },
   }[dirSort] || text(u => profileValue(dirSort, u));
-  const sorted = rows.sort((a, b) => (dirDesc ? compare(b, a) : compare(a, b)) || byName(a, b));
+  const q = $('directorySearch').value, named = new Set(rows.filter(u => nameMatch(u, q)));
+  const sorted = rows.sort((a, b) => named.has(b) - named.has(a) || (dirDesc ? compare(b, a) : compare(a, b)) || byName(a, b));
   dirPage = Math.min(dirPage, Math.max(0, Math.ceil(sorted.length / dirSize) - 1));
   const sum = cols.reduce((n, c) => n + c.w, 0);
   $('peopleCols').innerHTML = cols.map(c => `<col class="c-${c.key}" style="width:${(100 * c.w / sum).toFixed(2)}%">`).join('')
