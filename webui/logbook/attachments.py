@@ -508,10 +508,11 @@ def media_row(con, row, root, ffprobe, zone, stamp):
     if kind == "video" and start is not None and info.get("duration"):
         moved = media.recording_start(start.timestamp(), info["duration"], row["filename"], info.get("end_stamped"))
         start = datetime.fromtimestamp(moved, timezone.utc)
-    named = media.gcs_start(row["filename"], zone) if kind == "video" else None
-    if named:  # recorded by PprzGCS: the time is only in the name
-        start = named
-        values.update(time_source="name")
+    gcs = media.gcs_start(row["filename"], zone, info.get("start_unix_time")) if kind == "video" else None
+    named = gcs and gcs[1] == "name"
+    if gcs:  # recorded by PprzGCS: the exact start the upload tagged, else the time in the name
+        start = gcs[0]
+        values.update(time_source=gcs[1])
     values.update(camera=media.camera_key(info.get("make"), info.get("model"), info.get("serial")),
                   meta_start_utc=media.iso(start) if start else None)
     if kind == "video" and info:
