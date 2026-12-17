@@ -673,7 +673,8 @@ class UploadStatusTests(AppTests):
 
             args = ["upload_logs.py", directory, "--bulk", "--server", "http://fixture", "--key", "test"]
             try:
-                with patch.object(upload.Client, "_request_once", side_effect=request), patch("sys.argv", args):
+                with patch.object(upload.Client, "_request_once", side_effect=request), patch("sys.argv", args), \
+                        patch.object(upload, "__file__", str(Path(directory) / "upload_logs.py")):  # its resume file
                     self.assertEqual(upload.main(), 0)
                 self.assertEqual(self.con.execute("SELECT COUNT(*) FROM bulk_reservations").fetchone()[0], 1)
             finally:
