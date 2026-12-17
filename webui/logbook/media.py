@@ -95,18 +95,24 @@ def name_time(filename):
 
 
 GCS_VIDEO = re.compile(r"^(\d\d_\d\d_\d\d__\d\d_\d\d_\d\d)__video__")
+START_TAG = re.compile(r"(?:^|\s)start_unix_time=(\d+(?:\.\d+)?)(?:\s|$)")
 
 
-def gcs_start(filename, zone):
-    """The start of a video recorded by PprzGCS, from its name (26_12_14__11_47_05__video__Top_view.mp4: local time of
-    the start, also of a part cut for a flight; the file itself has no time). None for other names."""
+def gcs_start(filename, zone, tagged=None):
+    """The start of a video recorded by PprzGCS: (UTC datetime, "video") from the exact start the Paparazzi Center
+    upload writes in it (tagged: Unix seconds, start_unix_time in its comment) when that is within 5 s of the name,
+    else (…, "name") from its name (26_12_14__11_47_05__video__Top_view.mp4: local time of the start, whole seconds,
+    also of a part cut for a flight). None for other names."""
     m = GCS_VIDEO.match(Path(filename or "").name)
     if not m:
         return None
     try:
-        return datetime.strptime(m.group(1), "%y_%m_%d__%H_%M_%S").replace(tzinfo=zone).astimezone(timezone.utc)
+        named = datetime.strptime(m.group(1), "%y_%m_%d__%H_%M_%S").replace(tzinfo=zone).astimezone(timezone.utc)
     except ValueError:
         return None
+    if tagged is not None and abs(tagged - named.timestamp()) <= 5:
+        return datetime.fromtimestamp(tagged, timezone.utc), "video"
+    return named, "name"
 
 
 def _zone_off(a, b):
@@ -153,7 +159,8 @@ def fill_gcs_times(con, zone):
     for row in con.execute("SELECT m.attachment_id, a.filename FROM attachment_media m JOIN attachments a"
                            " ON a.id=m.attachment_id WHERE m.kind IN ('video','video360')"
                            " AND m.meta_start_utc IS NULL AND m.offset_s=0").fetchall():
-        if start := gcs_start(row["filename"], zone):
+        if found := gcs_start(row["filename"], zone):
+            start = found[0]
             con.execute("UPDATE attachment_media SET meta_start_utc=?, time_source='name' WHERE attachment_id=?",
                         (iso(start), row["attachment_id"]))
             changed += 1
@@ -213,8 +220,11 @@ def parse_probe(info):
     end_stamped = any(str(k).startswith("com.samsung.android") for k in [*tags, *vtags])
     if not make and end_stamped:
         make = "Samsung"
+    # the exact start the Paparazzi Center upload writes in a PprzGCS video (comment start_unix_time=<s.mmm>)
+    exact = START_TAG.search(tag("comment") or "")
     return dict(start=start, duration=duration, width=width, height=height, spherical=spherical,
-                make=make, model=model, serial=serial, end_stamped=end_stamped)
+                make=make, model=model, serial=serial, end_stamped=end_stamped,
+                start_unix_time=float(exact.group(1)) if exact else None)
 
 
 def probe_video(source, compressed, size_bytes, ffprobe):

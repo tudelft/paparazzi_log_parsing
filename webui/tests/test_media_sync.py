@@ -171,7 +171,7 @@ class MediaSyncTests(test_historical.AppTests):
 
     def test_gcs_video_starts_at_the_time_in_its_name(self):
         amsterdam = ZoneInfo("Europe/Amsterdam")
-        self.assertEqual(media.iso(media.gcs_start("26_07_14__11_47_05__video__ISO_view.mp4", amsterdam)),
+        self.assertEqual(media.iso(media.gcs_start("26_07_14__11_47_05__video__ISO_view.mp4", amsterdam)[0]),
                          "2026-07-14T09:47:05.000Z")  # summer time
         for other in ("clip.mp4", "26_12_10__14_01_05__audio__GCS.opus", "26_13_40__14_01_05__video__Top.mp4"):
             self.assertIsNone(media.gcs_start(other, amsterdam))
@@ -188,6 +188,20 @@ class MediaSyncTests(test_historical.AppTests):
         self.assertEqual(media.fill_gcs_times(self.con, amsterdam), 0)
         found = self.media()
         self.assertEqual([found[n]["meta_start_utc"] for n in names], ["2026-12-10T13:01:05.000Z", None])
+
+    def test_gcs_video_tagged_by_the_upload_starts_to_the_millisecond(self):
+        # the Paparazzi Center upload writes the exact start in the comment; the name keeps whole seconds
+        info = media.parse_probe({"format": {"tags": {"comment": "start_unix_time=1796907665.437"}},
+                                  "streams": [{"codec_type": "video", "width": 4, "height": 2}]})
+        self.assertEqual(info["start_unix_time"], 1796907665.437)
+        amsterdam = ZoneInfo("Europe/Amsterdam")
+        name = "26_12_14__11_47_05__video__Top_view.mp4"
+        self.assertEqual(media.gcs_start(name, amsterdam, 1797245225.437)[1], "video")
+        self.assertEqual(media.gcs_start(name, amsterdam, 1797245225.437 + 60)[1], "name")  # not this file's time
+        self.upload_file([self.flight], b"v" * 5000, "26_12_10__14_01_05__video__Top_view.mp4")
+        with patch.object(media, "probe_video", return_value=dict(probed(), start=None, start_unix_time=1796907665.437)):
+            found = self.media()["26_12_10__14_01_05__video__Top_view.mp4"]
+        self.assertEqual((found["start_utc"], found["source"]), ("2026-12-10T13:01:05.437Z", "video"))
 
     def test_failed_probe_kept_and_no_ffmpeg_means_plain_file(self):
         self.upload_file([self.flight], b"\0" * 5000, "broken.mp4")
