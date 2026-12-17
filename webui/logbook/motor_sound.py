@@ -75,6 +75,8 @@ TONE_LEVEL = 0.3        # a peak is this much (ln) above the spectrum around it
 # Where the speed of the motors is found: (message, its fields, field with the motor number). Arrays have all motors.
 SPEED_FIELDS = re.compile(r"rpm|rpm_obs_\w+|esc_\d+_rpm")
 SPEED_SOURCES = ("ESC_TELEMETRY", "ESC", "BEBOP_ACTUATORS", "ACTUATORS_T4_IN")
+BLACKBOX_SPEED = re.compile(r"^(omega|eRPM)\[(\d+)\]$")  # Blackbox: rad/s, 100 electrical rpm
+BLACKBOX_STEP_S = 0.01  # its speeds are kept this often (logged at up to some kHz)
 SPEED_GAP_S = 3         # the speed is interpolated over gaps up to this long
 # The logged speed can be in rpm, 10 or 100 rpm, or electrical rpm (7 pole pairs), and the propellers can have 2 to 6
 # blades: the combination that gives the tones that are there counts, when it is in the range of propellers.
@@ -309,6 +311,59 @@ def log_motors(data_path, log_path, ac_id):
         found = [(times, series) for times, series in motors.values() if len(times) > 1 and max(series) > 0]
         if found:
             result.update(speeds=found, speed_source=name.decode())
+            break
+    return result
+
+
+class _Speed:
+    """The Blackbox columns with the motor speed: INDIFlight's omega[i], Betaflight's eRPM[i]."""
+    def __contains__(self, name):
+        return BLACKBOX_SPEED.match(name) is not None or name == "time"
+
+
+def blackbox_motors(data_path, base, decoder):
+    """The motor speeds of a Betaflight/INDIFlight Blackbox log (.gz), as log_motors() gives them (speeds only), in
+    rpm: INDIFlight's omega (rad/s) or Betaflight's eRPM (100 electrical rpm, `motor_poles`). Of the log in the file
+    whose clock starts at `base` (a whole number of days off when the date was set by hand), or the only one."""
+    from logbook import mav_parse
+    result = dict(power=None, power_source=None, speeds=None, speed_source=None)
+    found = []  # (start epoch, source, {motor: ([times], [rpm])})
+    with tempfile.TemporaryDirectory(prefix="motor-sound-") as tmp:
+        path = Path(tmp) / "log.bfl"
+        with gzip.open(data_path, "rb") as src, open(path, "wb") as out:
+            shutil.copyfileobj(src, out)
+        for headers, rows in mav_parse._blackbox_row_streams(path, decoder, _Speed()):
+            poles = float(headers.get("motor_poles") or 14)
+            motors, t0, last = {}, None, None
+            for n, row in enumerate(rows):
+                if n % 20000 == 0:
+                    time.sleep(0.005)  # web requests first
+                try:
+                    t = float(row["time"]) / 1e6
+                except (KeyError, ValueError):
+                    continue
+                t0 = t if t0 is None else t0
+                if last is not None and t - last < BLACKBOX_STEP_S:
+                    continue
+                last = t
+                for name, value in row.items():
+                    match = BLACKBOX_SPEED.match(name)
+                    if not match or value in ("", None):
+                        continue
+                    scale = 60 / (2 * math.pi) if match[1] == "omega" else 100 / (poles / 2)
+                    times, speeds = motors.setdefault((match[1], int(match[2])), ([], []))
+                    times.append(t - t0)
+                    speeds.append(float(value) * scale)
+            for source in ("omega", "eRPM"):
+                series = [v for (name, _), v in sorted(motors.items()) if name == source]
+                series = [(times, speeds) for times, speeds in series if len(times) > 1 and max(speeds) > 0]
+                if series:
+                    found.append((mav_parse._blackbox_epoch(headers), source, series))
+                    break
+    for epoch, source, series in found:
+        apart = (epoch - base) % 86400 if epoch is not None else None
+        if len(found) == 1 or apart is not None and min(apart, 86400 - apart) < 1:
+            result.update(speeds=series, speed_source=source)
             break
     return result
 
@@ -709,6 +764,12 @@ def read_motors(flights):
                 continue  # another flight of a log that is in already
             read.add(key)
             found = log_motors(f["data"], f["log"], f["ac_id"])
+        elif f.get("blackbox"):
+            key = (f["data"], round(f["base"]))  # a file can hold several logs, each with its own clock
+            if key in read:
+                continue
+            read.add(key)
+            found = blackbox_motors(f["data"], f["base"], f["blackbox"])
         if found["power"] is None and f["power"]:  # other formats: battery power on the flight's path
             means = {}
             for t, value in f["power"]:
