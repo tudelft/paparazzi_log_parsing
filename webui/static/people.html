@@ -85,7 +85,6 @@
     background:color-mix(in srgb, var(--acc) 45%, transparent); }  /* the supervisor's bar runs down along their people */
   .supervision-table td.end-ended { color:var(--err); }
   .supervision-table td.end-soon { color:var(--warn); }
-  .supervision-table td.projects { white-space:normal; }
   .supervision-table td.projects .chip { display:inline-block; margin:1px 3px 1px 0; }
   .kv { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; }
   .profile-options { display:flex; flex-wrap:wrap; gap:8px 24px; }
@@ -1665,7 +1664,7 @@ function renderSupervision() {
       + (shut ? '' : g.people.map(x => `<tr class="member"><td title="${esc([x.name, x.profile?.work].filter(Boolean).join(': '))}"><a href="/people/${x.id}">${esc(x.name)}</a></td>
         <td title="${esc(x.profile?.role || '')}">${esc(x.profile?.role || '')}</td>
         <td class="${x.status === 'ended' || x.status === 'soon' ? 'end-' + x.status : ''}" title="${esc(x.profile?.end_date || '')}${x.status === 'ended' ? ' (ended)' : x.status === 'soon' ? ' (within 3 months)' : ''}">${x.profile?.indefinite ? 'Indefinite' : esc(month(x.profile?.end_date || ''))}</td>
-        <td class="projects">${x.projects.map(p => `<a class="chip" href="/projects/${p.id}">${esc(p.name)}</a>`).join('') || '<span class="mute">—</span>'}</td></tr>`).join(''));
+        <td class="projects" title="${esc(x.projects.map(p => p.name).join(', '))}">${x.projects.map(p => `<a class="chip" href="/projects/${p.id}">${esc(p.name)}</a>`).join('') || '<span class="mute">—</span>'}</td></tr>`).join(''));
   }).join('') || '<tr><td colspan="4" class="mute">No matching people.</td></tr>';
   $('supervisionGroups').onclick = e => {
     const row = e.target.closest('tr.sup');
