@@ -28,6 +28,7 @@
   #edDialog div.field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
   #edDialog .boundary-row { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--txt); }
   #edDialog .boundary-row button { margin-left:auto; }
+  #edDialog .boundary-row button + button { margin-left:0; }
   #edDialog .boundary-row .model-name { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #edDialog label.field textarea { font-size:14px; color:var(--txt); }
   #edDialog textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; color:var(--txt); background:var(--field, var(--card)); }
@@ -530,6 +531,32 @@
         }, true), true],
     ];
   }
+  // A location model's outline seen from above: [[east, north], ...] in metres (up axis turned up, scaled, not yet
+  // turned by its heading), the convex hull of its shapes' corners (at most ~20000 per shape).
+  function modelFootprint(template, up, scale) {
+    const model = template.clone(true), root = new THREE.Group(), axis = {x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1]}[up[1]];
+    model.quaternion.setFromUnitVectors(new THREE.Vector3(...axis).multiplyScalar(up[0] === '-' ? -1 : 1), new THREE.Vector3(0, 1, 0));
+    root.add(model);
+    root.updateMatrixWorld(true);
+    const points = [], v = new THREE.Vector3();
+    model.traverse(o => {
+      const pos = o.isMesh && o.geometry?.attributes?.position;
+      if (!pos) return;
+      for (let i = 0, step = Math.max(1, Math.floor(pos.count / 20000)); i < pos.count; i += step) {
+        v.fromBufferAttribute(pos, i).applyMatrix4(o.matrixWorld);
+        points.push([v.x * scale, -v.z * scale]);
+      }
+    });
+    points.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const half = list => list.reduce((h, q) => {
+      while (h.length > 1 && cross(h.at(-2), h.at(-1), q) <= 0) h.pop();
+      h.push(q);
+      return h;
+    }, []);
+    const lower = half(points), upper = half([...points].reverse());
+    return [...lower.slice(0, -1), ...upper.slice(0, -1)];
+  }
   const km = m => m >= 1000 ? `${+(m / 1000).toFixed(1)} km` : `${Math.round(m)} m`;
   const shapeText = sh => !sh ? '' : sh.type === 'circle' ? `Circle · ${km(sh.radius_m)} radius`
     : sh.type === 'polygon' ? `Polygon · ${sh.points.length} corners` : '';
@@ -566,7 +593,29 @@
       $('placeModelName').textContent = f.name;
       $('placeModelName').title = f.name;
       for (const [k, v] of Object.entries(model.place)) if ($('pm_' + k) && $('pm_' + k).value === '') $('pm_' + k).value = v;
-      $('placeModelPlace').hidden = false;
+      $('placeModelPlace').hidden = $('placeModelMap').hidden = false;
+    };
+    // Place on map…: the model's outline from above (its shapes' convex hull, with the up axis and scale typed here) on
+    // the map; Done puts the position and heading into the fields, saved with the dialog.
+    window.edPlaceModelMap = async () => {
+      const error = msg => { $('edError').textContent = msg; };
+      error('');
+      let footprint;
+      try {
+        await areaEditor();
+        if (!window.Model3d) await script('/model3d.js');
+        await Model3d.three();
+        const template = model.file ? await Model3d.parse(await model.file.arrayBuffer(), Model3d.formatOf(model.file.name)) : await Model3d.load(p.model);
+        if (!template) throw new Error('The 3D model could not be read.');
+        footprint = modelFootprint(template, $('pm_up').value, +$('pm_scale').value || 1);
+      } catch (e) { error(e.message || 'The 3D model could not be read.'); return; }
+      const sh = p.shape, centre = p.model ? [p.model.lat, p.model.lon] : sh.type === 'circle' ? sh.center
+        : [0, 1].map(i => (Math.min(...sh.points.map(q => q[i])) + Math.max(...sh.points.map(q => q[i]))) / 2);
+      const [lat, lon] = centre;
+      openModelPlacer({title: `Place 3D model · ${p.name}`, centre, boundary: sh, footprint,
+        aerial: lat > 50.7 && lat < 53.7 && lon > 3.2 && lon < 7.3,  // the aerial photo: the Netherlands only
+        place: Object.fromEntries(['east_m', 'north_m', 'heading_deg'].map(k => [k, +$('pm_' + k).value || 0])),
+        onSave: place => { for (const [k, v] of Object.entries(place)) $('pm_' + k).value = v; }});
     };
     window.edBoundary = () => { $('edDialog').close(); editBoundary(p, opts); };
     editDialog({
@@ -582,6 +631,7 @@
           <button type="button" class="sec" onclick="edBoundary()" title="Unsaved changes in this dialog are not kept">${esc(boundaryLabel(p))}</button></span></div>`}
         ${isNew ? '' : `<div class="field" title="Drawn in the 3D view of the flights here, around the centre of the location (GLB, STL or OBJ, at most 10 MB; in metres)">3D model<span class="boundary-row"><span id="placeModelName" class="model-name" title="${esc(p.model?.name || '')}">${esc(p.model?.name || 'None')}</span>
           <button type="button" class="sec" onclick="document.getElementById('placeModelFile').click()">${p.model ? 'Replace…' : 'Upload…'}</button>
+          <button type="button" class="sec" id="placeModelMap" onclick="edPlaceModelMap()"${p.model ? '' : ' hidden'} title="Move and turn the model's outline on the map or aerial photo">Place on map…</button>
           <input type="file" id="placeModelFile" accept=".glb,.stl,.obj" hidden onchange="edPlaceModel(this)"></span></div>
         <div id="placeModelPlace" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px"${p.model ? '' : ' hidden'}>
           <label class="field" title="The axis of the model that points up: +Y in glTF (GLB), mostly +Z in CAD and Gazebo">Up<select id="pm_up">${['+y', '+z', '-y', '-z', '+x', '-x'].map(a =>

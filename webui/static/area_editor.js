@@ -5,6 +5,10 @@
 // area ([[lat, lon], ...] or null). With editBoundary the boundary can be changed too (polygon corners, or a circle's
 // centre and radius); without editArea only the boundary is edited. onSave gets the area (null when left empty and
 // not required) and the boundary.
+// openModelPlacer({title, centre, boundary, footprint, place, aerial, onSave(place)}): a location's 3D model seen from
+// above on the same map (Place on map… in Edit location): footprint is its outline ([[east, north], ...] in metres,
+// scaled, before turning), place its {east_m, north_m, heading_deg} from centre ([lat, lon]). Drag the outline or its
+// centre to move it, the round handle to turn it; onSave gets the new place.
 (function () {
   const STYLE = `
   dialog.area-ed { width:100vw; height:100vh; max-width:none; max-height:none; margin:0; padding:0; border:0;
@@ -29,6 +33,10 @@
   .area-ed-side p { margin:0; font-size:12px; }
   dialog.area-ed [hidden] { display:none !important; }
   .area-ed-err { color:var(--err); }
+  .area-ed-bar .area-ed-vals { font-size:13px; color:var(--mute); white-space:nowrap; }
+  .area-ed-turn { width:14px !important; height:14px !important; margin:-7px 0 0 -7px !important; border-radius:50%; background:#fff;
+    border:2px solid #1f6feb; box-sizing:border-box; cursor:grab; }
+  .area-ed-origin { width:10px !important; height:10px !important; margin:-5px 0 0 -5px !important; border-radius:50%; background:#1f6feb; cursor:move; }
   @media (max-width:700px) { .area-ed-body { grid-template-columns:1fr; grid-template-rows:minmax(0,1fr) 230px; }
     .area-ed-side { border-left:0; border-top:1px solid var(--line); } }`;
   const AREA = {color: '#1a7f37', weight: 2, fillOpacity: .25};
@@ -190,6 +198,81 @@
     close();
     opts.onSave(points, shape);
   }
+  // ---- Place on map: the model's outline over the map or aerial photo, moved and turned by dragging ----
+  let pdlg = null, pmap = null, pbase = {}, player = null, pdone = null;
+  function buildPlacer() {
+    if (!dlg) build();
+    pdlg = document.createElement('dialog');
+    pdlg.className = 'area-ed';
+    pdlg.setAttribute('aria-labelledby', 'modelPlaceTitle');
+    pdlg.innerHTML = `<div class="area-ed-bar"><h2 id="modelPlaceTitle"></h2>
+        <span class="area-ed-vals" data-r="vals" aria-live="polite"></span>
+        <select data-r="base" aria-label="Map or aerial photo"><option value="aerial">Aerial photo</option><option value="map">Map</option></select>
+        <button type="button" class="primary" data-a="save">Done</button>
+        <button type="button" class="sec" data-a="cancel">Cancel</button></div>
+      <div class="area-ed-map" style="flex:1"></div>
+      <p class="mute" style="margin:0;padding:6px 16px;font-size:12px">Drag the outline (or its centre dot) to move the model, the round handle to turn it. Dashed: the location's boundary.</p>`;
+    document.body.append(pdlg);
+    pdlg.addEventListener('cancel', e => { e.preventDefault(); pdlg.close(); });
+    pdlg.querySelector('[data-a=cancel]').onclick = () => pdlg.close();
+    pdlg.querySelector('[data-a=save]').onclick = () => { pdlg.close(); pdone(); };
+    pmap = L.map(pdlg.querySelector('.area-ed-map'), {attributionControl: false, maxZoom: 22}).setView([52.0, 4.4], 8);
+    pbase = {map: L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxNativeZoom: 19, maxZoom: 22}),
+      aerial: L.tileLayer('/api/world/tile/aerial/{z}/{x}/{y}', {maxNativeZoom: 19, maxZoom: 22})};
+    pdlg.querySelector('[data-r=base]').onchange = e => { for (const [k, l] of Object.entries(pbase)) k === e.target.value ? l.addTo(pmap) : l.remove(); };
+  }
+  window.openModelPlacer = function (o) {
+    if (!pdlg) buildPlacer();
+    const [lat0, lon0] = o.centre, k = 111320, cos = Math.cos(lat0 * Math.PI / 180);
+    const ll = (e, n) => L.latLng(lat0 + n / k, lon0 + e / (k * cos)), en = p => [(p.lng - lon0) * k * cos, (p.lat - lat0) * k];
+    const place = {east_m: o.place.east_m || 0, north_m: o.place.north_m || 0, heading_deg: o.place.heading_deg || 0};
+    const reach = Math.max(...o.footprint.map(([e, n]) => Math.hypot(e, n)), 2) * 1.25;  // the turn handle, past the outline
+    pdlg.querySelector('#modelPlaceTitle').textContent = o.title;
+    pdlg.querySelector('[data-r=base]').value = o.aerial ? 'aerial' : 'map';
+    pdlg.querySelector('[data-r=base]').onchange({target: pdlg.querySelector('[data-r=base]')});
+    if (player) player.remove();
+    player = L.layerGroup().addTo(pmap);
+    if (o.boundary) (o.boundary.type === 'circle' ? L.circle(o.boundary.center, {radius: o.boundary.radius_m, ...BOUNDARY, color: '#fff', interactive: false})
+      : L.polygon(o.boundary.points, {...BOUNDARY, color: '#fff', interactive: false})).addTo(player);
+    const outline = L.polygon([], {color: '#1f6feb', weight: 2, fillOpacity: .2}).addTo(player);
+    const axis = L.polyline([], {color: '#1f6feb', weight: 1.5, dashArray: '4 4', interactive: false}).addTo(player);
+    const origin = L.marker([0, 0], {draggable: true, icon: L.divIcon({className: 'area-ed-origin'}), title: 'Centre of the model (drag to move)'}).addTo(player);
+    const turn = L.marker([0, 0], {draggable: true, icon: L.divIcon({className: 'area-ed-turn'}), title: 'Drag to turn the model'}).addTo(player);
+    const draw = () => {
+      const h = place.heading_deg * Math.PI / 180, c = Math.cos(h), s = Math.sin(h);
+      // turned clockwise seen from above: the model's +x (east at 0) goes to (cos h, -sin h) in east/north
+      const at = (e, n) => ll(place.east_m + e * c + n * s, place.north_m - e * s + n * c);
+      outline.setLatLngs(o.footprint.map(([e, n]) => at(e, n)));
+      origin.setLatLng(at(0, 0));
+      turn.setLatLng(at(reach, 0));
+      axis.setLatLngs([at(0, 0), at(reach, 0)]);
+      pdlg.querySelector('[data-r=vals]').textContent = `East ${place.east_m.toFixed(2)} m · North ${place.north_m.toFixed(2)} m · Heading ${place.heading_deg.toFixed(1)}°`;
+    };
+    origin.on('drag', () => { [place.east_m, place.north_m] = en(origin.getLatLng()); draw(); });
+    turn.on('drag', () => {
+      const [e, n] = en(turn.getLatLng());
+      place.heading_deg = ((Math.atan2(-(n - place.north_m), e - place.east_m) * 180 / Math.PI) % 360 + 360) % 360;
+      draw();
+    });
+    let grab = null;  // dragging the outline itself
+    outline.on('mousedown', e => {
+      L.DomEvent.stop(e);
+      const [e0, n0] = en(e.latlng);
+      grab = [e0 - place.east_m, n0 - place.north_m];
+      pmap.dragging.disable();
+    });
+    pmap.off('mousemove mouseup').on('mousemove', e => {
+      if (!grab) return;
+      const [e1, n1] = en(e.latlng);
+      place.east_m = e1 - grab[0]; place.north_m = n1 - grab[1];
+      draw();
+    }).on('mouseup', () => { if (grab) { grab = null; pmap.dragging.enable(); } });
+    pdone = () => o.onSave({east_m: +place.east_m.toFixed(2), north_m: +place.north_m.toFixed(2), heading_deg: +place.heading_deg.toFixed(1)});
+    pdlg.showModal();
+    pmap.invalidateSize();
+    draw();
+    pmap.fitBounds(L.featureGroup([outline, turn, ...player.getLayers().filter(l => l.getBounds && l !== outline)]).getBounds(), {padding: [40, 40], maxZoom: 21});
+  };
   window.openAreaEditor = function (o) {
     if (!dlg) build();
     opts = {editArea: true, areaRequired: true, ...o};

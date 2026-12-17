@@ -3340,7 +3340,16 @@ aircraft or location uses it). It is placed in metres around the centre of the l
 +Y in glTF, mostly +Z in CAD and Gazebo; a Z-up model is turned so its +Y points north), **Heading °** (turned clockwise
 seen from above; 0: the model's +X to the east), **East m**, **North m**, **Up m** and **Scale** (0.001 for millimetres).
 The flight page draws the model of the location the flight landed at (else took off from, else whose centre its track
-without GPS is drawn around) with **Buildings**, stretched with the heights. Gazebo models (COLLADA with textures) are
+without GPS is drawn around) with **Buildings**, stretched with the heights. Administrators can also place it by eye,
+both saving through `POST /api/admin/places/<id>/model` (`placement` only): on the flight page, View ▾ → 3D → **Place
+3D model…** (`startPlacing` in `static/flight.html`) shows the values in a bar over the 3D view, the flight path still
+visible; dragging the model moves it over the ground (a level plane at the point grabbed), the orange ring turns it and
+the arrow raises it (three.js r147 `TransformControls`), and typed values move it too; **Save** stores, **Cancel** or
+Escape puts it back. In Edit location, **Place on map…** (`openModelPlacer` in `static/area_editor.js`) draws the
+model's outline seen from above (the convex hull of its shapes' corners, with the Up axis and Scale of the dialog,
+`modelFootprint` in `static/edit-dialogs.js`) over the aerial photo (in the Netherlands) or the map, with the
+location's boundary dashed: drag the outline or its centre dot to move it, the round handle to turn it; **Done** puts
+East, North and Heading into the dialog's fields, saved with it. Gazebo models (COLLADA with textures) are
 converted to one GLB first, e.g. in Blender or with three.js's ColladaLoader and GLTFExporter.
 
 The Locations map groups named-place centres into 64-pixel projected grid cells below
