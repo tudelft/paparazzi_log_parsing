@@ -482,7 +482,10 @@ CREATE TABLE IF NOT EXISTS places (
     supersaas_form TEXT NOT NULL DEFAULT '[]',    -- JSON [{number, label, value, shown}]: their booking form's fixed answers
     supersaas_map BLOB,                           -- an image of the fields, uploaded by an administrator
     supersaas_map_type TEXT,
-    shape TEXT NOT NULL                 -- JSON: {"type":"polygon","points":[[lat,lon],...]} or {"type":"circle","center":[lat,lon],"radius_m":r}
+    shape TEXT NOT NULL,                -- JSON: {"type":"polygon","points":[[lat,lon],...]} or {"type":"circle","center":[lat,lon],"radius_m":r}
+    model_file TEXT,                    -- its 3D model (fleet/places.py): models/<sha256>.<ext> under LOG_DIR, as aircraft
+    model_file_name TEXT,
+    model_place TEXT                    -- JSON: where the model is drawn (places.MODEL_PLACE)
 );
 CREATE TABLE IF NOT EXISTS ingest (
     id INTEGER PRIMARY KEY,
@@ -1323,6 +1326,9 @@ def init(path):
     for column, ddl in (("max_height_m", "INTEGER"), ("flight_area", "TEXT")):
         if column not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
             con.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
+    for column in ("model_file", "model_file_name", "model_place"):  # a 3D model of the location (fleet/places.py)
+        if column not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
+            con.execute(f"ALTER TABLE places ADD COLUMN {column} TEXT")
     pcols = {r[1] for r in con.execute("PRAGMA table_info(places)")}
     for column, ddl in (("booking_mode", "TEXT NOT NULL DEFAULT 'none' CHECK(booking_mode IN ('none','mail','supersaas'))"),
                         ("booking_provider", "TEXT NOT NULL DEFAULT ''"), ("booking_lead_hours", "INTEGER"),

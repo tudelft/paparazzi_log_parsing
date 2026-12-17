@@ -28,6 +28,7 @@
   #edDialog div.field { display:flex; flex-direction:column; gap:4px; font-size:12px; color:var(--mute); }
   #edDialog .boundary-row { display:flex; align-items:center; gap:8px; font-size:14px; color:var(--txt); }
   #edDialog .boundary-row button { margin-left:auto; }
+  #edDialog .boundary-row .model-name { min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   #edDialog label.field textarea { font-size:14px; color:var(--txt); }
   #edDialog textarea { font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; color:var(--txt); background:var(--field, var(--card)); }
   #edDialog h4 { margin:12px 0 4px; }
@@ -545,7 +546,28 @@
     const values = () => ({name: $('placeName').value.trim(), indoor: $('placeIndoor').checked,
       operator_id: $('placeOperator').value ? +$('placeOperator').value : null, country: $('placeCountrySet').value || null,
       category: $('placeCategory').value, ...Object.assign({}, ...Modules.call('locations.values'))});
-    const more = isNew ? [] : locationMore(p, opts, false);
+    const more = isNew ? [] : [...locationMore(p, opts, false).slice(0, -1),
+      ...(p.model ? [['Remove 3D model…', () => actDialog('Remove 3D model', `<p style="margin:0">Remove the 3D model <b>${esc(p.model.name || '')}</b> of ${esc(p.name)}? Flights here are drawn without it.</p>`,
+        'Remove', async out => {
+          if (!await call('DELETE', `/api/admin/places/${p.id}/model`, null, out)) return false;
+          done(opts, 'saved');
+          return true;
+        }, true), true]] : []),
+      ...locationMore(p, opts, false).slice(-1)];
+    const model = {file: null, place: p.model ? {...p.model} : null};
+    const placeNum = (key, label, unit, step, tip) => `<label class="field" title="${esc(tip)}">${label}<input type="number" id="pm_${key}" step="${step}" value="${model.place ? model.place[key] : ''}"${unit ? ` aria-label="${label} (${unit})"` : ''}></label>`;
+    const placement = () => model.place && {up: $('pm_up').value, ...Object.fromEntries(['heading_deg', 'east_m', 'north_m', 'height_m', 'scale']
+      .map(k => [k, +$('pm_' + k).value]))};
+    window.edPlaceModel = input => {
+      const f = input.files[0];
+      if (!f) return;
+      model.file = f;
+      if (!model.place) model.place = {up: /\.glb$/i.test(f.name) ? '+y' : '+z', heading_deg: 0, east_m: 0, north_m: 0, height_m: 0, scale: 1};
+      $('placeModelName').textContent = f.name;
+      $('placeModelName').title = f.name;
+      for (const [k, v] of Object.entries(model.place)) if ($('pm_' + k) && $('pm_' + k).value === '') $('pm_' + k).value = v;
+      $('placeModelPlace').hidden = false;
+    };
     window.edBoundary = () => { $('edDialog').close(); editBoundary(p, opts); };
     editDialog({
       title: isNew ? 'New location' : `Edit location ${p.name}`,
@@ -558,6 +580,18 @@
         <label class="field" title="The rules flights here are flown under, e.g. SPECIFIC with the authorisation a site needs, unless the flight or its project says otherwise">Category<select id="placeCategory"><option value="">No preference: the project's, else OPEN</option>${categoryOptions(authorisations, category)}</select></label>
         ${isNew ? '' : `<div class="field">Boundary<span class="boundary-row"><span>${esc(shapeText(p.shape))}</span>
           <button type="button" class="sec" onclick="edBoundary()" title="Unsaved changes in this dialog are not kept">${esc(boundaryLabel(p))}</button></span></div>`}
+        ${isNew ? '' : `<div class="field" title="Drawn in the 3D view of the flights here, around the centre of the location (GLB, STL or OBJ, at most 10 MB; in metres)">3D model<span class="boundary-row"><span id="placeModelName" class="model-name" title="${esc(p.model?.name || '')}">${esc(p.model?.name || 'None')}</span>
+          <button type="button" class="sec" onclick="document.getElementById('placeModelFile').click()">${p.model ? 'Replace…' : 'Upload…'}</button>
+          <input type="file" id="placeModelFile" accept=".glb,.stl,.obj" hidden onchange="edPlaceModel(this)"></span></div>
+        <div id="placeModelPlace" style="display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:6px"${p.model ? '' : ' hidden'}>
+          <label class="field" title="The axis of the model that points up: +Y in glTF (GLB), mostly +Z in CAD and Gazebo">Up<select id="pm_up">${['+y', '+z', '-y', '-z', '+x', '-x'].map(a =>
+            `<option${a === (model.place?.up || '+y') ? ' selected' : ''}>${a}</option>`).join('')}</select></label>
+          ${placeNum('heading_deg', 'Heading °', 'degrees', 'any', 'Turned clockwise seen from above; 0: the model\'s +X points east')}
+          ${placeNum('east_m', 'East m', 'metres', 'any', 'Moved east of the centre of the location')}
+          ${placeNum('north_m', 'North m', 'metres', 'any', 'Moved north of the centre of the location')}
+          ${placeNum('height_m', 'Up m', 'metres', 'any', 'Raised above the ground (the height of the first recorded position)')}
+          ${placeNum('scale', 'Scale', '', 'any', 'Of the model\'s units to metres: 1 for metres, 0.001 for millimetres')}
+        </div>`}
         <label><input type="checkbox" id="placeIndoor"${p.indoor ? ' checked' : ''} onchange="syncFields()"> Indoors <span class="mute">(flights here count as indoor)</span></label>
         ${Modules.html('locations.fields')}
       </div>`,
@@ -577,6 +611,15 @@
         for (const k of ['name', 'indoor', 'operator_id', 'country']) if (isNew || v[k] !== was[k]) body[k] = v[k];
         if (isNew || v.category !== was.category) Object.assign(body, categoryChoice(v.category));
         Object.assign(body, ...Modules.call('locations.save', v, was, isNew));  // what modules' fields changed
+        const where = !isNew && placement();
+        if (where && (model.file || Object.keys(where).some(k => where[k] !== p.model?.[k]))) {  // the 3D model first
+          const form = new FormData();
+          if (model.file) form.append('file', model.file);
+          form.append('placement', JSON.stringify(where));
+          const r = await fetch(`/api/admin/places/${id}/model`, {method: 'POST', body: form});
+          if (!r.ok) { $('edError').textContent = (await r.json().catch(() => ({}))).error || 'Could not save the 3D model.'; return 1; }
+          if (!Object.keys(body).length) { try { opts.saved?.(); } catch (e) { console.error(e); } return 0; }
+        }
         if (!Object.keys(body).length) return 0;
         if (isNew) body.shape = p.shape;
         const r = await fetch(isNew ? '/api/admin/places' : '/api/admin/places/' + id,

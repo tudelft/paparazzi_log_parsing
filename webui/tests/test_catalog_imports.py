@@ -158,6 +158,41 @@ class CatalogImportTests(AppTests):
         self.sign_in(2)
         self.assertEqual(self.upload_places(good).status_code, 403)
 
+    def test_place_3d_model_upload_placement_and_removal(self):
+        import io, json
+        self.assertEqual(self.upload_places("place,lat,lon,radius_m\nArena,52.0,4.37,50\n").status_code, 200)
+        pid = self.con.execute("SELECT id FROM places WHERE name='Arena'").fetchone()[0]
+        glb = b"glTF" + b"\0" * 20
+        upload = lambda data, name=None, placement=None: self.client.post(  # noqa: E731
+            f"/api/admin/places/{pid}/model", content_type="multipart/form-data",
+            data={**({"file": (io.BytesIO(data), name)} if name else {}),
+                  **({"placement": json.dumps(placement)} if placement else {})})
+        self.assertEqual(upload(b"", placement={"scale": 2}).status_code, 400)  # no model yet
+        self.assertEqual(upload(b"not a model", "arena.glb").status_code, 400)
+        self.assertEqual(upload(glb, "arena.glb", {"scale": 0}).status_code, 400)
+        self.assertEqual(upload(glb, "arena.glb", {"up": "+q"}).status_code, 400)
+        saved = upload(glb, "arena.glb", {"heading_deg": 90, "east_m": -5})
+        self.assertEqual(saved.status_code, 200)
+        model = saved.json["model"]
+        self.assertEqual((model["up"], model["heading_deg"], model["east_m"], model["scale"], model["lat"]),
+                         ("+y", 90.0, -5.0, 1.0, 52.0))
+        self.assertEqual(upload(b"", placement={"height_m": 1.5}).json["model"]["height_m"], 1.5)  # placement only
+        listed = next(p for p in self.client.get("/api/places").json["places"] if p["id"] == pid)
+        self.assertEqual((listed["model"]["name"], listed["model"]["heading_deg"]), ("arena.glb", 90.0))
+        with self.client.get(model["url"]) as response:
+            self.assertEqual(response.data, glb)
+        rel = self.con.execute("SELECT model_file FROM places WHERE id=?", (pid,)).fetchone()[0]
+        self.sign_in(2)  # not an administrator: reads the model, does not change it
+        self.assertEqual(self.client.get(model["url"]).status_code, 200)
+        self.assertEqual(upload(glb, "other.glb").status_code, 403)
+        self.sign_in(1)
+        self.assertEqual(self.client.delete(f"/api/admin/places/{pid}/model").status_code, 200)
+        self.assertIsNone(self.con.execute("SELECT model_file FROM places WHERE id=?", (pid,)).fetchone()[0])
+        self.assertEqual(self.client.get(model["url"]).status_code, 404)
+        from core import storage  # noqa: F401
+        import web
+        self.assertFalse((web.STORAGE_DIR / rel).exists())  # no aircraft uses the file either
+
     def test_place_country_by_code_or_name_kept_when_empty_and_validated(self):
         text = "place,lat,lon,radius_m,country\nDune,52.2,4.4,300,nl\nForest,54.3,-0.7,300,United Kingdom\n"
         self.assertEqual(self.upload_places(text).status_code, 200)

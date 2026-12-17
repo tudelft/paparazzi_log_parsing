@@ -18,7 +18,7 @@ from logbook import home
 from logbook import links
 from logbook import tags
 from logbook import weather
-from fleet import fleet
+from fleet import fleet, places
 import web
 from core.config import env
 
@@ -529,6 +529,17 @@ def overlapping_flights(rows, entry):
     return sorted(out, key=lambda r: (r["takeoff_utc"] or "", r["flight_id"]))
 
 
+def place_model(con, entry, origin):
+    """The 3D model of the location the flight landed at (else took off from, else whose centre its track without GPS
+    is drawn around), or None."""
+    for place_id in (entry.get("landing_place_id"), entry.get("takeoff_place_id"), (origin or {}).get("place_id")):
+        if place_id is not None:
+            model = places.model_payload(con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone())
+            if model:
+                return model
+    return None
+
+
 @routes.get("/api/flights/<int:flight_id>/detail")
 def flight_detail(flight_id):
     """Everything for the flight page: the logbook entry (merged sources), this log's path, flight plan, moved
@@ -581,6 +592,7 @@ def flight_detail(flight_id):
         overlapping_flights=overlapping_flights(rows, entry),
         aircraft_model_3d=drone["model_3d"] if drone else None,
         aircraft_model_file=fleet.model_payload(drone),
+        place_model=place_model(con, entry, origin),
         aircraft_pk=row["aircraft_pk"],
         timing=web.app_py.log_timing(row),
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],
