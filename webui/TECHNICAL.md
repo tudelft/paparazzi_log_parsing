@@ -415,6 +415,11 @@ the first round after a restart), the requested future slots and the cancels sti
 started (count, average, slowest, how many over `LOGDB_SLOW_REQUEST_MS`) and **Slow requests** the last 20 slow ones
 (in memory per process; the service log has each with more detail).
 
+**Statistics figures.** **Total log data (GB)** sums the original telemetry sizes of the logs behind the filtered
+flights, each SD/GCS source once and without companion files. **Flying days** counts distinct UTC dates; **Average
+flight** divides the total time by the flight count, paper records included. Unknown dates are left out of flying days
+and monthly activity, with a count on the chart.
+
 **Storage on Statistics.** Admins see a Storage card on the Server tab (`GET /api/admin/storage`, `storage_usage.py`): what the
 stored logs, flight paths, attachments (with PDF previews) and qualification evidence take on disk, the original
 size of the uploaded `.data` files, the database file and the free space on the log storage and the database disk.
@@ -3092,6 +3097,10 @@ pairs and uploads the ones the server does not have yet (compared by SHA-256):
 
 `--server` and `--key` can also be set as `LOGDB_SERVER` and `LOGDB_API_KEY`; add `--insecure` for a self-signed
 certificate. The key works on every `/api/...` URL as `Authorization: Bearer <key>` and acts as you.
+A key can also add paper records (`POST /api/historical`, full project access; send `"preflight": true` unless
+flown indoors) and, with an admin's key, import them as CSV (`POST /api/historical/import`); it can upload additional
+files (`POST /api/attachments`) and link them to more records. Changing or deleting records, unlinking files and
+managing keys or the account need a browser session.
 
 The script first lists all matching pairs to establish an accurate total, without reading their contents.
 It reports every 1,000 pairs found during discovery; listing a large network folder can still take time.
