@@ -1818,7 +1818,7 @@ def _blackbox_decode_cmd(decoder, path, index=None):
     return cmd
 
 
-def _iter_blackbox_csv(path, decoder, index=None):
+def _iter_blackbox_csv(path, decoder, index=None, keep=BLACKBOX_KEEP):
     decoder = decoder or blackbox_decode_bin()
     if not (os.path.isfile(decoder) and os.access(decoder, os.X_OK)):
         raise RuntimeError(f"Blackbox decoder not found or not executable: {decoder} (build it in cpp/)")
@@ -1855,7 +1855,7 @@ def _iter_blackbox_csv(path, decoder, index=None):
                 return indexes
             raise RuntimeError(err or f"Blackbox decoder exit code {proc.returncode}")
         names = _norm_csv_fields(next(csv.reader([header_line], skipinitialspace=True)))
-        idx_map = {name: i for i, name in enumerate(names) if name in BLACKBOX_KEEP}
+        idx_map = {name: i for i, name in enumerate(names) if name in keep}
         for line in proc.stdout:
             if timed_out.is_set():
                 raise RuntimeError(f"Blackbox decoder timed out on {Path(path).name}")
@@ -1879,15 +1879,16 @@ def _iter_blackbox_csv(path, decoder, index=None):
     return None
 
 
-def _blackbox_row_streams(path, decoder):
-    stream = _iter_blackbox_csv(path, decoder)
+def _blackbox_row_streams(path, decoder, keep=BLACKBOX_KEEP):
+    """(headers, rows) per log in the file; `keep`: the columns wanted (anything with `in`)."""
+    stream = _iter_blackbox_csv(path, decoder, keep=keep)
     try:
         first = next(stream)
     except StopIteration as stop:
         listing = stop.value
         if listing:
             for index, offset, _size in listing:
-                yield _blackbox_headers(path, offset), _iter_blackbox_csv(path, decoder, index)
+                yield _blackbox_headers(path, offset), _iter_blackbox_csv(path, decoder, index, keep)
             return
         raise RuntimeError(f"Blackbox log {Path(path).name} contained no frames") from stop
     def with_first():

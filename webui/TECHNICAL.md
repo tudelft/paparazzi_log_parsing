@@ -916,7 +916,8 @@ second or two off. One background thread compares the sound with the logs of the
 (`synced_by`; *Reset to metadata* clears it) come last. No time is changed by itself.
 
 *Pitch*, when the log has the speed of the motors (`ESC_TELEMETRY` with its `age`, `ESC`, `BEBOP_ACTUATORS`,
-`ACTUATORS_T4_IN`), for onboard and ground videos. The 20 strongest tones per 0.1 s of the sound (47 to 2000 Hz) are
+`ACTUATORS_T4_IN`; in a Blackbox log INDIFlight's `omega` in rad/s or Betaflight's `eRPM` with `motor_poles`, of the
+log in the file with the flight's clock), for onboard and ground videos. The 20 strongest tones per 0.1 s of the sound (47 to 2000 Hz) are
 compared with the blade frequency of every motor and three harmonics, for every possible start at once (one FFT per
 tone), then in steps of 0.025 s. The unit of the speed (rpm, 10 or 100 rpm, electrical rpm with 7 pole pairs) and the
 number of blades (2 to 6) are the combination that fits best. For a ground video the speeds are first changed to what

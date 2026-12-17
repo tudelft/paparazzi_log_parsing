@@ -3601,11 +3601,11 @@ def flight_track(con, flight_id):
 
 def motor_log(con, flight_id):
     """Where the motor power of a flight is found, for motor_sound.py: its stored log (`log` None when it is not a
-    Paparazzi log with its .log file), the UTC epoch of log time 0 (`base`, as the replay uses it), the flight's start
+    Paparazzi log with its .log file; `blackbox` the decoder for a Blackbox log), the UTC epoch of log time 0 (`base`, as the replay uses it), the flight's start
     and end (UTC), its `track` [(log time, lat, lon, GPS altitude)] and the battery power on its path [(log time, W)].
     None for a flight without a clock."""
     row = con.execute(
-        "SELECT f.path_idx, a.ac_id, l.data_path, l.log_path, l.paths_file, l.start_utc, l.date_override"
+        "SELECT f.path_idx, a.ac_id, l.data_path, l.log_path, l.paths_file, l.start_utc, l.date_override, l.log_type"
         + (", f.path_gz" if HAVE_PATH_GZ else "") +
         " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id WHERE f.id=?",
         (flight_id,)).fetchone()
@@ -3617,7 +3617,8 @@ def motor_log(con, flight_id):
     base = utc_epoch(first["utc"]) - first["time_s"]
     return dict(data=STORAGE_DIR / row["data_path"],
                 log=STORAGE_DIR / row["log_path"] if row["log_path"] and row["ac_id"] is not None else None,
-                ac_id=row["ac_id"], base=base, start=base + path[0]["time_s"], end=base + path[-1]["time_s"],
+                ac_id=row["ac_id"], base=base,
+                blackbox=BLACKBOX_DECODE if row["log_type"] in (mav_parse.LOG_BF, mav_parse.LOG_INDI) else None, start=base + path[0]["time_s"], end=base + path[-1]["time_s"],
                 track=[(p["time_s"], p["position"]["lat"], p["position"]["lon"], p["position"].get("gps_alt_m"))
                        for p in path if has_position(p)],
                 power=[(p["time_s"], p["battery_voltage_v"] * p["battery_current_a"]) for p in path

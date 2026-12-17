@@ -13,7 +13,7 @@ from unittest.mock import patch
 import numpy as np
 
 from core import db
-from logbook import media, motor_sound
+from logbook import mav_parse, media, motor_sound
 from . import test_attachments, test_historical, test_media_sync
 
 TAKEOFF = datetime(2026, 12, 10, 13, 0, tzinfo=timezone.utc).timestamp()
@@ -222,6 +222,26 @@ class MotorSoundTests(unittest.TestCase):
         subprocess.run(["ffmpeg", "-v", "error", *picture, "-t", "2", "-y", str(clip)], check=True, timeout=60)
         with self.assertRaises(motor_sound.NoAudio):
             motor_sound.sound(clip, "ffmpeg")
+
+
+class BlackboxSpeedTests(unittest.TestCase):
+    """The motor speed of an INDIFlight Blackbox log (omega, rad/s) is read in rpm, of the log with the flight's clock."""
+
+    @unittest.skipUnless(Path(mav_parse.blackbox_decode_bin()).is_file(), "blackbox_decode not built")
+    def test_omega_in_rpm(self):
+        src = Path(__file__).parent / "fixtures" / "blackbox_tiny.bfl"
+        epoch = mav_parse._blackbox_epoch(mav_parse._blackbox_headers(src))
+        with tempfile.TemporaryDirectory() as tmp:
+            gz = Path(tmp) / "log.bfl.gz"
+            with open(src, "rb") as a, gzip.open(gz, "wb") as b:
+                shutil.copyfileobj(a, b)
+            found = motor_sound.read_motors([dict(data=gz, log=None, ac_id=None, power=[], base=epoch + 86400,
+                                                  blackbox=mav_parse.blackbox_decode_bin())])[0][1]
+        self.assertEqual(found["speed_source"], "omega")
+        self.assertEqual(len(found["speeds"]), 2)  # the two motors that turn; the unused ones log 0
+        times, rpm = found["speeds"][0]
+        self.assertEqual(times[0], 0)
+        self.assertAlmostEqual(rpm[0], 304 * 60 / (2 * np.pi), places=3)
 
 
 class PitchTests(unittest.TestCase):
