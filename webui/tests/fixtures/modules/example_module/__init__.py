@@ -3,6 +3,7 @@ from flask import jsonify, request
 
 LOGDB_API = 1
 LOGDB_SCOPES = ["example"]  # an admin role of this module, granted by an administrator (Module admins)
+AUDIT = []  # the module's own audit rows (a real module keeps them in a table)
 
 
 def register(core):
@@ -52,6 +53,20 @@ def register(core):
     def step():  # part of filling in the profile (Core.profile_step)
         return core.page("example.html")
     core.profile_step("step")
+
+    core.audit_area("Example")  # its area of the Audit log: its own rows and its routes' admin changes
+    core.on("audit", lambda con, since, person: [r for r in AUDIT if (not since or r["at"] >= since)
+                                                 and person in (None, r["who_id"])])
+
+    @bp.post("/api/example/admin/<kind>")
+    def admin_change(kind):
+        core.require_admin()
+        user = core.user()
+        if kind == "own":  # written to the module's own rows: no plain row of the request too
+            AUDIT.append(dict(seq=len(AUDIT) + 1, at=core.now(), who="Admin", who_id=user["id"], action="Synced",
+                              target="team", result="refused", detail="daily limit"))
+            core.audited()
+        return jsonify(ok=True)
 
     @bp.get("/api/example/admin")
     def admin_only():

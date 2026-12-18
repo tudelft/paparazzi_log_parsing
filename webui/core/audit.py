@@ -24,6 +24,8 @@ AREAS = ("aircraft", "people", "projects", "catalogs", "logs", "deletions", "qua
 AREA_LABEL = {"aircraft": "Aircraft", "people": "People & roles", "projects": "Projects",
               "catalogs": "Places & catalogs", "logs": "Logs & flights", "deletions": "Deletions",
               "qualifications": "Qualifications", "modules": "Modules", "other": "Other"}
+# Modules with their own area (Core.audit_area): module name -> label; app.py fills it once modules are loaded
+MODULE_AREAS = {}
 PERIOD_DAYS = {"30d": 30, "90d": 90, "year": 365, "all": None}
 PAGE_MAX = 200
 # view argument -> what it names; snapshot() reads it before and after the change
@@ -123,7 +125,17 @@ def diff(before, after):
     return out
 
 
+def areas():
+    """(key, label) of the filter areas: the base's, each module's own, then Modules and Other."""
+    base = [(k, AREA_LABEL[k]) for k in AREAS if k not in ("modules", "other")]
+    return base + sorted(MODULE_AREAS.items(), key=lambda kv: kv[1].casefold()) + \
+        [("modules", AREA_LABEL["modules"]), ("other", AREA_LABEL["other"])]
+
+
 def area_of(endpoint, path, method):
+    module = endpoint.split(".", 1)[0] if endpoint and "." in endpoint else None
+    if module in MODULE_AREAS:
+        return module
     p = path.lower()
     if method == "DELETE" and re.search(r"/(drones|projects|users|places|logs|historical)/\d+$", p):
         return "deletions"
@@ -183,7 +195,8 @@ def register(app, conn, now):
 
 def wanted():
     """Is this request one the audit records?"""
-    if request.method not in MUTATING or getattr(g, "user", None) is None or request.endpoint in ELSEWHERE:
+    if request.method not in MUTATING or getattr(g, "user", None) is None or request.endpoint in ELSEWHERE \
+            or getattr(g, "audit_recorded", False):  # the module wrote its own row (Core.audited)
         return False
     if getattr(g, "real_user", None) is not None:
         return True
@@ -230,8 +243,9 @@ def action_text(endpoint, method):
     return (name[:1].upper() + name[1:]) if name else ACTION_WORDS.get(method, method)
 
 
-def entries(con, area="", person=None, query="", period="90d", stamp_now=None, offset=0, limit=50):
-    """The audit page's list: admin changes, deletions and qualification events, newest first."""
+def entries(con, area="", person=None, query="", period="90d", stamp_now=None, offset=0, limit=50, module_rows=None):
+    """The audit page's list: admin changes, deletions and qualification events, and the modules' own rows
+    (module_rows(since, person)), newest first."""
     import datetime
     rows = []
     since = None
@@ -240,7 +254,7 @@ def entries(con, area="", person=None, query="", period="90d", stamp_now=None, o
         base = datetime.datetime.fromisoformat((stamp_now or "").replace("Z", "+00:00")) if stamp_now else \
             datetime.datetime.now(datetime.timezone.utc)
         since = (base - datetime.timedelta(days=days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    if area in ("", *AREAS) and area != "qualifications":
+    if area in ("", *AREAS, *MODULE_AREAS) and area != "qualifications":
         sql = "SELECT * FROM admin_audit WHERE 1=1"
         args = []
         if area and area != "deletions":
@@ -300,6 +314,8 @@ def entries(con, area="", person=None, query="", period="90d", stamp_now=None, o
                              action=act.replace("_", " ").replace("-", " ").capitalize(), method=None,
                              target=r["subject"], target_kind="person", target_id=r["subject_id"],
                              fields=json.loads(r["details_json"] or "null")))
+    if module_rows and (area == "" or area in MODULE_AREAS):
+        rows += [r for r in module_rows(since, person) if not area or r["area"] == area]
     if query:
         q = query.casefold()
         rows = [r for r in rows if q in json.dumps(r, default=str, ensure_ascii=False).casefold()]

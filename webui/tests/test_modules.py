@@ -145,6 +145,24 @@ class ModuleScopeTests(ModuleTests):
         self.sign_in(3)
         self.assertEqual(self.client.get("/api/admin/module-pending").status_code, 403)  # the queue is for administrators
 
+    def test_audit_log_has_an_area_per_module_with_its_own_rows(self):
+        from example_module import AUDIT
+        AUDIT.clear()
+        self.sign_in(1)
+        for kind in ("plain", "own"):
+            self.assertEqual(self.client.post(f"/api/example/admin/{kind}").status_code, 200)
+        d = self.client.get("/api/admin/audit", query_string={"area": "example_module", "period": "all"}).json
+        self.assertIn({"key": "example_module", "label": "Example"}, d["areas"])
+        # the plain request in the module's area; the own one only as the module's row, not twice
+        self.assertCountEqual([(e["source"], e["area"], e["action"], e.get("result")) for e in d["entries"]],
+                              [("module", "example_module", "Synced", "refused"),
+                               ("change", "example_module", "Change", None)])
+        self.assertIn(1, [p["id"] for p in d["people"]])
+        self.assertEqual(self.client.get("/api/admin/audit", query_string={"area": "modules", "period": "all"})
+                         .json["total"], 0)
+        self.assertEqual(self.client.get("/api/admin/audit", query_string={"q": "daily limit", "period": "all"})
+                         .json["total"], 1)
+
     def test_queue_items_are_checked(self):
         from training import qualifications
         item = {"key": 1, "kind": "x", "label": "X", "person": "p", "what": "w", "href": "/x/1"}
