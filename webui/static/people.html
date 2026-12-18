@@ -1087,7 +1087,7 @@ function aqVisible() {
   const q = aqQuery.trim().toLowerCase();
   return pendingQualifications.filter(s => !aqHeld.has(s.id)
     && (!aqKind || aqKind === aqKindOf(s))
-    && (!q || [s.person, s.category, s.training, s.number, s.briefed_by, s.description, s.note, s.project, s.goal, s.detail].some(v => v && v.toLowerCase().includes(q))));
+    && (!q || [s.person, s.category, s.training, s.number, s.briefed_by, s.description, s.note, s.project, s.goal, s.detail, s.role, s.department, s.supervisors, s.work].some(v => v && v.toLowerCase().includes(q))));
 }
 function aqPanel(s) {
   const rows = [];
