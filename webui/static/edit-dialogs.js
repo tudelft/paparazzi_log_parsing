@@ -170,12 +170,26 @@
   const val = name => $('edFields').querySelector(`[name=${name}]`);
   const done = (opts, key) => { try { opts[key]?.(); } catch (e) { console.error(e); } };
 
-  // ---- Edit project: admins: name, operator, category, default location and members, and Delete…; managers: the
-  // default location and the members (only administrators appoint managers) ----
+  // ---- Edit project: admins: name, description, operator, category, default location and members, Delete… and
+  // (⋯) Archive/Unarchive; managers: the default location and the members (only administrators appoint managers).
+  // The flight defaults (operator, category, default location) fold away under Flight defaults ▸, open when one is set
+  // (many projects have no flights: GitHub teams, courses, operations) ----
   const ACCESS = [['view', 'See'], ['add', 'See, upload'], ['edit', 'See, upload, edit'], ['full', 'See, upload, edit, delete'],
     ['manager', 'Manager']];
   const ACCESS_HELP = 'Edit: change comments, crew and other details of the flights, logs and paper records of this project. Delete: also delete them. Manager: also manages the members and decides on aircraft requests of this project, and edits the details of its aircraft (only administrators appoint managers).';
   const ORIGIN_HELP = 'Flights of this project without GPS take off and land here in the logbook, and their local position (motion capture, simulation) is drawn on the map from the centre of this location, without rotation. A flight can choose another location (Edit flight).';
+  // Archive project… / Unarchive project (administrators): the ⋯ of Edit project and of a row on Projects
+  function projectMore(p, opts) {
+    if (p.archived) return [['Unarchive project', async () => {
+      if (await call('PUT', `/api/admin/projects/${p.id}`, {archived: false})) done(opts, 'saved');
+    }]];
+    return [['Archive project…', () => actDialog('Archive project', `<p style="margin:0">Archive <b>${esc(p.name)}</b>? It keeps its flights, logs and members, and stays on its page and under Archived on Projects, but is no longer offered when choosing a project. Unarchive it there at any time.</p>`,
+      'Archive project', async out => {
+        if (!await call('PUT', `/api/admin/projects/${p.id}`, {archived: true}, out)) return false;
+        done(opts, 'saved');
+        return true;
+      })]];
+  }
   async function openProject(id, opts) {
     const user = await me(), admin = !!user.is_admin;
     let projects, places = [], users, operators, authorisations, origin = null;
@@ -216,15 +230,19 @@
       $('memberMatches').innerHTML = matches.map(u => `<button type="button" class="sec" data-add="${u.id}">+ ${esc(u.display_name || u.username)}</button>`).join('')
         || (q ? '<span class="mute">No eligible people match.</span>' : '');
     }
+    const defaultsSet = admin ? !!(p.operator_id || categoryValue(p) || p.track_origin_place_id) : origin.place_id != null;
+    const defaults = inner => `<details class="flight-defaults"${defaultsSet ? ' open' : ''}><summary>Flight defaults</summary>
+      <div class="edit-grid two">${inner}</div></details>`;
     editDialog({
       title: `Edit project ${p.name}`,
       what: admin ? '' : 'You manage this project: you change its default location and members (only administrators appoint managers).',
       fields: `${admin ? `<div class="edit-grid two">
         ${field('name', 'Name', `<input name="name" required maxlength="80" value="${esc(p.name)}">`, true)}
-        ${field('operator', 'Operator of its flights', `<select name="operator">${operatorOptions()}</select>`)}
+        ${field('description', 'Description', `<input name="description" maxlength="300" value="${esc(p.description || '')}" placeholder="What the project is, e.g. course, operations, GitHub access">`, true)}
+      </div>
+      ${defaults(`${field('operator', 'Operator of its flights', `<select name="operator">${operatorOptions()}</select>`)}
         ${field('category', 'Category of its flights', `<select name="category"><option value="">No preference: the location's, else OPEN</option>${categoryOptions(authorisations, categoryValue(p))}</select>`)}
-        ${originField(places, p.track_origin_place_id)}
-      </div>` : `<div class="edit-grid two">${originField(origin.places, origin.place_id)}</div>`}
+        ${originField(places, p.track_origin_place_id)}`)}` : defaults(originField(origin.places, origin.place_id))}
       <h4>Members</h4>
       <div class="member-rows" id="memberRows"></div>
       <div class="member-add"><input type="search" id="memberSearch" placeholder="Add a member: search name, username or alias" autocomplete="off"></div>
@@ -232,6 +250,7 @@
       <p class="mute" style="font-size:12px;margin:4px 0 0">${esc(ACCESS_HELP)}</p>
       <span class="field-error" data-error="members"></span>`,
       focus: opts.focus === 'members' ? 'memberSearch' : opts.focus,
+      more: admin ? projectMore(p, opts) : [],
       remove: admin && (() => actDialog('Delete project', `<p style="margin:0">Delete <b>${esc(p.name)}</b>? Its logs stay, but they no longer belong to a project. Its members lose this access.</p>`,
         'Delete project', async out => {
           if (!await call('DELETE', `/api/admin/projects/${p.id}`, null, out)) return false;
@@ -243,6 +262,7 @@
         if (admin) {
           const body = {};
           if (val('name').value.trim() !== p.name) body.name = val('name').value.trim();
+          if (val('description').value.trim() !== (p.description || '')) body.description = val('description').value.trim();
           if (String(p.operator_id ?? '') !== val('operator').value) body.operator_id = val('operator').value ? +val('operator').value : null;
           if (categoryValue(p) !== val('category').value) Object.assign(body, categoryChoice(val('category').value));
           if (String(p.track_origin_place_id ?? '') !== val('origin').value) body.track_origin_place_id = val('origin').value ? +val('origin').value : null;
@@ -369,7 +389,7 @@
     const may = {name: admin, unique_id: admin, status: details, manager: details, current_user: details, comments: details,
       model_3d: details, aliases: admin, periods: admin};
     const f = (key, label, control, wide) => may[key] ? field(key, label, control, wide) : '';
-    const projectOptions = selected => '<option value="">No project</option>' + (data.projects || []).map(p =>
+    const projectOptions = selected => '<option value="">No project</option>' + (data.projects || []).filter(p => !p.archived || p.id === selected).map(p =>
       `<option value="${p.id}"${p.id === selected ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
     const periodRow = p => `<div class="period">
       <select class="p-proj" aria-label="Project">${projectOptions(p.project_id)}</select>
@@ -713,6 +733,13 @@
   const OPEN = {project: openProject, aircraft: openAircraft, location: openLocation, person: openPerson};
   // The items of a row's ⋯ (EditDialogs.more): [[label, run, danger]]
   const MORE = {
+    async project(id, opts) {
+      const user = await me();
+      if (!user.is_admin) return [];
+      const p = (await read('/api/admin/projects')).projects.find(x => x.id === id);
+      if (!p) throw new Error('No such project.');
+      return projectMore(p, opts);
+    },
     async location(id, opts) {
       const data = await read('/api/places');
       const p = data.places.find(x => x.id === id);
@@ -756,7 +783,7 @@
       }
     },
     place: placeContext,
-    // The ⋯ of a list row (Locations, Aircraft, People): the rare actions of the item's Edit dialog (Locations also
+    // The ⋯ of a list row (Projects, Locations, Aircraft, People): the rare actions of the item's Edit dialog (Locations also
     // Edit boundary…) in a small menu under the button; a second click closes it. opts as for open(); for a person
     // also the options of PersonDialog.open (People passes them).
     async more(kind, id, button, opts = {}) {

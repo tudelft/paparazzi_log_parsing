@@ -334,7 +334,8 @@ def fleet_payload(con, include_unlinked=False, project_ids=None, manager_id=None
             e["candidates"] = cand
             unlinked.append(e)
         unlinked = _group_unlinked_by_board(unlinked)
-        projects = [dict(id=p["id"], name=p["name"]) for p in con.execute("SELECT id, name FROM projects ORDER BY name")]
+        projects = [dict(id=p["id"], name=p["name"], archived=p["archived_at"] is not None)  # archived: not offered
+                    for p in con.execute("SELECT id, name, archived_at FROM projects ORDER BY name")]
     ambiguous = []
     if include_unlinked:
         for row in con.execute("SELECT name FROM ambiguous_drone_names ORDER BY name"):
@@ -369,7 +370,7 @@ def list_drones():
     roles = {r["project_id"]: r["role"] for r in con.execute(
         "SELECT project_id, role FROM project_members WHERE user_id=?", (g.user["id"],))}
     request_projects = [] if admin else [dict(id=r["id"], name=r["name"]) for r in con.execute(
-        "SELECT id, name FROM projects ORDER BY name") if roles.get(r["id"]) in web.app_py.ADD_ROLES]
+        "SELECT id, name FROM projects WHERE archived_at IS NULL ORDER BY name") if roles.get(r["id"]) in web.app_py.ADD_ROLES]
     return jsonify(**fleet_payload(con, include_unlinked=admin, project_ids=pids, manager_id=g.user["id"]),
                    hide_unlinked_aircraft=env_bool("HIDE_UNLINKED_AIRCRAFT"), next_serial=next_serial(con) if admin else None,
                    requests=drone_requests_payload(con), request_projects=request_projects)

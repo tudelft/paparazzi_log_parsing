@@ -666,7 +666,7 @@ function render() {
     : showsRoles() ? 'Flights, hours and last flight are as PIC within the shared flight filters. You see the full profiles of the people you supervise (Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). Click a person for their pilot page.'
     : 'Flights, hours and last flight are as PIC within the shared flight filters. Click a person for their pilot page.';
   if (admin) {
-    $('newProject').innerHTML = '<option value="">No default</option>' + (people.projects || []).map(p =>
+    $('newProject').innerHTML = '<option value="">No default</option>' + (people.projects || []).filter(p => !p.archived).map(p =>
       `<option value="${p.id}">${esc(p.name)}</option>`).join('');
     for (const key of [...unlinkedTicks]) if (!people.unlinked[+key]) unlinkedTicks.delete(key);
     $('unlinked').innerHTML = people.unlinked.map((e, i) => `<tr><td class="chk"><input type="checkbox" aria-label="Select ${esc(e.name)}"

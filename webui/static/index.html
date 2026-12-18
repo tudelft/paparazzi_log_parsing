@@ -399,7 +399,7 @@ function openEditLog(id, focus) {
   const f = $('editLogForm'), dateRow = !!(l.can_edit_date && (!l.date_ok || l.date_override || l.date_estimated));
   $('editLogTitle').textContent = 'Edit log ' + id;
   $('editLogProjectRow').hidden = !l.can_edit_project;
-  f.project.innerHTML = '<option value="">No project</option>' + projects.map(p => `<option value="${p.id}"${p.id === l.project_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+  f.project.innerHTML = '<option value="">No project</option>' + projects.filter(p => !p.archived || p.id === l.project_id).map(p => `<option value="${p.id}"${p.id === l.project_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
   $('editLogDateRow').hidden = !dateRow;
   f.date.value = l.date_override || '';
   $('editLogDateHint').textContent = 'Empty: no date entered by hand. The time of day from the log is kept.';

@@ -370,7 +370,9 @@ CREATE TABLE IF NOT EXISTS projects (
     operator_id INTEGER,                -- operators.id its flights are flown under, unless set on the flight
     category TEXT,                      -- default operation category of its flights (categories.py)
     authorisation_id INTEGER,
-    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL  -- default location of its flights without GPS
+    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL,  -- default location of its flights without GPS
+    description TEXT,                   -- what the project is (short; also for projects without flights)
+    archived_at TEXT                    -- set: archived (left out of project pickers; keeps its flights and logs)
 );
 CREATE TABLE IF NOT EXISTS project_members (
     project_id INTEGER NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
@@ -1208,6 +1210,10 @@ def init(path):
         if "track_origin_place_id" not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN track_origin_place_id INTEGER"
                         " REFERENCES places(id) ON DELETE SET NULL")
+    pcols = {r[1] for r in con.execute("PRAGMA table_info(projects)")}
+    for col in ("description", "archived_at"):
+        if col not in pcols:
+            con.execute(f"ALTER TABLE projects ADD COLUMN {col} TEXT")
     rcols = {r[1] for r in con.execute("PRAGMA table_info(flight_records)")}
     if "preflight" not in rcols:
         con.execute("ALTER TABLE flight_records ADD COLUMN preflight INTEGER CHECK(preflight IS NULL OR preflight=1)")

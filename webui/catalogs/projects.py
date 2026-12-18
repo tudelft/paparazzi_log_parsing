@@ -26,6 +26,16 @@ ACCESS_ROLES = {"view": "See logs", "add": "Add logs", "edit": "See, add and edi
                 "manager": "Full, plus members and aircraft requests"}
 
 
+DESCRIPTION_MAX = 300  # a line or two: what the project is, e.g. for projects without flights
+
+
+def about(row):
+    """A project's description and whether it is archived (archived_at: when). Archived projects keep their flights,
+    logs and members but are left out of the project pickers; modules (e.g. GitHub teams) can read the flag too."""
+    return {"description": row["description"], "archived": row["archived_at"] is not None,
+            "archived_at": row["archived_at"]}
+
+
 def project_log_summary(con, project_id):
     """The number of logs of a project and its newest log time (start, else upload time; None without logs)."""
     r = con.execute("SELECT COUNT(*) AS n, MAX(COALESCE(start_utc, uploaded_at)) AS last FROM logs WHERE project_id=?",
@@ -38,12 +48,14 @@ def list_projects():
     """Projects this user can open. Admins get every project."""
     con = web.conn()
     if g.user["is_admin"]:
-        rows = con.execute("SELECT id, name, operator_id, category, authorisation_id, track_origin_place_id, 'full' AS role"
+        rows = con.execute("SELECT id, name, description, archived_at, operator_id, category, authorisation_id,"
+                           " track_origin_place_id, 'full' AS role"
                            " FROM projects"
                            " ORDER BY name").fetchall()
     else:
         rows = con.execute(
-            "SELECT p.id, p.name, p.operator_id, p.category, p.authorisation_id, p.track_origin_place_id, m.role"
+            "SELECT p.id, p.name, p.description, p.archived_at, p.operator_id, p.category, p.authorisation_id,"
+            " p.track_origin_place_id, m.role"
             " FROM projects p"
             " JOIN project_members m ON m.project_id = p.id"
             " WHERE m.user_id=? ORDER BY p.name", (g.user["id"],)).fetchall()
@@ -55,7 +67,8 @@ def list_projects():
                    for m in con.execute(
                        "SELECT m.user_id, m.role, u.username, u.display_name FROM project_members m"
                        " JOIN users u ON u.id = m.user_id WHERE m.project_id=? ORDER BY u.username", (r["id"],))]
-        out.append({"id": r["id"], "name": r["name"], "role": r["role"], "log_count": n, "last_log_utc": last_log,
+        out.append({"id": r["id"], "name": r["name"], **about(r), "role": r["role"], "log_count": n,
+                    "last_log_utc": last_log,
                     "can_add": r["role"] in web.app_py.ADD_ROLES,
                     "can_edit": r["role"] in web.app_py.EDIT_ROLES or bool(g.user["is_admin"]), "can_delete": r["role"] in web.app_py.FULL_ROLES or bool(g.user["is_admin"]),
                     "can_manage": bool(g.user["is_admin"]) or r["role"] == "manager", "members": members,
@@ -144,7 +157,7 @@ def admin_import_projects():
 
 @routes.put("/api/admin/projects/<int:project_id>")
 def admin_update_project(project_id):
-    """Rename a project, or set the operator its flights are flown under (operator_id; null = none), their
+    """Rename a project, set its description (empty = none) or archive it (archived: true/false), or set the operator its flights are flown under (operator_id; null = none), their
     default category (category and/or authorisation_id; both empty = none) or the location where its tracks without
     GPS start on the map (track_origin_place_id; null = none)."""
     web.admin_required()
@@ -166,6 +179,15 @@ def admin_update_project(project_id):
         origin = web.app_py.parse_place_id(con, body["track_origin_place_id"])
         if origin is False:
             return jsonify(error="no such location"), 400
+    if "description" in body:
+        description = body["description"]
+        if description is not None and not isinstance(description, str):
+            return jsonify(error="the description must be text"), 400
+        description = (description or "").strip() or None
+        if description and len(description) > DESCRIPTION_MAX:
+            return jsonify(error=f"keep the description short (max {DESCRIPTION_MAX} characters)"), 400
+    if "archived" in body and not isinstance(body["archived"], bool):
+        return jsonify(error="archived must be true or false"), 400
     if "category" in body or "authorisation_id" in body:
         try:
             category = categories.parse(con, body)
@@ -174,6 +196,11 @@ def admin_update_project(project_id):
     try:
         if name != row["name"]:
             con.execute("UPDATE projects SET name=? WHERE id=?", (name, project_id))
+        if "description" in body:
+            con.execute("UPDATE projects SET description=? WHERE id=?", (description, project_id))
+        if "archived" in body:  # keeps the first archive time while it stays archived
+            con.execute("UPDATE projects SET archived_at=CASE WHEN ? THEN COALESCE(archived_at, ?) END WHERE id=?",
+                        (body["archived"], web.now(), project_id))
         if "operator_id" in body:
             con.execute("UPDATE projects SET operator_id=? WHERE id=?", (operator_id, project_id))
         if "category" in body or "authorisation_id" in body:
@@ -218,7 +245,7 @@ def admin_project_detail():
             "SELECT m.user_id, m.role, u.username, u.display_name FROM project_members m"
             " JOIN users u ON u.id = m.user_id WHERE m.project_id=? ORDER BY u.username", (p["id"],))]
         n, last_log = project_log_summary(con, p["id"])
-        projects.append({"id": p["id"], "name": p["name"], "log_count": n, "last_log_utc": last_log, "members": members,
+        projects.append({"id": p["id"], "name": p["name"], **about(p), "log_count": n, "last_log_utc": last_log, "members": members,
                          "operator_id": p["operator_id"], "category": p["category"],
                          "authorisation_id": p["authorisation_id"], "track_origin_place_id": p["track_origin_place_id"],
                          "track_origin_name": place_name(con, p["track_origin_place_id"])})

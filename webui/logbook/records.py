@@ -34,7 +34,7 @@ def historical_page(record_id=None):
 @routes.get("/api/historical/options")
 def historical_options():
     con = web.conn()
-    projects = [dict(r) for r in con.execute("SELECT id,name FROM projects ORDER BY name")
+    projects = [dict(r) for r in con.execute("SELECT id,name FROM projects WHERE archived_at IS NULL ORDER BY name")
                 if historical.can_edit(con, g.user, r["id"])]
     # These are reference catalogs, like the existing crew menus; no flight details are exposed.
     return jsonify(projects=projects,

@@ -91,6 +91,7 @@
   <section class="card" id="projectsCard">
     <div class="toolbar"><h2 class="tab-title">Projects</h2><span class="count" id="projectCount" role="status"></span>
       <input type="search" id="projectSearch" aria-label="Search projects" placeholder="Search projects or members">
+      <select id="projectShow" aria-label="Show projects" hidden><option value="">Active</option><option value="archived">Archived</option><option value="all">All</option></select>
       <span class="toolbar-end">
         <button type="button" id="addProjectButton" hidden onclick="openAddProject()">Add project</button>
         <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
@@ -198,7 +199,7 @@ async function call(method, url, body, out) {
 let tab = 'projects';
 function paintTabs() {
   if (!isAdmin()) tab = 'projects';
-  window.pageTabs($('pageTabs'), [['projects', 'Projects', projects.length], ...isAdmin() ? [['authorisations', 'Categories', authorisations.length],
+  window.pageTabs($('pageTabs'), [['projects', 'Projects', projects.filter(p => !p.archived).length], ...isAdmin() ? [['authorisations', 'Categories', authorisations.length],
     ['operators', 'Operators', operators.length]] : []], tab, key => { tab = key; window.viewState.save(true); paintTabs(); });
   for (const t of ['projects', 'authorisations', 'operators']) $(t + 'Card').hidden = t !== tab;
   window.tabsHead($('pageTabs'), $(tab === 'authorisations' ? 'categoriesCard' : tab + 'Card'));
@@ -209,9 +210,10 @@ function paintTabs() {
 // admin: only for administrators (Managers); mine: only for the others (Your role).
 // The operator and category, when set, are small tags after the name.
 const COLUMNS = [
-  {key: 'name', label: 'Project', sort: true, w: 30},
-  {key: 'members', label: 'Members', sort: true, w: 28},
-  {key: 'managers', label: 'Managers', sort: true, w: 18, admin: true},
+  {key: 'name', label: 'Project', sort: true, w: 24},
+  {key: 'description', label: 'Description', sort: true, w: 24},
+  {key: 'members', label: 'Members', sort: true, w: 20},
+  {key: 'managers', label: 'Managers', sort: true, w: 14, admin: true},
   {key: 'role', label: 'Your role', sort: true, w: 14, mine: true},
   {key: 'logs', label: 'Logs', sort: true, num: true, w: 8},
   {key: 'last', label: 'Last log', sort: true, w: 12},
@@ -228,7 +230,7 @@ function categoryLabel(p) {
   return p.category ? CATEGORY_LABELS[p.category] || p.category : '';
 }
 function sortValue(p, key) {
-  return {name: p.name, members: (p.members || []).length, managers: managerNames(p).join(', '), logs: p.log_count || 0,
+  return {name: p.name, description: p.description || '', members: (p.members || []).length, managers: managerNames(p).join(', '), logs: p.log_count || 0,
     last: p.last_log_utc ? Date.parse(p.last_log_utc) || 0 : 0,  // none sorts as the oldest
     role: ACCESS.findIndex(a => a[0] === p.role)}[key];
 }
@@ -240,13 +242,18 @@ function render() {
   const admin = isAdmin(), q = $('projectSearch').value.trim().toLocaleLowerCase();
   $('addProjectButton').hidden = $('manageWrap').hidden = !admin;
   $('hint').textContent = admin
-    ? 'A project is a separate set of flight logs. Click a row to open the project page. Edit (in the row, or on the project page) changes its name, operator, category, default location and members in one dialog, and Delete… in that dialog deletes it (its logs stay). Manage ▾ → Import CSV sets the members of many projects at once. Categories and Operators are only shown to administrators.'
+    ? 'A project is a set of flight logs and members (also used for GitHub teams, courses and operations). Click a row to open the project page. Edit (in the row, or on the project page) changes its name, description, flight defaults and members in one dialog, and Delete… in that dialog deletes it (its logs stay). ⋯ → Archive project… moves an old project under Archived: it keeps its flights, logs and members but is no longer offered when choosing a project. Manage ▾ → Import CSV sets the members of many projects at once. Categories and Operators are only shown to administrators.'
     : projects.some(p => p.can_manage)
       ? 'Projects you belong to, with your role. Click a row to open the project page; on a project you manage, Edit (in the row, or on the project page) changes its members and default location (only administrators appoint managers).'
       : 'Projects you belong to, with your role. Click a row to open the project page with its flights.';
-  const shown = projects.filter(p => !q || [p.name, ...memberNames(p)].some(v => v && v.toLocaleLowerCase().includes(q)));
-  $('projectCount').textContent = shown.length === projects.length ? String(projects.length) : `${shown.length} of ${projects.length}`;
-  $('projectCount').classList.toggle('tab-title', shown.length === projects.length);  // the tab has the total; "x of y" stays
+  // Active (default), Archived or All; the choice is offered once a project is archived
+  const archived = projects.filter(p => p.archived).length, show = $('projectShow').value;
+  $('projectShow').hidden = !archived && !show;
+  $('projectShow').options[1].textContent = `Archived (${archived})`;
+  const listed = projects.filter(p => show === 'all' || !!p.archived === (show === 'archived'));
+  const shown = listed.filter(p => !q || [p.name, p.description, ...memberNames(p)].some(v => v && v.toLocaleLowerCase().includes(q)));
+  $('projectCount').textContent = shown.length === listed.length ? String(listed.length) : `${shown.length} of ${listed.length}`;
+  $('projectCount').classList.toggle('tab-title', shown.length === listed.length);  // the tab or Archived (n) has the total; "x of y" stays
   const cols = COLUMNS.filter(c => !(c.admin && !admin) && !(c.mine && admin));
   const sum = cols.reduce((n, c) => n + c.w, 0);
   $('projectCols').innerHTML = cols.map(c => `<col style="width:${(100 * c.w / sum).toFixed(1)}%">`).join('');
@@ -269,8 +276,9 @@ function render() {
     if (c.key === 'name') {
       const op = operatorText(p), cat = categoryLabel(p);
       const tag = (v, what) => v ? `<span class="name-tag" title="${esc(`${what}: ${v}`)}">${esc(v)}</span>` : '';
-      return `<td title="${esc(p.name)}"><a class="plain" href="/projects/${p.id}">${esc(p.name)}</a>${tag(op, 'Operator')}${tag(cat, 'Category')}</td>`;
+      return `<td title="${esc(p.name)}"><a class="plain" href="/projects/${p.id}">${esc(p.name)}</a>${p.archived ? tag('Archived', 'Archived') : ''}${tag(op, 'Operator')}${tag(cat, 'Category')}</td>`;
     }
+    if (c.key === 'description') return `<td title="${esc(p.description || '')}">${p.description ? esc(p.description) : none}</td>`;
     if (c.key === 'managers') { const names = managerNames(p);
       return `<td title="${esc(names.join(', '))}">${names.length ? esc(names.join(', ')) : none}</td>`; }
     if (c.key === 'last') return p.last_log_utc
@@ -278,12 +286,12 @@ function render() {
     if (c.key === 'role') return `<td><span class="role" title="${esc(ACCESS_HELP)}">${esc(accessLabel(p.role))}</span></td>`;
     if (c.key === 'members') { const names = memberNames(p);
       return `<td title="${esc(names.join(', '))}">${names.length ? esc(names.slice(0, 3).join(', ')) + (names.length > 3 ? ` <span class="mute">+${names.length - 3}</span>` : '') : '<span class="mute">Nobody yet</span>'}</td>`; }
-    if (c.key === 'edit') return EditDialogs.rowButton(canEdit(p), `Edit project ${p.name}`);
+    if (c.key === 'edit') return EditDialogs.rowButton(canEdit(p), `Edit project ${p.name}`, admin);
     return `<td class="num">${p.log_count || '<span class="mute">0</span>'}</td>`;
   };
   $('projectRows').innerHTML = sorted.slice(page * pageSize, (page + 1) * pageSize).map(p =>
     `<tr data-id="${p.id}" title="Open the project page of ${esc(p.name)}">${cols.map(c => cell(c, p)).join('')}</tr>`).join('')
-    || `<tr><td colspan="${cols.length}" class="mute">${projects.length ? 'No matching projects.' : 'No projects yet.'}</td></tr>`;
+    || `<tr><td colspan="${cols.length}" class="mute">${listed.length ? 'No matching projects.' : show === 'archived' ? 'No archived projects.' : 'No projects yet.'}</td></tr>`;
   window.viewState.ready();
 }
 $('projectHead').onclick = e => {
@@ -295,11 +303,14 @@ $('projectHead').onclick = e => {
 $('projectRows').onclick = e => {
   const tr = e.target.closest('tr[data-id]');
   if (tr && e.target.closest('[data-row-edit]')) { editProject(+tr.dataset.id); return; }
+  const more = e.target.closest('[data-row-more]');
+  if (tr && more) { EditDialogs.more('project', +tr.dataset.id, more, {saved: load}); return; }
   if (!tr || e.target.closest('a, button, input')) return;
   const url = `/projects/${tr.dataset.id}`;
   if (e.metaKey || e.ctrlKey || e.button === 1) open(url, '_blank'); else location.href = url;
 };
 $('projectSearch').oninput = () => { page = 0; window.viewState.save(); render(); };
+$('projectShow').onchange = () => { page = 0; window.viewState.save(true); render(); };
 $('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
 
 // ---- the edit dialog of categories, authorisations and operators (Edit project: edit-dialogs.js) ----
@@ -529,6 +540,7 @@ $('showExpired').onchange = () => { window.viewState.save(true); renderAuthorisa
 window.viewState.setup(p => {
   tab = ['authorisations', 'operators'].includes(p.get('tab')) ? p.get('tab') : 'projects';
   $('projectSearch').value = p.get('q') || '';
+  $('projectShow').value = ['archived', 'all'].includes(p.get('show')) ? p.get('show') : '';
   const [key, dir] = (p.get('sort') || 'name-asc').split('-');
   sortKey = COLUMNS.some(c => c.key === key) ? key : 'name';
   sortDesc = dir === 'desc';
@@ -538,7 +550,7 @@ window.viewState.setup(p => {
   $('showExpired').checked = p.get('expired') === '1';
 }, p => {
   const set = window.viewState.set;
-  set(p, 'tab', tab, 'projects'); set(p, 'q', $('projectSearch').value.trim());
+  set(p, 'tab', tab, 'projects'); set(p, 'q', $('projectSearch').value.trim()); set(p, 'show', $('projectShow').value);
   set(p, 'sort', `${sortKey}-${sortDesc ? 'desc' : 'asc'}`, 'name-asc');
   set(p, 'page', page + 1, 1); set(p, 'size', pageSize, 20);
   set(p, 'expired', $('showExpired').checked ? '1' : '');

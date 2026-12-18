@@ -1176,7 +1176,7 @@ def register(app, connection, require_session, logbook=None):
         return bookings.can_approve(cid, thing, g.user)
 
     def projects_for(cid, user):
-        sql = "SELECT id, name, operator_id, category, authorisation_id FROM projects"
+        sql = "SELECT id, name, operator_id, category, authorisation_id, archived_at FROM projects"
         if not user["is_admin"]:
             sql += " WHERE id IN (SELECT project_id FROM project_members WHERE user_id=?)"
         return [dict(r) for r in cid.execute(sql + " ORDER BY name COLLATE NOCASE", () if user["is_admin"] else (user["id"],))]
@@ -1405,7 +1405,7 @@ def register(app, connection, require_session, logbook=None):
         cid = connection()
         thing = operations_item(cid)
         rule = "direct" if may_decide(cid, thing) else rule_for(cid, thing["id"], g.user["id"])
-        projects = projects_for(cid, g.user)
+        projects = [p for p in projects_for(cid, g.user) if not p.pop("archived_at")]  # archived: not offered
         allowed = {p["id"] for p in projects}
         last_project = last_flown_project(logbook() if logbook else [], g.user["id"], allowed)
         if last_project is None:

@@ -1450,18 +1450,33 @@ returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admi
 Logs and **Last log** (month and year, the date on hover, "—" without logs; `last_log_utc` in both lists: the newest
 log start, else its upload time). Every column sorts; without logs sorts as the oldest. Last comes a small **Edit**
 button on the rows of projects the user may edit (admins: every row; others: the projects they manage; an empty cell
-otherwise). The rest of the row opens the project page `/projects/<id>` for everyone. Search, sort, page and rows per
-page (20 by default) are in the URL (`q`, `sort`, `page`, `size`); an old `open=<id>` or `edit_project=<id>` link goes
+otherwise), and for admins a **⋯** with **Archive project…** (a confirmation) or **Unarchive project**. A
+**Description** column (after the name; ellipsis, the full text on hover; searched too) shows the project's short
+description. The rest of the row opens the project page `/projects/<id>` for everyone (the description above its
+members, an **Archived** chip and the archive date in Project details). Search, sort, page, rows per
+page (20 by default) and the Active / Archived (n) / All choice (shown once a project is archived) are in the URL
+(`q`, `sort`, `page`, `size`, `show`); the tab counts active projects; an old `open=<id>` or `edit_project=<id>` link goes
 to that project page. **Edit project** (the row's Edit over the list, Save reloads the list; or **Edit project** on the
-project page, Save reloads the page) is one dialog of `static/edit-dialogs.js`: admins change the name, operator (also
-**New operator…**), category and [default location](#flight-location) (`track_origin_place_id`; `PUT /api/admin/projects/<id>` with only
+project page, Save reloads the page) is one dialog of `static/edit-dialogs.js`: admins change the name, description
+(`description`, at most 300 characters, empty clears it), operator (also
+**New operator…**), category and [default location](#flight-location) (these three under **Flight defaults**, folded
+unless one is set; a manager's default location too) (`track_origin_place_id`; `PUT /api/admin/projects/<id>` with only
 what changed; `/api/admin/projects` lists the locations for it) and the members; a manager the default location
 (`GET`/`PUT /api/projects/<id>/track-origin`: `{place_id, places}` / `{"place_id": id or null}`, from the locations
 they may see) and the members. Each member has one access select (See / See, upload / … edit / … delete / Manager) and × to remove
 (↺ undoes); a search adds an enabled, non-external person with See. Save sends one `PUT /api/projects/<id>/members` per
 changed member (`role: ""` removes). **Delete…** in the dialog (admins) deletes the project (logs stay): the list
 reloads, and on the project page it goes to the list. **Add project** then opens Edit project of the new project at
-its members. **Add project** and **Manage ▾**
+its members.
+
+**Archived projects** (`projects.archived_at`; `PUT /api/admin/projects/<id>` with `{"archived": true|false}`, admins
+only; archiving again keeps the first time) keep their flights, logs, paper records, members, aircraft periods and
+access: the logbook, flight and log pages and the project page show them as before. They are only left out of the
+project choices: upload and log/flight project, bulk Project, paper records, an aircraft's project periods, a person's
+default project, aircraft requests and Plan flight (a value already set stays selectable). The project lists
+(`/api/projects`, `/api/admin/projects`) give `description`, `archived` and `archived_at`, so modules can use them:
+the GitHub module keeps an archived project's team as it is (unarchived or not, its members keep their GitHub access
+until removed). **Add project** and **Manage ▾**
 (Import CSV…, Download CSV template) are admins only; dialogs replace `confirm()`.
 **Categories** (the categories with who may choose each, then the authorisations) and **Operators** are
 read-only tables, without tick boxes; both show **Who may choose** ([rules](#who-may-choose-an-operator-or-category)). Admins click a row to

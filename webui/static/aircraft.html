@@ -241,7 +241,7 @@ const editAircraft = id => EditDialogs.open('aircraft', id, {saved: load, delete
 const moreOfAircraft = (id, button) => EditDialogs.more('aircraft', id, button, {saved: load, deleted: load});
 
 function projectOptions(selected) {
-  return '<option value="">No project</option>' + data.projects.map(p =>
+  return '<option value="">No project</option>' + data.projects.filter(p => !p.archived || p.id === selected).map(p =>
     `<option value="${p.id}"${p.id === selected ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
 }
 function periodText(p) {
