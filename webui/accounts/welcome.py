@@ -105,19 +105,36 @@ def bullet_list(bullets):
 
 
 HEADING = re.compile(r"^#{1,3} +(\S.*)$")
+PICTURE = re.compile(r"^!\[([^\]]{0,200})\]\(([^()\s]{1,200})\)$")  # a line of its own: ![caption](file.jpg)
 
 
-def render(text, footer=True):
+def picture_names(text):
+    """The file names of the picture lines in the text."""
+    return [m[2] for m in (PICTURE.match(line.strip()) for line in text.splitlines()) if m]
+
+
+def figure(caption, name, pictures):
+    url = pictures.get(name)
+    if url is None:
+        return f'<p class="missing">Picture not found: {html.escape(name)}</p>'
+    caption = caption.strip()
+    return (f'<figure><a href="{html.escape(url, quote=True)}" target="_blank" rel="noopener">'
+            f'<img src="{html.escape(url, quote=True)}" alt="{html.escape(caption, quote=True)}" loading="lazy"></a>'
+            + (f"<figcaption>{inline(caption)}</figcaption>" if caption else "") + "</figure>")
+
+
+def render(text, footer=True, pictures=None):
     """The filled-in text as HTML, with the access mail's markup and lines starting with "# " (up to "### ") as
     headings; everything typed is escaped. Site paths show as page names, e-mail addresses become mail links, and
     with footer the paragraphs after the last list (contact line, signature) form a footer. A training's reading
-    material uses the same rendering without that footer."""
+    material uses the same rendering without that footer, and with pictures ({file name: URL}) a line
+    "![caption](file name)" shows that picture; picture lines next to each other form one row."""
     out = []
     for block in text.replace("\r\n", "\n").split("\n\n"):
         block = block.strip("\n").rstrip()
         if not block.strip():
             continue
-        run, bullets = [], []
+        run, bullets, figures = [], [], []
 
         def flush():
             if run:
@@ -126,9 +143,20 @@ def render(text, footer=True):
             if bullets:
                 out.append(bullet_list(bullets))
                 bullets.clear()
+            if figures:
+                out.append('<div class="pictures">' + "".join(figures) + "</div>")
+                figures.clear()
 
         for line in block.split("\n"):
             heading = HEADING.match(line)
+            picture = PICTURE.match(line.strip()) if pictures is not None else None
+            if picture:
+                if run or bullets:
+                    flush()
+                figures.append(figure(picture[1], picture[2], pictures))
+                continue
+            if figures:
+                flush()
             if heading:
                 flush()
                 out.append(f"<h3>{inline(heading[1].strip())}</h3>")

@@ -164,9 +164,100 @@ class TrainingTests(AppTests):
             str(multi): correct_multi, str(ranking): order}})
         self.assertTrue(ok.json["passed"], ok.json)
         self.assertIsNone(ok.json["qualification_id"])
-        pic = self.client.get(f"/api/trainings/questions/{multi}/image")
+        pictures = next(q["images"] for q in quiz["questions"] if q["id"] == multi)
+        pic = self.client.get(f"/api/trainings/images/{pictures[0]}")
         self.assertEqual(pic.status_code, 200)
         self.assertEqual(pic.data[:8], PNG[:8])
+
+    def test_several_pictures_per_question(self):
+        tid = self.add_training(type_id=None, valid_days=None)
+        qid = self.add_question(tid)
+        url = f"/api/admin/trainings/{tid}/questions/{qid}/image"
+        two = self.client.post(url, data={"image": [(io.BytesIO(PNG), "a.png"), (io.BytesIO(PNG), "b.png")]})
+        self.assertEqual(two.status_code, 200, two.json)
+        self.assertEqual(self.client.post(url, data={"image": (io.BytesIO(PNG), "c.png")}).status_code, 200)
+        ids = self.client.get(f"/api/trainings/{tid}").json["questions"][0]["images"]
+        self.assertEqual(len(ids), 3)
+        self.assertEqual(self.client.delete(f"{url[:-6]}/images/{ids[1]}").status_code, 200)
+        self.assertEqual(self.client.get(f"/api/trainings/{tid}").json["questions"][0]["images"], [ids[0], ids[2]])
+        self.assertEqual(self.client.get(f"/api/trainings/images/{ids[1]}").status_code, 404)
+        too_many = self.client.post(url, data={"image": [(io.BytesIO(PNG), f"{i}.png") for i in range(5)]})
+        self.assertEqual(too_many.status_code, 400, too_many.json)
+        self.assertEqual(len(list(Path(self.app.config["TRAINING_IMAGE_DIR"]).iterdir())), 2)
+        self.sign_in(2)
+        self.assertEqual(self.client.get(f"/api/trainings/{tid}").json["questions"][0]["images"], [ids[0], ids[2]])
+        self.assertEqual(self.client.get(f"/api/trainings/images/{ids[0]}").status_code, 200)
+        self.sign_in(1)
+        self.client.delete(f"/api/admin/trainings/{tid}/questions/{qid}")
+        self.assertEqual(list(Path(self.app.config["TRAINING_IMAGE_DIR"]).iterdir()), [])
+
+    def test_import_several_pictures_and_reading_pictures(self):
+        reading = "# Van\n![Power button](pics/power.png)\n![](leds.png)\n\nMissing: ![x](gone.png)"
+        question = {**self.sample_payload()["questions"][0], "image": None, "images": ["plot.png", "two.png"]}
+        payload = self.sample_payload(questions=[question], reading=reading.replace("Missing: ", ""))
+        files = {"plot.png": PNG, "two.png": PNG, "pics/power.png": PNG, "leds.png": PNG, "gone.png": PNG}
+        both = self.import_file({**payload, "questions": [{**question, "image": "plot.png"}]}, images=files)
+        self.assertEqual(both.status_code, 400, both.json)
+        missing = self.import_file(payload, images={"plot.png": PNG, "two.png": PNG})
+        self.assertIn("pics/power.png", missing.json["error"])
+        created = self.import_file(payload, images=files, type_id=self.type_id)
+        self.assertEqual(created.status_code, 201, created.json)
+        self.assertEqual(created.json["image_count"], 5)
+        tid = created.json["id"]
+        t = self.client.get(f"/api/trainings/{tid}").json
+        self.assertEqual(len(t["questions"][0]["images"]), 2)
+        self.assertEqual(sorted(p["name"] for p in t["pictures"]), ["gone.png", "leds.png", "pics/power.png"])
+        pics = {p["name"]: p["id"] for p in t["pictures"]}
+        self.assertIn(f'<div class="pictures"><figure><a href="/api/trainings/images/{pics["pics/power.png"]}"',
+                      t["reading_html"])
+        self.assertIn("<figcaption>Power button</figcaption>", t["reading_html"])
+        # a picture removed in Edit training: the line says so; uploading one of that name replaces it
+        self.assertEqual(self.client.delete(f"/api/admin/trainings/{tid}/pictures/{pics['leds.png']}").status_code, 200)
+        self.assertIn("Picture not found: leds.png", self.client.get(f"/api/trainings/{tid}").json["reading_html"])
+        up = self.client.post(f"/api/admin/trainings/{tid}/pictures",
+                              data={"image": [(io.BytesIO(PNG), "leds.png"), (io.BytesIO(PNG), "gone.png")]})
+        self.assertEqual(sorted(p["name"] for p in up.json["pictures"]), ["gone.png", "leds.png", "pics/power.png"])
+        self.assertEqual(len(list(Path(self.app.config["TRAINING_IMAGE_DIR"]).iterdir())), 5)
+        self.sign_in(2)
+        self.assertEqual(self.client.get(f"/api/trainings/images/{pics['pics/power.png']}").data, PNG)
+        self.assertEqual(self.client.post(f"/api/admin/trainings/{tid}/pictures",
+                                          data={"image": (io.BytesIO(PNG), "x.png")}).status_code, 403)
+        self.sign_in(1)
+        exported = self.client.get(f"/api/admin/trainings/{tid}/export")
+        with zipfile.ZipFile(io.BytesIO(exported.data)) as zf:
+            json_name = next(n for n in zf.namelist() if n.endswith(".json"))
+            manifest = json.loads(zf.read(json_name))
+            images = {n: zf.read(n) for n in zf.namelist() if n != json_name}
+        self.assertEqual(len(manifest["questions"][0]["images"]), 2)
+        self.assertNotIn("image", manifest["questions"][0])
+        self.assertTrue({"pics/power.png", "leds.png", "gone.png"} <= set(images))
+        replaced = self.import_file(manifest, images=images, type_id=self.type_id, replace=True)
+        self.assertEqual(replaced.status_code, 200, replaced.json)
+        self.assertEqual(len(list(Path(self.app.config["TRAINING_IMAGE_DIR"]).iterdir())), 5)  # old files gone
+        self.client.delete(f"/api/admin/trainings/{tid}")
+        self.assertEqual(list(Path(self.app.config["TRAINING_IMAGE_DIR"]).iterdir()), [])
+
+    def test_old_single_question_image_moves_to_training_images(self):
+        from core import db
+        tid = self.add_training(type_id=None, valid_days=None)
+        qid = self.add_question(tid)
+        self.con.execute("ALTER TABLE training_questions ADD COLUMN image_path TEXT")
+        self.con.execute("ALTER TABLE training_questions ADD COLUMN image_mime TEXT")
+        self.con.execute("UPDATE training_questions SET image_path='old.png', image_mime='image/png' WHERE id=?", (qid,))
+        db.move_question_images(self.con)
+        db.move_question_images(self.con)  # a second start changes nothing
+        rows = self.con.execute("SELECT training_id, question_id, path, mime FROM training_images").fetchall()
+        self.assertEqual([tuple(r) for r in rows], [(tid, qid, "old.png", "image/png")])
+        cols = {r["name"] for r in self.con.execute("PRAGMA table_info(training_questions)")}
+        self.assertNotIn("image_path", cols)
+
+    def test_picture_lines_only_with_pictures(self):
+        from accounts import welcome
+        self.assertEqual(welcome.render("![a](b.png)", footer=False), "<p>![a](b.png)</p>")
+        self.assertEqual(training.reading_html("![<a>](b.png)", {"b.png": 3}),
+                         '<div class="pictures"><figure><a href="/api/trainings/images/3" target="_blank"'
+                         ' rel="noopener"><img src="/api/trainings/images/3" alt="&lt;a&gt;" loading="lazy"></a>'
+                         '<figcaption>&lt;a&gt;</figcaption></figure></div>')
 
     def test_inactive_hidden_and_api_keys_blocked(self):
         tid = self.add_training()
@@ -233,7 +324,7 @@ class TrainingTests(AppTests):
         tid = created.json["id"]
         quiz = self.client.get(f"/api/trainings/{tid}").json
         self.assertEqual(len(quiz["questions"]), 1)
-        self.assertTrue(quiz["questions"][0]["image"])
+        self.assertEqual(len(quiz["questions"][0]["images"]), 1)
         duplicate = self.import_file(payload, type_id=self.type_id)
         self.assertEqual(duplicate.status_code, 409, duplicate.json)
         admin_q = self.client.get(f"/api/trainings/{tid}").json["questions"][0]

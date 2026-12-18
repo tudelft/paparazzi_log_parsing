@@ -787,8 +787,6 @@ CREATE TABLE IF NOT EXISTS training_questions (
     training_id INTEGER NOT NULL REFERENCES trainings(id) ON DELETE CASCADE,
     prompt TEXT NOT NULL,
     kind TEXT NOT NULL CHECK(kind IN ('single','multi','ranking')),
-    image_path TEXT,
-    image_mime TEXT,
     points INTEGER NOT NULL DEFAULT 1 CHECK(points >= 1),
     sort_order INTEGER NOT NULL DEFAULT 0
 );
@@ -829,6 +827,18 @@ CREATE TABLE IF NOT EXISTS training_extensions (
     review_note TEXT                   -- the reason of a rejection
 );
 CREATE INDEX IF NOT EXISTS ix_training_extensions ON training_extensions(user_id, training_id, status);
+-- Pictures of a training, in the training image folder: a question's (shown with it, in sort_order) or, without a
+-- question, the reading material's (the markup line ![caption](name) shows the picture of that name)
+CREATE TABLE IF NOT EXISTS training_images (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    training_id INTEGER NOT NULL REFERENCES trainings(id) ON DELETE CASCADE,
+    question_id INTEGER REFERENCES training_questions(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,                -- file name (as in the import ZIP or the upload)
+    path TEXT NOT NULL,                -- stored file name in the training image folder
+    mime TEXT NOT NULL,
+    sort_order INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS ix_training_images ON training_images(training_id, question_id, sort_order, id);
 CREATE TABLE IF NOT EXISTS training_briefers (
     training_id INTEGER NOT NULL REFERENCES trainings(id) ON DELETE CASCADE,
     user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -950,6 +960,22 @@ def drop_profile_github(con):
         con.execute("ALTER TABLE user_profiles DROP COLUMN github")
     else:  # SQLite before 3.35 cannot drop a column: emptied instead
         con.execute("UPDATE user_profiles SET github=NULL WHERE github IS NOT NULL")
+
+
+def move_question_images(con):
+    """A question had one picture (training_questions.image_path, image_mime); now any number in training_images. The
+    pictures move there and the old columns go (emptied instead on SQLite before 3.35, which cannot drop a column)."""
+    qcols = {r["name"] for r in con.execute("PRAGMA table_info(training_questions)")}
+    if "image_path" not in qcols:
+        return
+    con.execute("INSERT INTO training_images(training_id, question_id, name, path, mime)"
+                " SELECT training_id, id, image_path, image_path, COALESCE(image_mime, 'image/png')"
+                " FROM training_questions WHERE image_path IS NOT NULL")
+    if sqlite3.sqlite_version_info >= (3, 35, 0):
+        con.execute("ALTER TABLE training_questions DROP COLUMN image_path")
+        con.execute("ALTER TABLE training_questions DROP COLUMN image_mime")
+    else:
+        con.execute("UPDATE training_questions SET image_path=NULL, image_mime=NULL WHERE image_path IS NOT NULL")
 
 
 def user_by_name(con, name):
@@ -1297,6 +1323,7 @@ def init(path):
                     " CHECK(shuffle_questions IN (0,1))")
     if tcols and "question_count" not in tcols:
         con.execute("ALTER TABLE trainings ADD COLUMN question_count INTEGER")
+    move_question_images(con)
     pcols = {r["name"] for r in con.execute("PRAGMA table_info(training_progress)")}
     if pcols and "briefed_by" not in pcols:
         con.execute("ALTER TABLE training_progress ADD COLUMN briefed_by INTEGER REFERENCES users(id) ON DELETE SET NULL")
@@ -1378,7 +1405,7 @@ def init(path):
 # add their own (core.logbook_unrelated).
 LOGBOOK_UNRELATED = {
     "api_keys", "cli_logins", "module_scopes", "drone_requests", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
-    "firmware_cache", "qualification_audit", "admin_audit", "trainings", "training_questions", "training_choices",
+    "firmware_cache", "qualification_audit", "admin_audit", "trainings", "training_questions", "training_choices", "training_images",
     "training_progress", "training_briefers", "training_extensions", "choice_qualifications",
     "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",
     "safety_settings", "safety_reports", "safety_emergency",
