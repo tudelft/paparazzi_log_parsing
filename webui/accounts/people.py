@@ -177,6 +177,8 @@ def admin_add_user():
         return jsonify(error="enter a valid email address"), 400
     if not email:
         return jsonify(error=EMAIL_REQUIRED), 400
+    if body.get("is_admin"):  # never by one stray tick: an existing account is made admin with PUT .../admin
+        return jsonify(error="a new account cannot be an administrator; make it one afterwards in Edit account"), 400
     con = web.conn()
     default_project_id = web.app_py.parse_project_id(body.get("default_project_id"))
     if default_project_id is False:
@@ -191,10 +193,8 @@ def admin_add_user():
         cur = con.execute(
             "INSERT INTO users (username, display_name, email, password_hash, is_admin, created_at, default_project_id)"
             " VALUES (?,?,?,?,?,?,?)",
-            (username, display_name, email or None, None, int(bool(body.get("is_admin"))), web.now(), default_project_id))
+            (username, display_name, email or None, None, 0, web.now(), default_project_id))
         token, expires_at = issue_setup_token(con, cur.lastrowid)
-        if body.get("is_admin"):
-            web.app_py.notify_new_admin(con, cur.lastrowid, g.user)
         mailed = mail_setup_link(con, cur.lastrowid, setup_url(token), expires_at, True) if body.get("send_email") else None
         con.commit()
     except sqlite3.IntegrityError:

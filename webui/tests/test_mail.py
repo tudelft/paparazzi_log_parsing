@@ -204,14 +204,13 @@ class MailTests(AgendaAppTests):
         self.assertEqual(self.client.put("/api/admin/users/2/admin", json={"is_admin": True}).status_code, 200)
         self.assertEqual(self.send(), [])  # already an administrator
         with patch.dict(os.environ, {"LOGDB_MAIL_ADMIN_TO": "team@example.org"}):
-            r = self.client.post("/api/admin/users", json={"username": "boss", "email": "boss@example.org",
-                                                           "is_admin": True})
+            r = self.client.post("/api/admin/users", json={"username": "boss", "email": "boss@example.org"})
             self.assertEqual(r.status_code, 200)
+            self.assertEqual(self.send(), [])
+            self.assertEqual(self.client.put(f"/api/admin/users/{r.json['id']}/admin", json={"is_admin": True}).status_code, 200)
             msg, = self.send()
             self.assertEqual((msg["To"], msg["Subject"]), ("team@example.org", "Security notice: boss is now an administrator"))
             self.assertNotIn("/setup/", msg.get_body(("plain",)).get_content())
-            self.client.post("/api/admin/users", json={"username": "plain", "email": "plain@example.org"})
-            self.assertEqual(self.send(), [])
 
     def test_admin_mail_log(self):
         mail.notify(self.con, 2, "bookings", "Booked: arena", "You booked the arena.")

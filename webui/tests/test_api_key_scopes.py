@@ -173,7 +173,7 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
         """Routes that return a setup link, change an email or remove a password could give a key holder a sign-in."""
         self.con.execute("UPDATE users SET email=lower(username)||'@example.org', password_hash='x' WHERE id=2")
         self.con.commit()
-        calls = [("post", "/api/admin/users", {"username": "new", "email": "new@example.org", "is_admin": True}),
+        calls = [("post", "/api/admin/users", {"username": "new", "email": "new@example.org"}),
                  ("post", "/api/admin/users/2/setup-link", {}),
                  ("put", "/api/admin/users/2", {"email": "taken@example.org"}),
                  ("delete", "/api/admin/users/2/password", None)]
