@@ -252,6 +252,10 @@ class TrainingTests(AppTests):
         progress = self.con.execute("SELECT passed_at FROM training_progress WHERE user_id=2 AND training_id=?",
                                     (tid,)).fetchone()
         self.assertIsNotNone(progress["passed_at"])
+        self.sign_in(2)  # the kept pass answered questions that were replaced: no score rather than 0
+        own = self.client.get(f"/api/trainings/{tid}").json
+        self.assertTrue(own["passed_at"])
+        self.assertIsNone(own["pass_score_text"])
 
     def test_failed_import_removes_written_images(self):
         question = self.sample_payload()["questions"][0]

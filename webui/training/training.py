@@ -995,10 +995,13 @@ def register(app, connection, root, require_session):
         if (awaiting or current) and progress and progress["answers_json"]:  # the score of the person's own pass
             try:
                 stored = json.loads(progress["answers_json"])
-                asked = [q for q in questions if str(q["id"]) in stored] or questions
-                earned, total = score_answers(asked, choices, stored)
-                needed = needed_points(row, asked, questions)
-                pass_score_text = f"{earned}/{needed}"
+                # only the questions this pass answered; after the questions were replaced (replace-import) none
+                # of them are left, and the pass shows no score instead of 0
+                asked = [q for q in questions if str(q["id"]) in stored]
+                if asked:
+                    earned, total = score_answers(asked, choices, stored)
+                    needed = needed_points(row, asked, questions)
+                    pass_score_text = f"{earned}/{needed}"
             except (TypeError, ValueError, json.JSONDecodeError):
                 pass_score_text = None
         out = {

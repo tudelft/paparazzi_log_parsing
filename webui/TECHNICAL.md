@@ -1978,7 +1978,8 @@ rejects the whole file. A pass score above total points is rejected, also when e
 editing/deleting a question (adding questions is always allowed). A failed import removes the image
 files it wrote. A name that already exists is
 rejected unless `replace=1`, which updates that training in place (same id; pass records kept;
-questions and images replaced, old image files removed after a successful write). Link a
+questions and images replaced, old image files removed after a successful write). A kept pass whose
+questions were all replaced shows no score, and on the Passes tab only the questions it answered. Link a
 qualification by picking an existing type (`type_id` form field); types that require evidence are
 not offered, and a type that requires expiry needs validity days in the JSON. ZIP imports check
 each entry's size before reading (JSON ≤ 1 MiB, images ≤ 2 MiB) and only load referenced images.

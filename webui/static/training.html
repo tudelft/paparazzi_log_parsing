@@ -1071,7 +1071,10 @@ function paintEditTabs() {
 }
 function formatPassAnswers(answers) {
   if (!answers || !detail || !detail.questions) return '';
-  return detail.questions.map(q => {
+  // only the questions this pass answered: questions replaced since then (replace-import) are left out
+  const answered = detail.questions.filter(q => (answers[q.id] ?? answers[String(q.id)]) !== undefined);
+  if (!answered.length) return '<div class="mute">Answered questions that have since been replaced.</div>';
+  return answered.map(q => {
     const raw = answers[q.id] ?? answers[String(q.id)];
     let picked = '';
     if (q.kind === 'ranking' && Array.isArray(raw)) {
