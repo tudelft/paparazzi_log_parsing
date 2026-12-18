@@ -1984,8 +1984,9 @@ not offered, and a type that requires expiry needs validity days in the JSON. ZI
 each entry's size before reading (JSON ≤ 1 MiB, images ≤ 2 MiB) and only load referenced images.
 **Export** (`GET /api/admin/trainings/<id>/export`) returns the same JSON, or a ZIP when images are
 present.
-**Reading material**: a training may carry plain text (`reading`, at most 20 000 characters; also editable in the
-Details tab) and one PDF (`reading_file`, the name of a PDF in the import ZIP, at most 20 MiB, checked for the PDF
+**Reading material**: a training may carry text (`reading`, at most 20 000 characters; also editable in the
+Details tab; shown with the welcome message's markup, including `# ` headings, as `reading_html` in
+`GET /api/trainings/<id>`) and one PDF (`reading_file`, the name of a PDF in the import ZIP, at most 20 MiB, checked for the PDF
 signature and stored next to the question images). On the Details tab the PDF of a saved training can be
 uploaded, replaced or removed on its own (`POST`/`DELETE /api/admin/trainings/<id>/reading-file`, same checks; the
 old file is removed). Replace-import sets both from the file, so an import without them removes them; export
@@ -2221,7 +2222,7 @@ dialog has **Delete…** (a small confirmation). The old editor page `/welcome` 
 filled in per person on the server: the tags `{name} {email} {username} {department} {role} {supervisor} {end_date}`
 (from the account and profile, `-` when unknown; other tags stay as typed), blocks per profile role
 (`{if role: A, B}` … `{elif role: C}` … `{else}` … `{end}`, each on its own line, checked when saving) and the same
-markup: `**bold**`, `- ` bullets, two leading spaces indent, an empty line starts a paragraph, and `https://`
+markup: `# ` headings, `**bold**`, `- ` bullets, two leading spaces indent, an empty line starts a paragraph, and `https://`
 addresses, e-mail addresses and site paths become links (a site path shows as its page name: `/training` →
 *Training*, `/safety/emergency` → *Emergency*, the path on hover). Bullets that all start with a bold label
 (`- **Licences:** upload …`) show the labels in a column of their own, and the paragraphs after the last list (a contact

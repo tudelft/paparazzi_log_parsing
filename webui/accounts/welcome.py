@@ -15,7 +15,8 @@ welcome message.
 
 The text uses the same syntax as a training's access mail: tags such as {name} and {role} filled in per person,
 blocks per profile role ({if role: A, B} ... {elif role: C} ... {else} ... {end}, each on its own line) and a little
-markup (**bold**, lines starting with "- " as bullets, two leading spaces indent, https:// addresses as links);
+markup (**bold**, lines starting with "# " as headings, "- " as bullets, two leading spaces indent, https:// addresses
+as links);
 site paths such as /training also become links here.
 """
 import datetime
@@ -103,10 +104,14 @@ def bullet_list(bullets):
     return '<ul class="labelled">' + "".join(rows) + "</ul>"
 
 
-def render(text):
-    """The filled-in text as HTML, with the access mail's markup; everything typed is escaped. Site paths show as
-    page names, e-mail addresses become mail links, and the paragraphs after the last list (contact line, signature)
-    form a footer."""
+HEADING = re.compile(r"^#{1,3} +(\S.*)$")
+
+
+def render(text, footer=True):
+    """The filled-in text as HTML, with the access mail's markup and lines starting with "# " (up to "### ") as
+    headings; everything typed is escaped. Site paths show as page names, e-mail addresses become mail links, and
+    with footer the paragraphs after the last list (contact line, signature) form a footer. A training's reading
+    material uses the same rendering without that footer."""
     out = []
     for block in text.replace("\r\n", "\n").split("\n\n"):
         block = block.strip("\n").rstrip()
@@ -123,7 +128,11 @@ def render(text):
                 bullets.clear()
 
         for line in block.split("\n"):
-            if line.lstrip().startswith("- "):
+            heading = HEADING.match(line)
+            if heading:
+                flush()
+                out.append(f"<h3>{inline(heading[1].strip())}</h3>")
+            elif line.lstrip().startswith("- "):
                 if run:
                     flush()
                 bullets.append(inline(line.lstrip()[2:].strip()))
@@ -136,7 +145,7 @@ def render(text):
                 run.append(inline(line.strip()))
         flush()
     lists = [i for i, part in enumerate(out) if part.startswith("<ul")]
-    if lists:
+    if lists and footer:
         tail = out[lists[-1] + 1:]
         if tail and all(part.startswith("<p>") for part in tail):
             out[lists[-1] + 1:] = ['<div class="foot">' + "".join(tail) + "</div>"]

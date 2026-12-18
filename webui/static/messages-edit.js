@@ -45,7 +45,7 @@ window.MessagesEdit = (() => {
           <p class="hint">Shown at the top of everyone's Home page until they hide it. Leave the message empty for no welcome message. <span id="meSeen"></span></p>
           <label class="field">Title<input id="meWTitle" maxlength="120" placeholder="Welcome"></label>
           <label class="field">Message<textarea id="meWBody" maxlength="10000"></textarea></label>
-          <p class="hint" title="The tags are filled in for each person from their account and profile (- when unknown). The role is the role in their profile.">Tags: <span id="meTags"></span> · Markup: **bold**, "- " bullets, two leading spaces indent, an empty line starts a paragraph, https://… and /pages become links · Per role, each on its own line: {if role: PhD Student, Staff} … {else} … {end}</p>
+          <p class="hint" title="The tags are filled in for each person from their account and profile (- when unknown). The role is the role in their profile.">Tags: <span id="meTags"></span> · Markup: "# " headings, **bold**, "- " bullets, two leading spaces indent, an empty line starts a paragraph, https://… and /pages become links · Per role, each on its own line: {if role: PhD Student, Staff} … {else} … {end}</p>
           <label class="check"><input type="checkbox" id="meWAgain"> Show it again to everyone who has already hidden it</label>
           <p class="dialog-error" id="meWErr" role="alert"></p>
           <div class="actions"><button type="submit" class="primary" id="meWSave">Save</button>${close('Cancel')}</div>

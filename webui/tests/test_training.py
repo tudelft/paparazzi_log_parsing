@@ -401,6 +401,7 @@ class TrainingTests(AppTests):
         self.sign_in(2)
         quiz = self.client.get(f"/api/trainings/{tid}").json
         self.assertEqual((quiz["reading"], quiz["reading_file"], quiz["must_read"]), ("Read the rules.", True, True))
+        self.assertEqual(quiz["reading_html"], "<p>Read the rules.</p>")
         self.assertEqual(self.client.get(f"/api/trainings/{tid}/reading-file").data, pdf)
         self.assertEqual(self.client.post(f"/api/trainings/{tid}/submit", json={"answers": right}).status_code, 409)
         self.assertEqual(self.client.post(f"/api/trainings/{tid}/read").status_code, 200)
