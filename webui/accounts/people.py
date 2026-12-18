@@ -665,7 +665,8 @@ def admin_people():
             if name and resolve(role, name, None) is None:
                 e = unlinked.setdefault(name.casefold(), {"name": name, "count": 0})
                 e["count"] += 1
-    projects = [dict(id=p["id"], name=p["name"]) for p in con.execute("SELECT id, name FROM projects ORDER BY name")]
+    projects = [dict(id=p["id"], name=p["name"], archived=p["archived_at"] is not None)  # archived: not offered as default
+                for p in con.execute("SELECT id, name, archived_at FROM projects ORDER BY name")]
     return jsonify(users=users, unlinked=sorted(unlinked.values(), key=lambda e: -e["count"]),
                    qualification_types=qualifications.qualification_types(con),  # once, not with each person
                    projects=projects, operators=operators.catalog(con),

@@ -423,7 +423,7 @@
     if (part === 'aliases') return editAliases(user, name);
     if (part === 'profile') return editProfile(user, name, focus);
     const self = user.id === me.id;
-    const projects = '<option value="">No default</option>' + people.projects.map(p => `<option value="${p.id}"${p.id === user.default_project_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
+    const projects = '<option value="">No default</option>' + people.projects.filter(p => !p.archived || p.id === user.default_project_id).map(p => `<option value="${p.id}"${p.id === user.default_project_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
     // the username field is name="handle" (and Add user's #newHandle): password managers take a field named username
     // for a sign-in field and fill in the administrator's own login
     editDialog(`Edit account ${name}`, `@${user.username}`, `<div class="edit-grid">

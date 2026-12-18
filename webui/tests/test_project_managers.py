@@ -60,6 +60,44 @@ class ProjectManagerTests(AppTests):
         listed = {p["id"]: p["last_log_utc"] for p in self.client.get("/api/admin/projects").json["projects"]}
         self.assertEqual((listed[1], listed[2]), ("2026-04-01T10:00:00Z", None))
 
+    def test_description_and_archive(self):
+        self.sign_in(1)
+        url = "/api/admin/projects/1"
+        self.assertEqual(self.client.put(url, json={"description": "x" * 301}).status_code, 400)
+        self.assertEqual(self.client.put(url, json={"archived": "yes"}).status_code, 400)
+        self.assertEqual(self.client.put(url, json={"description": "  Course flights ", "archived": True}).status_code, 200)
+        first = self.con.execute("SELECT archived_at FROM projects WHERE id=1").fetchone()[0]
+        self.client.put(url, json={"archived": True})  # archiving again keeps the first time
+        self.assertEqual(self.con.execute("SELECT archived_at FROM projects WHERE id=1").fetchone()[0], first)
+        p = next(p for p in self.client.get("/api/admin/projects").json["projects"] if p["id"] == 1)
+        self.assertEqual((p["description"], p["archived"]), ("Course flights", True))
+        # left out of the project pickers, but its own lists and page still show it
+        self.assertNotIn(1, [p["id"] for p in self.client.get("/api/historical/options").json["projects"]])
+        self.assertTrue(next(p for p in self.client.get("/api/admin/people").json["projects"] if p["id"] == 1)["archived"])
+        self.sign_in(4)
+        mine = next(p for p in self.client.get("/api/projects").json if p["id"] == 1)
+        self.assertEqual((mine["description"], mine["archived"]), ("Course flights", True))
+        self.assertEqual(self.client.put(url, json={"archived": False}).status_code, 403)  # administrators only
+        self.sign_in(1)
+        self.assertEqual(self.client.put(url, json={"archived": False, "description": ""}).status_code, 200)
+        self.assertEqual(tuple(self.con.execute("SELECT archived_at, description FROM projects WHERE id=1").fetchone()), (None, None))
+
+    def test_description_and_archive_migration_is_idempotent(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "old.db")
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE projects (id INTEGER PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE,"
+                        " created_at TEXT NOT NULL)")
+            con.execute("INSERT INTO projects VALUES (1, 'Old', 'now')")
+            con.commit()
+            con.close()
+            for _ in range(2):
+                db.init(path)
+            con = sqlite3.connect(path)
+            self.assertEqual(con.execute("SELECT name, description, archived_at FROM projects").fetchall(),
+                             [("Old", None, None)])
+            con.close()
+
     def test_manager_manages_members_but_not_managers(self):
         self.sign_in(4)
         self.assertEqual(self.member(6, "add").status_code, 200)

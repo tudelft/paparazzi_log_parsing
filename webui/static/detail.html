@@ -56,6 +56,7 @@
   .hero h2 { font-size:22px; margin:0; }
   .chip { display:inline-block; padding:1px 9px; border-radius:10px; font-size:12px; background:var(--chip); color:var(--txt); }
   .chip.pending { background:var(--warnbg, #fff8c5); color:var(--warn); }
+  .detail-description { flex-basis:100%; margin:0; color:var(--mute); font-size:13px; }  /* a project's description, under its name */
   .totals { display:grid; grid-template-columns:repeat(auto-fill, minmax(125px, 1fr)); gap:12px 18px; }
   .totals strong { font-size:20px; display:block; font-variant-numeric:tabular-nums; }
   .totals span { color:var(--mute); font-size:12px; }
@@ -152,6 +153,7 @@
       <button type="button" class="sec" id="viewAsBtn" hidden title="See and use the site as this person until you stop (administrators)">View as</button>
         <details class="page-help"><summary>Help</summary><p id="scope"></p>
         <p>Statistics, map, charts and tables follow the shared flight filters. Qualification dates appear on hover; qualifications with evidence open the file when you have access. Past qualifications and account details can be expanded.</p></details>
+      <p class="detail-description" id="itemDescription" hidden></p>
       <div class="profile-line" id="profileLine" hidden></div>
       <div id="personNotices"></div>
       <div class="page-tabs" id="pageTabs" aria-label="Page sections" hidden></div>
@@ -464,6 +466,7 @@ function renderHead() {
     if (it.status) chips.push(it.status);
   } else if (KIND === 'projects') {
     if (it.role) chips.push(D.all ? 'Admin' : ACCESS[it.role] || it.role);
+    if (it.archived) chips.push('Archived');
   } else if (KIND === 'locations') {
     chips.push(it.indoor ? 'Indoor' : 'Outdoor');
   }
@@ -472,6 +475,8 @@ function renderHead() {
     const cls = typeof c === 'string' ? '' : (c.cls ? ' ' + c.cls : '');
     return `<span class="chip${cls}">${esc(t)}</span>`;
   }).join(' ');
+  $('itemDescription').textContent = it.description || '';
+  $('itemDescription').hidden = !it.description;
   $('scope').textContent = D.all ? '' : 'Only flights and log files you have access to are counted.';
   $('viewAsBtn').hidden = !(KIND === 'people' && it.can_view_as);
   // Edit <item> for who may change it: its Edit dialog here (edit-dialogs.js); Save reloads the item, Delete goes to
@@ -566,7 +571,7 @@ function renderInfo() {
   } else if (KIND === 'projects') {
     html = chipSection('Members', it.members.map(m => `<a class="project-chip" href="/people/${m.id}">${esc(m.name)}</a>`))
       + (it.drones.length ? chipSection('Default aircraft', it.drones.map(d => `<a class="project-chip" href="/aircraft/${d.id}">${esc(d.name)}</a>`)) : '')
-      + `<details><summary>Project details</summary><div class="kv account-info">${kv('Created', esc(fmtDate(it.created_at)))}</div></details>`;
+      + `<details><summary>Project details</summary><div class="kv account-info">${kv('Created', esc(fmtDate(it.created_at)))}${it.archived ? kv('Archived', esc(fmtDate(it.archived_at))) : ''}</div></details>`;
   } else if (KIND === 'locations') {
     const sh = it.shape;
     const operator = operators.find(o => o.id === it.operator_id), auth = authorisations.find(a => a.id === it.authorisation_id);

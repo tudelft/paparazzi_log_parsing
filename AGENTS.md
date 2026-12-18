@@ -137,6 +137,8 @@ aviation authority, so every one of these links must keep working in every relea
 
 ### Browser checks (Playwright / integrated browser)
 
+- Never use SAML when testing: a mock or test server runs with `LOGDB_SAML_ENABLED=0` (SAML is on by default and
+  would redirect to the real identity provider) and signs in through a local mock route, never the real login.
 - Reuse a shared browser page when appropriate. Start an isolated mock server only when needed,
   verify its URL responds before opening it, and use fixtures matching the fields the page actually
   reads (including nested objects). A fixture-caused JavaScript error is not an application bug.

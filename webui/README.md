@@ -111,8 +111,10 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
   page (⋯ for password, merge or removal), and link unknown crew names under **Unlinked crew names**. Logs match
   display names or aliases, never usernames. Admins can **View as** a person
   ([details](TECHNICAL.md#view-as-another-user)).
-- **Projects:** **Edit project** sets the name, operator, category, default location and members with their access;
-  managers change members, admins appoint managers ([details](TECHNICAL.md#accounts-and-tu-delft-login)).
+- **Projects:** **Edit project** sets the name, a short description, the flight defaults (operator, category, default
+  location; folded away unless set) and members with their access; managers change members, admins appoint managers
+  ([details](TECHNICAL.md#accounts-and-tu-delft-login)). Admins **⋯ → Archive project…** an old project: its flights
+  and logs stay in the logbook, it moves under **Archived** and is no longer offered when choosing a project.
 - **Locations:** a list with a map; admins **Add location** by drawing it, edit its boundary and properties, and use
   **Only unnamed dots** to name remaining takeoff positions. **Manage ▾ → Drone zones…** imports the government's
   zone file ([details](TECHNICAL.md#drone-zones)).

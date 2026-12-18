@@ -347,6 +347,9 @@ dialog.entry-dialog button.primary { background:var(--btn); color:#fff; border-c
 .menu-pop .ext-item { color:var(--txt); background:none; text-decoration:none; }
 .menu-pop .ext-item.danger-item { color:var(--err); }
 dialog.entry-dialog h2 { font-size:18px; margin:0; }
+/* Edit project: the flight defaults, folded away unless one is set */
+dialog.entry-dialog details.flight-defaults > summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--mute); margin-bottom:8px; }
+dialog.entry-dialog details.flight-defaults:not([open]) > summary { margin-bottom:0; }
 .dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .dialog-header button { background:var(--sec); color:var(--txt); }
 dialog.entry-dialog form, dialog.entry-dialog .dialog-fields { display:grid !important; grid-template-columns:minmax(0,1fr); gap:12px; }

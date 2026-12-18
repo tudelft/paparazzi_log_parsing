@@ -399,7 +399,8 @@ def detail_project(con, pid):
         "SELECT DISTINCT d.id, d.name, d.unique_id, d.status FROM drones d"
         " LEFT JOIN drone_projects dp ON dp.drone_id = d.id"
         " WHERE d.default_project_id=? OR dp.project_id=? ORDER BY d.name", (pid, pid))]
-    return dict(id=pid, name=p["name"], created_at=p["created_at"], members=members, drones=drones,
+    return dict(id=pid, name=p["name"], created_at=p["created_at"], description=p["description"],
+                archived=p["archived_at"] is not None, archived_at=p["archived_at"], members=members, drones=drones,
                 role=web.app_py.role_on(con, pid))
 
 

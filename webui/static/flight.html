@@ -737,7 +737,7 @@ async function openEdit(focus) {
     category: e.category_source === 'flight' ? categoryValue(e) : '', verdict: e.verdict_override || '', comment: e.comment || '',
     preflight: e.preflight === 'confirmed' ? '1' : '', special: e.preflight === 'confirmed' ? e.preflight_special || '' : '',
     tags: (e.tags || []).join('\n'), location: String(D.location?.place_id ?? '')};
-  const projectList = projects.filter(p => me && (me.is_admin || p.can_add || p.id === e.project_id)).map(p => [p.id, p.name]);
+  const projectList = projects.filter(p => p.id === e.project_id || (!p.archived && me && (me.is_admin || p.can_add))).map(p => [p.id, p.name]);
   $('editTitle').textContent = `Edit flight ${flightId}`;
   $('editWhat').textContent = `${e.aircraft || 'Flight'} · ${fmtTime(e.takeoff_utc)}${sourceIds(e).length > 1 ? ' · saved on all its recordings' : ''}`;
   $('editFields').innerHTML = [

@@ -394,7 +394,7 @@ function fillBulkMenus() {
   const opts = '<option value="__keep__">Keep</option><option value="">From log / none</option>'
     + people.map(p => `<option value="${p.id}">${esc(p.display_name)}</option>`).join('');
   ['bulkPic', 'bulkPac', 'bulkGcs'].forEach(id => { if ($(id)) $(id).innerHTML = opts; });
-  const addable = projects.filter(p => me && (me.is_admin || p.can_add));
+  const addable = projects.filter(p => !p.archived && me && (me.is_admin || p.can_add));
   if ($('bulkProject')) {
     $('bulkProject').innerHTML = '<option value="__keep__">Keep</option><option value="">No project</option>'
       + addable.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
