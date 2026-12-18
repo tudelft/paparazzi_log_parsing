@@ -209,7 +209,7 @@ def admin_audit_list():
     web.admin_required()
     a = request.args
     area = a.get("area", "")
-    if area and area not in audit.AREAS:
+    if area and area not in dict(audit.areas()):
         return jsonify(error="unknown area"), 400
     period = a.get("period", "90d")
     if period not in audit.PERIOD_DAYS:
@@ -222,12 +222,15 @@ def admin_audit_list():
         return jsonify(error="person, offset and limit are numbers"), 400
     con = web.conn()
     result = audit.entries(con, area=area, person=person, query=(a.get("q") or "").strip()[:100], period=period,
-                           offset=offset, limit=limit)
+                           offset=offset, limit=limit,
+                           module_rows=lambda since, who: web.MODULES.audit_rows(con, since, who))
+    module_ids = {r.get("who_id") for r in web.MODULES.audit_rows(con, None, None)} - {None}  # the people of their rows
     people = [dict(r) for r in con.execute(
         "SELECT DISTINCT u.id, COALESCE(u.display_name,u.username) AS name FROM users u WHERE u.id IN"
         " (SELECT actor_id FROM admin_audit UNION SELECT deleted_by FROM deleted_records"
-        " UNION SELECT actor_id FROM qualification_audit) ORDER BY name COLLATE NOCASE")]
-    return jsonify(**result, people=people, areas=[dict(key=k, label=audit.AREA_LABEL[k]) for k in audit.AREAS])
+        f" UNION SELECT actor_id FROM qualification_audit) OR u.id IN ({','.join('?' * len(module_ids))})"
+        " ORDER BY name COLLATE NOCASE", tuple(module_ids))]
+    return jsonify(**result, people=people, areas=[dict(key=k, label=v) for k, v in audit.areas()])
 
 
 @routes.get("/api/admin/deleted-records")

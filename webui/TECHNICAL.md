@@ -2516,8 +2516,11 @@ time, method, path, action, area, the fields sent (`audit.redact`: names with pa
 replaced) and, for a target in the URL (`drone_id`, `project_id`, `user_id`, `place_id`, `operator_id`,
 `authorisation_id`) or a new one whose `id` comes back, `{field: [before, after]}` from `audit.snapshot`. Triggers
 refuse every change and delete. `GET /api/admin/audit` (`area`, `person`, `period` 30d|90d|year|all, `q`, `offset`,
-`limit`) merges it with `deleted_records` and `qualification_audit`. Modules add tabs with the page hook `audit.tabs`
-(`{name, label, html, load}`); the agenda adds Location bookings. Writing the row never fails the change (it is
+`limit`) merges it with `deleted_records`, `qualification_audit` and the modules' own rows. A module with its own
+area (`core.audit_area(label)`, e.g. GitHub) gets a filter button: its rows (hook `audit`) and the admin changes on
+its routes go there, not under Modules; after writing its own row in a request it calls `core.audited()`, so that
+request gets no plain row too. Modules add tabs with the page hook `audit.tabs` (`{name, label, html, load}`) for logs
+that are not admin changes; the agenda adds Location bookings. Writing the row never fails the change (it is
 logged instead).
 
 ### Private licences and qualifications
@@ -3057,7 +3060,9 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   letters, its filter `kind=`), `label` (its tag), `plural` (its filter, default label + s), `person`, `user_id`
   (optional), `what`, `detail`, `submitted_at`, `href` (a page of this site where the item is handled) and either
   `can_approve` with `review` (POST URL taking `{action: approve|reject, reason}`) or `hint` (how it is decided
-  instead, e.g. a command); `qualifications.module_queue_item` drops items that do not fit). The base gives defaults for what its pages read, so they work
+  instead, e.g. a command); `qualifications.module_queue_item` drops items that do not fit) and `audit`
+  (`(con, since, person)`: the module's own Audit log rows, dicts with `at`, `who`, `who_id`, `action` and optionally
+  `seq`, `target`, `detail`, `result` ok|refused|failed; see [Audit log](#audit-log)). The base gives defaults for what its pages read, so they work
   without the module.
 - `core.script(file, pages)`: a script of its `static/` folder that base pages load (through `/theme.js`, before
   their own code) when their path is one of `pages` or below one. It adds to the page with

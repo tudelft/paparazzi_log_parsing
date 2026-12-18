@@ -55,6 +55,9 @@ HOOKS = {
     "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
     "approval_queue": "list",    # (con, user): waiting items for the People approval queue that this administrator may
                                  #   see, each a dict (qualifications.module_queue_item); read-only unless can_approve
+    "audit": "list",          # (con, since, person): the module's own rows of the Audit log (Core.audit_area first),
+                              #   each a dict: at, who, who_id, action and where known seq, target, detail, result
+                              #   (ok, refused or failed); since is a UTC time or None, person a user id or None
 }
 
 
@@ -250,6 +253,18 @@ class Core:
             raise ModuleError(f"module {self.name}: unknown hook {hook!r} (one of: {', '.join(HOOKS)})")
         self._registry.hooks.setdefault(hook, []).append((self.name, fn))
 
+    def audit_area(self, label):
+        """An area of the Audit log for this module (its filter button, e.g. "GitHub"): the rows of its "audit" hook
+        and the changes made with admin rights on its routes go there instead of under Modules."""
+        self._registry.audit_areas[self.name] = label
+
+    def audited(self):
+        """The module wrote this request's change to its own audit rows: the Audit log does not add its plain row
+        of the request too (a call outside a request, e.g. background work, does nothing)."""
+        from flask import has_request_context
+        if has_request_context():
+            g.audit_recorded = True
+
     def mail_kind(self, kind, label, help_text, modes=("immediate", "daily", "off"), default="immediate",
                   admin=False, visible=None, after=None, group=None):
         """A kind of notification mail people choose how to receive (My account), listed after the kind `after`
@@ -275,7 +290,7 @@ class Module:
 
 class Registry:
     def __init__(self):
-        self.modules, self.hooks, self.scopes = [], {}, {}
+        self.modules, self.hooks, self.scopes, self.audit_areas = [], {}, {}, {}
         self.profile_steps = set()  # endpoints reachable while a profile is incomplete (Core.profile_step)
 
     def loaded(self, name):
@@ -362,6 +377,20 @@ class Registry:
                 else:
                     out[key] = value
         return out
+
+    def audit_rows(self, con, since, person):
+        """The modules' own rows of the Audit log, each in its module's area; a failing module is logged and left out,
+        so the log still opens."""
+        from flask import current_app
+        rows = []
+        for name, fn in self.hooks.get("audit", ()):
+            try:
+                for row in fn(con, since, person) or ():
+                    rows.append({"seq": 0, "target": None, "detail": None, "result": "ok", **row, "source": "module",
+                                 "area": name, "as_user": None, "method": None})
+            except Exception:  # noqa: BLE001
+                current_app.logger.exception("audit log: rows of module %s", name)
+        return rows
 
     def collect(self, hook, *args):
         """The joined lists of a "list" hook."""

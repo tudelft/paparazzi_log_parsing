@@ -3667,6 +3667,7 @@ MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLI
                                   require_admin=admin_required, logbook_rows=lambda: logbook_rows(),
                                   logbook_unrelated=db.LOGBOOK_UNRELATED.update)
 web.MODULES = MODULES
+audit.MODULE_AREAS.update(MODULES.audit_areas)  # their own areas of the Audit log (Core.audit_area)
 if MODULES.scopes:  # Module admins: the person whose role changes is told (always, at once)
     mail.add_kind("module_roles", ("Admin roles", "When an administrator gives you an admin role of a module (such "
                                    "as servers) or removes it.", ("immediate",), "immediate", False),
