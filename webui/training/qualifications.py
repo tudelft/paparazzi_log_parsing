@@ -996,6 +996,7 @@ def register(app, connection, root, require_session, history_items=None, queue_i
                 "role": profile["role"] if profile else None,
                 "department": profile["department"] if profile else None,
                 "can_approve": problem is None, "blocked_reason": problem,
+                **(profiles.work_and_supervisors(con, r["user_id"]) if profile else {}),
             })
         return jsonify(submissions=out)
 

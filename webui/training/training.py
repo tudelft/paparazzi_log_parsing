@@ -1349,6 +1349,7 @@ def register(app, connection, root, require_session):
             "training": r["training"], "end_date": r["end_date"], "previous_end": r["previous_end"],
             "profile_end": r["profile_end"], "note": r["note"], "submitted_at": r["created_at"],
             "role": r["role"] if show else None, "department": r["department"] if show else None,
+            **(profiles.work_and_supervisors(con(), r["user_id"]) if show else {}),
         } for r in rows])
 
     @app.post("/api/training-extensions/<int:extension_id>/review")

@@ -884,6 +884,21 @@ class TrainingTests(AppTests):
             self.assertIsNone(self.client.get(f"/api/trainings/{tid}").json["extension"])
             self.assertEqual(self.client.post(url, json={"end_date": even_later}).status_code, 409)
 
+    def test_queue_shows_work_supervisor_and_end_date(self):
+        tid, _ = self.extension_setup("approval")
+        self.con.execute("UPDATE user_profiles SET work='Drone landing' WHERE user_id=2")
+        self.con.execute("INSERT INTO user_supervisors (user_id, external_name) VALUES (2, 'Dr. Ext')")
+        self.con.commit()
+        self.client.post(f"/api/trainings/{tid}/extension", json={"end_date": self.later})
+        self.sign_in(1)
+        item, = self.client.get("/api/admin/extension-pending").json["extensions"]
+        self.assertEqual((item["work"], item["supervisors"], item["until"]), ("Drone landing", "Dr. Ext", self.end))
+        for item in self.client.get("/api/admin/qualification-pending").json["submissions"]:
+            self.assertEqual((item["work"], item["supervisors"]), ("Drone landing", "Dr. Ext"))
+        with patch.dict(os.environ, LOGDB_PERSON_PROFILE="0"):
+            item, = self.client.get("/api/admin/extension-pending").json["extensions"]
+            self.assertNotIn("work", item)
+
     def test_extension_after_approval(self):
         tid, _ = self.extension_setup("approval")
         url = f"/api/trainings/{tid}/extension"

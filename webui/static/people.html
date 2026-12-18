@@ -1098,6 +1098,8 @@ function aqPanel(s) {
     dd('Current end date', esc(aqDate(s.profile_end || s.previous_end)) || '<span class="mute">None</span>');
     dd('Note', esc(s.note));
     dd('Person', `<a href="/people/${s.user_id}">${esc(s.person)}</a>${[s.role, s.department].filter(Boolean).map(v => ' · ' + esc(v)).join('')}`);
+    dd('Research / work', esc(s.work));
+    dd('Supervisor', esc(s.supervisors));
     dd('Requested', esc(Times.dateTime(s.submitted_at, {seconds: true, label: true})));
     return `<div class="aq-open no-preview" id="aqOpen${s.id}"><dl class="aq-kv">${rows.join('')}</dl></div>`;
   }
@@ -1121,6 +1123,9 @@ function aqPanel(s) {
   dd('Valid until', esc(s.valid_until));
   if (s.replaces) dd('Replaces', 'the approved one' + (s.replaces.valid_until ? ', valid until ' + esc(s.replaces.valid_until) : '') + (s.replaces.number ? ' · No. ' + esc(s.replaces.number) : ''));
   dd('Person', `<a href="/people/${s.user_id}">${esc(s.person)}</a>${[s.role, s.department].filter(Boolean).map(v => ' · ' + esc(v)).join('')}`);
+  dd('Research / work', esc(s.work));
+  dd('Supervisor', esc(s.supervisors));
+  dd('Until', esc(s.until));
   dd('Submitted', esc(Times.dateTime(s.submitted_at, {seconds: true, label: true})));
   if (!s.can_approve) dd('Cannot approve', `<span class="aq-warn">${esc(s.blocked_reason)}</span>`);
   return `<div class="aq-open${preview ? '' : ' no-preview'}" id="aqOpen${s.id}">${preview ? `<div class="aq-preview">${preview}</div>` : ''}<dl class="aq-kv">${rows.join('')}</dl></div>`;
