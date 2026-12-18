@@ -321,6 +321,26 @@ def reading_html(text, pictures=None):
         name: f"/api/trainings/images/{pid}" for name, pid in (pictures or {}).items()})
 
 
+PAGE_HEADING = re.compile(r"^## +(\S.*)$")
+
+
+def reading_pages(text, pictures=None):
+    """The reading material as pages, one per "## " heading ([{title, html}]); the text before the first heading
+    goes on the first page. A text without such a heading gives [] (shown whole, as reading_html)."""
+    pages = []
+    intro = []
+    for line in text.replace("\r\n", "\n").split("\n"):
+        heading = PAGE_HEADING.match(line)
+        if heading:
+            pages.append({"title": heading[1].replace("**", "").strip(), "lines": intro + [line] if not pages else [line]})
+            intro = []
+        elif pages:
+            pages[-1]["lines"].append(line)
+        else:
+            intro.append(line)
+    return [{"title": page["title"], "html": reading_html("\n".join(page["lines"]), pictures)} for page in pages]
+
+
 def reading_picture_names(text):
     from accounts import welcome
     return welcome.picture_names(text)
@@ -1042,6 +1062,7 @@ def register(app, connection, root, require_session):
                     pass_score_text = f"{earned}/{needed}"
             except (TypeError, ValueError, json.JSONDecodeError):
                 pass_score_text = None
+        pictures = reading_pictures(cid, training_id)
         out = {
             "id": row["id"], "name": row["name"], "description": row["description"],
             "type_id": row["type_id"], "pass_score": row["pass_score"], "valid_days": row["valid_days"],
@@ -1064,7 +1085,8 @@ def register(app, connection, root, require_session):
             "briefers": briefer_list(cid, training_id),
             "total_points": sum(q["points"] for q in questions),
             "reading": row["reading"] or "",
-            "reading_html": reading_html(row["reading"] or "", reading_pictures(cid, training_id)),
+            "reading_html": reading_html(row["reading"] or "", pictures),
+            "reading_pages": reading_pages(row["reading"] or "", pictures),
             "reading_file": bool(row["reading_path"]),
             "reading_name": row["reading_name"],
             "must_read": must_read(row, progress) and (not current or retake) and not awaiting,
@@ -1080,7 +1102,7 @@ def register(app, connection, root, require_session):
                        access_question_text=row["access_question"], access_mail_cc=bool(row["access_mail_cc"]),
                        access_mail_cc_to=row["access_mail_cc_to"], access_extension=row["access_extension"],
                        mail_enabled=mail.enabled(), profiles_enabled=profiles_enabled(),
-                       pictures=[{"id": pid, "name": name} for name, pid in reading_pictures(cid, training_id).items()])
+                       pictures=[{"id": pid, "name": name} for name, pid in pictures.items()])
         # the test as this person takes it: their draw, shuffled, without the answers (administrators too)
         test = []
         if practising:

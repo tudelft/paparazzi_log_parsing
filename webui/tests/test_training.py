@@ -259,6 +259,14 @@ class TrainingTests(AppTests):
                          ' rel="noopener"><img src="/api/trainings/images/3" alt="&lt;a&gt;" loading="lazy"></a>'
                          '<figcaption>&lt;a&gt;</figcaption></figure></div>')
 
+    def test_reading_pages_one_per_level_two_heading(self):
+        self.assertEqual(training.reading_pages("Intro\n# Title\n### Sub\nText"), [])
+        pages = training.reading_pages("Intro\n\n## **Size**\nBig\n### Height\n2 m\n\n## Key\n![Key](key.jpg)",
+                                       {"key.jpg": 4})
+        self.assertEqual([p["title"] for p in pages], ["Size", "Key"])
+        self.assertEqual(pages[0]["html"], "<p>Intro</p><h3><strong>Size</strong></h3><p>Big</p><h3>Height</h3><p>2 m</p>")
+        self.assertTrue(pages[1]["html"].startswith("<h3>Key</h3>") and "/api/trainings/images/4" in pages[1]["html"])
+
     def test_inactive_hidden_and_api_keys_blocked(self):
         tid = self.add_training()
         self.add_question(tid)
@@ -497,6 +505,7 @@ class TrainingTests(AppTests):
         quiz = self.client.get(f"/api/trainings/{tid}").json
         self.assertEqual((quiz["reading"], quiz["reading_file"], quiz["must_read"]), ("Read the rules.", True, True))
         self.assertEqual(quiz["reading_html"], "<p>Read the rules.</p>")
+        self.assertEqual(quiz["reading_pages"], [])
         self.assertEqual(self.client.get(f"/api/trainings/{tid}/reading-file").data, pdf)
         self.assertEqual(self.client.post(f"/api/trainings/{tid}/submit", json={"answers": right}).status_code, 409)
         self.assertEqual(self.client.post(f"/api/trainings/{tid}/read").status_code, 200)
