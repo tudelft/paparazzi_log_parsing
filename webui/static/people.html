@@ -1076,6 +1076,11 @@ function aqDetails(s) {
   const text = bits.filter(Boolean).join(' · ');
   return `<span class="aq-ell aq-small" title="${esc(text)}">${esc(text)}</span>`;
 }
+function aqPersonCell(s) {  // name, then role and supervisor in small grey; research / work in the tooltip
+  const sub = [s.role, s.supervisors ? 'sup. ' + s.supervisors : ''].filter(Boolean).join(' · ');
+  const tip = [s.person, s.role, s.department, s.supervisors ? 'Supervisor: ' + s.supervisors : '', s.work].filter(Boolean).join('\n');
+  return `<span class="aq-ell" title="${esc(tip)}"><span class="aq-person">${esc(s.person)}</span>${sub ? ` <span class="aq-small">· ${esc(sub)}</span>` : ''}</span>`;
+}
 function aqVisible() {
   const q = aqQuery.trim().toLowerCase();
   return pendingQualifications.filter(s => !aqHeld.has(s.id)
@@ -1160,7 +1165,7 @@ function renderQueue() {
       return `<div class="aq-row${sel ? ' selected' : ''}${s.can_approve ? '' : ' blocked'}" role="listitem" tabindex="${(aqFocus || items[0].id) === s.id ? 0 : -1}" data-id="${s.id}">
         <span><input type="checkbox" aria-label="Select ${esc(s.person)}" ${sel ? 'checked' : ''} ${s.can_approve ? '' : `disabled title="${esc(s.blocked_reason)}"`} onchange="aqToggle(${s.id}, this.checked)"></span>
         <button type="button" class="aq-caret" aria-expanded="${open}" aria-controls="aqOpen${s.id}" aria-label="${open ? 'Close' : 'Open'} details" onclick="aqToggleOpen(${s.id})">${open ? '▾' : '▸'}</button>
-        <span class="aq-ell aq-person" title="${esc(s.person)}">${esc(s.person)}</span>
+        ${aqPersonCell(s)}
         <span class="aq-ell aq-what" title="${esc(aqWhat(s))}"><span class="aq-kind ${aqKindOf(s)}">${AQ_LABELS[aqKindOf(s)]}</span>${esc(aqWhat(s))}</span>
         ${err ? `<span class="aq-ell aq-err" title="${esc(err)}">${esc(err)}</span>` : aqDetails(s)}
         <span class="aq-small" title="${esc(Times.dateTime(s.submitted_at, {seconds: true, label: true}))}">${esc(aqWhen(s.submitted_at))}</span>
