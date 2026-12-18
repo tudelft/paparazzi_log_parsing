@@ -68,7 +68,7 @@
   .profiles-table th[aria-sort=ascending] button, .profiles-table th[aria-sort=descending] button { color:var(--txt); }
   .profiles-table td { padding:6px 8px; border-bottom:1px solid var(--line); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:240px; }
   /* one table, a header row per supervisor (click folds it): full width, so names, roles and projects are not cut */
-  .supervision-table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  .supervision-table, .scroll table.supervision-table { width:100%; border-collapse:collapse; table-layout:fixed; }
   .supervision-table th { text-align:left; font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; padding:4px 8px; }
   .supervision-table td { padding:4px 8px; border-top:1px solid var(--line); font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   .supervision-table a { text-decoration:none; }
@@ -377,11 +377,11 @@
   </section>
   <section class="card" id="supervisionSection" hidden>
     <div class="people-title-row"><h2 class="tab-title">Supervision</h2><span class="mute" id="supervisionCount" role="status"></span>
-      <label class="directory-search"><input type="search" id="supervisionSearch" aria-label="Search supervision" placeholder="Search supervisor, person or project" oninput="profileState('sq', this.value)"></label>
+      <label class="directory-search"><input type="search" id="supervisionSearch" aria-label="Search supervision" placeholder="Search supervisor, person, work or project" oninput="profileState('sq', this.value)"></label>
       <label><input type="checkbox" id="supervisionEnded" onchange="profileState('ended', this.checked ? '1' : '')"> Include ended</label>
       <details><summary>Help</summary><p>Who supervises whom, from the profiles. One table with a row per supervisor (click it to fold) and under it the people they supervise: role, expected end (orange: within 3 months; red: ended) and every project you can open. Hover a name for their research / work. External supervisors have no account and are grouped by name.</p></details></div>
-    <div class="scroll"><table class="supervision-table"><colgroup><col style="width:26%"><col style="width:16%"><col style="width:12%"><col></colgroup>
-      <thead><tr><th>Supervisor › person</th><th>Role</th><th>Ends</th><th>Projects</th></tr></thead><tbody id="supervisionGroups"></tbody></table></div>
+    <div class="scroll"><table class="supervision-table"><colgroup><col style="width:20%"><col style="width:12%"><col style="width:9%"><col style="width:30%"><col></colgroup>
+      <thead><tr><th>Supervisor › person</th><th>Role</th><th>Ends</th><th>Research / work</th><th>Projects</th></tr></thead><tbody id="supervisionGroups"></tbody></table></div>
   </section>
   <dialog class="entry-dialog" id="fillNumbersDialog" aria-labelledby="fillNumbersTitle">
     <div class="dialog-header"><h2 id="fillNumbersTitle">Fill numbers from PDFs</h2>
@@ -1660,7 +1660,7 @@ function supervisionGroups() {
 function renderSupervision() {
   const q = profileParam('sq').toLowerCase();
   const byId = new Map(profileList.map(x => [x.id, x]));
-  const groups = supervisionGroups().map(g => ({...g, people: g.people.filter(x => !q || [g.name, x.name, ...x.projects.map(p => p.name)].join(' ').toLowerCase().includes(q))}))
+  const groups = supervisionGroups().map(g => ({...g, people: g.people.filter(x => !q || [g.name, x.name, x.profile?.work || '', ...x.projects.map(p => p.name)].join(' ').toLowerCase().includes(q))}))
     .filter(g => g.people.length);
   const people = new Set(groups.flatMap(g => g.people.map(x => x.id)));
   $('supervisionCount').textContent = `${groups.length} ${groups.length === 1 ? 'supervisor' : 'supervisors'} · ${people.size} ${people.size === 1 ? 'person' : 'people'}`;
@@ -1669,14 +1669,15 @@ function renderSupervision() {
   $('supervisionGroups').innerHTML = groups.map(g => {
     const own = g.id && byId.get(g.id)?.profile, key = g.id ? 'u' + g.id : 'x' + g.name.toLowerCase(), shut = folded.has(key);
     const sub = g.id ? [own?.role, own?.department].filter(Boolean).map(esc).join(' · ') : 'External supervisor';
-    return `<tr class="sup" data-fold="${esc(key)}" aria-expanded="${!shut}" title="Click to ${shut ? 'show' : 'fold'} the people of ${esc(g.name)}"><td colspan="4"><span class="fold" aria-hidden="true">${shut ? '▸' : '▾'}</span>
+    return `<tr class="sup" data-fold="${esc(key)}" aria-expanded="${!shut}" title="Click to ${shut ? 'show' : 'fold'} the people of ${esc(g.name)}"><td colspan="5"><span class="fold" aria-hidden="true">${shut ? '▸' : '▾'}</span>
         <span class="sup-name">${g.id ? `<a href="/people/${g.id}">${esc(g.name)}</a>` : esc(g.name)}</span>
         <span class="mute"> · ${sub ? sub + ' · ' : ''}${g.people.length} ${g.people.length === 1 ? 'person' : 'people'}</span></td></tr>`
       + (shut ? '' : g.people.map(x => `<tr class="member"><td title="${esc([x.name, x.profile?.work].filter(Boolean).join(': '))}"><a href="/people/${x.id}">${esc(x.name)}</a></td>
         <td title="${esc(x.profile?.role || '')}">${esc(x.profile?.role || '')}</td>
         <td class="${x.status === 'ended' || x.status === 'soon' ? 'end-' + x.status : ''}" title="${esc(x.profile?.end_date || '')}${x.status === 'ended' ? ' (ended)' : x.status === 'soon' ? ' (within 3 months)' : ''}">${x.profile?.indefinite ? 'Indefinite' : esc(month(x.profile?.end_date || ''))}</td>
-        <td class="projects" title="${esc(x.projects.map(p => p.name).join(', '))}">${x.projects.map(p => `<a class="chip" href="/projects/${p.id}">${esc(p.name)}</a>`).join('') || '<span class="mute">—</span>'}</td></tr>`).join(''));
-  }).join('') || '<tr><td colspan="4" class="mute">No matching people.</td></tr>';
+        <td title="${esc(x.profile?.work || '')}">${esc(x.profile?.work || '')}</td>
+        <td class="projects" title="${esc(x.projects.map(p => p.name).join(', '))}">${x.projects.slice(0, 3).map(p => `<a class="chip" href="/projects/${p.id}">${esc(p.name)}</a>`).join('')}${x.projects.length > 3 ? `<span class="mute">+${x.projects.length - 3} more</span>` : ''}${x.projects.length ? '' : '<span class="mute">—</span>'}</td></tr>`).join(''));
+  }).join('') || '<tr><td colspan="5" class="mute">No matching people.</td></tr>';
   $('supervisionGroups').onclick = e => {
     const row = e.target.closest('tr.sup');
     if (!row || e.target.closest('a')) return;
