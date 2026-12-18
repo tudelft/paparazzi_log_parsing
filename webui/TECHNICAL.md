@@ -1971,7 +1971,11 @@ score (set against all questions) is scaled to the points of the questions drawn
 **Practice again** (`?practice=1`, submit with `practice: true`) answers a fresh draw; its result changes nothing.
 Nothing is seeded at startup; questionnaires are added by hand or imported. **Import**
 (`POST /api/admin/trainings/import`, Edit-mode dialog) accepts one JSON file per training, or a ZIP
-with that JSON plus JPEG/PNG question images (same size and content checks as the image upload).
+with that JSON plus JPEG/PNG pictures (same size and content checks as the upload). A question names its
+pictures in `images` (a list of file names in the ZIP, at most 6) or, as older files do, one in `image`; several
+pictures show side by side in the test, and a click shows one large. In the Questions tab each picture can be
+removed and more added (`POST /api/admin/trainings/<id>/questions/<qid>/image`, one or more `image` files, added
+after the existing ones; `DELETE …/questions/<qid>/images/<image id>`).
 Form field `preview=1` validates and shows a summary without writing. Validation matches the edit
 endpoints (kinds, 2–20 choices, exactly one correct for single, at least one for multi); any error
 rejects the whole file. A pass score above total points is rejected, also when editing a training or
@@ -1983,12 +1987,18 @@ questions were all replaced shows no score, and on the Passes tab only the quest
 qualification by picking an existing type (`type_id` form field); types that require evidence are
 not offered, and a type that requires expiry needs validity days in the JSON. ZIP imports check
 each entry's size before reading (JSON ≤ 1 MiB, images ≤ 2 MiB) and only load referenced images.
-**Export** (`GET /api/admin/trainings/<id>/export`) returns the same JSON, or a ZIP when images are
-present.
+**Export** (`GET /api/admin/trainings/<id>/export`) returns the same JSON (question pictures always as
+`images`), or a ZIP when pictures are present.
 **Reading material**: a training may carry text (`reading`, at most 20 000 characters; also editable in the
 Details tab; shown with the welcome message's markup, including `# ` headings, as `reading_html` in
 `GET /api/trainings/<id>`) and one PDF (`reading_file`, the name of a PDF in the import ZIP, at most 20 MiB, checked for the PDF
-signature and stored next to the question images). On the Details tab the PDF of a saved training can be
+signature and stored next to the question images). The text can show pictures: a line of its own
+`![caption](file.jpg)` shows the reading picture of that name (caption optional; picture lines next to each other
+form one row; a name the training has no picture for shows "Picture not found"). An import loads the pictures the
+reading text names from the ZIP (at most 40); in Edit training, **Add pictures** uploads more
+(`POST /api/admin/trainings/<id>/pictures`, `image` files; one with the name of an existing picture replaces it),
+a click on a picture's name puts its line in the text, and × removes it (`DELETE …/pictures/<image id>`). Export
+writes the reading pictures under their names; a replace-import keeps only the ones its text names. On the Details tab the PDF of a saved training can be
 uploaded, replaced or removed on its own (`POST`/`DELETE /api/admin/trainings/<id>/reading-file`, same checks; the
 old file is removed). Replace-import sets both from the file, so an import without them removes them; export
 writes them back. When either is present, opening the test shows the material in a
@@ -2016,8 +2026,10 @@ uploaded files). With `needs_approval` (off by default; requires a linked type) 
 **pending** submission (`training-pass-queued`) instead of an approved one; admins approve or reject
 it in the People approval queue (`/people?tab=approvals`); for admins the Trainings list shows
 **N passes to approve** (pending submissions linked to a training pass) linking there. Qualification views link that note to `/training?id=…` (admins get
-`pass_user` so the Passes list opens on that person with their answers). Images live under
-`WEB_DATA/training-images`, not the log share.
+`pass_user` so the Passes list opens on that person with their answers). Pictures (question and reading,
+`training_images`; a question's old single `image_path` moves there at startup) live under
+`WEB_DATA/training-images`, not the log share; `GET /api/trainings/images/<id>` serves them to signed-in people (an
+inactive training's only to administrators).
 
 **Access request mail** (Details tab, collapsed section; needs email to be set up): a training may name one or more
 addresses (`access_mail_to`, e.g. a secretary who arranges room access) and a mail text (`access_mail_text`, in which

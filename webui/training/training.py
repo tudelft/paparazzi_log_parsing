@@ -28,6 +28,8 @@ from core.config import env_bool
 
 KINDS = ("single", "multi", "ranking")
 MAX_IMAGE_BYTES = 2 * 1024 * 1024
+MAX_QUESTION_IMAGES = 6
+MAX_READING_PICTURES = 40
 IMAGE_TYPES = {
     ".png": ("image/png", b"\x89PNG\r\n\x1a\n"),
     ".jpg": ("image/jpeg", b"\xff\xd8\xff"),
@@ -90,10 +92,15 @@ def score_answers(questions, choices_by_q, answers):
 
 def load_questions(con, training_id):
     questions = [dict(r) for r in con.execute(
-        "SELECT id, prompt, kind, image_path, image_mime, points, sort_order FROM training_questions"
+        "SELECT id, prompt, kind, points, sort_order FROM training_questions"
         " WHERE training_id=? ORDER BY sort_order, id", (training_id,))]
+    images = {}
+    for r in con.execute("SELECT id, question_id FROM training_images WHERE training_id=? AND question_id IS NOT NULL"
+                         " ORDER BY sort_order, id", (training_id,)):
+        images.setdefault(r["question_id"], []).append(r["id"])
     choices = {}
     for q in questions:
+        q["images"] = images.get(q["id"], [])
         choices[q["id"]] = [dict(r) for r in con.execute(
             "SELECT id, label, correct, sort_order FROM training_choices WHERE question_id=? ORDER BY sort_order, id",
             (q["id"],))]
@@ -146,7 +153,7 @@ def public_questions(questions, choices_by_q, draw=None):
         else:
             random.shuffle(opts)
         out.append({"id": q["id"], "prompt": q["prompt"], "kind": q["kind"], "points": q["points"],
-                    "image": bool(q["image_path"]), "choices": opts})
+                    "images": q["images"], "choices": opts})
     return out
 
 
@@ -267,16 +274,26 @@ def parse_question_body(body, index=None):
         raise TrainingError(f"{where}a single-choice question needs exactly one correct answer.")
     if kind == "multi" and sum(c[1] for c in choices) < 1:
         raise TrainingError(f"{where}a multiple-choice question needs at least one correct answer.")
-    image_name = body.get("image")
-    if image_name in (None, ""):
-        image_name = None
-    elif not isinstance(image_name, str) or not image_name.strip():
-        raise TrainingError(f"{where}image must be a file name inside the ZIP.")
-    else:
-        image_name = image_name.strip().replace("\\", "/")
-        if image_name.startswith("/") or ".." in Path(image_name).parts:
-            raise TrainingError(f"{where}image path is not allowed.")
-    return prompt, kind, points, choices, image_name
+    image, image_names = body.get("image"), body.get("images")
+    if image not in (None, "") and image_names not in (None, []):
+        raise TrainingError(f"{where}give either image or images, not both.")
+    if image_names in (None, []):
+        image_names = [] if image in (None, "") else [image]
+    elif not isinstance(image_names, list):
+        raise TrainingError(f"{where}images must be a list of file names inside the ZIP.")
+    if len(image_names) > MAX_QUESTION_IMAGES:
+        raise TrainingError(f"{where}at most {MAX_QUESTION_IMAGES} images per question.")
+    return prompt, kind, points, choices, [zip_name(n, where + "image") for n in image_names]
+
+
+def zip_name(name, label):
+    """A file name inside the import ZIP (forward slashes, no absolute path or ..)."""
+    if not isinstance(name, str) or not name.strip():
+        raise TrainingError(f"{label} must be a file name inside the ZIP.")
+    name = name.strip().replace("\\", "/")
+    if name.startswith("/") or ".." in Path(name).parts:
+        raise TrainingError(f"{label} path is not allowed.")
+    return name
 
 
 MAX_JSON_BYTES = 1 * 1024 * 1024
@@ -296,10 +313,24 @@ def reading_text(raw):
     return text
 
 
-def reading_html(text):
-    """The reading material as HTML, with the welcome message's markup (headings, bold, bullets, links)."""
+def reading_html(text, pictures=None):
+    """The reading material as HTML, with the welcome message's markup (headings, bold, bullets, links) and the
+    training's reading pictures ({file name: picture id}) on lines "![caption](file name)"."""
     from accounts import welcome  # welcome imports this module
-    return welcome.render(text, footer=False)
+    return welcome.render(text, footer=False, pictures={
+        name: f"/api/trainings/images/{pid}" for name, pid in (pictures or {}).items()})
+
+
+def reading_picture_names(text):
+    from accounts import welcome
+    return welcome.picture_names(text)
+
+
+def reading_pictures(con, training_id):
+    """The reading pictures of a training, {file name: id}."""
+    return {r["name"]: r["id"] for r in con.execute(
+        "SELECT id, name FROM training_images WHERE training_id=? AND question_id IS NULL ORDER BY name",
+        (training_id,))}
 
 
 def check_pdf_bytes(name, data):
@@ -786,27 +817,30 @@ def register(app, connection, root, require_session):
         return items
 
     def delete_training_images(cid, training_id):
-        for q in cid.execute("SELECT image_path FROM training_questions WHERE training_id=?", (training_id,)):
-            if q["image_path"]:
-                (image_dir() / q["image_path"]).unlink(missing_ok=True)
+        for r in cid.execute("SELECT path FROM training_images WHERE training_id=?", (training_id,)):
+            (image_dir() / r["path"]).unlink(missing_ok=True)
         reading = cid.execute("SELECT reading_path FROM trainings WHERE id=?", (training_id,)).fetchone()
         if reading and reading["reading_path"]:
             (image_dir() / reading["reading_path"]).unlink(missing_ok=True)
 
+    def store_image(cid, training_id, question_id, name, data, order, written):
+        """Write one picture file and its training_images row; the file is appended to written so a failed write can
+        remove it."""
+        mime, suffix = check_image_bytes(name, data)
+        stored = uuid.uuid4().hex + suffix
+        (image_dir() / stored).write_bytes(data)
+        written.append(stored)
+        return cid.execute("INSERT INTO training_images(training_id,question_id,name,path,mime,sort_order)"
+                           " VALUES (?,?,?,?,?,?)", (training_id, question_id, name, stored, mime, order)).lastrowid
+
     def insert_questions(cid, training_id, parsed_questions, image_blobs, written):
         """Insert questions; new image files are appended to written so a failed import can remove them."""
-        for i, (prompt, kind, points, choices, image_name) in enumerate(parsed_questions):
+        for i, (prompt, kind, points, choices, image_names) in enumerate(parsed_questions):
             qid = cid.execute(
                 "INSERT INTO training_questions(training_id,prompt,kind,points,sort_order) VALUES (?,?,?,?,?)",
                 (training_id, prompt, kind, points, i)).lastrowid
-            if image_name:
-                data = image_blobs[image_name]
-                mime, suffix = check_image_bytes(image_name, data)
-                stored = uuid.uuid4().hex + suffix
-                (image_dir() / stored).write_bytes(data)
-                written.append(stored)
-                cid.execute("UPDATE training_questions SET image_path=?, image_mime=? WHERE id=?",
-                            (stored, mime, qid))
+            for order, image_name in enumerate(image_names):
+                store_image(cid, training_id, qid, image_name, image_blobs[image_name], order, written)
             cid.executemany(
                 "INSERT INTO training_choices(question_id,label,correct,sort_order) VALUES (?,?,?,?)",
                 [(qid, label, int(correct), order) for label, correct, order in choices])
@@ -934,10 +968,13 @@ def register(app, connection, root, require_session):
         parsed = []
         needed_images = set()
         for i, item in enumerate(raw_questions, start=1):
-            prompt, kind, points, choices, image_name = parse_question_body(item, index=i)
-            if image_name:
-                needed_images.add(image_name)
-            parsed.append((prompt, kind, points, choices, image_name))
+            prompt, kind, points, choices, image_names = parse_question_body(item, index=i)
+            needed_images.update(image_names)
+            parsed.append((prompt, kind, points, choices, image_names))
+        pictures = list(dict.fromkeys(zip_name(n, "Reading picture") for n in reading_picture_names(reading)))
+        if len(pictures) > MAX_READING_PICTURES:
+            raise TrainingError(f"The reading material can show at most {MAX_READING_PICTURES} pictures.")
+        needed_images.update(pictures)
         check_pass_score(pass_score, sum(p[2] for p in parsed))
         reading_blob = load_reading_file(images, reading_file.strip()) if reading_file else None
         images = load_referenced_images(images, needed_images)
@@ -956,6 +993,7 @@ def register(app, connection, root, require_session):
             "image_count": len(needed_images),
             "images": images,
             "reading": reading,
+            "reading_pictures": pictures,
             "reading_name": Path(reading_file.strip()).name[:160] if reading_file else None,
             "reading_blob": reading_blob,
         }
@@ -1026,7 +1064,7 @@ def register(app, connection, root, require_session):
             "briefers": briefer_list(cid, training_id),
             "total_points": sum(q["points"] for q in questions),
             "reading": row["reading"] or "",
-            "reading_html": reading_html(row["reading"] or ""),
+            "reading_html": reading_html(row["reading"] or "", reading_pictures(cid, training_id)),
             "reading_file": bool(row["reading_path"]),
             "reading_name": row["reading_name"],
             "must_read": must_read(row, progress) and (not current or retake) and not awaiting,
@@ -1041,7 +1079,8 @@ def register(app, connection, root, require_session):
             out.update(access_mail_to=row["access_mail_to"], access_mail_text=row["access_mail_text"],
                        access_question_text=row["access_question"], access_mail_cc=bool(row["access_mail_cc"]),
                        access_mail_cc_to=row["access_mail_cc_to"], access_extension=row["access_extension"],
-                       mail_enabled=mail.enabled(), profiles_enabled=profiles_enabled())
+                       mail_enabled=mail.enabled(), profiles_enabled=profiles_enabled(),
+                       pictures=[{"id": pid, "name": name} for name, pid in reading_pictures(cid, training_id).items()])
         # the test as this person takes it: their draw, shuffled, without the answers (administrators too)
         test = []
         if practising:
@@ -1059,7 +1098,7 @@ def register(app, connection, root, require_session):
             out["test_questions"] = test
             out["questions"] = [{
                 "id": q["id"], "prompt": q["prompt"], "kind": q["kind"], "points": q["points"],
-                "image": bool(q["image_path"]),
+                "images": q["images"],
                 "choices": [{"id": c["id"], "label": c["label"], "correct": bool(c["correct"]),
                              "sort_order": c["sort_order"]} for c in choices.get(q["id"], [])],
             } for q in questions]
@@ -1081,17 +1120,20 @@ def register(app, connection, root, require_session):
                             (g.user["id"], training_id, json.dumps(draw)))
         return draw
 
-    @app.get("/api/trainings/questions/<int:question_id>/image")
-    def question_image(question_id):
+    @app.get("/api/trainings/images/<int:image_id>")
+    def training_image(image_id):
+        """A picture of a question or of the reading material, for signed-in people (an inactive training's only
+        for administrators, as its reading PDF)."""
         signed_in()
-        row = con().execute("SELECT image_path, image_mime FROM training_questions WHERE id=?",
-                            (question_id,)).fetchone()
-        if not row or not row["image_path"]:
+        cid = con()
+        row = cid.execute("SELECT training_id, path, mime FROM training_images WHERE id=?", (image_id,)).fetchone()
+        if not row:
             abort(404)
-        path = image_dir() / row["image_path"]
+        training_row(cid, row["training_id"], active_only=not g.user["is_admin"])
+        path = image_dir() / row["path"]
         if not path.is_file():
             abort(404)
-        return send_file(path, mimetype=row["image_mime"] or "application/octet-stream")
+        return send_file(path, mimetype=row["mime"])
 
     @app.get("/api/trainings/<int:training_id>/reading-file")
     def reading_file(training_id):
@@ -1526,9 +1568,8 @@ def register(app, connection, root, require_session):
             cid.execute("BEGIN IMMEDIATE")
             if action == "replace":
                 tid = parsed["existing_id"]
-                old_paths[:] = [r["image_path"] for r in cid.execute(
-                    "SELECT image_path FROM training_questions WHERE training_id=? AND image_path IS NOT NULL",
-                    (tid,))]
+                old_paths[:] = [r["path"] for r in cid.execute(
+                    "SELECT path FROM training_images WHERE training_id=?", (tid,))]
                 old_reading = cid.execute("SELECT reading_path FROM trainings WHERE id=?", (tid,)).fetchone()
                 if old_reading["reading_path"]:
                     old_paths.append(old_reading["reading_path"])
@@ -1539,6 +1580,7 @@ def register(app, connection, root, require_session):
                      int(parsed["ask_briefed_by"]), int(parsed["needs_approval"]), tid))
                 if not parsed["ask_briefed_by"]:
                     cid.execute("DELETE FROM training_briefers WHERE training_id=?", (tid,))
+                cid.execute("DELETE FROM training_images WHERE training_id=?", (tid,))
                 cid.execute("DELETE FROM training_questions WHERE training_id=?", (tid,))
             else:
                 nxt = cid.execute("SELECT COALESCE(MAX(sort_order),0)+1 FROM trainings").fetchone()[0]
@@ -1552,6 +1594,8 @@ def register(app, connection, root, require_session):
                 except sqlite3.IntegrityError as exc:
                     raise TrainingError("A training with that name already exists.", 409) from exc
             insert_questions(cid, tid, parsed["questions"], image_blobs, written)
+            for name in parsed["reading_pictures"]:
+                store_image(cid, tid, None, name, image_blobs[name], 0, written)
             stored = None
             if parsed["reading_blob"]:
                 stored = uuid.uuid4().hex + ".pdf"
@@ -1577,6 +1621,10 @@ def register(app, connection, root, require_session):
             "questions": [],
         }
         files = {}
+        for name, pid in reading_pictures(cid, training_id).items():
+            src = cid.execute("SELECT path FROM training_images WHERE id=?", (pid,)).fetchone()["path"]
+            if (image_dir() / src).is_file():
+                files[name] = (image_dir() / src).read_bytes()
         if row["reading"]:
             payload["reading"] = row["reading"]
         if row["reading_path"] and (image_dir() / row["reading_path"]).is_file():
@@ -1589,12 +1637,12 @@ def register(app, connection, root, require_session):
                 "choices": [{"label": c["label"], **({"correct": True} if c["correct"] and q["kind"] != "ranking" else {})}
                             for c in choices.get(q["id"], [])],
             }
-            if q["image_path"]:
-                src = image_dir() / q["image_path"]
+            for n, image_id in enumerate(q["images"], start=1):
+                src = image_dir() / cid.execute("SELECT path FROM training_images WHERE id=?",
+                                                (image_id,)).fetchone()["path"]
                 if src.is_file():
-                    suffix = Path(q["image_path"]).suffix.lower() or ".png"
-                    name = f"question-{q['id']}{suffix}"
-                    item["image"] = name
+                    name = f"question-{q['id']}-{n}{src.suffix.lower()}"
+                    item.setdefault("images", []).append(name)
                     files[name] = src.read_bytes()
             payload["questions"].append(item)
         safe = secure_filename(row["name"])[:60] or "training"
@@ -1631,14 +1679,16 @@ def register(app, connection, root, require_session):
                               (question_id, training_id)).fetchone()
             if row is None:
                 raise TrainingError("No such question.", 404)
+            paths = [r["path"] for r in cid.execute("SELECT path FROM training_images WHERE question_id=?",
+                                                    (question_id,))]
             cid.execute("DELETE FROM training_questions WHERE id=?", (question_id,))
             cid.execute("UPDATE training_progress SET draw_json=NULL WHERE training_id=?", (training_id,))
             total = cid.execute("SELECT COALESCE(SUM(points),0) FROM training_questions WHERE training_id=?",
                                 (training_id,)).fetchone()[0]
             pass_score = cid.execute("SELECT pass_score FROM trainings WHERE id=?", (training_id,)).fetchone()[0]
             check_pass_score(pass_score, total)
-        if row["image_path"]:
-            (image_dir() / row["image_path"]).unlink(missing_ok=True)
+        for path in paths:
+            (image_dir() / path).unlink(missing_ok=True)
         return jsonify(ok=True)
 
     @app.put("/api/admin/trainings/order")
@@ -1707,32 +1757,94 @@ def register(app, connection, root, require_session):
                 check_pass_score(row["pass_score"], total)
         return jsonify(ok=True, id=question_id), (201 if created else 200)
 
-    @app.post("/api/admin/trainings/<int:training_id>/questions/<int:question_id>/image")
-    def upload_question_image(training_id, question_id):
-        admin()
-        uploaded = request.files.get("image")
-        if uploaded is None or not uploaded.filename:
+    def uploaded_images():
+        """The JPEG/PNG files of the form field image (one or more), checked, as (file name, bytes)."""
+        files = [f for f in request.files.getlist("image") if f and f.filename]
+        if not files:
             raise TrainingError("Choose a JPEG or PNG image.")
-        filename = secure_filename(uploaded.filename)[:160]
-        suffix = Path(filename).suffix.lower()
-        if suffix not in IMAGE_TYPES:
-            raise TrainingError("Question images must be JPEG or PNG.")
-        data = uploaded.read(MAX_IMAGE_BYTES + 1)
-        mime, _ = check_image_bytes(filename, data)
-        cid = con()
+        out = []
+        for uploaded in files:
+            filename = secure_filename(uploaded.filename)[:160]
+            if Path(filename).suffix.lower() not in IMAGE_TYPES:
+                raise TrainingError("Question images must be JPEG or PNG.")
+            data = uploaded.read(MAX_IMAGE_BYTES + 1)
+            check_image_bytes(filename, data)
+            out.append((filename, data))
+        return out
+
+    def store_uploads(cid, training_id, question_id, files, replace_names=False):
+        """Store uploaded pictures after the existing ones; with replace_names a picture of the same name is
+        replaced (reading pictures are referred to by name). Returns the replaced files to remove."""
+        written, old = [], []
+        try:
+            with db.write_lock, cid:
+                cid.execute("BEGIN IMMEDIATE")
+                training_row(cid, training_id)
+                where = "question_id=?" if question_id else "training_id=? AND question_id IS NULL"
+                key = question_id or training_id
+                for name, data in files:
+                    if replace_names:
+                        for r in cid.execute(f"SELECT id, path FROM training_images WHERE {where} AND name=?",
+                                             (key, name)).fetchall():
+                            old.append(r["path"])
+                            cid.execute("DELETE FROM training_images WHERE id=?", (r["id"],))
+                    order = cid.execute(f"SELECT COALESCE(MAX(sort_order),-1)+1 FROM training_images WHERE {where}",
+                                        (key,)).fetchone()[0]
+                    store_image(cid, training_id, question_id, name, data, order, written)
+                count = cid.execute(f"SELECT COUNT(*) FROM training_images WHERE {where}", (key,)).fetchone()[0]
+                limit = MAX_QUESTION_IMAGES if question_id else MAX_READING_PICTURES
+                if count > limit:
+                    raise TrainingError(f"At most {limit} pictures " + ("per question." if question_id else
+                                                                         "for the reading material."))
+        except Exception:
+            for path in written:
+                (image_dir() / path).unlink(missing_ok=True)
+            raise
+        for path in old:
+            (image_dir() / path).unlink(missing_ok=True)
+
+    def remove_image(cid, training_id, image_id, question_id):
         with db.write_lock, cid:
             cid.execute("BEGIN IMMEDIATE")
-            row = cid.execute("SELECT * FROM training_questions WHERE id=? AND training_id=?",
-                              (question_id, training_id)).fetchone()
+            row = cid.execute("SELECT path FROM training_images WHERE id=? AND training_id=? AND question_id IS ?",
+                              (image_id, training_id, question_id)).fetchone()
             if row is None:
-                raise TrainingError("No such question.", 404)
-            name = uuid.uuid4().hex + suffix
-            path = image_dir() / name
-            path.write_bytes(data)
-            if row["image_path"]:
-                (image_dir() / row["image_path"]).unlink(missing_ok=True)
-            cid.execute("UPDATE training_questions SET image_path=?, image_mime=? WHERE id=?",
-                        (name, mime, question_id))
+                raise TrainingError("No such picture.", 404)
+            cid.execute("DELETE FROM training_images WHERE id=?", (image_id,))
+        (image_dir() / row["path"]).unlink(missing_ok=True)
+
+    @app.post("/api/admin/trainings/<int:training_id>/questions/<int:question_id>/image")
+    def upload_question_image(training_id, question_id):
+        """Add one or more pictures to a question, after the ones it has."""
+        admin()
+        files = uploaded_images()
+        cid = con()
+        if cid.execute("SELECT 1 FROM training_questions WHERE id=? AND training_id=?",
+                       (question_id, training_id)).fetchone() is None:
+            raise TrainingError("No such question.", 404)
+        store_uploads(cid, training_id, question_id, files)
+        return jsonify(ok=True)
+
+    @app.delete("/api/admin/trainings/<int:training_id>/questions/<int:question_id>/images/<int:image_id>")
+    def delete_question_image(training_id, question_id, image_id):
+        admin()
+        remove_image(con(), training_id, image_id, question_id)
+        return jsonify(ok=True)
+
+    @app.post("/api/admin/trainings/<int:training_id>/pictures")
+    def upload_reading_pictures(training_id):
+        """Add pictures for the reading material; one with the name of an existing picture replaces it."""
+        admin()
+        files = uploaded_images()
+        cid = con()
+        store_uploads(cid, training_id, None, files, replace_names=True)
+        return jsonify(ok=True, pictures=[{"id": pid, "name": name}
+                                          for name, pid in reading_pictures(cid, training_id).items()])
+
+    @app.delete("/api/admin/trainings/<int:training_id>/pictures/<int:image_id>")
+    def delete_reading_picture(training_id, image_id):
+        admin()
+        remove_image(con(), training_id, image_id, None)
         return jsonify(ok=True)
 
     @app.post("/api/admin/trainings/<int:training_id>/reading-file")
