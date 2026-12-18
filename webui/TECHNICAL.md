@@ -1991,7 +1991,9 @@ each entry's size before reading (JSON ≤ 1 MiB, images ≤ 2 MiB) and only loa
 `images`), or a ZIP when pictures are present.
 **Reading material**: a training may carry text (`reading`, at most 20 000 characters; also editable in the
 Details tab; shown with the welcome message's markup, including `# ` headings, as `reading_html` in
-`GET /api/trainings/<id>`) and one PDF (`reading_file`, the name of a PDF in the import ZIP, at most 20 MiB, checked for the PDF
+`GET /api/trainings/<id>`; a text with `## ` headings also comes as `reading_pages`, one `{title, html}` page per such
+heading, the text before the first heading on the first page, which the Reading material dialog shows as tabs with
+Previous/Next and keeps as `read=<page>` in the URL; a text without them gives `[]` and shows whole) and one PDF (`reading_file`, the name of a PDF in the import ZIP, at most 20 MiB, checked for the PDF
 signature and stored next to the question images). The text can show pictures: a line of its own
 `![caption](file.jpg)` shows the reading picture of that name (caption optional; picture lines next to each other
 form one row; a name the training has no picture for shows "Picture not found"). An import loads the pictures the
