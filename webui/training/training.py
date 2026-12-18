@@ -296,6 +296,12 @@ def reading_text(raw):
     return text
 
 
+def reading_html(text):
+    """The reading material as HTML, with the welcome message's markup (headings, bold, bullets, links)."""
+    from accounts import welcome  # welcome imports this module
+    return welcome.render(text, footer=False)
+
+
 def check_pdf_bytes(name, data):
     if not data or len(data) > MAX_READING_BYTES:
         raise TrainingError(f"The reading PDF must be non-empty and at most 20 MiB ({name}).")
@@ -1017,6 +1023,7 @@ def register(app, connection, root, require_session):
             "briefers": briefer_list(cid, training_id),
             "total_points": sum(q["points"] for q in questions),
             "reading": row["reading"] or "",
+            "reading_html": reading_html(row["reading"] or ""),
             "reading_file": bool(row["reading_path"]),
             "reading_name": row["reading_name"],
             "must_read": must_read(row, progress) and (not current or retake) and not awaiting,

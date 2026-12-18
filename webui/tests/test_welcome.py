@@ -111,6 +111,9 @@ class WelcomeTests(AppTests):
                          'title="/safety/emergency">Emergency</a></span></li></ul><div class="foot"><p>Questions? Mail '
                          '<a href="mailto:lab@example.org">lab@example.org</a>.</p><p>The board</p></div>')
         self.assertEqual(welcome.render("- **A:** one\n- two"), "<ul><li><strong>A:</strong> one</li><li>two</li></ul>")
+        self.assertEqual(welcome.render("## Size <b>\n- one\n\nReport it.", footer=False),
+                         "<h3>Size &lt;b&gt;</h3><ul><li>one</li></ul><p>Report it.</p>")
+        self.assertIn('<div class="foot">', welcome.render("- one\n\nReport it."))
 
     def test_only_admins_write_it(self):
         self.sign_in(3)
