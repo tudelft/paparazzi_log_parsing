@@ -208,6 +208,18 @@ class PeopleDirectoryTests(AppTests):
                                          json={**profile, "email": "pilot2@example.test"}).status_code, 200)
         self.assertEqual(self.con.execute("SELECT email FROM users WHERE id=2").fetchone()[0], "pilot2@example.test")
 
+    def test_add_user_cannot_make_an_administrator(self):
+        """Admin rights come only from Edit account on an existing account, never from one stray tick in Add user."""
+        self.sign_in(1)
+        r = self.client.post("/api/admin/users", json={"username": "boss", "email": "boss@example.test", "is_admin": True})
+        self.assertEqual(r.status_code, 400)
+        self.assertIsNone(self.con.execute("SELECT 1 FROM users WHERE username='boss'").fetchone())
+        r = self.client.post("/api/admin/users", json={"username": "boss", "email": "boss@example.test", "is_admin": False})
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertEqual(self.con.execute("SELECT is_admin FROM users WHERE id=?", (r.json["id"],)).fetchone()[0], 0)
+        self.assertEqual(self.client.put(f"/api/admin/users/{r.json['id']}/admin", json={"is_admin": True}).status_code, 200)
+        self.assertEqual(self.con.execute("SELECT is_admin FROM users WHERE id=?", (r.json["id"],)).fetchone()[0], 1)
+
     def test_username_defaults_to_email(self):
         self.sign_in(1)
         made = [self.client.post("/api/admin/users", json={"email": email}) for email in

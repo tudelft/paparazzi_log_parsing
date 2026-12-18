@@ -449,7 +449,6 @@
       <label class="field">Default project<select id="newProject"></select></label>
       </div>
       <div class="checks">
-        <label><input type="checkbox" id="newAdmin"> Admin</label>
         <label id="newSendMailBox" hidden title="Send the one-time link to set a password to the email address above"><input type="checkbox" id="newSendMail" checked> Email the sign-in link</label>
       </div>
       <p id="addUserError" class="dialog-error" role="alert"></p>
@@ -1858,7 +1857,7 @@ async function addUser(ev) {
   const username = $('newHandle').value.trim();
   const r = await fetch('/api/admin/users', {method: 'POST', headers: {'Content-Type': 'application/json'},
     body: JSON.stringify({username, display_name: $('newName').value.trim(), email: $('newEmail').value.trim(),
-      is_admin: $('newAdmin').checked, default_project_id: $('newProject').value ? +$('newProject').value : null,
+      default_project_id: $('newProject').value ? +$('newProject').value : null,
       send_email: mailOn && $('newSendMail').checked})});
   if (!r.ok) { $('addUserError').textContent = ((await r.json().catch(() => ({}))).error) || 'Could not add user'; return; }
   const data = await r.json();
