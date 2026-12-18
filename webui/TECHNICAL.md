@@ -1452,8 +1452,8 @@ log start, else its upload time). Every column sorts; without logs sorts as the 
 button on the rows of projects the user may edit (admins: every row; others: the projects they manage; an empty cell
 otherwise), and for admins a **⋯** with **Archive project…** (a confirmation) or **Unarchive project**. A
 **Description** column (after the name; ellipsis, the full text on hover; searched too) shows the project's short
-description. The rest of the row opens the project page `/projects/<id>` for everyone (the description above its
-members, an **Archived** chip and the archive date in Project details). Search, sort, page, rows per
+description. The rest of the row opens the project page `/projects/<id>` for everyone (the description under its name at the top,
+an **Archived** chip and the archive date in Project details). Search, sort, page, rows per
 page (20 by default) and the Active / Archived (n) / All choice (shown once a project is archived) are in the URL
 (`q`, `sort`, `page`, `size`, `show`); the tab counts active projects; an old `open=<id>` or `edit_project=<id>` link goes
 to that project page. **Edit project** (the row's Edit over the list, Save reloads the list; or **Edit project** on the
