@@ -370,6 +370,16 @@ def save_options(con, body):
         con.execute(f"DELETE FROM {table} WHERE id NOT IN ({','.join('?' * len(keep))})", keep)
 
 
+def work_and_supervisors(con, user_id):
+    """Research / work, supervisor names and expected end date of a person, for the approval queue (admins only)."""
+    row = con.execute("SELECT work, end_date, indefinite FROM user_profiles WHERE user_id=?", (user_id,)).fetchone()
+    names = [r[0] for r in con.execute(
+        "SELECT COALESCE(u.display_name, u.username, s.external_name) FROM user_supervisors s"
+        " LEFT JOIN users u ON u.id=s.supervisor_id WHERE s.user_id=? ORDER BY s.id", (user_id,)) if r[0]]
+    return {"work": ((row["work"] or "").strip() or None) if row else None, "supervisors": ", ".join(names) or None,
+            "until": ("Indefinite" if row["indefinite"] else row["end_date"]) if row else None}
+
+
 IMPORT_COLUMNS = ("username", "role", "department", "supervisors", "end_date", "number", "work")
 WORK_MAX = 1000  # characters of research / work
 IGNORED_COLUMNS = ("github",)  # older files still have it; accepted, but ignored (the github module keeps that name)

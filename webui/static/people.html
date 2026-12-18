@@ -174,7 +174,7 @@
   .aq-tools details > summary { cursor:pointer; }
   .aq-tools details p { margin:6px 0 0; font-size:13px; color:var(--mute); max-width:520px; }
   .aq { border:1px solid var(--line); border-radius:8px; }
-  .aq-row { display:grid; grid-template-columns:26px 20px minmax(110px,1fr) minmax(150px,1.4fr) minmax(120px,1.3fr) 96px 158px; align-items:center; gap:8px; padding:6px 10px; border-top:1px solid var(--line); min-width:0; }
+  .aq-row { display:grid; grid-template-columns:26px 20px minmax(110px,1.6fr) minmax(150px,1.4fr) minmax(120px,1.1fr) 96px 158px; align-items:center; gap:8px; padding:6px 10px; border-top:1px solid var(--line); min-width:0; }
   .aq-row:first-child { border-top:0; }
   .aq-row.aq-head { background:var(--band); font-size:12px; color:var(--mute); font-weight:600; }
   .aq-row.selected { background:color-mix(in srgb, var(--acc) 9%, transparent); }
@@ -1032,6 +1032,8 @@ const aqIsExtension = s => s.kind === 'extension';
 const aqIsTraining = s => !!s.training_id && !aqIsExtension(s) && !aqModule(s);
 const aqKindOf = s => aqModule(s) ? s.kind : aqIsExtension(s) ? 'extension' : aqIsTraining(s) ? 'training' : 'qualification';
 const aqWhat = s => aqIsTraining(s) || aqIsExtension(s) ? (s.training || s.category) : s.category;
+const aqGrants = s => aqIsTraining(s) && s.training && s.category && s.category !== s.training ? s.category : '';
+const aqWhatTip = s => [aqWhat(s), aqGrants(s) ? 'Grants: ' + aqGrants(s) : '', s.type_description].filter(Boolean).join('\n');
 const aqReviewUrl = s => aqModule(s) ? aqModule(s).review(s)
   : aqIsExtension(s) ? `/api/training-extensions/${s.extension_id}/review` : `/api/qualification-submissions/${s.id}/review`;
 const aqDate = d => d ? new Date(d + 'T00:00').toLocaleDateString('en-GB', {day: 'numeric', month: 'short', year: 'numeric'}) : '';
@@ -1076,6 +1078,11 @@ function aqDetails(s) {
   const text = bits.filter(Boolean).join(' · ');
   return `<span class="aq-ell aq-small" title="${esc(text)}">${esc(text)}</span>`;
 }
+function aqPersonCell(s) {  // name, then role and supervisor in small grey; research / work in the tooltip
+  const sub = [s.role, s.supervisors ? 'sup. ' + s.supervisors : ''].filter(Boolean).join(' · ');
+  const tip = [s.person, s.role, s.department, s.supervisors ? 'Supervisor: ' + s.supervisors : '', s.work].filter(Boolean).join('\n');
+  return `<span class="aq-ell" title="${esc(tip)}"><span class="aq-person">${esc(s.person)}</span>${sub ? ` <span class="aq-small">· ${esc(sub)}</span>` : ''}</span>`;
+}
 function aqVisible() {
   const q = aqQuery.trim().toLowerCase();
   return pendingQualifications.filter(s => !aqHeld.has(s.id)
@@ -1098,12 +1105,14 @@ function aqPanel(s) {
     dd('Current end date', esc(aqDate(s.profile_end || s.previous_end)) || '<span class="mute">None</span>');
     dd('Note', esc(s.note));
     dd('Person', `<a href="/people/${s.user_id}">${esc(s.person)}</a>${[s.role, s.department].filter(Boolean).map(v => ' · ' + esc(v)).join('')}`);
+    dd('Research / work', esc(s.work));
+    dd('Supervisor', esc(s.supervisors));
     dd('Requested', esc(Times.dateTime(s.submitted_at, {seconds: true, label: true})));
     return `<div class="aq-open no-preview" id="aqOpen${s.id}"><dl class="aq-kv">${rows.join('')}</dl></div>`;
   }
   if (aqIsTraining(s)) {
     dd('Training', `<a href="/training?id=${s.training_id}&amp;pass_user=${s.user_id}">${esc(s.training || s.category)}</a>`);
-    dd('Grants', esc(s.category));
+    dd('Grants', esc(s.category) + (s.type_description ? ` <span class="aq-small">· ${esc(s.type_description)}</span>` : ''));
     dd('Score', esc(s.score));
     dd('Briefed by', esc(s.briefed_by));
     dd('Access answer', s.access_answer ? (s.access_answer === 'yes' ? 'Yes, already has access' : 'No') : '');
@@ -1121,6 +1130,9 @@ function aqPanel(s) {
   dd('Valid until', esc(s.valid_until));
   if (s.replaces) dd('Replaces', 'the approved one' + (s.replaces.valid_until ? ', valid until ' + esc(s.replaces.valid_until) : '') + (s.replaces.number ? ' · No. ' + esc(s.replaces.number) : ''));
   dd('Person', `<a href="/people/${s.user_id}">${esc(s.person)}</a>${[s.role, s.department].filter(Boolean).map(v => ' · ' + esc(v)).join('')}`);
+  dd('Research / work', esc(s.work));
+  dd('Supervisor', esc(s.supervisors));
+  dd('Until', esc(s.until));
   dd('Submitted', esc(Times.dateTime(s.submitted_at, {seconds: true, label: true})));
   if (!s.can_approve) dd('Cannot approve', `<span class="aq-warn">${esc(s.blocked_reason)}</span>`);
   return `<div class="aq-open${preview ? '' : ' no-preview'}" id="aqOpen${s.id}">${preview ? `<div class="aq-preview">${preview}</div>` : ''}<dl class="aq-kv">${rows.join('')}</dl></div>`;
@@ -1155,8 +1167,8 @@ function renderQueue() {
       return `<div class="aq-row${sel ? ' selected' : ''}${s.can_approve ? '' : ' blocked'}" role="listitem" tabindex="${(aqFocus || items[0].id) === s.id ? 0 : -1}" data-id="${s.id}">
         <span><input type="checkbox" aria-label="Select ${esc(s.person)}" ${sel ? 'checked' : ''} ${s.can_approve ? '' : `disabled title="${esc(s.blocked_reason)}"`} onchange="aqToggle(${s.id}, this.checked)"></span>
         <button type="button" class="aq-caret" aria-expanded="${open}" aria-controls="aqOpen${s.id}" aria-label="${open ? 'Close' : 'Open'} details" onclick="aqToggleOpen(${s.id})">${open ? '▾' : '▸'}</button>
-        <span class="aq-ell aq-person" title="${esc(s.person)}">${esc(s.person)}</span>
-        <span class="aq-ell aq-what" title="${esc(aqWhat(s))}"><span class="aq-kind ${aqKindOf(s)}">${AQ_LABELS[aqKindOf(s)]}</span>${esc(aqWhat(s))}</span>
+        ${aqPersonCell(s)}
+        <span class="aq-ell aq-what" title="${esc(aqWhatTip(s))}"><span class="aq-kind ${aqKindOf(s)}">${AQ_LABELS[aqKindOf(s)]}</span>${esc(aqWhat(s))}${aqGrants(s) ? ` <span class="aq-small">→ grants ${esc(aqGrants(s))}</span>` : ''}</span>
         ${err ? `<span class="aq-ell aq-err" title="${esc(err)}">${esc(err)}</span>` : aqDetails(s)}
         <span class="aq-small" title="${esc(Times.dateTime(s.submitted_at, {seconds: true, label: true}))}">${esc(aqWhen(s.submitted_at))}</span>
         <span class="aq-acts">${s.served && !s.can_approve ? `<a class="aq-link" href="${esc(s.href)}" title="${esc(s.blocked_reason)}">Open</a>`

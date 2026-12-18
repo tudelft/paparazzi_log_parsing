@@ -954,7 +954,8 @@ def register(app, connection, root, require_session, history_items=None, queue_i
         con = connection()
         rows = con.execute(
             "SELECT q.*,t.name AS category,t.requires_evidence,t.requires_expiry,t.requires_start,t.requires_number,"
-            " t.active,COALESCE(u.display_name,u.username) AS person FROM qualification_submissions q"
+            " t.active,t.description AS type_description,COALESCE(u.display_name,u.username) AS person"
+            " FROM qualification_submissions q"
             " JOIN users u ON u.id=q.user_id JOIN qualification_types t ON t.id=q.type_id"
             " WHERE q.status='pending' ORDER BY q.id").fetchall()
         from accounts import profiles
@@ -979,7 +980,8 @@ def register(app, connection, root, require_session, history_items=None, queue_i
             problem = approval_problem(r, evidence_root(), retries=())
             out.append({
                 "id": r["id"], "user_id": r["user_id"], "type_id": r["type_id"],
-                "category": r["category"], "requires_start": r["requires_start"],
+                "category": r["category"], "type_description": r["type_description"] or None,
+                "requires_start": r["requires_start"],
                 "requires_expiry": r["requires_expiry"], "valid_from": r["valid_from"],
                 "valid_until": r["valid_until"], "number": r["number"], "submitted_at": r["submitted_at"],
                 "person": r["person"], "has_evidence": bool(r["evidence_path"]),
@@ -996,6 +998,7 @@ def register(app, connection, root, require_session, history_items=None, queue_i
                 "role": profile["role"] if profile else None,
                 "department": profile["department"] if profile else None,
                 "can_approve": problem is None, "blocked_reason": problem,
+                **(profiles.work_and_supervisors(con, r["user_id"]) if profile else {}),
             })
         return jsonify(submissions=out)
 
