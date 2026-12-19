@@ -1695,6 +1695,47 @@ window.profileHTML = function (p) {
   return rows.map(([k, v]) => `<span class="mute">${k}</span><span>${v}</span>`).join('');
 };
 
+// Size a fixed-layout table's columns to what its rows hold, so long text gets the width short columns do not need:
+// each column gets its widest value (header included, at most `cap` px); `grow` columns (index: weight) share the
+// rest. In a narrow window the grow columns shrink first (to `growMin`), then the others but the `keep` columns
+// (buttons) in proportion, so the table never scrolls sideways: cells end in an ellipsis, the full value in a tooltip.
+// Call it after each render; it adds a <colgroup> when there is none and refits when the table's box is resized.
+window.fitColumns = function (table, {grow = {}, keep = [], cap = 280, growMin = 140} = {}) {
+  const box = table.parentElement, style = getComputedStyle(box);
+  const avail = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
+  const head = table.tHead && table.tHead.rows[0];
+  if (!avail || !head) return;  // hidden: refit when shown (below)
+  let group = table.querySelector(':scope > colgroup');
+  if (!group) group = table.insertBefore(document.createElement('colgroup'), table.firstChild);
+  const n = head.cells.length;
+  while (group.children.length < n) group.appendChild(document.createElement('col'));
+  while (group.children.length > n) group.lastChild.remove();
+  const range = document.createRange(), pad = 20;
+  const textWidth = el => { range.selectNodeContents(el); return Math.ceil(range.getBoundingClientRect().width) + pad; };
+  const rows = [head, ...[...table.tBodies].flatMap(b => [...b.rows])].filter(r => r.cells.length === n);
+  const weight = [...Array(n)].map((_, i) => grow[i] || 0), sum = a => a.reduce((s, w) => s + w, 0);
+  const width = [...Array(n)].map((_, i) => {
+    const w = Math.max(40, ...rows.map(r => textWidth(r.cells[i])));
+    return weight[i] ? Math.max(growMin, w) : keep.includes(i) ? w : Math.min(cap, w);
+  });
+  const spare = avail - sum(width);
+  if (spare >= 0) {  // wide: the room left goes to the grow columns (or to all, when there is none)
+    const base = sum(width), growSum = sum(weight);
+    width.forEach((w, i) => { width[i] += growSum ? spare * weight[i] / growSum : spare * w / base; });
+  } else {
+    const g = width.map((w, i) => weight[i] ? w - growMin : 0), gSum = sum(g), cut = Math.min(-spare, gSum);
+    if (gSum) width.forEach((w, i) => { width[i] -= cut * g[i] / gSum; });
+    const kept = sum(width.filter((_, i) => keep.includes(i))), rest = sum(width) - kept;
+    if (rest + kept > avail) width.forEach((w, i) => { if (!keep.includes(i)) width[i] = w * (avail - kept) / rest; });
+  }
+  [...group.children].forEach((col, i) => { col.style.width = `${Math.floor(width[i])}px`; });
+  if (!table._fitObserver) {
+    table._fitObserver = new ResizeObserver(() => window.fitColumns(table, table._fitOptions));
+    table._fitObserver.observe(box);
+  }
+  table._fitOptions = {grow, keep, cap, growMin};
+};
+
 // Fit the header to the window: when the menu would have to scroll (it hides items such as Directory), first make the
 // header compact (shorter site name, icon-only filter/Download/Upload), and if that is not enough give the menu its own
 // row. Before that the name menu shrinks to an icon, and on phones (still too wide) the menu items move closer together. Measured, not fixed breakpoints, because the menu depends on the features that are on and on the user.

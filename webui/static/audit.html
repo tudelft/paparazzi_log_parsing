@@ -28,14 +28,22 @@
   .chips { display:flex; gap:4px; flex-wrap:wrap; }
   .chips button { border:1px solid var(--line); border-radius:12px; padding:2px 10px; background:transparent; color:var(--txt); cursor:pointer; font:inherit; font-size:12px; }
   .chips button[aria-pressed="true"] { background:var(--sec); border-color:var(--acc); }
-  table.audit th:nth-child(1) { width:11em; } table.audit th:nth-child(2) { width:14em; } table.audit th:nth-child(3) { width:20em; }
   .audit .deleted { color:var(--err); }
   .changes { font-size:12px; margin:0; padding:0; list-style:none; }
   .changes .old { color:var(--err); text-decoration:line-through; } .changes .new { color:var(--ok); }
   .audit pre { white-space:pre-wrap; overflow-wrap:anywhere; font-size:12px; margin:4px 0 0; max-height:320px; overflow:auto; }
   .audit details summary { cursor:pointer; color:var(--mute); font-size:12px; }
-  /* one line per entry: When, Who and What do not wrap; the change and its details follow on the same line */
-  table.audit td:nth-child(-n+3) { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; max-width:0; }
+  /* one line per entry, columns sized by fitColumns (theme.js): When, Who and What to their content, the change gets the
+     rest and ends in an ellipsis (the full text on hover); an opened details fold wraps */
+  table.audit td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  table.audit td:has(details[open]) { white-space:normal; }
+  @media (max-width: 600px) {  /* a phone: each entry on its own lines (When · Who, What, Change) instead of columns */
+    table.audit, table.audit tbody, table.audit tr { display:block; width:auto; }
+    table.audit thead { display:none; }
+    table.audit tr { border-bottom:1px solid var(--line); padding:6px 0; }
+    table.audit td { display:block; border:0; padding:1px 4px; }
+    table.audit td:nth-child(1), table.audit td:nth-child(2) { display:inline-block; max-width:60%; color:var(--mute); font-size:12px; }
+  }
   table.audit { table-layout:fixed; width:100%; }
   .changes li { display:inline; } .changes li + li::before { content:' · '; color:var(--mute); }
   .changes { display:inline; }
@@ -214,6 +222,13 @@ async function loadAudit() {
   for (const b of $('auditAreas').querySelectorAll('button')) b.setAttribute('aria-pressed', String(b.dataset.area === auditState.area));
   $('auditCount').textContent = `${d.total} ${d.total === 1 ? 'entry' : 'entries'}`;
   $('auditRows').innerHTML = d.entries.map(auditRow).join('') || '<tr><td colspan="4" class="mute">Nothing in this period.</td></tr>';
+  for (const row of $('auditRows').rows) {  // the change in full on hover (without the details folds)
+    const cell = row.cells[3], copy = cell && cell.cloneNode(true);
+    if (!copy) continue;
+    copy.querySelectorAll('details').forEach(x => x.remove());
+    cell.title = copy.textContent.replace(/\s+/g, ' ').trim();
+  }
+  window.fitColumns($('auditRows').closest('table'), {grow: {3: 1}, cap: 360});
   window.viewState.pager($('auditPages'), auditState.page, AUDIT_PAGE, d.total, page => { auditState.page = page; saveAuditState(); loadAudit(); });
 }
 const refilter = changes => { auditState = {...auditState, ...changes, page: 0}; saveAuditState(); loadAudit(); };
