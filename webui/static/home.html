@@ -338,6 +338,11 @@ async function paintTodo() {
   const open = data.incomplete;
   if (open?.flights) add('', open.flights, plural(open.flights, 'flight') + ' to complete',
     [open.date && `${open.date} without a date`, open.location && `${open.location} without a known location`].filter(Boolean).join(' · '), '/?incomplete=all');
+  if (data.preflight) add('', data.preflight, plural(data.preflight, 'flight') + ' to confirm pre-flight',
+    'As PIC or uploader · with the LMRA', '/?preflight=all');
+  const late = data.preflight_overdue;  // administrators: still no pre-flight inspection 14 days after the flight
+  if (late?.flights) add('err', late.flights, plural(late.flights, 'flight') + ' still without pre-flight',
+    `Over ${late.days} days · ${late.names.join(', ')}`, '/?preflight_overdue=1');
   if (data.review) add('info', data.review, plural(data.review, 'case') + ' to review', 'Paper records next to logs', '/review');
   if (me.is_admin) {
     const pending = await api('/api/admin/qualification-pending').catch(() => null);

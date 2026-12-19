@@ -42,7 +42,9 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 - SD and GCS recordings of one flight are merged automatically; **⋯ → Split … off this entry** undoes a wrong merge.
 - Estimated dates have a dotted underline (hover for why); **date unknown** lets you set the date.
 - **Incomplete flights** and missing **pre-flight inspections** of your recent flights show as a notice with
-  **Fill in…** or **Confirm…**, also after an upload, and as reminder emails
+  **Fill in…** or **Confirm…**, also after an upload, on Home, when you open the site (once per session) and as
+  reminder emails (the morning after, the next morning, then every 3 days); administrators see on Home the flights
+  still open after 14 days
   ([incomplete flights](TECHNICAL.md#incomplete-flights), [pre-flight reminders](TECHNICAL.md#pre-flight-reminders)).
 - **Manage ▾** has **Add paper record…**, **Review** (possible duplicates and conflicts between paper records and logs),
   hidden records and, for admins, **Tags…** and **Import CSV** ([paper records](#add-or-correct-information)).

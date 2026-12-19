@@ -5,8 +5,11 @@
   const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   let dlg = null, shown = [];
 
-  async function missing(since) {
-    const r = await fetch('/api/preflight/missing' + (since ? '?since=' + encodeURIComponent(since) : ''));
+  async function missing(since, visit) {
+    const q = new URLSearchParams();
+    if (since) q.set('since', since);
+    if (visit) q.set('visit', '1');
+    const r = await fetch('/api/preflight/missing' + (q.size ? '?' + q : ''));
     if (!r.ok) return [];
     return (await r.json()).flights || [];
   }
@@ -62,7 +65,7 @@
 
   // opts.flight: only that entry (an email link), opts.since: only logs uploaded since then (after an upload)
   async function open(opts = {}) {
-    let rows = await missing(opts.since);
+    let rows = opts.rows || await missing(opts.since);
     if (opts.flight) rows = rows.filter(e => e.flight_id === opts.flight || e.flight_ids.includes(opts.flight));
     if (!rows.length) {
       if (opts.flight || opts.all) alert('Nothing to confirm: the pre-flight inspection of these flights is recorded.');
@@ -123,5 +126,29 @@
     el.querySelector('button').onclick = () => open({all: true});
   }
 
-  window.Preflight = {open, notice};
+  // When the person opens the site (theme.js): once per browser session, or after an upload left before its logs were
+  // parsed (upload.js keeps the upload's since in UPLOAD_KEY), ask about their open flights. Never while viewing as
+  // someone else (the server answers nothing then) or over another dialog.
+  const UPLOAD_KEY = 'preflight.upload';
+  const store = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} };
+  const stored = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };
+  async function visit(uid) {
+    const ASKED_KEY = 'preflight.asked.' + (uid ?? '');
+    let since = stored(UPLOAD_KEY);
+    if (since && Date.now() - Date.parse(since) > 2 * 3600000) { store(UPLOAD_KEY, null); since = null; }
+    if ((!since && stored(ASKED_KEY)) || document.querySelector('dialog[open]') || window.LogUpload?.busy?.()) return;
+    if (since) {  // after an upload: only once all its logs are parsed
+      const r = await fetch('/api/logs?mine=1&limit=50').catch(() => null);
+      const logs = r?.ok ? (await r.json()).logs || [] : null;
+      if (!logs || logs.some(l => l.status === 'queued' || l.status === 'parsing')) return;
+    }
+    const rows = await missing(since, true);
+    if (!rows.length) { store(since ? UPLOAD_KEY : ASKED_KEY, since ? null : '1'); return; }
+    if (document.querySelector('dialog[open]') || window.LogUpload?.busy?.()) return;
+    store(ASKED_KEY, '1');
+    store(UPLOAD_KEY, null);
+    open({since, rows});
+  }
+
+  window.Preflight = {open, notice, visit, UPLOAD_KEY};
 })();

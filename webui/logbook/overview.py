@@ -167,6 +167,8 @@ def home_data():
         incomplete=dict(flights=len(open_flights), date=sum(bool(e["date_log_ids"]) for e in open_flights),
                         location=sum(bool(e["location"]) for e in open_flights)),
         review=len(review_queue().get_json()["cases"]),
+        preflight=len(web.app_py.preflight_missing(con)),  # your own flights to confirm (PIC or uploader)
+        preflight_overdue=web.app_py.preflight_overdue(con),  # administrators only
         **web.MODULES.extend("home", con, g.user),  # e.g. the agenda's bookings
         places=[dict(id=p["id"], name=p["name"]) for p in choices],
         place_id=home.default_place(choices, stored), place_saved=stored if stored in {p["id"] for p in choices} else None,
@@ -321,8 +323,11 @@ def stats():
 @routes.get("/api/preflight/missing")
 def preflight_missing_route():
     """The signed-in person's flights still without a pre-flight inspection (see preflight_missing); ?since= limits
-    them to logs uploaded since then (the dialog after an upload)."""
+    them to logs uploaded since then (the dialog after an upload). ?visit=1: the question when the person opens the
+    site (theme.js), never while an administrator views as someone else or with an API key."""
     since = request.args.get("since") or None
     if since and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", since):
         return jsonify(error="since must be a UTC time like 2026-01-31T12:00:00Z"), 400
+    if request.args.get("visit") == "1" and (g.get("real_user") or g.get("via_key")):
+        return jsonify(flights=[], days=web.app_py.PREFLIGHT_REMIND_DAYS)
     return jsonify(flights=web.app_py.preflight_missing(web.conn(), since), days=web.app_py.PREFLIGHT_REMIND_DAYS)

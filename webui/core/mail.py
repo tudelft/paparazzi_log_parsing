@@ -32,7 +32,8 @@ KINDS = {
     "requests": ("Aircraft requests", "When your aircraft request is approved or rejected, and (project managers) new "
                  "requests to decide.", ("immediate", "daily", "off"), "immediate", False),
     "preflight": ("Pre-flight reminders", "Flights of the last 30 days where you are PIC or uploaded the log and no "
-                  "pre-flight inspection is recorded: the morning after the flight, then weekly while any is open.",
+                  "pre-flight inspection is recorded: the morning after the flight, the next morning, then every 3 days "
+                  "while any is open.",
                   ("daily", "immediate", "off"), "daily", False),
     "incomplete": ("Incomplete flights", "Flights you uploaded without a date or location: the morning after the "
                    "upload, then weekly while any is open.", ("daily", "immediate", "off"), "daily", False),

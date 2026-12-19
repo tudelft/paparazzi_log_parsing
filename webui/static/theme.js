@@ -1640,6 +1640,15 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     }
   });
 
+  // Your flights without a pre-flight inspection: asked when you open the site (preflight.js visit)
+  function askPreflight(uid) {
+    if (window.Preflight) { window.Preflight.visit(uid).catch(() => {}); return; }
+    const tag = document.createElement('script');
+    tag.src = '/preflight.js';
+    tag.onload = () => window.Preflight.visit(uid).catch(() => {});
+    document.head.appendChild(tag);
+  }
+
   if (!/^\/(login|setup|cli-login|profile|welcome)/.test(location.pathname)) {
     fetch('/api/me').then(async r => {
       if (r.status === 401) {
@@ -1650,6 +1659,8 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       const d = await r.json();
       ready(() => paintVersion(d.webui_version));
       ready(() => paintViewAs(d.viewing_as_by, d.user));
+      if (!d.viewing_as_by && d.logbook !== false && !new URLSearchParams(location.search).has('preflight'))
+        ready(() => setTimeout(() => askPreflight(d.user?.id), 1500));  // after the page's own dialogs (e.g. an email link)
       admin = !!(d.user && d.user.is_admin);
       setCachedAdmin(admin);
       setCachedTraining(!!d.training);

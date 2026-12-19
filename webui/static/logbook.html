@@ -172,6 +172,8 @@
   <div id="parseNotice" class="parse-notice" role="status" hidden></div>
   <div id="incompleteNotice" class="parse-notice" role="status" hidden></div>
   <div id="preflightNotice" class="parse-notice" role="status" hidden></div>
+  <div id="overdueNotice" class="parse-notice" role="status" hidden><strong>Flights still without a pre-flight inspection 14 days after the flight</strong>
+    <span>(up to 30 days old)</span><button type="button" id="overdueOff" style="margin-left:auto">Show all</button></div>
   <section class="card">
     <div class="bar">
       <h2 class="bar-title">Logbook</h2><span class="mute" id="logbookCount" role="status" title="Flights shown (within the flight filters and the search)"></span>
@@ -1320,9 +1322,17 @@ document.addEventListener('keydown', e => {
   back?.focus();
 });
 addEventListener('resize', closeMenus);
+// /?preflight_overdue=1 (Home, administrators): only flights 14 to 30 days old without a pre-flight inspection
+let overdueOnly = false;
+function overdue(f) {
+  const age = (Date.now() - Date.parse(f.takeoff_utc || '')) / 86400000;
+  return f.source_type === 'telemetry' && f.preflight == null && age >= 14 && age <= 30;
+}
+$('overdueOff').onclick = () => { overdueOnly = false; page = 0; window.viewState.save(true); render(); };
 function render() {
   const q = $('q').value.trim().toLowerCase();
-  const shown = flights.filter(f => window.flightFilters.includes(f) && filesMatch(f) && (!q || q.split(/\s+/).every(w => text(f).includes(w))));
+  $('overdueNotice').hidden = !overdueOnly;
+  const shown = flights.filter(f => (!overdueOnly || overdue(f)) && window.flightFilters.includes(f) && filesMatch(f) && (!q || q.split(/\s+/).every(w => text(f).includes(w))));
   // newest first as the server sends them (by takeoff, else the log's start); equal times by log name and number
   const latest = f => f.takeoff_utc || f.log_start_utc || '';
   let entries = $('combine').checked ? combine(shown)
@@ -1411,6 +1421,7 @@ window.viewState.setup((p, extra) => {
   $('q').value = p.get('q') || '';
   $('combine').checked = p.get('group') !== 'none';
   $('hiddenRecords').checked = p.get('hidden') === '1';
+  overdueOnly = p.get('preflight_overdue') === '1';
   wantedFiles = p.get('files') || '';  // applied once the categories are loaded
   $('filesFilter').value = filesChoices.some(([value]) => value === wantedFiles) ? wantedFiles : '';
   syncFiles();
@@ -1422,6 +1433,7 @@ window.viewState.setup((p, extra) => {
   set(p,'page',page+1,1); set(p,'size',pageSize,20); set(p,'q',$('q').value);
   set(p,'group',$('combine').checked ? 'day' : 'none','day');
   set(p,'hidden',$('hiddenRecords').checked ? '1' : '');
+  set(p,'preflight_overdue',overdueOnly ? '1' : '');
   set(p,'files',$('filesFilter').value || wantedFiles);
   return {open:[...open_], groups:[...openGroups]};
 }, loadFlights, {usesFilters: true});

@@ -3156,12 +3156,48 @@ def preflight_missing(con, uploaded_since=None):
     return out
 
 
-PREFLIGHT_REMIND_EVERY = 7  # days between reminders while flights stay open
+PREFLIGHT_REMIND_AGAIN = 3  # days between reminders after the second (the morning after, the next morning, then every 3 days)
+PREFLIGHT_ADMIN_DAYS = 14  # flights still open this many days after the flight show on administrators' Home
+
+
+def preflight_open(con, older_than_days=0):
+    """Every entry (an administrator's view) of the last PREFLIGHT_REMIND_DAYS days without a pre-flight inspection,
+    taken off at least older_than_days ago, with its PIC and the uploaders of its logs: [(row, {uploader ids})]."""
+    now = datetime.now(timezone.utc)
+    cutoff = (now - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    until = (now - timedelta(days=older_than_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    rows = [r for r in logbook_rows(copy=False) if r["source_type"] == "telemetry" and r.get("preflight") is None
+            and cutoff <= (r.get("takeoff_utc") or "") and (not older_than_days or r["takeoff_utc"] <= until)]
+    ids = [s["flight_id"] for r in rows for s in r["sources"]]
+    uploaders = {}
+    for i in range(0, len(ids), 500):
+        chunk = ids[i:i + 500]
+        for x in con.execute("SELECT f.id, l.uploaded_by FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
+                             f" JOIN logs l ON l.id=a.log_id WHERE f.id IN ({','.join('?' * len(chunk))})", chunk):
+            uploaders[x[0]] = x[1]
+    return [(r, {uploaders.get(s["flight_id"]) for s in r["sources"]} - {None}) for r in rows]
+
+
+def preflight_overdue(con):
+    """Administrators' Home: entries still without a pre-flight inspection PREFLIGHT_ADMIN_DAYS days after the flight
+    (until PREFLIGHT_REMIND_DAYS), with the names of their PICs and uploaders."""
+    if not g.user["is_admin"]:
+        return None
+    entries = preflight_open(con, PREFLIGHT_ADMIN_DAYS)
+    people = {(r.get("pic_user") or {}).get("id") for r, _ in entries} | {u for _, up in entries for u in up}
+    ids = sorted(people - {None})
+    names = dict(con.execute(f"SELECT id, COALESCE(display_name, username) FROM users WHERE id IN ({','.join('?' * len(ids))})",
+                             ids).fetchall()) if ids else {}
+    for r, _ in entries:  # a PIC written in the log but not linked to an account
+        if not (r.get("pic_user") or {}).get("id") and r.get("pic"):
+            names[r["pic"]] = r["pic"]
+    return dict(flights=len(entries), days=PREFLIGHT_ADMIN_DAYS, names=sorted(set(names.values()), key=str.lower))
 
 
 def queue_preflight_reminders(con, today=None):
-    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection, the morning after
-    the flight and then weekly while any stays open, one mail listing them all with a Confirm link each."""
+    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection, one mail listing
+    them all with a Confirm link each: the morning after a flight, again the next morning, then every
+    PREFLIGHT_REMIND_AGAIN days while any stays open, until the flight is PREFLIGHT_REMIND_DAYS days old."""
     today = today or datetime.now(timezone.utc).date()
     users = {u["id"]: u for u in con.execute(
         "SELECT * FROM users WHERE is_active=1 AND is_external=0 AND COALESCE(email, '')!=''").fetchall()}
@@ -3177,29 +3213,24 @@ def queue_preflight_reminders(con, today=None):
         return
     with app.test_request_context("/"):
         g.user, g.via_key, g.key_scopes, g.real_user = admin, False, None, None
-        cutoff = (datetime.now(timezone.utc) - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        open_rows = [r for r in logbook_rows(copy=False) if r["source_type"] == "telemetry" and r.get("preflight") is None
-                     and (r.get("takeoff_utc") or "") >= cutoff]
-    concerned = {(r.get("pic_user") or {}).get("id") for r in open_rows}
-    ids = [s["flight_id"] for r in open_rows for s in r["sources"]]
-    for i in range(0, len(ids), 500):
-        chunk = ids[i:i + 500]
-        concerned |= {x[0] for x in con.execute(
-            "SELECT l.uploaded_by FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
-            f" WHERE f.id IN ({','.join('?' * len(chunk))})", chunk)}
+        entries = preflight_open(con)
+    concerned = {(r.get("pic_user") or {}).get("id") for r, _ in entries} | {u for _, up in entries for u in up}
+    oldest = (today - timedelta(days=PREFLIGHT_REMIND_DAYS)).isoformat()
+    sent = lambda key: con.execute("SELECT 1 FROM mail_sent_keys WHERE key=?", (key,)).fetchone()  # noqa: E731
     for uid in sorted(u for u in concerned if u in users):
         user = users[uid]
         if mail.mode_for(con, uid, "preflight") == "off":
             continue
-        due = [e for e in missing_for(user) if (e["takeoff_utc"] or "")[:10] < today.isoformat()]
+        due = [e for e in missing_for(user) if oldest <= (e["takeoff_utc"] or "")[:10] < today.isoformat()]
         if not due:
             continue
-        new = [e for e in due if not con.execute("SELECT 1 FROM mail_sent_keys WHERE key=?",
-                                                 (f"{user['id']}:preflight:f{e['flight_id']}",)).fetchone()]
-        last = con.execute("SELECT MAX(created_at) FROM mail_sent_keys WHERE key LIKE ?",
-                           (f"{user['id']}:preflight:day:%",)).fetchone()[0]
-        weekly = last is None or last[:10] <= (today - timedelta(days=PREFLIGHT_REMIND_EVERY)).isoformat()
-        if not new and not weekly:
+        first = f"{uid}:preflight:f"  # + flight id: its first reminder; + ":2" after it: its second
+        new = [e for e in due if not sent(f"{first}{e['flight_id']}")]
+        second = [e for e in due if e not in new and not sent(f"{first}{e['flight_id']}:2")]
+        last = con.execute("SELECT MAX(substr(key, -10)) FROM mail_sent_keys WHERE key LIKE ?",
+                           (f"{uid}:preflight:day:%",)).fetchone()[0]
+        again = last is None or last <= (today - timedelta(days=PREFLIGHT_REMIND_AGAIN)).isoformat()
+        if not new and not second and not again:
             continue
         n = len(due)
         lines = "\n".join(
@@ -3211,9 +3242,12 @@ def queue_preflight_reminders(con, today=None):
                 "airspace or weather that day and how you mitigated them.\n\n" + lines)
         if mail.notify(con, user["id"], "preflight", f"Pre-flight inspection not recorded: {n} flight{'s' * (n != 1)}",
                        text, "/?preflight=all", key=f"preflight:day:{today.isoformat()}"):
-            for e in due:
+            for e in new:
                 con.execute("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
-                            (f"{user['id']}:preflight:f{e['flight_id']}", mail.now()))
+                            (f"{first}{e['flight_id']}", mail.now()))
+            for e in second:
+                con.execute("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
+                            (f"{first}{e['flight_id']}:2", mail.now()))
     con.commit()
 
 

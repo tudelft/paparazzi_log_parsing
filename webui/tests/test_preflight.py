@@ -154,23 +154,70 @@ class PreflightReminderTests(test_historical.AppTests):
         self.client.put("/api/flights/1/preflight", json={"completed": True, "special": "Wind"})
         self.assertEqual(self.missing(5), [(2, "Uploader")])
 
-    def test_reminder_the_day_after_then_weekly(self):
+    def test_reminder_the_day_after_the_next_day_then_every_three_days(self):
         import datetime
         mail_env = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org"}
         queue = self.ns["queue_preflight_reminders"]
         sent = lambda: self.con.execute(  # noqa: E731
             "SELECT user_id, body FROM mail_outbox WHERE kind='preflight' ORDER BY id").fetchall()
+        days = []
         with patch.dict(os.environ, mail_env):
             queue(self.con, self.today)
-            self.assertEqual(sorted(r["user_id"] for r in sent()), [2, 5])
+            self.assertEqual(sorted(r["user_id"] for r in sent()), [2, 5])  # one digest each: PIC and uploader
             self.assertIn("[Confirm…](/?preflight=1)", sent()[0]["body"])
             queue(self.con, self.today)  # same day: nothing more
-            queue(self.con, self.today + datetime.timedelta(days=1))  # no new flight, not a week yet
             self.assertEqual(len(sent()), 2)
-            self.con.execute("UPDATE mail_prefs SET mode='off'")
             self.con.execute("INSERT INTO mail_prefs(user_id, kind, mode) VALUES (5, 'preflight', 'off')")
-            queue(self.con, self.today + datetime.timedelta(days=7))  # weekly, for the PIC only
-            self.assertEqual([r["user_id"] for r in sent()], [2, 5, 2])
+            for k in range(1, 12):
+                before = len(sent())
+                queue(self.con, self.today + datetime.timedelta(days=k))
+                if len(sent()) > before:
+                    days.append(k)
+            self.assertEqual(days, [1, 4, 7, 10])  # the next morning, then every 3 days
+            self.assertEqual({r["user_id"] for r in sent()[2:]}, {2})  # the uploader turned them off
+            before = len(sent())
+            queue(self.con, self.today + datetime.timedelta(days=31))  # every flight older than 30 days: no more
+            self.assertEqual(len(sent()), before)
+
+    def test_late_upload_gets_its_own_first_and_second_reminder(self):
+        import datetime
+        mail_env = {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org"}
+        queue = self.ns["queue_preflight_reminders"]
+        count = lambda: self.con.execute("SELECT COUNT(*) FROM mail_outbox WHERE user_id=2").fetchone()[0]  # noqa: E731
+        with patch.dict(os.environ, mail_env):
+            for k in (0, 1):
+                queue(self.con, self.today + datetime.timedelta(days=k))
+            self.assertEqual(count(), 2)
+            self.sign_in(2)
+            self.client.put("/api/flights/1/preflight", json={"completed": True})
+            self.client.put("/api/flights/2/preflight", json={"completed": True})
+            self.assertEqual(self.missing(2), [])
+            queue(self.con, self.today + datetime.timedelta(days=4))  # nothing open: no mail
+            self.assertEqual(count(), 2)
+
+    def test_administrators_home_shows_flights_open_after_14_days(self):
+        import datetime
+        day = (self.today - datetime.timedelta(days=20)).isoformat() + "T12:00:00.000Z"
+        self.sign_in(2)
+        self.client.put("/api/flights/1/preflight", json={"completed": True})  # (also refreshes the logbook)
+        self.con.execute("UPDATE flights SET takeoff_utc=? WHERE id=2", (day,))
+        self.con.execute("UPDATE flights SET pic_user_id=NULL WHERE id=2")  # the uploader is still named
+        self.con.commit()
+        self.sign_in(1)
+        late = self.client.get("/api/home").json["preflight_overdue"]
+        self.assertEqual((late["flights"], late["days"], late["names"]), (1, 14, ["Uploader"]))
+        self.sign_in(5)
+        home = self.client.get("/api/home").json
+        self.assertIsNone(home["preflight_overdue"])  # administrators only
+        self.assertEqual(home["preflight"], 1)  # their own open flight, as uploader
+
+    def test_visit_prompt_not_while_viewing_as_someone_else(self):
+        self.assertEqual(self.missing(2, "?visit=1"), [(1, "PIC"), (2, "PIC")])
+        self.sign_in(1)
+        with patch.dict(os.environ, LOGDB_VIEW_AS="1"):
+            self.assertEqual(self.client.post("/api/view-as/2").status_code, 200)
+            self.assertEqual(self.client.get("/api/preflight/missing?visit=1").json["flights"], [])
+            self.assertEqual(len(self.client.get("/api/preflight/missing").json["flights"]), 2)  # the Logbook notice
 
     def test_mail_shows_labelled_links(self):
         from core import mail
