@@ -220,7 +220,7 @@ const COLUMNS = [
   {key: 'logs', label: 'Logs', sort: true, num: true, phone: true},
   {key: 'last', label: 'Last log', sort: true, wide: true},
   {key: 'edit', label: '', phone: true}];  // the Edit button on projects this user may edit
-// widths: fitColumns (theme.js), the name kept readable and Description taking the rest; `phone`: kept on a phone
+// widths: fitColumns (theme.js), the name and members kept readable and Description taking the rest; `phone`: kept on a phone
 // `wide`: left out of a narrow window too
 const narrow = window.matchMedia('(max-width:600px)'), medium = window.matchMedia('(max-width:900px)');
 narrow.addEventListener('change', () => render());
@@ -229,6 +229,7 @@ let sortKey = 'name', sortDesc = false, page = 0, pageSize = 20;
 const canEdit = p => isAdmin() || !!p.can_manage;
 const editProject = (id, focus) => EditDialogs.open('project', id, {focus, saved: load, deleted: load});
 const memberNames = p => (p.members || []).map(m => m.display_name || m.username);
+const SHOWN = 5;  // member names shown in the list before +N (all of them on hover)
 const managerNames = p => (p.members || []).filter(m => m.role === 'manager').map(m => m.display_name || m.username);
 const operatorText = p => { const o = operators.find(x => x.id === p.operator_id); return o ? operatorLabel(o) : ''; };
 function categoryLabel(p) {
@@ -290,9 +291,9 @@ function render() {
     if (c.key === 'role') return `<td><span class="role" title="${esc(ACCESS_HELP)}">${esc(accessLabel(p.role))}</span></td>`;
     if (c.key === 'members') {  // one list: administrators see the managers first, in bold
       const managers = admin ? managerNames(p) : [], names = [...managers, ...memberNames(p).filter(n => !managers.includes(n))];
-      const shownNames = names.slice(0, 3).map(n => managers.includes(n) ? `<b>${esc(n)}</b>` : esc(n));
+      const shownNames = names.slice(0, SHOWN).map(n => managers.includes(n) ? `<b>${esc(n)}</b>` : esc(n));
       const full = names.map(n => managers.includes(n) ? `${n} (manager)` : n).join(', ');
-      return `<td title="${esc(full)}">${names.length ? shownNames.join(', ') + (names.length > 3 ? ` <span class="mute">+${names.length - 3}</span>` : '') : '<span class="mute">Nobody yet</span>'}</td>`; }
+      return `<td title="${esc(full)}">${names.length ? shownNames.join(', ') + (names.length > SHOWN ? ` <span class="mute">+${names.length - SHOWN}</span>` : '') : '<span class="mute">Nobody yet</span>'}</td>`; }
     if (c.key === 'edit') return EditDialogs.rowButton(canEdit(p), `Edit project ${p.name}`, admin);
     return `<td class="num">${p.log_count || '<span class="mute">0</span>'}</td>`;
   };
@@ -300,9 +301,9 @@ function render() {
     `<tr data-id="${p.id}" title="Open the project page of ${esc(p.name)}">${cols.map(c => cell(c, p)).join('')}</tr>`).join('')
     || `<tr><td colspan="${cols.length}" class="mute">${listed.length ? 'No matching projects.' : show === 'archived' ? 'No archived projects.' : 'No projects yet.'}</td></tr>`;
   const at = key => cols.findIndex(c => c.key === key);
-  // Description and Members (up to three names and +N) share the spare width, 2:1
-  const grow = Object.fromEntries([['description', 2], ['members', 1]].filter(([k]) => at(k) >= 0).map(([k, w]) => [at(k), w]));
-  window.fitColumns($('projectTable'), {grow, primary: [at('name')], keep: [at('edit')]});
+  // Members (up to SHOWN names and +N) as wide as its names, up to 520 px; Description takes the rest and gives way first
+  const grow = at('description') >= 0 ? {[at('description')]: 1} : {}, caps = at('members') >= 0 ? {[at('members')]: 520} : {};
+  window.fitColumns($('projectTable'), {grow, caps, primary: [at('name')], keep: [at('edit')]});
   window.viewState.ready();
 }
 $('projectHead').onclick = e => {

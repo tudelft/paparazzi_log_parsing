@@ -1713,18 +1713,18 @@ window.profileHTML = function (p) {
 };
 
 // Size a fixed-layout table's columns to what its rows hold, so long text gets the width short columns do not need:
-// each column gets its widest value (header included, at most `cap` px); `grow` columns (index: weight) share the
+// each column gets its widest value (header included, at most `cap` px, or its own `caps[index]`); `grow` columns (index: weight) share the
 // rest. In a narrow window the grow columns shrink first (to `growMin`), then the other columns in proportion (to
 // `min` px), then the `primary` columns (the one that names the row: aircraft, log, project, date, …), which keep their
 // width until then (a primary grow column to `growMin` first); the `keep` columns (buttons) never shrink. A column
 // hidden by CSS (display:none, for example on a phone) gets no width. So the table never scrolls sideways: cells end in an ellipsis,
 // the full value in a tooltip (set on hover). The table gets the class `fit` (theme.css: fixed layout, one line per
 // cell). Call it after each render; it adds a <colgroup> when there is none and refits when the table's box is resized.
-window.fitColumns = function (table, {grow = {}, keep = [], primary = [], cap = 280, growMin = 140, min = 48} = {}) {
+window.fitColumns = function (table, {grow = {}, keep = [], primary = [], cap = 280, caps = {}, growMin = 140, min = 48} = {}) {
   const box = table.parentElement, style = getComputedStyle(box);
   const avail = box.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight);
   const head = table.tHead && table.tHead.rows[0];
-  table._fitOptions = {grow, keep, primary, cap, growMin, min};
+  table._fitOptions = {grow, keep, primary, cap, caps, growMin, min};
   if (!table._fitObserver) {
     table._fitObserver = new ResizeObserver(() => window.fitColumns(table, table._fitOptions));
     table._fitObserver.observe(box);
@@ -1755,7 +1755,7 @@ window.fitColumns = function (table, {grow = {}, keep = [], primary = [], cap = 
   const hidden = idx.map(i => !head.cells[i].getClientRects().length);  // a column hidden by CSS (on a phone) gets none
   hidden.forEach((h, i) => { if (h) weight[i] = 0; });
   const content = idx.map(i => hidden[i] ? 0 : Math.max(40, ...rows.map(r => textWidth(r.cells[i], i))));
-  const width = idx.map(i => hidden[i] || isKeep(i) ? content[i] : weight[i] ? Math.max(growMin, content[i]) : Math.min(cap, content[i]));
+  const width = idx.map(i => hidden[i] || isKeep(i) ? content[i] : weight[i] ? Math.max(growMin, content[i]) : Math.min(caps[i] || cap, content[i]));
   const spare = avail - sum(width);
   if (spare >= 0) {  // wide: the room left goes to the grow columns (or to all, when there is none)
     const base = sum(width), growSum = sum(weight);
