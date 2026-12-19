@@ -77,13 +77,18 @@
   .col-menu label { white-space:nowrap; }
   .col-menu .col-actions { display:flex; justify-content:space-between; gap:12px; margin-top:6px; }
   table.fleet tbody tr[data-id] { cursor:pointer; }
-  /* phones: Aircraft, Status, Flights and Edit (the rest is on the aircraft page a tap opens) */
-  @media (max-width:600px) {
-    table.fleet tr > :is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)),
-    table.fleet col:is(:nth-child(1), :nth-child(4), :nth-child(5), :nth-child(6), :nth-child(8)) { display:none; }
-    table.fleet col:nth-child(2) { width:auto !important; } table.fleet col:nth-child(7) { width:76px !important; }
+  /* phones: Aircraft and Edit, the status as a coloured dot before the name (the rest is on the aircraft page a tap
+     opens); the columns are sized by fitColumns (theme.js), which leaves the hidden ones out */
+  .status-dot { display:none; }
+  @media (max-width:900px) {  /* a narrow window: without Manager, Flights and Aliases */
+    table.fleet :is(thead tr, tr[data-id]) > :is(:nth-child(4), :nth-child(7), :nth-child(8)) { display:none; }
   }
-  table.fleet td:nth-child(3) { overflow:visible; text-overflow:clip; }  /* the status chip is never cut */
+  @media (max-width:600px) {
+    table.fleet :is(thead tr, tr[data-id]) > :not(:nth-child(2), :nth-child(9)) { display:none; }
+    #colMenu { display:none; }  /* a phone shows only the essential columns */
+    table.fleet .status-dot { display:inline-block; width:8px; height:8px; padding:0; border-radius:50%; margin-right:6px;
+      vertical-align:middle; background:currentColor; }
+  }
   table.fleet .badge { white-space:nowrap; }
   table.fleet tbody tr[data-id]:hover { background:var(--hover); }
   .toolbar-end { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
@@ -293,7 +298,6 @@ function renderFleet() {
   const shown = data.drones.filter(d => matches(d, q, status));
   $('fleetCount').textContent = shown.length === data.drones.length ? String(shown.length) : `${shown.length} of ${data.drones.length}`;
   $('fleetCount').classList.toggle('tab-title', shown.length === data.drones.length);  // the tab has the total; "x of y" stays
-  $('droneCols').innerHTML = FLEET_COLUMNS.map(c => `<col style="width:${c.width}">`).join('') + `<col style="width:${isAdmin() ? 96 : 64}px">`;
   $('droneHead').innerHTML = '<tr>' + FLEET_COLUMNS.map(c => {
     if (!c.sort) return `<th>${esc(c.label)}</th>`;
     const sorted = sortKey === c.sort;
@@ -312,7 +316,7 @@ function renderFleet() {
     const aliases = d.aliases || [];
     return `<tr data-id="${d.id}" title="Open the aircraft page of ${esc(d.name)}">
       <td class="serial" title="${esc(d.unique_id || '')}">${esc(d.unique_id || '')}</td>
-      <td><a href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">${esc(d.name)}</a></td>
+      <td>${st ? `<span class="status-dot st-${esc(st)}" title="${esc(st)}"></span>` : ''}<a href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">${esc(d.name)}</a></td>
       <td>${st ? `<span class="badge st-${esc(st)}">${esc(st)}</span>` : ''}</td>
       <td title="${esc(d.manager || '')}">${esc(d.manager || '')}</td>
       <td title="${esc(history)}">${project ? esc(project) : '<span class="mute">—</span>'}${ps.length > 1 ? ` <span class="mute">+${ps.length - 1}</span>` : ''}</td>
@@ -322,15 +326,16 @@ function renderFleet() {
       ${EditDialogs.rowButton(mayEdit(d), `Edit aircraft ${d.name}`, isAdmin())}</tr>`;
   }).join('')
     || `<tr><td colspan="${FLEET_COLUMNS.length + 1}" class="mute">${data.drones.length ? 'Nothing matches the filter.' : (isAdmin() ? 'No aircraft yet.' : 'No aircraft on your projects yet.')}</td></tr>`;
+  // the name kept readable; Comments, Aircraft and Project share the room the others leave; Edit keeps its width
+  window.fitColumns($('drones').closest('table'), {grow: {1: 1, 4: 1, 5: 2}, primary: [1], keep: [FLEET_COLUMNS.length]});
   window.viewState.ready();
 }
 
-// Overview columns and sorting. Default: serial, newest TUD number first; other serials after, by name.
+// Overview columns (widths: fitColumns) and sorting. Default: serial, newest TUD number first; other serials after, by name.
 const FLEET_COLUMNS = [
-  {label: 'Serial', sort: 'serial', width: '9%'}, {label: 'Aircraft', sort: 'name', width: '19%'},
-  {label: 'Status', sort: 'status', width: '112px'},
-  {label: 'Manager', sort: 'manager', width: '13%'}, {label: 'Project', sort: 'project', width: '16%'},
-  {label: 'Comments', width: '16%'}, {label: 'Flights', sort: 'flights', num: true, width: '7%'}, {label: 'Aliases', width: '12%'}];
+  {label: 'Serial', sort: 'serial'}, {label: 'Aircraft', sort: 'name'}, {label: 'Status', sort: 'status'},
+  {label: 'Manager', sort: 'manager'}, {label: 'Project', sort: 'project'},
+  {label: 'Comments'}, {label: 'Flights', sort: 'flights', num: true}, {label: 'Aliases'}];
 let sortKey = 'serial', sortDesc = true, page = 0, pageSize = 20;
 const tudNumber = d => { const m = /^TUD(\d{5})$/i.exec((d.unique_id || '').trim()); return m ? +m[1] : null; };
 const currentProject = d => { const ps = d.projects || []; const c = ps.find(p => !p.end_date) || ps[ps.length - 1];
@@ -381,6 +386,8 @@ function applyColumns() {
   columnStyle.textContent = FLEET_COLUMNS.map((c, i) => hiddenColumns.has(c.label)
     ? `table.fleet tr > :nth-child(${i + 1}), table.fleet col:nth-child(${i + 1}) { display:none; }` : '').join('\n');
   $('colButton').textContent = hiddenColumns.size ? `Columns (${hiddenColumns.size} hidden)` : 'Columns';
+  const table = $('drones').closest('table');
+  if (table._fitOptions) window.fitColumns(table, table._fitOptions);  // the room of a hidden column goes to the others
   try { localStorage.setItem(COLUMNS_KEY, JSON.stringify([...hiddenColumns])); } catch (e) {}
 }
 function fillColumns() {
