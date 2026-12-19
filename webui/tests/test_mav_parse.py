@@ -46,6 +46,7 @@ def _tiny_ulog(path):
         path, start_us=t0,
         info={"sys_name": "PX4", "sys_uuid": "deadbeefcafebabe", "ver_hw": "TEST_HW", "ver_sw": "abc123"},
         formats=fmt, add=add, logged=logged, samples=samples,
+        tagged=[(t0 + 2_000_000, ord("3"), 7, "[navigator] Mission rejected")], changed=[("MPC_XY_VEL_MAX", 6.5)],
     )
 
 
@@ -293,9 +294,12 @@ class ParseTests(unittest.TestCase):
         self.assertIsNotNone(flight["path"][0]["position"]["lat"])
         self.assertIsNotNone(flight["path"][0]["attitude"]["euler_deg"])
         texts = [m["text"] for m in ac["info_messages"]]
-        self.assertTrue(any("Armed" in t for t in texts))
-        self.assertTrue(any("[topics]" in t for t in texts))
-        self.assertTrue(any("Preflight" in t for t in texts))
+        # Only the logged text, with its level; data topics (vehicle_control_mode, …) are no messages.
+        self.assertEqual(texts, ["[commander] Armed by RC",
+                                 "[WARNING] [health_and_arming_checks] Preflight Fail: Compass 1 fault",
+                                 "[ERROR] [navigator] Mission rejected", "[commander] Disarmed by landing"])
+        changes = ac["settings_changes"]["timeline"]
+        self.assertEqual([(c["var"], c["to"]) for c in changes], [("MPC_XY_VEL_MAX", 6.5)])
         self.assertTrue(ac["preflight_checks"])
         self.assertGreater(ac["info_messages"][0]["time_s"] or 0, -0.001)
 
@@ -306,9 +310,10 @@ class ParseTests(unittest.TestCase):
             doc = mav_parse.parse(path, path_rate=1)
         ac = doc["aircraft"][0]
         self.assertEqual(doc["log"]["type"], mav_parse.LOG_AP)
-        texts = " ".join(m["text"] for m in ac["info_messages"])
-        self.assertIn("ArduCopter", texts)
-        self.assertIn("ARM", texts)
+        # Only the MSG text; ARM, PARM, GPS, ATT and BAT stay data (PARM: setting changes).
+        self.assertEqual([m["text"] for m in ac["info_messages"]],
+                         ["ArduCopter V4.5.0", "PreArm: Compass not calibrated"])
+        self.assertEqual([(c["var"], c["to"]) for c in ac["settings_changes"]["timeline"]], [("SYSID_THISMAV", 7.0)])
         self.assertTrue(ac["preflight_checks"])
         self.assertGreaterEqual(len(ac["flights"]), 1)
         self.assertTrue(any(p.get("position") for p in ac["flights"][0]["path"]))
@@ -382,12 +387,14 @@ class ParseTests(unittest.TestCase):
     def test_tlog_statustext_and_heartbeat_arming(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "link.tlog"
-            _tiny_tlog(path)
+            _tiny_tlog(path, extra=[(3_000_000, 1, 1, lambda mav: mav.statustext_encode(4, b"Battery low")),
+                                    (4_000_000, 1, 1, lambda mav: mav.statustext_encode(2, b"Crash: Disarming"))])
             doc = mav_parse.parse(path, path_rate=1)
         ac = doc["aircraft"][0]
         self.assertEqual(doc["log"]["type"], mav_parse.LOG_TLOG)
-        texts = " ".join(m["text"] for m in ac["info_messages"])
-        self.assertIn("ArduCopter ready", texts)
+        # Only STATUSTEXT, with its severity; heartbeats, GPS and attitude stay data.
+        self.assertEqual([m["text"] for m in ac["info_messages"]],
+                         ["ArduCopter ready", "[WARNING] Battery low", "[CRITICAL] Crash: Disarming"])
         self.assertGreaterEqual(len(ac["flights"]), 1)
 
 

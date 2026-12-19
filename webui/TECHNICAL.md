@@ -291,6 +291,14 @@ only; it does not invent a takeoff before the recording. A flight still active a
 is left incomplete. Deploy the rebuilt parser and reparse affected uploads; the existing
 web UI consumes the unchanged JSON format.
 
+**PX4, ArduPilot and tlog messages** (`mav-log` 1.4.0). Only text the autopilot logged becomes a message: PX4 ULog
+`L` strings and tagged `C` strings, ArduPilot DataFlash `MSG` and MAVLink `STATUSTEXT`, prefixed with their level
+where the log has one (`[WARNING] …`, as MAV_SEVERITY; info has no prefix, DataFlash `MSG` has no level). Data stays
+chart data: earlier versions also listed downsampled topics and message types, a topic summary, PX4 `event` ids and
+`vehicle_status` changes, ArduPilot `ERR`/`EV`/`CMD`/`MAV`/`MODE`/`ARM`/`PARM` and MAVLink heartbeats, commands and
+acknowledgements as messages. Mode changes come from the path; PX4 parameter changes after start and ArduPilot `PARM`
+are setting changes. Re-parse outdated logs to update existing PX4, ArduPilot and tlog flights.
+
 **PX4 navigation and flight boundaries.** MAV reader 1.0.3 uses `vehicle_land_detected`
 airborne intervals intersected with arming when both are available. An armed ground recording
 does not become a flight; disarming while still reported airborne does not prove a landing.
@@ -652,6 +660,12 @@ Tabs separate the path/charts, weather, settings, messages, the checklist (with 
 Messages and settings show 20 rows per page (Rows per page: 20, 50, 100 or 200), scoped to the flight by default; their checkboxes include
 the whole log. A message that starts with `Warning:` is amber and one with `Error:` or `Alarm:` red, as in PprzGCS
 (`messageLevel`), in the tab, in the view (10 s instead of 4 s) and as a tick on the slider. Tab counts reflect the flight scope (messages also include 30 seconds either side).
+PX4 levels are read too: `[WARNING]` amber, `[ERROR]`, `[CRITICAL]`, `[ALERT]` and `[EMERGENCY]` red. The Messages tab
+filters by level (all, warnings and errors, errors only; not kept). **View ▾ → Events** has tick boxes for Modes,
+Settings (with invalid values), Waypoints and Messages, and the same level choice for messages; they filter both the
+events in the view and the ticks, a box shows only when the flight has such events, the choice is kept in this browser
+with the other view options (`logbook.flight.show`, shared across flight pages), and **Link to this view** carries a
+changed choice as `events=<kinds>[:<level>]` (for example `events=setting,message:error`).
 Tabs support keyboard arrows and can be linked directly, for example `/flight/42#messages`.
 
 **Paparazzi pre-flight checklist (parser 1.8.1).** All recorded `[PFC]` events, including
