@@ -19,7 +19,7 @@
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:20px; }
   .scroll { overflow-x:auto; }
   h2 { margin:0 0 8px; font-size:15px; }
-  table { width:100%; border-collapse:collapse; table-layout:fixed; }
+  table, .scroll table { width:100%; min-width:0; border-collapse:collapse; table-layout:fixed; }
   th, td { text-align:left; padding:5px 8px; border-bottom:1px solid var(--line); vertical-align:middle; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
   th { font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; }
   th [data-sort] { cursor:pointer; user-select:none; }
@@ -72,6 +72,11 @@
   .member-matches { margin-top:4px; display:flex; flex-wrap:wrap; gap:4px; }
   .member-matches button { font-size:12px; padding:2px 8px; }
   @media (max-width:600px) { .wide-only { display:none; } }
+  /* phones: Operators by name and registration, Authorisations by name and validity */
+  @media (max-width:600px) {
+    :is(#operatorHead, #operatorRows) > tr > :nth-child(n+3),
+    :is(#authorisationHead, #authorisationRows) > tr > :is(:nth-child(2), :nth-child(3), :nth-child(5)) { display:none; }
+  }
   /* Who may choose (choices.py): qualification types as ticks in a small scrolling box */
   .type-checks { display:flex; flex-wrap:wrap; gap:4px 12px; max-height:150px; overflow:auto; border:1px solid var(--line); border-radius:6px; padding:6px 8px; font-size:13px; color:var(--txt); }
   .type-checks label { display:inline-flex; gap:4px; align-items:center; white-space:nowrap; }
@@ -205,17 +210,21 @@ function paintTabs() {
 }
 
 // ---- Projects: a table; a row opens the project page (/projects/<id>), where Edit project is ----
-// admin: only for administrators (Managers); mine: only for the others (Your role).
+// mine: only for the others (Your role); administrators see the managers first in Members instead.
 // The operator and category, when set, are small tags after the name.
 const COLUMNS = [
-  {key: 'name', label: 'Project', sort: true, w: 24},
-  {key: 'description', label: 'Description', sort: true, w: 24},
-  {key: 'members', label: 'Members', sort: true, w: 20},
-  {key: 'managers', label: 'Managers', sort: true, w: 14, admin: true},
-  {key: 'role', label: 'Your role', sort: true, w: 14, mine: true},
-  {key: 'logs', label: 'Logs', sort: true, num: true, w: 8},
-  {key: 'last', label: 'Last log', sort: true, w: 12},
-  {key: 'edit', label: '', w: 7}];  // the Edit button on projects this user may edit
+  {key: 'name', label: 'Project', sort: true, phone: true},
+  {key: 'description', label: 'Description', sort: true},
+  {key: 'members', label: 'Members', sort: true},
+  {key: 'role', label: 'Your role', sort: true, mine: true, phone: true},
+  {key: 'logs', label: 'Logs', sort: true, num: true, phone: true},
+  {key: 'last', label: 'Last log', sort: true, wide: true},
+  {key: 'edit', label: '', phone: true}];  // the Edit button on projects this user may edit
+// widths: fitColumns (theme.js), the name kept readable and Description taking the rest; `phone`: kept on a phone
+// `wide`: left out of a narrow window too
+const narrow = window.matchMedia('(max-width:600px)'), medium = window.matchMedia('(max-width:900px)');
+narrow.addEventListener('change', () => render());
+medium.addEventListener('change', () => render());
 let sortKey = 'name', sortDesc = false, page = 0, pageSize = 20;
 const canEdit = p => isAdmin() || !!p.can_manage;
 const editProject = (id, focus) => EditDialogs.open('project', id, {focus, saved: load, deleted: load});
@@ -228,7 +237,7 @@ function categoryLabel(p) {
   return p.category ? CATEGORY_LABELS[p.category] || p.category : '';
 }
 function sortValue(p, key) {
-  return {name: p.name, description: p.description || '', members: (p.members || []).length, managers: managerNames(p).join(', '), logs: p.log_count || 0,
+  return {name: p.name, description: p.description || '', members: (p.members || []).length, logs: p.log_count || 0,
     last: p.last_log_utc ? Date.parse(p.last_log_utc) || 0 : 0,  // none sorts as the oldest
     role: ACCESS.findIndex(a => a[0] === p.role)}[key];
 }
@@ -252,9 +261,7 @@ function render() {
   const shown = listed.filter(p => !q || [p.name, p.description, ...memberNames(p)].some(v => v && v.toLocaleLowerCase().includes(q)));
   $('projectCount').textContent = shown.length === listed.length ? String(listed.length) : `${shown.length} of ${listed.length}`;
   $('projectCount').classList.toggle('tab-title', shown.length === listed.length);  // the tab or Archived (n) has the total; "x of y" stays
-  const cols = COLUMNS.filter(c => !(c.admin && !admin) && !(c.mine && admin));
-  const sum = cols.reduce((n, c) => n + c.w, 0);
-  $('projectCols').innerHTML = cols.map(c => `<col style="width:${(100 * c.w / sum).toFixed(1)}%">`).join('');
+  const cols = COLUMNS.filter(c => !(c.admin && !admin) && !(c.mine && admin) && (!narrow.matches || c.phone) && !(medium.matches && c.wide));
   $('projectHead').innerHTML = '<tr>' + cols.map(c => {
     const on = sortKey === c.key;
     if (c.key === 'edit') return '<th><span class="sr-only">Edit</span></th>';
@@ -278,19 +285,22 @@ function render() {
       return `<td title="${esc(p.name)}"><a class="plain" href="/projects/${p.id}">${esc(p.name)}</a>${p.archived ? tag('Archived', 'Archived') : ''}${tag(op, 'Operator')}${tag(cat, 'Category')}</td>`;
     }
     if (c.key === 'description') return `<td title="${esc(p.description || '')}">${p.description ? esc(p.description) : none}</td>`;
-    if (c.key === 'managers') { const names = managerNames(p);
-      return `<td title="${esc(names.join(', '))}">${names.length ? esc(names.join(', ')) : none}</td>`; }
     if (c.key === 'last') return p.last_log_utc
       ? `<td title="${esc(Times.date(p.last_log_utc))}">${esc(Times.format(p.last_log_utc, {month: 'short', year: 'numeric'}))}</td>` : `<td>${none}</td>`;
     if (c.key === 'role') return `<td><span class="role" title="${esc(ACCESS_HELP)}">${esc(accessLabel(p.role))}</span></td>`;
-    if (c.key === 'members') { const names = memberNames(p);
-      return `<td title="${esc(names.join(', '))}">${names.length ? esc(names.slice(0, 3).join(', ')) + (names.length > 3 ? ` <span class="mute">+${names.length - 3}</span>` : '') : '<span class="mute">Nobody yet</span>'}</td>`; }
+    if (c.key === 'members') {  // one list: administrators see the managers first, in bold
+      const managers = admin ? managerNames(p) : [], names = [...managers, ...memberNames(p).filter(n => !managers.includes(n))];
+      const shownNames = names.slice(0, 3).map(n => managers.includes(n) ? `<b>${esc(n)}</b>` : esc(n));
+      const full = names.map(n => managers.includes(n) ? `${n} (manager)` : n).join(', ');
+      return `<td title="${esc(full)}">${names.length ? shownNames.join(', ') + (names.length > 3 ? ` <span class="mute">+${names.length - 3}</span>` : '') : '<span class="mute">Nobody yet</span>'}</td>`; }
     if (c.key === 'edit') return EditDialogs.rowButton(canEdit(p), `Edit project ${p.name}`, admin);
     return `<td class="num">${p.log_count || '<span class="mute">0</span>'}</td>`;
   };
   $('projectRows').innerHTML = sorted.slice(page * pageSize, (page + 1) * pageSize).map(p =>
     `<tr data-id="${p.id}" title="Open the project page of ${esc(p.name)}">${cols.map(c => cell(c, p)).join('')}</tr>`).join('')
     || `<tr><td colspan="${cols.length}" class="mute">${listed.length ? 'No matching projects.' : show === 'archived' ? 'No archived projects.' : 'No projects yet.'}</td></tr>`;
+  const at = key => cols.findIndex(c => c.key === key);
+  window.fitColumns($('projectTable'), {grow: at('description') < 0 ? {} : {[at('description')]: 1}, primary: [at('name')], keep: [at('edit')]});
   window.viewState.ready();
 }
 $('projectHead').onclick = e => {
@@ -422,7 +432,6 @@ function renderAuthorisations() {
       .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`);
     return parts.join(' · ') || '—';
   };
-  $('authorisationCols').innerHTML = '<col style="width:24%"><col style="width:12%"><col style="width:14%"><col style="width:16%"><col style="width:16%"><col class="wide-only" style="width:18%">';
   $('authorisationHead').innerHTML = `<tr><th>Name / number</th><th>Category</th><th>Holder</th><th>Valid</th><th title="The qualification types needed to choose it in Plan flight and Edit flight">Who may choose</th>`
     + '<th class="wide-only" title="Where it is set by hand on flights, paper records, projects, locations or planned slots; flights that get it by date are not counted">Used by</th></tr>';
   $('authorisationRows').innerHTML = shown.map(a => {
@@ -436,6 +445,7 @@ function renderAuthorisations() {
       <td class="mute wide-only">${used(a)}</td></tr>`;
   }).join('') || `<tr><td colspan="6" class="mute">${authorisations.length ? 'Only expired authorisations; tick Show expired.' : 'No authorisations yet.'}</td></tr>`;
   openRows($('authorisationRows'), admin ? openAuthorisation : null);
+  window.fitColumns($('authorisationRows').closest('table'), {grow: {2: 1, 4: 1}, primary: [0]});
 }
 function openAuthorisation(id) {
   const a = authorisations.find(x => x.id === id) || {category: 'specific'};
@@ -467,7 +477,6 @@ function renderOperators() {
   const admin = isAdmin();
   $('addOperatorButton').hidden = !me;  // anyone adds a partner's operator; only admins change or mark our own
   $('operatorCount').textContent = String(operators.length);
-  $('operatorCols').innerHTML = '<col style="width:30%"><col style="width:20%"><col style="width:12%"><col style="width:14%"><col style="width:24%">';
   $('operatorHead').innerHTML = `<tr><th>Name</th><th>Registration number</th><th>Country</th><th>Own</th><th title="The qualification types needed to choose it in Plan flight and Edit flight">Who may choose</th></tr>`;
   $('operatorRows').innerHTML = operators.map(o => `<tr${admin ? ` data-id="${o.id}" title="Click to change"` : ''}>
     <td title="${esc([o.name, o.note].filter(Boolean).join(' · '))}">${esc(o.name)}</td>
@@ -476,6 +485,7 @@ function renderOperators() {
     <td title="${esc(o.own ? 'Everyone' : (o.qualification_types || []).map(typeName).join(' or ') || 'Everyone')}">${o.own ? '<span class="mute">Everyone</span>' : whoText(o.qualification_types)}</td></tr>`).join('')
     || `<tr><td colspan="5" class="mute">No operators yet${admin ? '. Add our own operator registration first.' : '.'}</td></tr>`;
   openRows($('operatorRows'), admin ? openOperator : null);
+  window.fitColumns($('operatorRows').closest('table'), {grow: {0: 1, 4: 1}, primary: [0]});
   // external crew (admins): the operator each flies for, set through the selection bar
   const crew = users.filter(u => u.is_external && u.is_active);
   $('crewOperators').hidden = !admin || !crew.length;
