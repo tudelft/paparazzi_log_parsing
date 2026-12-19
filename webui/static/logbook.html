@@ -29,6 +29,20 @@
   table.log td, table.log th { white-space:nowrap; }
   table.log td { max-width:260px; overflow:hidden; text-overflow:ellipsis; }
   table.log td.detail { max-width:none; overflow:visible; white-space:normal; }
+  /* a phone: only the expand arrow (a tap on the row opens it), the date, Duration, Aircraft and PIC (the Columns menu
+     stays for larger screens and its choice is kept); the table fits the screen, the aircraft getting the room left */
+  @media (max-width:600px) {
+    #colButton, #colForm { display:none; }
+    .scroll table.log { width:100%; min-width:0; table-layout:fixed; }
+    table.log tr > :not(:nth-child(1), :nth-child(4), :nth-child(8), :nth-child(11), :nth-child(19)):not(.detail) { display:none; }
+    table.log td { max-width:none; }
+    table.log th { overflow:hidden; text-overflow:ellipsis; }
+    table.log thead th:nth-child(1) { width:24px; } table.log thead th:nth-child(4) { width:104px; }
+    table.log thead th:nth-child(8) { width:86px; } table.log thead th:nth-child(19) { width:22%; }
+  }
+  @media (max-width:420px) {  /* a phone held upright: the PIC too is left out, so the aircraft stays readable */
+    table.log tr > :nth-child(19):not(.detail) { display:none; }
+  }
   button:disabled { opacity:.5; cursor:default; }
   select { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; }
   th, td { text-align:left; padding:7px 8px; border-bottom:1px solid var(--line); vertical-align:top; }
