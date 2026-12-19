@@ -677,3 +677,7 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .uas-popup .uas-zone { margin:0 0 6px; max-width:300px; }
 .uas-popup .uas-lim { color:#57606a; font-size:11px; margin-left:4px; }
 .uas-popup .uas-src { color:#57606a; font-size:11px; margin-top:4px; }
+
+/* the foot of a list: Rows per page and the pages (viewState.rowsPager in theme.js) */
+.rows-pager { display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
+.rows-pager[hidden] { display:none; }

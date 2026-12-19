@@ -40,7 +40,6 @@
   .filter-pop select { width:100%; }
   #filterButton.active { background:var(--acc); color:#fff; }
   #peopleCard { overflow:visible; }  /* the Filters and Columns pop-ups may reach below a short list */
-  .people-foot { display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
   .col-menu { position:relative; }
   .col-menu form { position:absolute; top:calc(100% + 6px); left:0; z-index:1000; min-width:180px; padding:10px 12px;
     border:1px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 2px 8px #0003; display:grid; gap:2px; }
@@ -220,7 +219,6 @@
   .ah-out.rejected { background:var(--errbg); color:var(--err); }
   .ah-out.withdrawn { background:var(--chip); color:var(--mute); }
   .ah-tools select { font:inherit; font-size:13px; padding:3px 6px; border:1px solid var(--fieldline); border-radius:6px; background:var(--field); color:var(--txt); }
-  .ah-pager { display:flex; justify-content:center; margin-top:10px; }
   @media (max-width: 760px) {
     .ah-row { grid-template-columns:20px minmax(0,1fr) auto; grid-template-areas:"caret person out" ". what what" ". when by" ". reason reason"; row-gap:2px; }
     .ah-row.ah-head { display:none; }
@@ -303,9 +301,7 @@
     <div id="directoryTable">
         <p role="alert" id="picError" hidden></p>
         <div class="scroll"><table class="people"><colgroup id="peopleCols"></colgroup><thead id="peopleHead"></thead><tbody id="directoryPeople"></tbody></table></div>
-        <div class="people-foot"><span class="mute">Rows per page</span>
-          <select id="dirSize" aria-label="Rows per page" onchange="dirSize = +this.value; dirPage = 0; dirUrl(true); renderDirectory()"><option selected>20</option><option>50</option><option>100</option><option>200</option></select>
-          <div id="peoplePages" class="navigation-pages"></div></div>
+        <div id="peoplePages"></div>
       </div>
   </section>
   <section class="card" id="approvalSection" hidden>
@@ -323,7 +319,7 @@
     </div>
     <div id="approvalQueue"></div>
     <div id="approvalHistory" hidden></div>
-    <div class="ah-pager"><div class="navigation-pages" id="ahPager"></div></div>
+    <div id="ahPager"></div>
     <p class="aq-keys" id="aqKeys">Keyboard: <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Space</kbd> select · <kbd>Enter</kbd> open · <kbd>A</kbd> approve · <kbd>R</kbd> reject</p>
   </section>
   <div class="aq-toast" id="aqToast" role="status" hidden><span id="aqToastText"></span><button type="button" onclick="aqUndo()">Undo</button></div>
@@ -596,8 +592,7 @@ function readPersonUrl(p) {
   dirSort = PEOPLE_COLUMNS.some(c => c.sort === key) ? key : 'name';
   dirDesc = dir === 'desc';
   dirPage = Math.max(0, (parseInt(p.get('pg'), 10) || 1) - 1);
-  dirSize = [20, 50, 100, 200].includes(+p.get('size')) ? +p.get('size') : 20;
-  $('dirSize').value = String(dirSize);
+  dirSize = window.viewState.rowSize(p.get('size'));
 }
 function setDirFilter(select) { dirFilter[select.dataset.filter] = select.value; dirPage = 0; dirUrl(true); render(); }
 function dirUrl(push) {
@@ -916,7 +911,8 @@ function renderDirectory() {
     if (!c.sort) return `<th class="${cls}"${title}>${esc(c.label)}</th>`;
     return `<th class="${cls}"${on ? ` aria-sort="${dirDesc ? 'descending' : 'ascending'}"` : ''}${title}><span data-sort="${c.sort}">${esc(c.label)}${on ? (dirDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
   }).join('') + (admin ? '<th><span class="sr-only">Edit</span></th>' : '') + '</tr>';
-  window.viewState.pager($('peoplePages'), dirPage, dirSize, sorted.length, n => { dirPage = n; dirUrl(true); renderDirectory(); });
+  window.viewState.rowsPager($('peoplePages'), dirPage, dirSize, sorted.length, n => { dirPage = n; dirUrl(true); renderDirectory(); },
+    s => { dirSize = s; dirPage = 0; dirUrl(true); renderDirectory(); });
   const loading = picFlights === null ? `<span class="mute" title="${esc(picError || 'Loading PIC totals…')}">…</span>` : null;
   const none = '<span class="mute">—</span>';
   const td = (c, inner, title) => `<td class="c-${c.key}${c.num ? ' num' : ''}"${title ? ` title="${esc(title)}"` : ''}>${inner}</td>`;
@@ -1024,11 +1020,12 @@ let aqQuery = aqParams.get('q') || '', aqOpen = +aqParams.get('open') || 0;
 const aqSelection = new Set(), aqHeld = new Map(), aqErrors = new Map();
 let aqTimer = null, aqFocus = 0, aqRejecting = null;
 // Decided (the history): view, period, page and opened row ("q12" a submission, "e4" an extension, "b3" a booking) in the URL
-let aqView = '', ahPeriod = '90d', ahPage = 0, ahOpen = '', ahData = null, ahSeq = 0, ahTimer = null;
+let aqView = '', ahPeriod = '90d', ahPage = 0, ahSize = 20, ahOpen = '', ahData = null, ahSeq = 0, ahTimer = null;
 function ahReadUrl(p) {
   aqView = p.get('view') === 'decided' ? 'decided' : '';
   ahPeriod = ['year', 'all'].includes(p.get('period')) ? p.get('period') : '90d';
   ahPage = Math.max(0, (parseInt(p.get('page'), 10) || 1) - 1);
+  ahSize = window.viewState.rowSize(p.get('hsize'));
   ahOpen = /^[a-z]\d+$/.test(p.get('open') || '') ? p.get('open') : '';
 }
 ahReadUrl(aqParams);
@@ -1186,7 +1183,8 @@ function renderQueue() {
 function aqUrl(push) {
   const url = new URL(location.href), decided = aqView === 'decided';
   for (const [k, v] of [['view', aqView], ['kind', aqKind], ['q', aqQuery.trim()], ['open', decided ? ahOpen : aqOpen || ''],
-    ['period', decided && ahPeriod !== '90d' ? ahPeriod : ''], ['page', decided && ahPage ? ahPage + 1 : '']]) {
+    ['period', decided && ahPeriod !== '90d' ? ahPeriod : ''], ['page', decided && ahPage ? ahPage + 1 : ''],
+    ['hsize', decided && ahSize !== 20 ? ahSize : '']]) {
     if (v) url.searchParams.set(k, v); else url.searchParams.delete(k);
   }
   if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](history.state, '', url);
@@ -1206,7 +1204,7 @@ function ahToggle(key) { ahOpen = ahOpen === key ? '' : key; aqUrl(true); render
 
 // The Decided view: GET /api/admin/approval-history, a page at a time, newest decision first.
 async function renderHistory() {
-  const query = new URLSearchParams({kind: aqKind, q: aqQuery.trim(), period: ahPeriod, page: ahPage + 1}).toString();
+  const query = new URLSearchParams({kind: aqKind, q: aqQuery.trim(), period: ahPeriod, page: ahPage + 1, size: ahSize}).toString();
   if ($('aqSearch').value !== aqQuery) $('aqSearch').value = aqQuery;
   $('ahPeriod').value = ahPeriod;
   $('aqKinds').innerHTML = [['', 'All'], ['training', 'Training passes'], ['qualification', 'Qualifications'], ...Object.entries(AQ_PLURALS).filter(([k]) => !AQ_SERVED.has(k))]
@@ -1242,8 +1240,8 @@ async function renderHistory() {
       </div>${open ? ahPanel(h) : ''}`;
     }).join('')}</div>`
     : `<p class="mute">${aqQuery.trim() || aqKind ? 'Nothing matches.' : 'Nothing was decided in this period.'}</p>`;
-  if (total > size) window.viewState.pager($('ahPager'), ahPage, size, total, n => { ahPage = n; aqUrl(true); renderQueue(); });
-  else $('ahPager').innerHTML = '';
+  window.viewState.rowsPager($('ahPager'), ahPage, size, total, n => { ahPage = n; aqUrl(true); renderQueue(); },
+    s => { ahSize = s; ahPage = 0; aqUrl(true); renderQueue(); });
 }
 function ahWhat(h) {
   if (AQ_MODULE[h.kind]) return AQ_MODULE[h.kind].what(h);

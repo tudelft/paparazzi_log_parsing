@@ -649,7 +649,7 @@ Merged SD/GCS entries retain the fleet name, aircraft link and TUD/serial number
 source even if the main telemetry source is unlinked. Sources linked to different fleet aircraft
 are kept separate rather than choosing an identity.
 Tabs separate the path/charts, weather, settings, messages, the checklist (with a count) and files.
-Messages and settings show 25 rows per page, scoped to the flight by default; their checkboxes include
+Messages and settings show 20 rows per page (Rows per page: 20, 50, 100 or 200), scoped to the flight by default; their checkboxes include
 the whole log. A message that starts with `Warning:` is amber and one with `Error:` or `Alarm:` red, as in PprzGCS
 (`messageLevel`), in the tab, in the view (10 s instead of 4 s) and as a tick on the slider. Tab counts reflect the flight scope (messages also include 30 seconds either side).
 Tabs support keyboard arrows and can be linked directly, for example `/flight/42#messages`.
@@ -2437,7 +2437,7 @@ without a slot (*Not planned*) shows the login's booking there during its takeof
 day's agenda, cached an hour; nothing when SuperSaaS cannot be read), so older bookings made on SuperSaaS by hand show too.
 
 **Location bookings** on **Statistics** (administrators; `GET /api/admin/location-bookings`, `?action=booked|cancelled|failed|requested`,
-10 per page) lists what the logbook did at locations booked elsewhere, from `location_booking_log` (`operations.log_booking`):
+20 rows per page, Rows per page in the URL as `locsize`) lists what the logbook did at locations booked elsewhere, from `location_booking_log` (`operations.log_booking`):
 requests (plan approved, time or blocks changed, **Try again**, the request and change mails of mail locations), bookings
 with their numbers there (or the number entered by hand), *Not booked* with why, cancellations (`supersaas_cancels` keeps the
 slot, field and end for it) and *Cancel failed*; with the slot (`S<id>`, kept when the slot is gone) and who caused it.
@@ -2519,7 +2519,7 @@ a disabled account or external crew get nothing. Daily summaries and the reminde
 attempts or at once when the relay refuses the address. Once-only mails (reminders, overlap and parse-error notices)
 are recorded in `mail_sent_keys`, so a reminder comes once per qualification, end date and step. Rows older than 90
 days are deleted, and the body of a sent account mail is cleared because it holds a one-time link. Admins see the
-last 90 days in the **Audit log**, tab **Emails** (`GET /api/admin/mail`, `?status=sent|waiting|failed`; 10 per page with the pager below; a row opens
+last 90 days in the **Audit log**, tab **Emails** (`GET /api/admin/mail`, `?status=sent|waiting|failed`; 20 rows per page with Rows per page and the pager below, `mailsize` in the URL; a row opens
 the mail). The tables are in `db.LOGBOOK_UNRELATED`.
 
 ### Audit log
@@ -2645,7 +2645,7 @@ decided outside the web UI (no `can_approve`) shows read-only: no checkbox, Appr
 details, and **Open** to its `href`. These kinds have no Decided history.
 **Waiting | Decided** switches to the history (`view=decided`): `GET /api/admin/approval-history` (`approval_history.py`;
 admins, browser session) with `kind` (`training`, `qualification`, `booking`, `extension`, `operation`), `q` (person, what, reason,
-decider, number, description, note), `period` (`90d`, the default; `year`; `all`) and `page` (50 per page), newest decision first,
+decider, number, description, note), `period` (`90d`, the default; `year`; `all`) `page` and `size` (20, the default, 50, 100 or 200; `hsize` in the page URL), newest decision first,
 with `total`. It lists qualification submissions and training passes that were approved (also later superseded),
 rejected or withdrawn (`reviewed_at` set; a withdrawal by the person says *By the person*), and bookings of agendas that
 need approval that were approved or rejected (`decided_at` set), and access extensions that were sent, rejected or
@@ -3772,6 +3772,11 @@ what). It is checked only for a new or changed value, so other edits of a flight
 save: in Plan flight (create, join, edit team), `PUT /api/logbook/records` (Edit flight) and the paper-record API.
 Admins set the rules on Directory → Projects: **Categories** (a table of the categories, then the authorisations) and
 **Operators**, column and dialog field **Who may choose**. Deleting an operator or authorisation removes its rules.
+
+**Lists: rows per page.** Every paginated list ends in the same foot, `viewState.rowsPager` in `theme.js`: Rows per page
+(20 by default, or 50, 100, 200) and the pages, hidden while everything fits on one page of 20; the size is in the URL.
+People and the Audit log size their columns with `fitColumns` (`theme.js`): short columns to their content, the long
+text gets the rest.
 
 <a id="ui-rule"></a>**UI rule: changes without an Edit mode.** Every page follows the same few patterns:
 1. The read view is the same for everyone; there is no global Edit mode.

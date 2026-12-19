@@ -8,7 +8,8 @@ import re
 
 KINDS = ("training", "qualification", "booking", "extension", "operation")
 PERIODS = ("90d", "year", "all")
-PAGE_SIZE = 50
+PAGE_SIZE = 20  # rows per page by default, as on every list; the page may ask 50, 100 or 200 (SIZES)
+SIZES = (20, 50, 100, 200)
 QUERY_MAX = 100
 # The note a training pass leaves on its qualification submission (training.pass_note)
 TRAINING_NOTE = re.compile(r'^Training "(.+)" passed (\d+)/(\d+) on [\d-]+(?: · briefed by (.+))?$')
@@ -110,7 +111,7 @@ def matches(item, query):
     return any(query in value.casefold() for value in fields if value)
 
 
-def history(con, kind="", query="", period="90d", page=1, extra=None):
+def history(con, kind="", query="", period="90d", page=1, extra=None, size=PAGE_SIZE):
     """(items of the page, total) of the decided approvals, newest decision first. extra(con, start): the items of
     modules (the "approval_history" hook, e.g. the agenda's bookings and flight plans)."""
     start = since(period)
@@ -119,5 +120,5 @@ def history(con, kind="", query="", period="90d", page=1, extra=None):
     query = query.strip().casefold()[:QUERY_MAX]
     items = [i for i in items if (not kind or i["kind"] == kind) and (not query or matches(i, query))]
     items.sort(key=lambda i: (i["decided_at"], i["key"]), reverse=True)
-    first = (page - 1) * PAGE_SIZE
-    return items[first:first + PAGE_SIZE], len(items)
+    first = (page - 1) * size
+    return items[first:first + size], len(items)

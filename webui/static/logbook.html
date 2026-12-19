@@ -193,9 +193,7 @@
       <span id="summary"></span>
       <div class="bar" style="margin:0">
         <button type="button" onclick="exportCsv()">Export CSV</button>
-        <span class="mute">Rows per page</span>
-        <select id="size" aria-label="Rows per page"><option selected>20</option><option>50</option><option>100</option><option>200</option></select>
-        <div id="logbookPages" class="navigation-pages"></div>
+        <div id="logbookPages" style="margin:0"></div>
       </div>
     </div>
     <div id="selBar" class="sel-bar" hidden role="region" aria-label="Selected entries">
@@ -1328,7 +1326,8 @@ function render() {
   const pages = Math.max(1, Math.ceil(entries.length / pageSize));
   page = Math.min(page, pages - 1);
   const visible = entries.slice(page * pageSize, (page + 1) * pageSize);
-  window.viewState.pager($('logbookPages'), page, pageSize, entries.length, n => { page = n; window.viewState.save(true); render(); });
+  window.viewState.rowsPager($('logbookPages'), page, pageSize, entries.length, n => { page = n; window.viewState.save(true); render(); },
+    s => { pageSize = s; page = 0; window.viewState.save(true); render(); });
   $('rows').innerHTML = visible.map(e => e.logs ? logGroupRows(e) : groupRows(e)).join('');
   const pageIds = [...new Set(visible.flatMap(e => e.logs ? e.logs.map(l => l.record_key) : (e.flights || []).filter(selectable).flatMap(crewIds)))];
   $('selAll').checked = pageIds.length > 0 && pageIds.every(id => selected.has(id));
@@ -1392,12 +1391,9 @@ window.addEventListener('flightfilterschange', async () => {
 window.addEventListener('pageshow', event => {
   if (event.persisted) { selected.clear(); render(); }
 });
-$('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
 window.viewState.setup((p, extra) => {
   page = window.viewState.integer(p.get('page'), 1) - 1;
-  const value = p.get('size') || '20';
-  const size = [...$('size').options].some(o => o.value === value) ? value : '20';
-  $('size').value = size; pageSize = +size;
+  pageSize = window.viewState.rowSize(p.get('size'));
   $('q').value = p.get('q') || '';
   $('combine').checked = p.get('group') !== 'none';
   $('hiddenRecords').checked = p.get('hidden') === '1';

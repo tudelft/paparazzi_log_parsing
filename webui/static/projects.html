@@ -101,9 +101,7 @@
           </div></span>
         <details><summary>Help</summary><p id="hint"></p></details></span></div>
     <div class="scroll"><table id="projectTable"><colgroup id="projectCols"></colgroup><thead id="projectHead"></thead><tbody id="projectRows"></tbody></table></div>
-    <div class="foot"><span class="mute">Rows per page</span>
-      <select id="size" aria-label="Rows per page"><option selected>20</option><option>50</option><option>100</option><option>200</option></select>
-      <div id="projectPages" class="navigation-pages"></div></div>
+    <div id="projectPages"></div>
   </section>
 
   <section class="card" id="categoriesCard">
@@ -269,7 +267,8 @@ function render() {
     return (sortDesc ? -c : c) || a.name.localeCompare(b.name);
   });
   page = Math.min(page, Math.max(0, Math.ceil(sorted.length / pageSize) - 1));
-  window.viewState.pager($('projectPages'), page, pageSize, sorted.length, n => { page = n; window.viewState.save(true); render(); });
+  window.viewState.rowsPager($('projectPages'), page, pageSize, sorted.length, n => { page = n; window.viewState.save(true); render(); },
+    s => { pageSize = s; page = 0; window.viewState.save(true); render(); });
   const none = '<span class="mute">—</span>';
   const cell = (c, p) => {
     // the name is no separate target: a plain-looking link to the same page as the row (keyboard, open in new tab)
@@ -311,7 +310,6 @@ $('projectRows').onclick = e => {
 };
 $('projectSearch').oninput = () => { page = 0; window.viewState.save(); render(); };
 $('projectShow').onchange = () => { page = 0; window.viewState.save(true); render(); };
-$('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
 
 // ---- the edit dialog of categories, authorisations and operators (Edit project: edit-dialogs.js) ----
 // remove: an optional rare action of the item (Delete…), at the end of the buttons, with its own confirmation
@@ -545,8 +543,7 @@ window.viewState.setup(p => {
   sortKey = COLUMNS.some(c => c.key === key) ? key : 'name';
   sortDesc = dir === 'desc';
   page = window.viewState.integer(p.get('page'), 1) - 1;
-  const size = [...$('size').options].some(o => o.value === p.get('size')) ? p.get('size') : '20';
-  $('size').value = size; pageSize = +size;
+  pageSize = window.viewState.rowSize(p.get('size'));
   $('showExpired').checked = p.get('expired') === '1';
 }, p => {
   const set = window.viewState.set;

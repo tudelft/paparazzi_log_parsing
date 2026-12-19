@@ -64,7 +64,7 @@
   .suggest-list label { display:grid; grid-template-columns:auto minmax(0,14em) 6.5em minmax(0,1fr); gap:8px; align-items:center; padding:2px 0; }
   .suggest-list label > span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .menu-wrap[hidden] { display:none; }
-  #logSearch, #logStatus, #logPageSize { font:inherit; padding:4px 8px; border:1px solid var(--fieldline, #dfe3e8); border-radius:6px; background:var(--field, #fff); color:var(--txt); }
+  #logSearch, #logStatus, #uploadPages select { font:inherit; padding:4px 8px; border:1px solid var(--fieldline, #dfe3e8); border-radius:6px; background:var(--field, #fff); color:var(--txt); }
   #logSearch { flex:0 1 260px; min-width:0; }
 </style>
 </head>
@@ -106,9 +106,8 @@
     </table>
     </div>
     <div id="pager" class="mute" style="display:flex; gap:12px; align-items:center; justify-content:flex-end; flex-wrap:wrap; margin-top:12px">
-      <label>Rows per page <select id="logPageSize"><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
       <span id="pageInfo"></span>
-      <div id="uploadPages" class="navigation-pages"></div>
+      <div id="uploadPages" style="margin:0"></div>
     </div>
   </section>
 </main>
@@ -308,8 +307,9 @@ async function refresh() {
   $('logCols').innerHTML = cols.map(c => `<col style="width:${c[1]}">`).join('');
   $('logHead').innerHTML = '<tr>' + cols.map(c => `<th${c[2] ? ` class="${c[2]}"` : ''}>${c[0]}</th>`).join('') + '</tr>';
   if (onlyLog) $('pageInfo').innerHTML = `Showing log ${onlyLog} only · <a href="/logs" onclick="event.preventDefault(); showAllLogs()">Show all logs</a>`;
-  window.viewState.pager($('uploadPages'), Math.floor(logOffset / LOG_PAGE), LOG_PAGE, logTotal,
-    n => { logOffset = n * LOG_PAGE; window.viewState.save(true); refresh(); });
+  window.viewState.rowsPager($('uploadPages'), Math.floor(logOffset / LOG_PAGE), LOG_PAGE, logTotal,
+    n => { logOffset = n * LOG_PAGE; window.viewState.save(true); refresh(); },
+    s => { LOG_PAGE = s; logOffset = 0; window.viewState.save(true); refresh(); });
   const tb = $('logs');
   const details = [];
   const rowsKey = JSON.stringify([logs, [...expanded], me?.is_admin, cols.length]);
@@ -577,7 +577,6 @@ async function acceptLogDateSuggestion(id, folder) {
   if ($('acceptDateSuggestions') && !$('acceptDateSuggestions').hidden) countDateSuggestions();
   refresh();
 }
-$('logPageSize').onchange = () => { LOG_PAGE = +$('logPageSize').value; logOffset = 0; window.viewState.save(true); refresh(); };
 $('logStatus').onchange = () => { logOffset = 0; window.viewState.save(true); refresh(); };
 let logSearchTimer;
 $('logSearch').oninput = () => {
@@ -597,9 +596,7 @@ setInterval(() => {
   refresh();
 }, 3000);
 window.viewState.setup((p, extra) => {
-  const size = p.get('size') || '20';
-  LOG_PAGE = [20,50,100,200].includes(+size) ? +size : 20;
-  $('logPageSize').value = String(LOG_PAGE);
+  LOG_PAGE = window.viewState.rowSize(p.get('size'));
   logOffset = (window.viewState.integer(p.get('page'),1)-1) * LOG_PAGE;
   $('logSearch').value = p.get('q') || '';
   $('logStatus').value = ['all','errors','unfinished','failures','outdated','date_unknown'].includes(p.get('status')) ? p.get('status') : 'all';

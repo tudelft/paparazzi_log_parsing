@@ -25,23 +25,23 @@
       (ss.error ? ss.error + ' · ' : '') + `last round ${ago(ss.last_round)} · ${ss.requested} to book · ${ss.cancels} to cancel`, !!ss.error) : '';
   });
 
-  const PAGE = 10;
   const LABEL = {requested: 'Requested', booked: 'Booked', not_booked: 'Not booked', cancelled: 'Cancelled', cancel_failed: 'Cancel failed'};
   let state = (() => { const p = new URLSearchParams(location.search);
-    return {page: Math.max(0, (+p.get('locpage') || 1) - 1), action: p.get('locaction') || ''}; })();
+    return {page: Math.max(0, (+p.get('locpage') || 1) - 1), action: p.get('locaction') || '', size: window.viewState.rowSize(p.get('locsize'))}; })();
   function save() {
     const p = new URLSearchParams(location.search);
     if (state.page) p.set('locpage', state.page + 1); else p.delete('locpage');
     if (state.action) p.set('locaction', state.action); else p.delete('locaction');
+    if (state.size !== window.viewState.ROW_SIZES[0]) p.set('locsize', state.size); else p.delete('locsize');
     history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
   }
   async function load() {
-    const r = await fetch(`/api/admin/location-bookings?offset=${state.page * PAGE}&limit=${PAGE}&action=${state.action}`);
+    const r = await fetch(`/api/admin/location-bookings?offset=${state.page * state.size}&limit=${state.size}&action=${state.action}`);
     if (!r.ok) return;
     const d = await r.json();
     $('locCard').hidden = false;
     $('locAction').value = state.action;
-    $('locAction').onchange = () => { state = {page: 0, action: $('locAction').value}; save(); load(); };
+    $('locAction').onchange = () => { state = {...state, page: 0, action: $('locAction').value}; save(); load(); };
     const when = t => { const x = new Date(t); return isNaN(x) ? '' : `${x.getDate()} ${x.toLocaleString('en-GB', {month: 'short'})} ${String(x.getHours()).padStart(2, '0')}:${String(x.getMinutes()).padStart(2, '0')}`; };
     $('locRows').innerHTML = d.entries.map(e => {
       const tip = [e.place, e.actor ? 'by ' + e.actor : 'by the logbook', e.created_at.replace('T', ' ').replace('Z', ' UTC')].filter(Boolean).join(' · ');
@@ -50,7 +50,8 @@
       return `<tr title="${esc(tip)}"><td>${esc(when(e.created_at))}</td><td>${slot}</td><td class="loc-${e.action}">${LABEL[e.action] || esc(e.action)}</td>`
         + `<td title="${esc(e.blocks)}">${esc(e.blocks)}</td><td class="mute" title="${esc(e.refs)}">${esc(e.refs)}</td><td class="mute" title="${esc(why)}">${esc(why)}</td></tr>`;
     }).join('') || '<tr><td colspan="6" class="mute">Nothing.</td></tr>';
-    window.viewState.pager($('locPages'), state.page, PAGE, d.total, page => { state.page = page; save(); load(); });
+    window.viewState.rowsPager($('locPages'), state.page, state.size, d.total, page => { state.page = page; save(); load(); },
+      size => { state = {...state, size, page: 0}; save(); load(); });
   }
   Modules.on('audit.tabs', () => ({name: 'locations', label: 'Location bookings', load, html: `
   <section class="card" id="locCard" hidden>
@@ -60,6 +61,6 @@
     </div>
     <div class="scroll"><table class="loc-log"><thead><tr><th>When</th><th>Slot</th><th>What</th><th>Blocks</th><th>There</th><th>Why</th></tr></thead>
       <tbody id="locRows"></tbody></table></div>
-    <div style="display:flex;justify-content:flex-end;margin-top:8px"><div id="locPages" class="navigation-pages"></div></div>
+    <div id="locPages"></div>
   </section>`}));
 })();

@@ -1183,6 +1183,23 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       if (String(value) === String(defaultValue)) params.delete(key);
       else params.set(key, String(value));
     },
+    // Rows per page, the same on every list: 20 by default.
+    ROW_SIZES: [20, 50, 100, 200],
+    rowSize(value) { return this.ROW_SIZES.includes(+value) ? +value : this.ROW_SIZES[0]; },
+    // The foot of a list: "Rows per page" and the pages, in an empty element (hidden while everything fits on one
+    // page of the smallest size). changeSize(size) is called with the chosen size; the caller goes back to page 1.
+    rowsPager(el, page, size, total, changePage, changeSize) {
+      el.classList.add('rows-pager');
+      if (!el.querySelector(':scope > select')) {
+        el.innerHTML = `<span class="mute">Rows per page</span><select aria-label="Rows per page">${this.ROW_SIZES.map(n =>
+          `<option>${n}</option>`).join('')}</select><div class="navigation-pages"></div>`;
+        el.querySelector('select').onchange = e => el._changeSize(+e.target.value);
+      }
+      el._changeSize = changeSize;
+      el.querySelector(':scope > select').value = String(size);
+      el.hidden = total <= this.ROW_SIZES[0] && size === this.ROW_SIZES[0];
+      this.pager(el.querySelector('.navigation-pages'), page, size, total, changePage);
+    },
     pager(el, page, size, total, change) {
       const last = Math.max(1, Math.ceil(total / size));
       const current = Math.min(last, page + 1);

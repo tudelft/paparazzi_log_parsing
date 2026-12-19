@@ -1028,9 +1028,11 @@ def register(app, connection, root, require_session, history_items=None, queue_i
             page = 0
         if page < 1:
             raise QualificationError("page must be a positive number.")
+        size = request.args.get("size", approval_history.PAGE_SIZE, type=int)
+        size = size if size in approval_history.SIZES else approval_history.PAGE_SIZE
         items, total = approval_history.history(connection(), kind, request.args.get("q", ""), period, page,
-                                                extra=history_items)
-        return jsonify(items=items, total=total, page=page, page_size=approval_history.PAGE_SIZE)
+                                                extra=history_items, size=size)
+        return jsonify(items=items, total=total, page=page, page_size=size)
 
     @app.get("/api/admin/qualifications/import/template")
     def qualification_import_template():
