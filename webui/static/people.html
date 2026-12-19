@@ -952,7 +952,7 @@ function renderDirectory() {
   lastDirectoryRows = sorted;
   // short columns sized to their content, Research / work and Supervisors (2:1) get the rest; the Edit buttons keep theirs
   window.fitColumns($('peopleCols').closest('table'), {grow: Object.fromEntries(cols.flatMap((c, i) => c.grow ? [[i, c.grow]] : [])),
-    keep: admin ? [cols.length] : []});
+    keep: admin ? [cols.length] : [], primary: cols.flatMap((c, i) => c.key === 'name' ? [i] : [])});
 }
 let lastDirectoryRows = [];
 $('peopleHead').onclick = e => {

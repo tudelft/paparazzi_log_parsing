@@ -1446,7 +1446,7 @@ Categories and Operators (`tab=projects|authorisations|operators`), the last two
 `/api/operators` and `/api/authorisations` stay readable for Plan flight and Edit flight). **Projects** is a table:
 Project (its operator and category, when set, as small tags after the name, the full text on hover; `GET /api/projects`
 returns `operator_id`, `category` and `authorisation_id`; admins read `/api/admin/projects`), Members (the first three,
-"+N", all on hover), then for admins **Managers** (the members with role manager) and for others **Your role** (`role`),
+"+N", all on hover; for admins the managers first, in bold, "(manager)" on hover), for others then **Your role** (`role`),
 Logs and **Last log** (month and year, the date on hover, "—" without logs; `last_log_utc` in both lists: the newest
 log start, else its upload time). Every column sorts; without logs sorts as the oldest. Last comes a small **Edit**
 button on the rows of projects the user may edit (admins: every row; others: the projects they manage; an empty cell
@@ -3787,8 +3787,14 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
 
 **Lists: rows per page.** Every paginated list ends in the same foot, `viewState.rowsPager` in `theme.js`: Rows per page
 (20 by default, or 50, 100, 200) and the pages, hidden while everything fits on one page of 20; the size is in the URL.
-People and the Audit log size their columns with `fitColumns` (`theme.js`): short columns to their content, the long
-text gets the rest.
+List tables size their columns with `fitColumns` (`theme.js`; People, Audit log, Logs, Aircraft, Projects, the Flights
+and Log files tabs of a detail page, Statistics, Home): short columns to their content (header included, at most
+`cap`), the long text (`grow`) gets the rest, one line per cell with an ellipsis and the full value on hover. In a
+narrow window the grow columns shrink first, then the other columns, and only then the `primary` columns, the ones
+that say which row it is (aircraft, log, project, person, date); `keep` columns (buttons) never shrink. A column hidden
+by CSS gets no width: on a phone (below 600 px) these tables show only their essential columns, a status as a coloured
+dot before the name; the Logbook keeps its own columns and scrolls in its box, except on a phone (date, duration,
+aircraft, PIC).
 
 <a id="ui-rule"></a>**UI rule: changes without an Edit mode.** Every page follows the same few patterns:
 1. The read view is the same for everyone; there is no global Edit mode.

@@ -232,7 +232,7 @@ async function loadAudit() {
     copy.querySelectorAll('details').forEach(x => x.remove());
     cell.title = copy.textContent.replace(/\s+/g, ' ').trim();
   }
-  window.fitColumns($('auditRows').closest('table'), {grow: {3: 1}, cap: 360});
+  window.fitColumns($('auditRows').closest('table'), {grow: {3: 1}, primary: [2], cap: 360});
   window.viewState.rowsPager($('auditPages'), auditState.page, auditState.size, d.total, page => { auditState.page = page; saveAuditState(); loadAudit(); },
     size => { auditState = {...auditState, size, page: 0}; saveAuditState(); loadAudit(); });
 }

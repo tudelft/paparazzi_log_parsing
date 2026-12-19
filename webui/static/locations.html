@@ -28,9 +28,19 @@
   .toolbar h2 { margin:0; }
   .toolbar input[type=search] { flex:0 1 240px; min-width:0; }
   .toolbar-end { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
-  .place-list { border:1px solid var(--line); border-radius:6px; overflow:hidden; }
-  /* Name, Flights and Time columns; the headers sort (?sort=) */
-  .place-row, .place-head { display:grid; grid-template-columns:minmax(0,1fr) 64px 76px; gap:10px; align-items:baseline; padding:7px 10px; }
+  /* Name, Flights and Time columns, the headers sort (?sort=): one grid for the list, each row a subgrid, so Flights,
+     Time and Edit are as wide as their widest value and the name gets the rest; a phone leaves Time out (in the
+     tooltip of Flights) */
+  .place-list { border:1px solid var(--line); border-radius:6px; overflow:hidden; display:grid; column-gap:10px;
+    grid-template-columns:minmax(0,1fr) auto auto; }
+  .place-list.with-edit { grid-template-columns:minmax(0,1fr) auto auto auto; }
+  .place-list > * { grid-column:1 / -1; }
+  .place-row, .place-head { display:grid; grid-template-columns:subgrid; align-items:baseline; padding:7px 10px; }
+  @media (max-width:600px) {
+    .place-list { grid-template-columns:minmax(0,1fr) auto; }
+    :is(.place-row, .place-head) > :nth-child(3) { display:none; }
+    .place-list.with-edit { grid-template-columns:minmax(0,1fr) auto auto; }
+  }
   .place-row { border-top:1px solid var(--line); cursor:pointer; }
   .place-head { font-size:11px; font-weight:600; letter-spacing:.04em; text-transform:uppercase; color:var(--mute); border-bottom:1px solid var(--line); }
   .place-head button { all:unset; cursor:pointer; } .place-head button:hover { color:var(--txt); }
@@ -38,7 +48,7 @@
   .place-head + .place-row { border-top:0; }
   .place-row:first-child { border-top:0; }
   .place-row[aria-selected="true"] { background:color-mix(in srgb, var(--acc) 12%, transparent); }
-  .place-list.with-edit :is(.place-row, .place-head) { grid-template-columns:minmax(0,1fr) 64px 76px 76px; }
+  .place-row .row-edit { white-space:nowrap; }
   .place-row .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .place-row:hover { background:var(--hover); }
   .place-list .empty { padding:10px; }
@@ -364,7 +374,7 @@ function renderTable() {
   $('placeList').innerHTML = (list.length ? head : '') + list.slice(placePage * PLACE_PAGE, (placePage + 1) * PLACE_PAGE).map(p => `
     <div class="place-row" data-id="${p.id}" title="Open the location page of ${esc(p.name)}">
       <span class="name">${esc(p.name)}${p.country ? ` <span class="mute" title="${esc(countryName(p.country))}">· ${esc(p.country)}</span>` : ''}${p.indoor ? ' <span class="mute">· indoors</span>' : ''}</span>
-      <span class="num mute">${p.flights || '—'}</span><span class="num mute">${p.flights ? time(p.seconds) : ''}</span>
+      <span class="num mute" title="${p.flights ? `${p.flights} flight${p.flights === 1 ? '' : 's'}, ${esc(time(p.seconds))}` : 'No flights'}">${p.flights || '—'}</span><span class="num mute">${p.flights ? time(p.seconds) : ''}</span>
       ${admin ? `<span class="row-edit"><button type="button" class="sec" data-row-edit title="Edit location ${esc(p.name)}">Edit</button>
         <button type="button" class="sec" data-row-more aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(p.name)}" title="Edit boundary, delete">⋯</button></span>` : ''}</div>`).join('')
     || `<div class="empty mute">${query || $('placeCountry').value ? 'No matching locations.' : placeData.admin ? 'No places yet.' : 'No named places on your flights yet.'}</div>`;

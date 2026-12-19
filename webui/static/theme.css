@@ -266,11 +266,15 @@ body > #nightBtn {
 body > #nightBtn:hover { color:var(--txt); }
 
 .scroll {
+  position: relative;  /* keeps absolutely positioned children (the .sr-only header labels) inside the scroll box */
   overflow-x: auto;
   margin: 0 -4px;
   padding: 0 4px 8px;
 }
 .scroll table { width: max-content; min-width: 100%; }
+/* a table sized by fitColumns (theme.js): fixed columns, one line per cell, cut off with an ellipsis */
+table.fit, .scroll table.fit { width: 100%; min-width: 0; table-layout: fixed; }
+table.fit > * > tr > th, table.fit > * > tr > td:not([colspan]) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .scroll table tr:last-child td { border-bottom: 0; }
 
 .tabs {
