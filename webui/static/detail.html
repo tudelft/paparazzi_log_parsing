@@ -16,6 +16,7 @@
   header .meta { color:#9fb0c3; font-size:12px; }
   .profile-line { flex-basis:100%; display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 6px; font-size:13px; }
   .profile-line .sep, .profile-line .m, .profile-pop .m { color:var(--mute); }
+  .profile-line .work { max-width:40ch; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .profile-line button.more { background:none; border:0; padding:0; font:inherit; color:var(--acc); cursor:pointer; }
   .profile-line button.more:hover { text-decoration:underline; }
   .profile-pop { position:absolute; z-index:2000; width:min(440px, calc(100vw - 32px)); box-sizing:border-box; background:var(--card); border:1px solid var(--line); border-radius:8px; box-shadow:0 6px 20px #0003; padding:12px 14px; font-size:13px; }
@@ -306,6 +307,8 @@ async function loadProfile() {
   const todo = (d.missing || []).filter(m => m !== 'profile').map(m => m === 'work' ? 'research / work' : m.replace('_', ' '));
   const parts = !d.profile ? ['<span class="m">Profile not filled in yet</span>'] : [
     `<b>${esc(p.role || 'No role')}</b>`, esc(p.department || ''),
+    // a short research / work: its first line, cut off with an ellipsis; the whole text on hover and under "more"
+    p.work ? `<span class="work" title="${esc(p.work)}">${esc(p.work.split('\n')[0])}</span>` : '',
     sups ? `<span><span class="m">supervised by</span> ${sups}</span>` : '',
     `<span><span class="m">${p.indefinite ? '' : 'until'}</span> ${p.indefinite ? 'Indefinite' : esc(p.end_date) + (p.end_date < today ? ' <span class="m">(passed)</span>' : '')}</span>`,
     current.length ? `<span><span class="m">supervises</span> ${current.length === 1 ? personLink(current[0]) : current.length + ' people'}</span>` : '',

@@ -483,7 +483,8 @@ let picFlights = null, picError = '';
 let dirTimer = 0;  // the search redraws once typing pauses
 // The table columns. Role and Department for everyone (`shared`); the other profile columns only for viewers who see profiles (admins: everyone; a supervisor: the people
 // they supervise), Number only for admins, Current licences and Sign-in only for admins (who check who may fly; others
-// see licences on the pilot page). `on`: shown by default; `phone`: kept on a narrow screen. `w`: relative width.
+// see licences on the pilot page). `on`: shown by default; `phone`: kept on a narrow screen. `w`: relative width before
+// fitPeopleColumns measures the rows; `grow`: long text that gets the width the other columns (sized to their content) leave.
 const PEOPLE_COLUMNS = [
   {key: 'name', label: 'Name', on: true, phone: true, w: 20},
   {key: 'role', label: 'Role', on: true, shared: true, w: 13},
@@ -492,8 +493,8 @@ const PEOPLE_COLUMNS = [
   {key: 'flights', label: 'Flights', on: true, phone: true, num: true, w: 7, title: 'Flights as PIC, within the flight filters'},
   {key: 'hours', label: 'Hours', on: true, num: true, w: 7, title: 'Flight hours as PIC, within the flight filters'},
   {key: 'last', label: 'Last flight', on: true, phone: true, w: 10, title: 'Last flight as PIC, within the flight filters'},
-  {key: 'work', label: 'Research / work', profile: true, w: 22, title: 'What the person works on: projects, research, what for'},
-  {key: 'sup', label: 'Supervisors', profile: true, w: 16},
+  {key: 'work', label: 'Research / work', profile: true, grow: 2, w: 22, title: 'What the person works on: projects, research, what for'},
+  {key: 'sup', label: 'Supervisors', profile: true, grow: 1, w: 16},
   {key: 'end', label: 'Expected end', profile: true, w: 18},
   {key: 'number', label: 'Number', profile: true, admin: true, w: 10, title: 'Student / employee number'},
   {key: 'confirmed', label: 'Confirmed', profile: true, w: 10, title: 'When the person last confirmed the profile'},
@@ -952,7 +953,37 @@ function renderDirectory() {
     `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}${admin ? EditDialogs.rowButton(true, `Edit person ${name(u)}`, true) : ''}</tr>`).join('')
     || `<tr><td colspan="${cols.length + (admin ? 1 : 0)}" class="mute">No matching people.</td></tr>`;
   lastDirectoryRows = sorted;
+  fitPeopleColumns();
 }
+// Size the columns to what the shown rows hold: short columns (role, dates, sign-in, the Edit buttons) to their widest
+// value, at most `cap`; `grow` columns share the rest. In a narrow window the grow columns shrink first, then all
+// columns but the Edit buttons in proportion, so the table never scrolls sideways (an ellipsis, the full value on hover).
+function fitPeopleColumns() {
+  const table = $('peopleCols').closest('table'), box = table.parentElement, pad0 = getComputedStyle(box);
+  const avail = box.clientWidth - parseFloat(pad0.paddingLeft) - parseFloat(pad0.paddingRight);
+  const cols = [...$('peopleCols').children], head = table.tHead.rows[0];
+  if (!avail || !head || head.cells.length !== cols.length) return;  // hidden: keep the relative widths
+  const drawn = drawnColumns(), grow = cols.map((_, i) => drawn[i]?.grow || 0);
+  const range = document.createRange(), cap = 280, growMin = 140, pad = 20;
+  const textWidth = el => { range.selectNodeContents(el); return Math.ceil(range.getBoundingClientRect().width) + pad; };
+  const rows = [head, ...table.tBodies[0].rows].filter(r => r.cells.length === cols.length);
+  const want = cols.map((_, i) => Math.max(40, ...rows.map(r => textWidth(r.cells[i]))));
+  const width = want.map((w, i) => i >= drawn.length ? w : grow[i] ? Math.max(growMin, w) : Math.min(cap, w));
+  const sum = a => a.reduce((n, w) => n + w, 0), growSum = sum(grow);
+  const spare = avail - sum(width);
+  if (spare >= 0) {  // wide: the room left goes to the grow columns (or to all, when none is shown)
+    const base = sum(width);
+    width.forEach((w, i) => { width[i] += growSum ? spare * grow[i] / growSum : spare * w / base; });
+  } else {
+    // narrow: grow columns down to growMin first, then the others in proportion
+    const g = width.map((w, i) => grow[i] ? w - growMin : 0), gSum = sum(g), cut = Math.min(-spare, gSum);
+    if (gSum) width.forEach((w, i) => { width[i] -= cut * g[i] / gSum; });
+    const keep = sum(width.slice(drawn.length)), total = sum(width) - keep;  // the Edit buttons keep their width
+    if (total + keep > avail) width.forEach((w, i) => { if (i < drawn.length) width[i] = w * (avail - keep) / total; });
+  }
+  cols.forEach((col, i) => { col.style.width = `${Math.floor(width[i])}px`; });
+}
+new ResizeObserver(() => fitPeopleColumns()).observe($('peopleCols').closest('.scroll'));
 let lastDirectoryRows = [];
 $('peopleHead').onclick = e => {
   const th = e.target.closest('[data-sort]');
