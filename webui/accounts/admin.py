@@ -103,7 +103,7 @@ def admin_mail_log():
     status = request.args.get("status", "")
     where = MAIL_STATUS_SQL.get(status, "1")
     offset = max(0, request.args.get("offset", 0, type=int))
-    limit = min(100, max(1, request.args.get("limit", 25, type=int)))
+    limit = min(200, max(1, request.args.get("limit", 25, type=int)))  # rows per page: 20, 50, 100 or 200
     total = con.execute(f"SELECT COUNT(*) FROM mail_outbox m WHERE {where}").fetchone()[0]
     rows = con.execute(
         "SELECT m.id, m.kind, m.subject, m.created_at, m.sent_at, m.attempts, m.error, m.digest, m.to_addr,"

@@ -111,6 +111,7 @@
   .pair { display:flex; align-items:center; gap:8px; white-space:nowrap; }
   .pair input { width:150px; }
   .toolbar-end { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  @media (max-width:600px) { #colMenu { display:none; } }  /* a phone draws only the essential columns (`narrow`) */
   .panel-actions { display:flex; gap:6px; align-items:center; }
   .edit-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; }
   .edit-grid .wide, .edit-grid div.field { grid-column:1 / -1; }
@@ -483,7 +484,8 @@ let picFlights = null, picError = '';
 let dirTimer = 0;  // the search redraws once typing pauses
 // The table columns. Role and Department for everyone (`shared`); the other profile columns only for viewers who see profiles (admins: everyone; a supervisor: the people
 // they supervise), Number only for admins, Current licences and Sign-in only for admins (who check who may fly; others
-// see licences on the pilot page). `on`: shown by default; `phone`: kept on a narrow screen. `w`: relative width.
+// see licences on the pilot page). `on`: shown by default; `phone`: kept on a narrow screen. `w`: relative width before
+// fitColumns (theme.js) measures the rows; `grow`: long text that gets the width the other columns (sized to their content) leave.
 const PEOPLE_COLUMNS = [
   {key: 'name', label: 'Name', on: true, phone: true, w: 20},
   {key: 'role', label: 'Role', on: true, shared: true, w: 13},
@@ -492,8 +494,8 @@ const PEOPLE_COLUMNS = [
   {key: 'flights', label: 'Flights', on: true, phone: true, num: true, w: 7, title: 'Flights as PIC, within the flight filters'},
   {key: 'hours', label: 'Hours', on: true, num: true, w: 7, title: 'Flight hours as PIC, within the flight filters'},
   {key: 'last', label: 'Last flight', on: true, phone: true, w: 10, title: 'Last flight as PIC, within the flight filters'},
-  {key: 'work', label: 'Research / work', profile: true, w: 22, title: 'What the person works on: projects, research, what for'},
-  {key: 'sup', label: 'Supervisors', profile: true, w: 16},
+  {key: 'work', label: 'Research / work', profile: true, grow: 2, w: 22, title: 'What the person works on: projects, research, what for'},
+  {key: 'sup', label: 'Supervisors', profile: true, grow: 1, w: 16},
   {key: 'end', label: 'Expected end', profile: true, w: 18},
   {key: 'number', label: 'Number', profile: true, admin: true, w: 10, title: 'Student / employee number'},
   {key: 'confirmed', label: 'Confirmed', profile: true, w: 10, title: 'When the person last confirmed the profile'},
@@ -952,6 +954,9 @@ function renderDirectory() {
     `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}${admin ? EditDialogs.rowButton(true, `Edit person ${name(u)}`, true) : ''}</tr>`).join('')
     || `<tr><td colspan="${cols.length + (admin ? 1 : 0)}" class="mute">No matching people.</td></tr>`;
   lastDirectoryRows = sorted;
+  // short columns sized to their content, Research / work and Supervisors (2:1) get the rest; the Edit buttons keep theirs
+  window.fitColumns($('peopleCols').closest('table'), {grow: Object.fromEntries(cols.flatMap((c, i) => c.grow ? [[i, c.grow]] : [])),
+    keep: admin ? [cols.length] : []});
 }
 let lastDirectoryRows = [];
 $('peopleHead').onclick = e => {
