@@ -243,7 +243,6 @@
   .flight-tabs .ext-split > .ext-caret { padding:5px 7px; }
   summary { cursor:pointer; font-weight:600; }
   details[open] > summary { margin-bottom:12px; }
-  .pager { display:flex; align-items:center; gap:12px; margin-top:12px; flex-wrap:wrap; }
   button:disabled { cursor:default; opacity:.55; }
   .list-scroll { max-height:65vh; overflow:auto; }
   .transcript { width:100%; } .transcript td { vertical-align:top; } .transcript td:first-child, .transcript td:nth-child(2) { width:1%; white-space:nowrap; }
@@ -499,14 +498,14 @@
     <div class="bar"><h2 style="margin:0">Settings changed</h2>
       <label><input type="checkbox" id="allChanges"> Show all changes of the log</label><span class="mute" id="changeCount"></span></div>
     <div class="scroll list-scroll"><table><thead><tr><th>Time</th><th>Setting</th><th>From</th><th>To</th><th></th></tr></thead><tbody id="changes"></tbody></table></div>
-    <div class="pager" id="changesPager"></div>
+    <div id="changesPager"></div>
   </section>
 
   <section class="card" id="panel-messages" role="tabpanel" aria-labelledby="tab-messages" hidden>
     <div class="bar"><h2 style="margin:0">Messages</h2>
       <label><input type="checkbox" id="allMsgs"> Show all messages of the log</label><span class="mute" id="msgCount"></span></div>
     <div class="scroll list-scroll"><table><thead><tr><th>Time</th><th>Message</th></tr></thead><tbody id="msgs"></tbody></table></div>
-    <div class="pager" id="msgsPager"></div>
+    <div id="msgsPager"></div>
   </section>
 
   <section class="card" id="panel-checks" role="tabpanel" aria-labelledby="tab-checks" hidden>
@@ -3105,18 +3104,15 @@ $('resetZoom').onclick = resetZoom;
 addEventListener('resize', () => D && activeTab === 'path' && drawChart(shownAt));
 addEventListener('nightchange', () => D && activeTab === 'path' && drawChart(shownAt));
 
-const listPages = {changes: 0, msgs: 0}, LIST_PAGE_SIZE = 25;
+// Setting changes and messages: the shared pager, 20 rows per page by default as on every list
+const listPages = {changes: 0, msgs: 0};
+let listSize = window.viewState.ROW_SIZES[0];
 function pageRows(rows, key) {
-  const pages = Math.max(1, Math.ceil(rows.length / LIST_PAGE_SIZE));
-  listPages[key] = Math.min(listPages[key], pages - 1);
-  const start = listPages[key] * LIST_PAGE_SIZE;
-  $(key + 'Pager').innerHTML = `<button type="button" ${start === 0 ? 'disabled' : ''}>Previous</button>
-    <span>${rows.length ? start + 1 : 0}–${Math.min(start + LIST_PAGE_SIZE, rows.length)} of ${rows.length}</span>
-    <button type="button" ${listPages[key] === pages - 1 ? 'disabled' : ''}>Next</button>`;
-  const buttons = $(key + 'Pager').querySelectorAll('button');
-  buttons[0].onclick = () => { listPages[key]--; renderLists(); };
-  buttons[1].onclick = () => { listPages[key]++; renderLists(); };
-  return rows.slice(start, start + LIST_PAGE_SIZE);
+  listPages[key] = Math.min(listPages[key], Math.max(0, Math.ceil(rows.length / listSize) - 1));
+  const start = listPages[key] * listSize;
+  window.viewState.rowsPager($(key + 'Pager'), listPages[key], listSize, rows.length, n => { listPages[key] = n; renderLists(); },
+    s => { listSize = s; listPages.changes = listPages.msgs = 0; renderLists(); });
+  return rows.slice(start, start + listSize);
 }
 // Messages and setting changes merged from the flight's other recording (SD or GCS log) say where they come from.
 // A setting's value: its name when the setting has named values (parser 1.21.0; the number on hover), else the number.

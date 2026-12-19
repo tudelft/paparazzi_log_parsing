@@ -62,7 +62,6 @@
   table.fleet th [data-sort] { cursor:pointer; user-select:none; }
   table.fleet th [data-sort]:hover { color:var(--txt); }
   table.fleet .serial { font-family:ui-monospace, monospace; font-size:12px; color:var(--mute); }
-  .fleet-foot { display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
   table.fleet .num { text-align:right; padding-right:16px; }
   table.fleet .chip { padding:1px 8px; margin:0; font-size:12px; }
   .fleet-count { color:var(--mute); }
@@ -163,9 +162,7 @@
       </span></div>
     <div id="requestsBox" hidden><h3>Requested aircraft</h3><table><colgroup><col style="width:26%"><col style="width:18%"><col style="width:18%"><col style="width:20%"><col style="width:18%"></colgroup><tbody id="requestRows"></tbody></table></div>
     <div id="aircraftOverview"><div class="scroll"><table class="fleet"><colgroup id="droneCols"></colgroup><thead id="droneHead"></thead><tbody id="drones"></tbody></table></div>
-        <div class="fleet-foot"><span class="mute">Rows per page</span>
-          <select id="size" aria-label="Rows per page"><option selected>20</option><option>50</option><option>100</option><option>200</option></select>
-          <div id="fleetPages" class="navigation-pages"></div></div></div>
+        <div id="fleetPages"></div></div>
   </section>
 
 
@@ -304,7 +301,8 @@ function renderFleet() {
   }).join('') + '<th><span class="sr-only">Edit</span></th></tr>';
   const sorted = sortDrones(shown);
   page = Math.min(page, Math.max(0, Math.ceil(sorted.length / pageSize) - 1));
-  window.viewState.pager($('fleetPages'), page, pageSize, sorted.length, n => { page = n; window.viewState.save(true); renderFleet(); });
+  window.viewState.rowsPager($('fleetPages'), page, pageSize, sorted.length, n => { page = n; window.viewState.save(true); renderFleet(); },
+    s => { pageSize = s; page = 0; window.viewState.save(true); render(); });
   $('drones').innerHTML = sorted.slice(page * pageSize, (page + 1) * pageSize).map(d => {
     const st = d.status || '';
     const ps = d.projects || [];
@@ -734,7 +732,6 @@ const afterTyping = run => { clearTimeout(searchTimer); searchTimer = setTimeout
 $('q').oninput = () => afterTyping(() => { page = 0; window.viewState.save(); renderFleet(); });
 $('unlinkedQ').oninput = () => afterTyping(() => { window.viewState.save(); renderUnlinked(); });
 $('statusFilter').onchange = $('mineOnly').onchange = $('showDiscarded').onchange = $('onlyWithLogs').onchange = () => { page = 0; window.viewState.save(true); render(); };
-$('size').onchange = () => { pageSize = +$('size').value; page = 0; window.viewState.save(true); render(); };
 // Search, filters, sort and page tab live in the URL, so Back returns to the same view.
 // Old links: ?open=<id> (the aircraft once opened beside the list, also with &edit=1) open the aircraft page.
 {
@@ -753,8 +750,7 @@ window.viewState.setup(p => {
   page = window.viewState.integer(p.get('page'), 1) - 1;
   pageTab = ['unlinked', 'shared'].includes(p.get('tab')) ? p.get('tab') : 'fleet';
   $('unlinkedQ').value = p.get('uq') || '';
-  const size = [...$('size').options].some(o => o.value === p.get('size')) ? p.get('size') : '20';
-  $('size').value = size; pageSize = +size;
+  pageSize = window.viewState.rowSize(p.get('size'));
   sharedOpen = p.get('sname') || '';
 }, p => {
   const set = window.viewState.set;

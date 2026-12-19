@@ -1963,7 +1963,7 @@ def register_admin(app, connection, require_admin):
         actions = LOCATION_LOG_ACTIONS.get(request.args.get("action", ""))
         where, args = ("l.action IN (%s)" % ",".join("?" * len(actions)), list(actions)) if actions else ("1", [])
         offset = max(0, request.args.get("offset", 0, type=int))
-        limit = min(100, max(1, request.args.get("limit", 25, type=int)))
+        limit = min(200, max(1, request.args.get("limit", 25, type=int)))  # rows per page: up to 200
         total = con.execute(f"SELECT COUNT(*) FROM location_booking_log l WHERE {where}", args).fetchone()[0]
         rows = con.execute(
             "SELECT l.*, p.name AS place, COALESCE(u.display_name, u.username) AS actor,"
