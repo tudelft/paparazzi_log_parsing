@@ -285,6 +285,9 @@
       }
     }
     await Promise.all(Array.from({length: Math.min(UPLOAD_CONCURRENCY, packs.length)}, run));
+    // all sent: if this page is left before the logs are parsed, the next page asks about them once they are
+    // (preflight.js visit); never during the upload
+    try { if (!sessionStorage.getItem('preflight.upload')) sessionStorage.setItem('preflight.upload', since); } catch (e) {}
     window.dispatchEvent(new Event('logsuploaded'));
     loadRecent();
     if (!afterUpload) {  // once parsed: ask for missing dates and locations, then the pre-flight inspection
@@ -344,7 +347,7 @@
   }
 
   function askPreflight(since) {
-    const go = () => window.Preflight.open({since});
+    const go = () => { try { sessionStorage.removeItem('preflight.upload'); } catch (e) {} window.Preflight.open({since}); };
     if (window.Preflight) { go(); return; }
     const tag = document.createElement('script');
     tag.src = '/preflight.js';
@@ -371,5 +374,6 @@
     await uploadItems(items);
   }
 
-  window.LogUpload = {open};
+  // busy: sending, or waiting for this upload's logs to be parsed (then this page asks itself)
+  window.LogUpload = {open, busy: () => sendActive > 0 || !!afterUpload};
 })();
