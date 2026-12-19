@@ -106,7 +106,7 @@
     </table>
     </div>
     <div id="pager" class="mute" style="display:flex; gap:12px; align-items:center; justify-content:flex-end; flex-wrap:wrap; margin-top:12px">
-      <label>Rows per page <select id="logPageSize"><option value="10">10</option><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option></select></label>
+      <label>Rows per page <select id="logPageSize"><option value="20" selected>20</option><option value="50">50</option><option value="100">100</option><option value="200">200</option></select></label>
       <span id="pageInfo"></span>
       <div id="uploadPages" class="navigation-pages"></div>
     </div>
@@ -598,7 +598,7 @@ setInterval(() => {
 }, 3000);
 window.viewState.setup((p, extra) => {
   const size = p.get('size') || '20';
-  LOG_PAGE = [10,20,50,100].includes(+size) ? +size : 20;
+  LOG_PAGE = [20,50,100,200].includes(+size) ? +size : 20;
   $('logPageSize').value = String(LOG_PAGE);
   logOffset = (window.viewState.integer(p.get('page'),1)-1) * LOG_PAGE;
   $('logSearch').value = p.get('q') || '';

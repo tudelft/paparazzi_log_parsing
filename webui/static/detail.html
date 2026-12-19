@@ -246,9 +246,9 @@ const TYPE = {onboard_sd: 'Onboard SD', gcs: 'GCS', px4_ulog: 'PX4', ardupilot: 
   betaflight: 'Betaflight', indiflight: 'INDIFlight', blackbox: 'Blackbox'};
 const downloadLabel = window.logLabel;  // theme.js
 const ACCESS = {view: 'See logs', add: 'Add logs', edit: 'See, add and edit', full: 'See, add, edit and delete', manager: 'Manager'};
-const PAGE_SIZES = [10, 25, 50, 100];
+const PAGE_SIZES = [20, 50, 100, 200];  // rows per page, as on every list
 let D = null, me = null, map = null, mapLayer = null;
-const pages = {flights: {page: 0, size: 10}, logs: {page: 0, size: 10}};
+const pages = {flights: {page: 0, size: 20}, logs: {page: 0, size: 20}};
 
 function pager(id, key, total, redraw) {
   const p = pages[key], last = Math.max(0, Math.ceil(total / p.size) - 1);
@@ -853,8 +853,8 @@ $('step').onchange = () => { window.viewState.save(true); renderChart(shown()); 
 window.viewState.setup((p, extra) => {
   for (const key of ['flights','logs']) {
     pages[key].page = window.viewState.integer(p.get(key+'_page'),1)-1;
-    const size = window.viewState.integer(p.get(key+'_size'),10);
-    pages[key].size = PAGE_SIZES.includes(size) ? size : 10;
+    const size = window.viewState.integer(p.get(key+'_size'),20);
+    pages[key].size = PAGE_SIZES.includes(size) ? size : 20;
   }
   $('step').value = ['day','week','month','year'].includes(p.get('step')) ? p.get('step') : 'month';
   tab = /^[a-z][a-z0-9_-]*$/.test(p.get('tab') || '') ? p.get('tab') : 'overview';
@@ -862,7 +862,7 @@ window.viewState.setup((p, extra) => {
 }, p => {
   const set = window.viewState.set;
   for (const key of ['flights','logs']) {
-    set(p,key+'_page',pages[key].page+1,1); set(p,key+'_size',pages[key].size,10);
+    set(p,key+'_page',pages[key].page+1,1); set(p,key+'_size',pages[key].size,20);
   }
   set(p,'step',$('step').value,'month');
   set(p,'tab',tab,'overview');
