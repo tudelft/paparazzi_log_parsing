@@ -291,11 +291,13 @@ only; it does not invent a takeoff before the recording. A flight still active a
 is left incomplete. Deploy the rebuilt parser and reparse affected uploads; the existing
 web UI consumes the unchanged JSON format.
 
-**PX4 messages** (`mav-log` 1.4.0). Only text PX4 logged becomes a message: ULog `L` strings and tagged `C`
-strings, prefixed with their level (`[WARNING] …`; info has no prefix). Data topics stay chart data (earlier versions
-also listed downsampled topics, a topic summary, `event` ids and `vehicle_status` changes as messages); mode changes
-come from the path, and parameter changes after start are setting changes. Re-parse outdated logs to update existing
-PX4 flights (the version change also marks ArduPilot and tlog logs outdated; their output is unchanged).
+**PX4, ArduPilot and tlog messages** (`mav-log` 1.4.0). Only text the autopilot logged becomes a message: PX4 ULog
+`L` strings and tagged `C` strings, ArduPilot DataFlash `MSG` and MAVLink `STATUSTEXT`, prefixed with their level
+where the log has one (`[WARNING] …`, as MAV_SEVERITY; info has no prefix, DataFlash `MSG` has no level). Data stays
+chart data: earlier versions also listed downsampled topics and message types, a topic summary, PX4 `event` ids and
+`vehicle_status` changes, ArduPilot `ERR`/`EV`/`CMD`/`MAV`/`MODE`/`ARM`/`PARM` and MAVLink heartbeats, commands and
+acknowledgements as messages. Mode changes come from the path; PX4 parameter changes after start and ArduPilot `PARM`
+are setting changes. Re-parse outdated logs to update existing PX4, ArduPilot and tlog flights.
 
 **PX4 navigation and flight boundaries.** MAV reader 1.0.3 uses `vehicle_land_detected`
 airborne intervals intersected with arming when both are available. An armed ground recording

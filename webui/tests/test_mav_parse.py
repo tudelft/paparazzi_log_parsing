@@ -310,9 +310,10 @@ class ParseTests(unittest.TestCase):
             doc = mav_parse.parse(path, path_rate=1)
         ac = doc["aircraft"][0]
         self.assertEqual(doc["log"]["type"], mav_parse.LOG_AP)
-        texts = " ".join(m["text"] for m in ac["info_messages"])
-        self.assertIn("ArduCopter", texts)
-        self.assertIn("ARM", texts)
+        # Only the MSG text; ARM, PARM, GPS, ATT and BAT stay data (PARM: setting changes).
+        self.assertEqual([m["text"] for m in ac["info_messages"]],
+                         ["ArduCopter V4.5.0", "PreArm: Compass not calibrated"])
+        self.assertEqual([(c["var"], c["to"]) for c in ac["settings_changes"]["timeline"]], [("SYSID_THISMAV", 7.0)])
         self.assertTrue(ac["preflight_checks"])
         self.assertGreaterEqual(len(ac["flights"]), 1)
         self.assertTrue(any(p.get("position") for p in ac["flights"][0]["path"]))
@@ -386,12 +387,14 @@ class ParseTests(unittest.TestCase):
     def test_tlog_statustext_and_heartbeat_arming(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "link.tlog"
-            _tiny_tlog(path)
+            _tiny_tlog(path, extra=[(3_000_000, 1, 1, lambda mav: mav.statustext_encode(4, b"Battery low")),
+                                    (4_000_000, 1, 1, lambda mav: mav.statustext_encode(2, b"Crash: Disarming"))])
             doc = mav_parse.parse(path, path_rate=1)
         ac = doc["aircraft"][0]
         self.assertEqual(doc["log"]["type"], mav_parse.LOG_TLOG)
-        texts = " ".join(m["text"] for m in ac["info_messages"])
-        self.assertIn("ArduCopter ready", texts)
+        # Only STATUSTEXT, with its severity; heartbeats, GPS and attitude stay data.
+        self.assertEqual([m["text"] for m in ac["info_messages"]],
+                         ["ArduCopter ready", "[WARNING] Battery low", "[CRITICAL] Crash: Disarming"])
         self.assertGreaterEqual(len(ac["flights"]), 1)
 
 

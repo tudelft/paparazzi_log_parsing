@@ -91,14 +91,6 @@ PX4_VISION_TOPICS = (("vehicle_mocap_odometry", "PX4 motion capture"),
                      ("vehicle_visual_odometry", "PX4 external vision"))
 
 MAX_INFO_MESSAGES = 50_000
-MAX_PER_TYPE = 2_000
-
-_AP_HIGH_RATE = {
-    "IMU", "IMU2", "IMU3", "GYR", "GYR2", "GYR3", "ACC", "ACC2", "ACC3", "MAG", "MAG2", "MAG3",
-    "BARO", "BAR2", "BAR3", "FTN", "FTN1", "FTN2", "PIQR", "XKF1", "XKF2", "XKF3", "XKF4", "XKF5",
-    "NKF1", "NKF2", "NKF3", "NKF4", "NKF5", "NKY0", "NKY1", "RATE", "PIDR", "PIDP", "PIDY", "PIDA",
-    "PIDE", "QTUN", "BAT", "BAT2",
-}
 
 PX4_NAV = {
     0: "Manual", 1: "Altitude", 2: "Position", 3: "Auto Mission", 4: "Auto Loiter", 5: "Auto RTL",
@@ -725,29 +717,19 @@ def _document(path, digest, size, log_type, type_basis, path_rate, t0_epoch, t_f
     }
 
 
+SEVERITY = ("EMERGENCY", "ALERT", "CRITICAL", "ERROR", "WARNING", "NOTICE", "INFO", "DEBUG")  # MAV_SEVERITY, ULog levels
+
+
+def _leveled(severity, text):
+    """Text with its level in front ("[WARNING] …"), as the flight page reads it; info and unknown levels as they are."""
+    name = SEVERITY[severity] if isinstance(severity, int) and 0 <= severity < len(SEVERITY) else "INFO"
+    return text if name == "INFO" else f"[{name}] {text}"
+
+
 def _push_msg(bucket, t, epoch, text, cap=MAX_INFO_MESSAGES):
     if len(bucket) >= cap:
         return
     bucket.append({"time_s": _num(t, 3) or 0, "utc": _utc(epoch), "text": text})
-
-
-def _fmt_fields(fields, limit=10):
-    parts = []
-    for k, v in fields:
-        if v is None or k in ("timestamp", "timestamp_sample", "time_utc_usec"):
-            continue
-        if isinstance(v, float):
-            if not math.isfinite(v):
-                continue
-            s = f"{v:.4g}"
-        else:
-            s = str(v)
-            if len(s) > 80:
-                s = s[:77] + "..."
-        parts.append(f"{k}={s}")
-        if len(parts) >= limit:
-            break
-    return " ".join(parts)
 
 
 def _mav_field(m, *names):
@@ -1153,22 +1135,15 @@ def _parse_ulog(path, digest, size, path_rate):
     preflight = []
     epoch = lambda t: (t0_epoch + t) if t0_epoch is not None else None
 
-    level_name = {ord("0"): "EMERGENCY", ord("1"): "ALERT", ord("2"): "CRITICAL", ord("3"): "ERROR",
-                  ord("4"): "WARNING", ord("5"): "NOTICE", ord("6"): "INFO", ord("7"): "DEBUG"}
     logged = list(ulog.logged_messages)
     for tagged in (getattr(ulog, "logged_messages_tagged", None) or {}).values():
         logged.extend(tagged)
     for m in logged:
         t = rel(m.timestamp)
-        lvl = level_name.get(m.log_level, "")
         text = (m.message or "").rstrip()
         if not text:
             continue
-        if lvl and lvl != "INFO":
-            line = f"[{lvl}] {text}"
-        else:
-            line = text
-        _push_msg(info_messages, t, epoch(t), line)
+        _push_msg(info_messages, t, epoch(t), _leveled(m.log_level - ord("0"), text))
         if "preflight" in text.lower() or "health_and_arming" in text.lower() or "arming check" in text.lower():
             preflight.append({"time_s": _num(t, 3) or 0, "utc": _utc(epoch(t)), "text": text})
 
@@ -1201,8 +1176,6 @@ def _parse_ardupilot(path, digest, size, path_rate):
     preflight = []
     versions = []
     settings = []
-    per_type = {}
-    last_t = {}
     t0_epoch = None
     t_first = None
     t_last = 0.0
@@ -1255,13 +1228,8 @@ def _parse_ardupilot(path, digest, size, path_rate):
             if "prearm" in low or "preflight" in low or "arming" in low:
                 preflight.append({"time_s": _num(t_rel, 3) or 0, "utc": _utc(epoch(t_rel)), "text": text})
             continue
-        if name in ("ERR", "EV", "CMD", "MAV", "STATUSTEXT"):
-            fields = [(k, _mav_field(m, k)) for k in getattr(m, "_fieldnames", [])]
-            _push_msg(info_messages, t_rel, epoch(t_rel), f"{name} " + _fmt_fields(fields))
-            continue
         if name == "MODE":
             mode = _mav_field(m, "Mode", "ModeNum")
-            _push_msg(info_messages, t_rel, epoch(t_rel), f"MODE {mode}")
             samples_map.setdefault(round(t_rel, 3), {})["mode"] = str(mode) if mode is not None else None
             continue
         if name == "ARM":
@@ -1269,7 +1237,6 @@ def _parse_ardupilot(path, digest, size, path_rate):
             if prev_armed is None or on != prev_armed:
                 armed_series.append((t_rel, on))
                 prev_armed = on
-            _push_msg(info_messages, t_rel, epoch(t_rel), f"ARM ArmState={int(on)}")
             continue
         if name == "PARM":
             pname = _mav_field(m, "Name") or ""
@@ -1285,9 +1252,6 @@ def _parse_ardupilot(path, digest, size, path_rate):
                     sysid = int(float(pval))
                 except (TypeError, ValueError):
                     pass
-            if per_type.get("PARM", 0) < MAX_PER_TYPE:
-                _push_msg(info_messages, t_rel, epoch(t_rel), f"PARM {pname}={pval}")
-                per_type["PARM"] = per_type.get("PARM", 0) + 1
             continue
         if name == "GPS":
             lat = _mav_field(m, "Lat")
@@ -1351,17 +1315,6 @@ def _parse_ardupilot(path, digest, size, path_rate):
                 prev_armed = on
             continue
 
-        if name in _AP_HIGH_RATE:
-            continue
-        if last_t.get(name) is not None and t_rel - last_t[name] < 1.0:
-            continue
-        if per_type.get(name, 0) >= MAX_PER_TYPE:
-            continue
-        fields = [(k, _mav_field(m, k)) for k in getattr(m, "_fieldnames", [])]
-        _push_msg(info_messages, t_rel, epoch(t_rel), f"{name} " + _fmt_fields(fields))
-        per_type[name] = per_type.get(name, 0) + 1
-        last_t[name] = t_rel
-
     if t_first is None:
         t_first = 0.0
     latest, samples = {}, []
@@ -1375,9 +1328,6 @@ def _parse_ardupilot(path, digest, size, path_rate):
     name = f"ArduPilot-{sysid}"
     if vehicle:
         name = f"{vehicle}-{sysid}"
-    _push_msg(info_messages, 0, epoch(0),
-              "[topics] ArduPilot DataFlash types seen: " + ", ".join(sorted(per_type)[:80]),
-              cap=MAX_INFO_MESSAGES + 1)
     info_messages.sort(key=lambda m: m["time_s"])
     return _document(path, digest, size, LOG_AP, "DataFlash", path_rate, t0_epoch, t_first, t_last,
                      sysid, name, versions, flights, info_messages, preflight, settings,
@@ -1396,8 +1346,6 @@ def _parse_tlog(path, digest, size, path_rate):
     info_messages = []
     preflight = []
     versions = []
-    per_type = {}
-    last_t = {}
     t0_epoch = None
     t_first = None
     t_last = 0.0
@@ -1415,8 +1363,6 @@ def _parse_tlog(path, digest, size, path_rate):
             boards[src] = uid
 
     skip_full = {"BAD_DATA", "UNKNOWN"}
-    high = {"HIGHRES_IMU", "RAW_IMU", "SCALED_IMU", "SCALED_IMU2", "SCALED_IMU3", "ATTITUDE_QUATERNION",
-            "LOCAL_POSITION_NED", "VFR_HUD", "RC_CHANNELS", "SERVO_OUTPUT_RAW", "SCALED_PRESSURE"}
 
     while True:
         m = mlog.recv_match(blocking=False)
@@ -1454,8 +1400,9 @@ def _parse_tlog(path, digest, size, path_rate):
         if name == "AUTOPILOT_VERSION" and from_autopilot:
             board(src, mavlink_uid_board_id(getattr(m, "uid2", None), getattr(m, "uid", 0)))
         if name == "STATUSTEXT":
-            text = str(getattr(m, "text", "") or "").rstrip("\x00")
-            _push_msg(info_messages, t_rel, epoch(t_rel), text)
+            text = str(getattr(m, "text", "") or "").rstrip("\x00").rstrip()
+            if text:
+                _push_msg(info_messages, t_rel, epoch(t_rel), _leveled(_int_or_none(getattr(m, "severity", None)), text))
             low = text.lower()
             if "ardupilot" in low or "px4" in low:
                 versions.append(text)
@@ -1472,8 +1419,6 @@ def _parse_tlog(path, digest, size, path_rate):
             if prev_armed is None or on != prev_armed:
                 armed_series.append((t_rel, on))
                 prev_armed = on
-                _push_msg(info_messages, t_rel, epoch(t_rel),
-                          f"HEARTBEAT armed={int(on)} type={getattr(m, 'type', '')} autopilot={getattr(m, 'autopilot', '')}")
             continue
         if name in ("GPS_RAW_INT", "GLOBAL_POSITION_INT"):
             raw_gps = name == "GPS_RAW_INT"
@@ -1533,20 +1478,6 @@ def _parse_tlog(path, digest, size, path_rate):
             if getattr(m, "groundspeed", None):
                 slot["gs"] = float(m.groundspeed)
             continue
-        if name == "COMMAND_LONG" or name == "COMMAND_ACK" or name.endswith("_ACK"):
-            fields = [(k, getattr(m, k, None)) for k in getattr(m, "_fieldnames", [])]
-            _push_msg(info_messages, t_rel, epoch(t_rel), f"{name} " + _fmt_fields(fields))
-            continue
-        if name in high:
-            continue
-        if last_t.get(name) is not None and t_rel - last_t[name] < 1.0:
-            continue
-        if per_type.get(name, 0) >= MAX_PER_TYPE:
-            continue
-        fields = [(k, getattr(m, k, None)) for k in getattr(m, "_fieldnames", [])]
-        _push_msg(info_messages, t_rel, epoch(t_rel), f"{name} " + _fmt_fields(fields))
-        per_type[name] = per_type.get(name, 0) + 1
-        last_t[name] = t_rel
 
     mlog.close()
     if t_first is None:
@@ -1557,8 +1488,6 @@ def _parse_tlog(path, digest, size, path_rate):
         samples.append((t, dict(latest)))
     flights = _split_flights(samples, armed_series, t0_epoch, path_rate)
     _mark_external_positioning(flights, vision_times, "MAVLink external vision")
-    _push_msg(info_messages, 0, epoch(0),
-              "[topics] MAVLink types: " + ", ".join(sorted(per_type)[:80]))
     info_messages.sort(key=lambda m: m["time_s"])
     return _document(path, digest, size, LOG_TLOG, "MAVLink tlog", path_rate, t0_epoch, t_first, t_last,
                      sysid, f"MAVLink-{sysid}", versions, flights, info_messages, preflight,
