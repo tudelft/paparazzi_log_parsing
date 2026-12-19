@@ -41,6 +41,7 @@ HOOKS = {
     "mail_round": "call",     # (con): every round of the mail thread (about a minute), e.g. reminders to queue
     "me": "dict",             # (): switches for the pages, added to /api/me (and read by the base, e.g. Locations)
     "home": "dict",           # (con, user): added to /api/home
+    "home_messages": "list",  # (con, user): messages at the top of Home, closable per person (welcome.module_messages)
     "choice_tables": "list",  # (): (label, table) of tables that name an operator, category or authorisation (they
                               # count where one is used, and follow an authorisation's category)
     "home_cards": "list",     # (): Home cards, dict(key, after=card, off=off by default, options={Only mine: default})

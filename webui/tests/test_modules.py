@@ -66,6 +66,21 @@ class ModuleTests(AppTests):
         self.assertEqual(self.client.get("/api/me", headers=key).status_code, 200)
         self.assertEqual(self.client.get("/api/example/notes", headers=key).status_code, 403)
 
+    def test_home_message_of_two_parts_closed_for_good(self):
+        self.sign_in(2)
+        msg, = self.client.get("/api/home").json["messages"]
+        self.assertEqual((msg["id"], msg["kind"], msg["title"], msg["html"], msg["version"], msg["dismissible"]),
+                         ("example-setup", "module", "Set up your notes and role", "<p>Write a note.</p><p>Ask for the role.</p>",
+                          1, True))
+        self.assertEqual([(a["label"], a["primary"]) for a in msg["actions"]],  # one both give: once, last; site paths only
+                         [("Write", True), ("Ask", False), ("Notes", False)])
+        post = lambda mid: self.client.post("/api/home/messages/dismiss", json={"id": mid, "version": 1})
+        self.assertEqual(post("example-other").status_code, 404)
+        self.assertEqual(post("example-setup").status_code, 200)
+        self.assertEqual(self.client.get("/api/home").json["messages"], [])
+        self.sign_in(3)  # per person
+        self.assertEqual(len(self.client.get("/api/home/messages").json["messages"]), 1)
+
     def test_profile_step_is_reachable_while_the_profile_is_incomplete(self):
         self.sign_in(2)
         with patch.dict(os.environ, LOGDB_PERSON_PROFILE="1"):

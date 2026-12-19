@@ -93,6 +93,11 @@
   .msg .msg-more .menu-pop { min-width:180px; }
   .msg:has(.msg-more) { padding-right:76px; } .msg.fixed:has(.msg-more) { padding-right:44px; }
   .msg .msg-actions { display:flex; justify-content:flex-end; margin-top:8px; }
+  /* a module's message (hook home_messages): its links as buttons, under the text */
+  .msg .msg-actions.start { justify-content:flex-start; flex-wrap:wrap; gap:8px; }
+  .msg a.btn { font-size:13px; background:var(--btn); color:#fff; border-radius:6px; padding:4px 10px; text-decoration:none; }
+  .msg a.btn.sec { background:var(--sec); color:var(--txt); }
+  .msg a.btn:hover, .msg a.btn:focus-visible { filter:brightness(1.08); }
   .msg .msg-actions button { font-size:13px; }
   .msg.fixed { padding-right:14px; }
   .msg .tag { font-size:11px; font-weight:600; border-radius:9px; padding:1px 7px; background:var(--warnbg); color:var(--warn); }
@@ -264,6 +269,7 @@ function paintMessages() {
         : ' <span class="tag" title="This notice stays until it ends or an administrator removes it">Notice</span>'}${m.until
         ? `<span class="until" title="Shown up to and including this day">until ${esc(m.until)}</span>` : ''}</h3><div class="body">${m.html}</div>
       ${m.dismissible && m.kind === 'welcome' ? '<div class="msg-actions"><button type="button" class="sec dismiss" title="Hide the welcome message">Got it, hide this message</button></div>' : ''}
+      ${m.actions?.length ? `<div class="msg-actions start">${m.actions.map(a => `<a class="btn${a.primary ? '' : ' sec'}" href="${esc(a.href)}">${esc(a.label)}</a>`).join('')}</div>` : ''}
       ${me?.is_admin ? moreMenu(m) : ''}
       ${m.dismissible ? `<button type="button" class="close" aria-label="Dismiss ${esc(m.title)}" title="Dismiss">✕</button>` : ''}</section>`).join('');
 }

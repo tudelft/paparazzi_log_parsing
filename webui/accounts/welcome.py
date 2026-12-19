@@ -7,7 +7,8 @@ optionally shown until a date (inclusive), and optionally not closable (no Dismi
 an admin deletes it). Changing a notice's title or text raises its version, so it shows again to who dismissed it.
 
 Home shows one list of messages (home_messages): notices that cannot be closed first, then the welcome message, then
-the other notices, newest first. Dismissing is per message id ("welcome", "notice-<id>") and version.
+the other notices, newest first, then the messages of modules (hook home_messages, module_messages). Dismissing is
+per message id ("welcome", "notice-<id>", a module's own id) and version.
 
 The message has a version. Saving a changed text keeps it (a fixed typo is not shown again), unless the administrator
 asks to show it again to everyone; then the version goes up and everybody sees it once more. An empty text means no
@@ -217,7 +218,8 @@ def notices_for(con, user_id):
 def home_messages(con, user):
     """The messages at the top of the person's Home page: dicts with id, kind, version, title, html (built and
     escaped here, filled in for this person), dismissible and until. Notices that cannot be closed come first, then
-    the welcome message, then the other notices (newest first); dismissed ones are left out."""
+    the welcome message, then the other notices (newest first), then the messages of modules; dismissed ones are left
+    out."""
     def item(mid, kind, version, title, body, dismissible, until=None):
         return dict(id=mid, kind=kind, version=version, title=title, html=render(fill(con, body, user["id"])),
                     dismissible=dismissible, until=until)
@@ -230,7 +232,53 @@ def home_messages(con, user):
     msg = message(con)
     welcome = [item("welcome", "welcome", msg["version"], msg["title"] or "Welcome", msg["body"], True)] \
         if msg and needs_welcome(con, user) else []
-    return fixed + welcome + closable
+    return fixed + welcome + closable + module_messages(con, user)
+
+
+MODULE_MESSAGE_ID = re.compile(r"^[a-z][a-z0-9_-]{0,63}$")
+
+
+def join_topics(topics):
+    return " and ".join(topics) if len(topics) < 3 else ", ".join(topics[:-1]) + " and " + topics[-1]
+
+
+def module_messages(con, user, dismissed=True):
+    """Home messages of modules (hook home_messages): dicts with id (lower case, not "welcome" or "notice-…"), version,
+    title, html (built and escaped by the module) and optionally topic and actions [{label, href, primary}]. Parts
+    with the same id are one message that several modules fill: html and actions joined in module order, their topics
+    joined into the title's "{topics}" ("GitHub and server"). Each person closes one for good (per id and version);
+    dismissed=False keeps the closed ones too."""
+    from web import MODULES
+    merged = {}
+    for m in (MODULES.collect("home_messages", con, user) if MODULES else []):
+        mid = m.get("id") if isinstance(m, dict) else None
+        if not isinstance(mid, str) or not MODULE_MESSAGE_ID.match(mid) or mid == "welcome" or mid.startswith("notice-"):
+            continue
+        actions = [dict(label=str(a["label"]), href=str(a["href"]), primary=bool(a.get("primary")))
+                   for a in m.get("actions") or () if a.get("label") and str(a.get("href", "")).startswith("/")]
+        if mid in merged:
+            x = merged[mid]
+            x["version"] = max(x["version"], int(m.get("version") or 1))
+            x["html"] += m.get("html") or ""
+            # an action several parts give (such as "Open …") once, after the others
+            both = {a["href"] for a in x["actions"]} & {a["href"] for a in actions}
+            x["actions"] = [a for a in x["actions"] if a["href"] not in both] + \
+                [a for a in actions if a["href"] not in both] + [a for a in x["actions"] if a["href"] in both]
+            x["topics"] += [m["topic"]] if m.get("topic") else []
+            x["title"] = x["title"] or str(m.get("title") or "")
+        else:
+            merged[mid] = dict(id=mid, kind="module", version=int(m.get("version") or 1), title=str(m.get("title") or ""),
+                               html=m.get("html") or "", actions=actions, topics=[m["topic"]] if m.get("topic") else [],
+                               dismissible=True, until=None)
+    closed = {r["message_id"]: r["version"] for r in con.execute(
+        "SELECT message_id, version FROM module_message_dismissals WHERE user_id=?", (user["id"],))} if dismissed else {}
+    out = []
+    for x in merged.values():
+        if closed.get(x["id"], 0) >= x["version"]:
+            continue
+        x["title"] = x["title"].replace("{topics}", join_topics(x.pop("topics"))) or "Message"
+        out.append(x)
+    return out
 
 
 def dismiss(con, user_id, message_id, version, now):
@@ -248,7 +296,17 @@ def dismiss(con, user_id, message_id, version, now):
                         " dismissed_at=excluded.dismissed_at", (n["id"], user_id, min(version, n["version"]), now))
         return
     if message_id != "welcome":
-        raise WelcomeError("Unknown message.", 404)
+        user = con.execute("SELECT * FROM users WHERE id=?", (user_id,)).fetchone()
+        m = next((x for x in module_messages(con, user, dismissed=False) if x["id"] == message_id), None)
+        if m is None:
+            raise WelcomeError("Unknown message.", 404)
+        with db.write_lock, con:
+            con.execute("BEGIN IMMEDIATE")
+            con.execute("INSERT INTO module_message_dismissals (user_id, message_id, version, dismissed_at)"
+                        " VALUES (?, ?, ?, ?) ON CONFLICT(user_id, message_id) DO UPDATE SET"
+                        " version=MAX(version, excluded.version), dismissed_at=excluded.dismissed_at",
+                        (user_id, message_id, min(version, m["version"]), now))
+        return
     msg = message(con)
     if msg is None:
         return
