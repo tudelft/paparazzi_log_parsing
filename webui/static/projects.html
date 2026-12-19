@@ -300,7 +300,9 @@ function render() {
     `<tr data-id="${p.id}" title="Open the project page of ${esc(p.name)}">${cols.map(c => cell(c, p)).join('')}</tr>`).join('')
     || `<tr><td colspan="${cols.length}" class="mute">${listed.length ? 'No matching projects.' : show === 'archived' ? 'No archived projects.' : 'No projects yet.'}</td></tr>`;
   const at = key => cols.findIndex(c => c.key === key);
-  window.fitColumns($('projectTable'), {grow: at('description') < 0 ? {} : {[at('description')]: 1}, primary: [at('name')], keep: [at('edit')]});
+  // Description and Members (up to three names and +N) share the spare width, 2:1
+  const grow = Object.fromEntries([['description', 2], ['members', 1]].filter(([k]) => at(k) >= 0).map(([k, w]) => [at(k), w]));
+  window.fitColumns($('projectTable'), {grow, primary: [at('name')], keep: [at('edit')]});
   window.viewState.ready();
 }
 $('projectHead').onclick = e => {
