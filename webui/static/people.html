@@ -111,6 +111,7 @@
   .pair { display:flex; align-items:center; gap:8px; white-space:nowrap; }
   .pair input { width:150px; }
   .toolbar-end { margin-left:auto; display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  @media (max-width:600px) { #colMenu { display:none; } }  /* a phone draws only the essential columns (`narrow`) */
   .panel-actions { display:flex; gap:6px; align-items:center; }
   .edit-grid { display:grid; grid-template-columns:repeat(auto-fit, minmax(180px, 1fr)); gap:10px; }
   .edit-grid .wide, .edit-grid div.field { grid-column:1 / -1; }
