@@ -29,6 +29,11 @@
   th { font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; white-space:nowrap; }
   td.num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; }
   th.num { text-align:right; }
+  /* a summary card narrower than its columns: Flown and the bar are left out first, then Last flight, so the name
+     keeps room next to Flights and Hours */
+  .cols > .card { container-type:inline-size; }
+  @container (max-width:560px) { .cols .mid-only { display:none; } }
+  @container (max-width:400px) { .cols .wide-only { display:none; } }
   .mute { color:var(--mute); }
   .overview-heading { display:flex; align-items:baseline; gap:12px; flex-wrap:wrap; margin-bottom:12px; }
   .overview-heading p { margin:0; font-size:12px; }
@@ -108,7 +113,7 @@
       <details><summary>Help</summary><p>Hours and distance on each aircraft from the flights you can see. Flown is along the path. Names that are not linked yet are listed on their own.</p></details></div>
       <div class="scroll">
         <table>
-          <thead><tr><th>Aircraft</th><th>ID</th><th class="num">Flights</th><th class="num">Hours</th><th class="num">Flown</th><th>Last flight</th><th></th></tr></thead>
+          <thead><tr><th>Aircraft</th><th class="num">Flights</th><th class="num">Hours</th><th class="num mid-only">Flown</th><th class="wide-only">Last flight</th><th class="mid-only"></th></tr></thead>
           <tbody id="aircraft"></tbody>
         </table>
       </div>
@@ -118,7 +123,7 @@
       <details><summary>Help</summary><p>Hours and distance on each project you can open, from the same flights as the logbook.</p></details></div>
       <div class="scroll">
         <table>
-          <thead><tr><th>Project</th><th class="num">Flights</th><th class="num">Hours</th><th class="num">Flown</th><th>Last flight</th><th></th></tr></thead>
+          <thead><tr><th>Project</th><th class="num">Flights</th><th class="num">Hours</th><th class="num mid-only">Flown</th><th class="wide-only">Last flight</th><th class="mid-only"></th></tr></thead>
           <tbody id="projects"></tbody>
         </table>
       </div>
@@ -130,7 +135,7 @@
       <details><summary>Help</summary><p>Hours and distance as pilot in command. Linked accounts are one row; names that are not linked yet are listed on their own.</p></details></div>
       <div class="scroll">
         <table>
-          <thead><tr><th>PIC</th><th class="num">Flights</th><th class="num">Hours</th><th class="num">Flown</th><th>Last flight</th><th></th></tr></thead>
+          <thead><tr><th>PIC</th><th class="num">Flights</th><th class="num">Hours</th><th class="num mid-only">Flown</th><th class="wide-only">Last flight</th><th class="mid-only"></th></tr></thead>
           <tbody id="pics"></tbody>
         </table>
       </div>
@@ -140,7 +145,7 @@
       <details><summary>Help</summary><p>Hours and distance as payload / co-pilot. Linked accounts are one row; names that are not linked yet are listed on their own.</p></details></div>
       <div class="scroll">
         <table>
-          <thead><tr><th>PAC</th><th class="num">Flights</th><th class="num">Hours</th><th class="num">Flown</th><th>Last flight</th><th></th></tr></thead>
+          <thead><tr><th>PAC</th><th class="num">Flights</th><th class="num">Hours</th><th class="num mid-only">Flown</th><th class="wide-only">Last flight</th><th class="mid-only"></th></tr></thead>
           <tbody id="pacs"></tbody>
         </table>
       </div>
@@ -396,12 +401,16 @@ function personName(f, role, empty) {
 }
 function peopleRows(id, rows, max, emptyCols) {
   $(id).innerHTML = rows.length ? rows.map(p =>
-    `<tr><td>${nameCell(p)}</td>
-     <td class="num">${p.flights}</td><td class="num">${fmtHours(p.seconds)}</td>
-     <td class="num">${fmtDist(p.metres)}</td>
-     <td>${esc(fmtDate(p.last))}</td><td>${meter(p.seconds, max)}</td></tr>`).join('')
+    `<tr><td title="${esc(p.name)}">${nameCell(p)}</td>${numberCells(p, max)}</tr>`).join('')
     : `<tr><td colspan="${emptyCols}" class="mute">No flights to summarise.</td></tr>`;
+  fitSummary(id);
 }
+// Flights, Hours, Flown, Last flight and the bar; a narrow card leaves out Flown and the bar, a phone also Last flight
+const numberCells = (r, max) => `<td class="num">${r.flights}</td><td class="num">${fmtHours(r.seconds)}</td>
+     <td class="num mid-only">${fmtDist(r.metres)}</td>
+     <td class="wide-only">${esc(fmtDate(r.last))}</td><td class="mid-only">${meter(r.seconds, max)}</td>`;
+// the name kept readable and given the room left; Flights, Hours and Last flight keep their width (fitColumns, theme.js)
+const fitSummary = id => window.fitColumns($(id).closest('table'), {grow: {0: 1}, primary: [0], keep: [1, 2, 4]});
 
 const HREF = {d: '/aircraft/', p: '/projects/', u: '/people/'};
 function nameCell(r) {
@@ -489,11 +498,9 @@ function render() {
   const picMax = pics[0]?.seconds || 0;
   const pacMax = pacs[0]?.seconds || 0;
   $('aircraft').innerHTML = aircraft.length ? aircraft.map(a =>
-    `<tr><td>${nameCell(a)}</td><td class="mute">${esc(a.extra.uid)}</td>
-     <td class="num">${a.flights}</td><td class="num">${fmtHours(a.seconds)}</td>
-     <td class="num">${fmtDist(a.metres)}</td>
-     <td>${esc(fmtDate(a.last))}</td><td>${meter(a.seconds, aMax)}</td></tr>`).join('')
-    : '<tr><td colspan="7" class="mute">No flights to summarise.</td></tr>';
+    `<tr><td title="${esc(a.name + (a.extra.uid ? ` · ID ${a.extra.uid}` : ''))}">${nameCell(a)}</td>${numberCells(a, aMax)}</tr>`).join('')
+    : '<tr><td colspan="6" class="mute">No flights to summarise.</td></tr>';
+  fitSummary('aircraft');
   peopleRows('projects', projects, pMax, 6);
   peopleRows('pics', pics, picMax, 6);
   peopleRows('pacs', pacs, pacMax, 6);
