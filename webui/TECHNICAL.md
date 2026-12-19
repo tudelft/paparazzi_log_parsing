@@ -2214,8 +2214,18 @@ blocked while an admin views as someone (`VIEW_AS_BLOCKED`) and needs a browser 
 
 **Home messages** are one list: `/api/home` returns `messages`, each `{id, kind, version, title, html, dismissible,
 until}` with `html` built and escaped on the server (`welcome.home_messages`). Notices that cannot be closed come
-first, then the welcome message (`id` `welcome`), then the other notices (`notice-<id>`), newest first. Dismissing is
-per `id` and `version`; another kind of message only needs adding to that list.
+first, then the welcome message (`id` `welcome`), then the other notices (`notice-<id>`), newest first, then the
+messages of modules (`kind` `module`, see below). Dismissing is per `id` and `version`; another kind of message only
+needs adding to that list.
+
+**Messages of modules** (server hook `home_messages`, `(con, user)`, `welcome.module_messages`): each a dict with its
+own `id` (lower case; not `welcome` or `notice-…`), `version`, `title`, `html` (built and escaped by the module) and
+optionally `topic` and `actions` (`[{label, href, primary}]`, site paths only; Home shows them as buttons under the
+text). Parts with the same `id` from several modules are one message: their `html` and `actions` joined in module
+order (an action that several parts give once, after the others), their topics joined into the title's `{topics}` (`Set up your {topics} access` →
+"Set up your GitHub and server access"), the highest version. Anyone shown one closes it with ✕ for good: per
+person, `id` and `version` in `module_message_dismissals`. The module decides who sees one and leaves it out once it no
+longer applies.
 
 **Notices** (tables `notices`, `notice_roles`, `notice_dismissals`): admins add, edit and delete them on Home, like
 the welcome message (`GET`/`POST /api/admin/notices`, `PUT`/`DELETE /api/admin/notices/<id>`, admins
@@ -3066,7 +3076,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   (commit under `write_lock`). Mail policy: mail the person whose access changes; mail all holders of a role only for
   a request waiting in a queue; the history stays in the app.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
-  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `choice_tables`
+  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `home_messages`
+  ([messages at the top of Home](#welcome-message), closable per person), `choice_tables`
   (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home
   cards: key, the card it follows, off by default, its Only mine options), `place` and
   `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
@@ -3090,8 +3101,9 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `[[label, run, danger]]` with `ctx = {confirm, reload, place}`), `.details(place, row, admin)`, `.map(place, layer)`
   (the location page); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
-  `account.tabs(me)` (tabs of My account: `[{key, label, open(el, me)}]`, each tab gets its own card `el`, filled by
-  `open` once, placed before API keys; `me` is `/api/me`; the tab row heads that card, as on the page's own tabs, so
+  `account.tabs(me)` (tabs of My account: `[{key, label, order, open(el, me)}]`, each tab gets its own card `el`, filled by
+  `open` once, placed before API keys; several modules may fill one tab by giving the same `key`: each `open` gets
+  the same card, in the order of `order` (default 0), and the first one's `label` names the tab; `me` is `/api/me`; the tab row heads that card, as on the page's own tabs, so
   give the card's title class `tab-title` (hidden under the row) and draw into a box of your own inside `el` rather
   than replacing `el`'s content, which would remove the row); `detail.cards(ctx)` (cards of a detail page such as
   `/projects/<id>`: `[{key, label?, open(el, ctx)}]` with `ctx = {kind, id, item}`, `kind` one of `people`, `aircraft`,

@@ -72,3 +72,14 @@ def register(core):
     def admin_only():
         core.require_admin()
         return jsonify(ok=True)
+
+    # a Home message that two parts fill (as two modules would), closed for good per person
+    core.on("home_messages", lambda con, user: [{"id": "example-setup", "title": "Set up your {topics}", "topic": "notes",
+                                                 "html": "<p>Write a note.</p>",
+                                                 "actions": [{"label": "Notes", "href": "/example"},
+                                                             {"label": "Write", "href": "/example/new", "primary": True}]}])
+    core.on("home_messages", lambda con, user: [
+        {"id": "example-setup", "topic": "role", "html": "<p>Ask for the role.</p>",
+         "actions": [{"label": "Ask", "href": "/example/ask"}, {"label": "Notes", "href": "/example"},
+                     {"label": "Elsewhere", "href": "https://example.org"}]},
+        {"id": "welcome", "title": "Not a module's"}])  # a base message's id: left out

@@ -681,6 +681,13 @@ CREATE TABLE IF NOT EXISTS notice_dismissals (  -- the version of a notice each 
     dismissed_at TEXT NOT NULL,
     PRIMARY KEY (notice_id, user_id)
 );
+CREATE TABLE IF NOT EXISTS module_message_dismissals (  -- the version of a module's Home message each person closed
+    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    message_id TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    dismissed_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, message_id)
+);
 CREATE TABLE IF NOT EXISTS welcome_seen (  -- the version of the welcome message each person has seen
     user_id INTEGER PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
     version INTEGER NOT NULL,
@@ -1407,7 +1414,7 @@ LOGBOOK_UNRELATED = {
     "api_keys", "cli_logins", "module_scopes", "drone_requests", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
     "firmware_cache", "qualification_audit", "admin_audit", "trainings", "training_questions", "training_choices", "training_images",
     "training_progress", "training_briefers", "training_extensions", "choice_qualifications",
-    "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",
+    "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "module_message_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",
     "safety_settings", "safety_reports", "safety_emergency",
     "mail_outbox", "mail_prefs", "mail_sent_keys",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
