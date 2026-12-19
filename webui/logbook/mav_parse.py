@@ -21,7 +21,7 @@ from pathlib import Path
 from logbook import gps_quality
 
 PARSER_NAME = "mav-log"
-PARSER_VERSION = "1.3.0"
+PARSER_VERSION = "1.4.0"
 BLACKBOX_PARSER_NAME = "blackbox"
 BLACKBOX_PARSER_VERSION = "1.0.3"
 BLACKBOX_DECODE_TIMEOUT_S = 300
@@ -93,12 +93,6 @@ PX4_VISION_TOPICS = (("vehicle_mocap_odometry", "PX4 motion capture"),
 MAX_INFO_MESSAGES = 50_000
 MAX_PER_TYPE = 2_000
 
-# IMU-class topics: used for the path when needed, not dumped sample-by-sample.
-_HIGH_RATE = (
-    "sensor_", "vehicle_imu", "vehicle_angular", "vehicle_acceleration", "vehicle_torque",
-    "vehicle_rates", "vehicle_thrust", "estimator_innov", "estimator_gps_status", "esc_status",
-    "px4io_status", "sensor_gyro", "sensor_accel", "sensor_mag", "sensor_baro",
-)
 _AP_HIGH_RATE = {
     "IMU", "IMU2", "IMU3", "GYR", "GYR2", "GYR3", "ACC", "ACC2", "ACC3", "MAG", "MAG2", "MAG3",
     "BARO", "BAR2", "BAR3", "FTN", "FTN1", "FTN2", "PIQR", "XKF1", "XKF2", "XKF3", "XKF4", "XKF5",
@@ -756,11 +750,6 @@ def _fmt_fields(fields, limit=10):
     return " ".join(parts)
 
 
-def _high_rate_topic(name):
-    n = name.lower()
-    return any(n.startswith(p) or p in n for p in _HIGH_RATE)
-
-
 def _mav_field(m, *names):
     fields = set(getattr(m, "_fieldnames", []) or [])
     for n in names:
@@ -1158,25 +1147,23 @@ def _parse_ulog(path, digest, size, path_rate):
             rel(tus) for i, tus in enumerate(flags.data["timestamp"])
             if flags.data["cs_ev_pos"][i] and not (gps_fused is not None and gps_fused[i])), "PX4 external vision")
 
-    # Messages: every logged printf, events, status changes, then other topics up to the cap.
+    # Messages: only the text PX4 logged (ULog 'L' and tagged 'C' strings, with their level). Data topics stay
+    # chart data; mode changes come from the path and parameter changes are setting changes.
     info_messages = []
     preflight = []
     epoch = lambda t: (t0_epoch + t) if t0_epoch is not None else None
 
-    topic_bits = []
-    for d in datasets:
-        n = len(d.data.get("timestamp", []))
-        topic_bits.append(f"{d.name}[{d.multi_id}] x{n}")
-    _push_msg(info_messages, 0, epoch(0),
-              f"[topics] {len(datasets)} ULog topics, {sum(len(d.data.get('timestamp', [])) for d in datasets)} samples: "
-              + ", ".join(topic_bits[:80]) + (" …" if len(topic_bits) > 80 else ""))
-
     level_name = {ord("0"): "EMERGENCY", ord("1"): "ALERT", ord("2"): "CRITICAL", ord("3"): "ERROR",
                   ord("4"): "WARNING", ord("5"): "NOTICE", ord("6"): "INFO", ord("7"): "DEBUG"}
-    for m in ulog.logged_messages:
+    logged = list(ulog.logged_messages)
+    for tagged in (getattr(ulog, "logged_messages_tagged", None) or {}).values():
+        logged.extend(tagged)
+    for m in logged:
         t = rel(m.timestamp)
         lvl = level_name.get(m.log_level, "")
         text = (m.message or "").rstrip()
+        if not text:
+            continue
         if lvl and lvl != "INFO":
             line = f"[{lvl}] {text}"
         else:
@@ -1185,82 +1172,19 @@ def _parse_ulog(path, digest, size, path_rate):
         if "preflight" in text.lower() or "health_and_arming" in text.lower() or "arming check" in text.lower():
             preflight.append({"time_s": _num(t, 3) or 0, "utc": _utc(epoch(t)), "text": text})
 
-    ev = _ds(ulog, "event")
-    if ev is not None:
-        ts = ev.data.get("timestamp")
-        ids = ev.data.get("id")
-        if ts is not None and ids is not None:
-            for i, tus in enumerate(ts):
-                t = rel(tus)
-                _push_msg(info_messages, t, epoch(t), f"event id={int(ids[i])}")
-
-    if vs is not None:
-        prev_key = None
-        ts = vs.data["timestamp"]
-        for i, tus in enumerate(ts):
-            arm = int(vs.data["arming_state"][i]) if "arming_state" in vs.data else None
-            nav = int(vs.data["nav_state"][i]) if "nav_state" in vs.data else None
-            fail = int(vs.data["failsafe"][i]) if "failsafe" in vs.data else None
-            key = (arm, nav, fail)
-            if key == prev_key:
-                continue
-            prev_key = key
-            t = rel(tus)
-            fields = []
-            if arm is not None:
-                fields.append(f"arming_state={arm}")
-            if nav is not None:
-                fields.append(f"nav_state={PX4_NAV.get(nav, nav)}")
-            if fail:
-                fields.append("failsafe=1")
-            vt = _at(vs.data.get("vehicle_type"), i)
-            if vt is not None:
-                fields.append(f"vehicle={PX4_VEHICLE.get(int(vt), int(vt))}")
-            _push_msg(info_messages, t, epoch(t), "vehicle_status " + " ".join(fields))
-
-    # Parameter changes (rare in these logs, but they are messages).
+    settings = []
     for item in ulog.changed_parameters:
         if len(item) >= 3:
             tus, key, val = item[0], item[1], item[2]
             t = rel(tus)
-            _push_msg(info_messages, t, epoch(t), f"param {key}={val}")
-
-    # Remaining topics, downsampled, skipping IMU-class.
-    per_type = {}
-    last_t = {}
-    for d in datasets:
-        if d.name in {"vehicle_gps_position", "vehicle_global_position", "vehicle_attitude",
-                      "vehicle_local_position", "vehicle_status", "event", "battery_status",
-                      "vehicle_air_data", "airspeed_validated"}:
-            continue
-        if _high_rate_topic(d.name):
-            continue
-        ts = d.data.get("timestamp")
-        if ts is None:
-            continue
-        keys = [k for k in d.data.keys() if k not in ("timestamp", "timestamp_sample")][:12]
-        type_key = d.name
-        for i, tus in enumerate(ts):
-            t = rel(tus)
-            if last_t.get(type_key) is not None and t - last_t[type_key] < 1.0:
-                continue
-            if per_type.get(type_key, 0) >= MAX_PER_TYPE:
-                break
-            if len(info_messages) >= MAX_INFO_MESSAGES:
-                break
-            fields = [(k, d.data[k][i] if i < len(d.data[k]) else None) for k in keys]
-            text = f"{d.name} " + _fmt_fields(fields)
-            _push_msg(info_messages, t, epoch(t), text.rstrip())
-            per_type[type_key] = per_type.get(type_key, 0) + 1
-            last_t[type_key] = t
-        if len(info_messages) >= MAX_INFO_MESSAGES:
-            break
+            settings.append({"time_s": _num(t, 3), "utc": _utc(epoch(t)), "previous_report_s": None,
+                             "index": len(settings), "var": str(key), "from": None, "to": val, "in_flight": False})
 
     info_messages.sort(key=lambda m: m["time_s"])
     t_first = 0.0
     t_last = rel(t_max) if t_max else (samples[-1][0] if samples else 0.0)
     return _document(path, digest, size, LOG_PX4, "ULog magic", path_rate, t0_epoch, t_first, t_last,
-                     sysid, ac_name, versions, flights, info_messages, preflight)
+                     sysid, ac_name, versions, flights, info_messages, preflight, settings)
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -2111,7 +2035,8 @@ def _parse_blackbox(path, digest, size, path_rate, decoder=None):
                             all_headers=groups or [first])
 
 
-def write_ulog(path, *, start_us=0, info=None, formats=None, logged=None, add=None, samples=None):
+def write_ulog(path, *, start_us=0, info=None, formats=None, logged=None, add=None, samples=None, tagged=None,
+               changed=None):
     """Minimal ULog writer used by tests. Not a general PX4 logger."""
     def msg(typ, payload):
         return struct.pack("<HB", len(payload), typ) + payload
@@ -2128,6 +2053,11 @@ def write_ulog(path, *, start_us=0, info=None, formats=None, logged=None, add=No
         chunks.append(msg(ord("A"), struct.pack("<BH", multi_id, msg_id) + name.encode("utf-8")))
     for ts, level, text in logged or []:
         chunks.append(msg(ord("L"), bytes([level]) + struct.pack("<Q", ts) + text.encode("utf-8")))
+    for ts, level, tag, text in tagged or []:
+        chunks.append(msg(ord("C"), bytes([level]) + struct.pack("<HQ", tag, ts) + text.encode("utf-8")))
     for msg_id, payload in samples or []:
         chunks.append(msg(ord("D"), struct.pack("<H", msg_id) + payload))
+    for key, value in changed or []:  # float parameters changed after the last sample
+        key_s = f"float {key}".encode("utf-8")
+        chunks.append(msg(ord("P"), bytes([len(key_s)]) + key_s + struct.pack("<f", value)))
     Path(path).write_bytes(b"".join(chunks))

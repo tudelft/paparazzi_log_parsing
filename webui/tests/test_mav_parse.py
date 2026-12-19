@@ -46,6 +46,7 @@ def _tiny_ulog(path):
         path, start_us=t0,
         info={"sys_name": "PX4", "sys_uuid": "deadbeefcafebabe", "ver_hw": "TEST_HW", "ver_sw": "abc123"},
         formats=fmt, add=add, logged=logged, samples=samples,
+        tagged=[(t0 + 2_000_000, ord("3"), 7, "[navigator] Mission rejected")], changed=[("MPC_XY_VEL_MAX", 6.5)],
     )
 
 
@@ -293,9 +294,12 @@ class ParseTests(unittest.TestCase):
         self.assertIsNotNone(flight["path"][0]["position"]["lat"])
         self.assertIsNotNone(flight["path"][0]["attitude"]["euler_deg"])
         texts = [m["text"] for m in ac["info_messages"]]
-        self.assertTrue(any("Armed" in t for t in texts))
-        self.assertTrue(any("[topics]" in t for t in texts))
-        self.assertTrue(any("Preflight" in t for t in texts))
+        # Only the logged text, with its level; data topics (vehicle_control_mode, …) are no messages.
+        self.assertEqual(texts, ["[commander] Armed by RC",
+                                 "[WARNING] [health_and_arming_checks] Preflight Fail: Compass 1 fault",
+                                 "[ERROR] [navigator] Mission rejected", "[commander] Disarmed by landing"])
+        changes = ac["settings_changes"]["timeline"]
+        self.assertEqual([(c["var"], c["to"]) for c in changes], [("MPC_XY_VEL_MAX", 6.5)])
         self.assertTrue(ac["preflight_checks"])
         self.assertGreater(ac["info_messages"][0]["time_s"] or 0, -0.001)
 

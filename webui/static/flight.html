@@ -148,8 +148,9 @@
   #showMenu .group[hidden], #videoMenu .group[hidden] { display:none; }
   #showMenu label, #videoMenu label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
   #showMenu .key, #videoMenu .key { display:inline-flex; gap:2px; }
-  #showMenu .legend { font-size:12px; display:flex; flex-wrap:wrap; gap:2px 10px; }
-  #showMenu .legend span { white-space:nowrap; }
+  #showMenu .kinds { display:grid; grid-template-columns:auto auto; gap:3px 12px; border-top:1px solid var(--line); padding-top:4px; margin-top:2px; }
+  #showMenu .kinds select { justify-self:start; }
+  #showMenu .kinds [hidden] { display:none; }
   #showMenu .pair, #videoMenu .pair { display:flex; gap:6px; }
   #showMenu select, #videoMenu select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   #showMenu .key i { width:3px; height:9px; border-radius:1px; background:var(--c); }
@@ -427,7 +428,13 @@
           <div class="group" id="eventsBox" hidden><b>Events</b>
             <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
             <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
-            <span class="mute legend"><span><span class="key"><i class="ev-mode"></i></span> mode</span><span><span class="key"><i class="ev-setting"></i></span> setting</span><span><span class="key"><i class="ev-invalid"></i></span> invalid setting</span><span><span class="key"><i class="ev-message"></i></span> message</span><span><span class="key"><i class="ev-warning"></i></span> warning</span><span><span class="key"><i class="ev-error"></i></span> error</span><span><span class="key"><i class="ev-waypoint"></i></span> waypoint moved</span></span></div>
+            <span class="kinds" title="Which events the view and the ticks show; the colour of their ticks">
+              <label title="Autopilot mode changes"><input type="checkbox" id="evMode" data-show checked><span class="key"><i class="ev-mode"></i></span> Modes</label>
+              <label title="Setting changes (red: an invalid value)"><input type="checkbox" id="evSetting" data-show checked><span class="key"><i class="ev-setting"></i><i class="ev-invalid"></i></span> Settings</label>
+              <label title="Waypoints moved in flight"><input type="checkbox" id="evWaypoint" data-show checked><span class="key"><i class="ev-waypoint"></i></span> Waypoints</label>
+              <label title="Messages of the autopilot and GCS (orange: warning, red: error)"><input type="checkbox" id="evMessage" data-show checked><span class="key"><i class="ev-message"></i><i class="ev-warning"></i><i class="ev-error"></i></span> Messages</label>
+              <select id="evLevel" data-show aria-label="Which messages" title="Which messages: all, or only warnings and errors, or only errors">
+                <option value="all">all</option><option value="warning">warnings and errors</option><option value="error">errors only</option></select></span></div>
           <div class="group" id="modesBox" hidden><b>Flight mode</b>
             <label title="The colour of the flight mode behind the charts, as in the band under the time slider"><input type="checkbox" id="modeColors" data-show> Colours in the charts</label></div>
           <div class="group"><b>Flight plan</b>
@@ -503,7 +510,9 @@
 
   <section class="card" id="panel-messages" role="tabpanel" aria-labelledby="tab-messages" hidden>
     <div class="bar"><h2 style="margin:0">Messages</h2>
-      <label><input type="checkbox" id="allMsgs"> Show all messages of the log</label><span class="mute" id="msgCount"></span></div>
+      <label><input type="checkbox" id="allMsgs"> Show all messages of the log</label>
+      <select id="msgLevel" aria-label="Which messages" title="Which messages: all, or only warnings and errors, or only errors"><option value="all">All levels</option><option value="warning">Warnings and errors</option><option value="error">Errors only</option></select>
+      <span class="mute" id="msgCount"></span></div>
     <div class="scroll list-scroll"><table><thead><tr><th>Time</th><th>Message</th></tr></thead><tbody id="msgs"></tbody></table></div>
     <div id="msgsPager"></div>
   </section>
@@ -1360,7 +1369,7 @@ addChart(CHART_DEFAULTS[0], false);
 addChart(CHART_DEFAULTS[1], false);
 // A link from Copy link carries the view once (charts, time, zoom, 3D camera, map layers, follow): read here and
 // removed from the address bar, so later changes are not mixed up with it.
-const SHARED_KEYS = ['charts', 't', 'zoom', 'cam', 'plan', 'wp', 'sectors', 'follow'];
+const SHARED_KEYS = ['charts', 't', 'zoom', 'cam', 'plan', 'wp', 'sectors', 'follow', 'events'];
 const shared = (() => {
   const url = new URL(location.href), out = {};
   for (const k of SHARED_KEYS) if (url.searchParams.has(k)) { out[k] = url.searchParams.get(k); url.searchParams.delete(k); }
@@ -1401,6 +1410,7 @@ function shareLink() {
   if ($('showHiddenWaypoints').checked) url.searchParams.set('wp', '1');
   if (!$('showSectors').checked) url.searchParams.set('sectors', '0');
   if (!$('follow').checked) url.searchParams.set('follow', '0');
+  EventFilter.link(url);
   MediaSync.link(url);
   return url.href;
 }
@@ -3134,7 +3144,8 @@ function renderLists() {
     <td class="mono">${settingValue(c, 'from')}</td><td class="mono">${c.invalid_value ? 'Invalid value (' + esc(c.invalid_value) + ')' : settingValue(c, 'to')}</td><td>${inFlight(c.time_s) ? '<span class="tag">in flight</span>' : ''}</td></tr>`).join('')
     || '<tr><td colspan="5" class="mute">No setting changed during this flight.</td></tr>';
 
-  const ms = D.info_messages.filter(m => allM || near(m.time_s));
+  const levels = MSG_LEVELS[$('msgLevel').value] || MSG_LEVELS.all;
+  const ms = D.info_messages.filter(m => (allM || near(m.time_s)) && levels.includes(messageLevel(m.text).kind));
   $('messagesBadge').textContent = D.info_messages.filter(m => near(m.time_s)).length;
   $('msgCount').textContent = `${ms.length} of ${D.info_messages.length}`;
   $('msgs').innerHTML = pageRows(ms, 'msgs').map(m => [m, messageLevel(m.text)]).map(([m, l]) => `<tr class="${inFlight(m.time_s) ? '' : 'out'} ${l.kind}"><td class="mono" style="white-space:nowrap">${rel(m.time_s)}</td><td>${l.kind === 'message' ? '' : messageTag(l)}${esc(l.text)}${fromLog(m)}</td></tr>`).join('')
@@ -3350,14 +3361,37 @@ function showSpeech(t) {
 // D.waypoint_moves, D.info_messages) at the top of the map or 3D view for a few seconds after they happen (longer in
 // flight time when playing faster), at most 3.
 let playEvents = null;
-// The level of a message by its start, as PprzGCS reads it: "Warning: ..." or "Error: ..." / "Alarm: ..."
+// The level of a message by its start, as PprzGCS reads it: "Warning: ..." or "Error: ..." / "Alarm: ...", or as the
+// PX4 import writes it: "[WARNING] ...", "[ERROR] ..." (also CRITICAL, ALERT, EMERGENCY; NOTICE and DEBUG are messages)
 function messageLevel(text) {
-  const m = /^\s*(warning|error|alarm)\s*:\s*(?=\S)/i.exec(text);
+  const m = /^\s*(?:(warning|error|alarm)\s*:|\[(warning|error|critical|alert|emergency)\])\s*(?=\S)/i.exec(text);
   if (!m) return {kind: 'message', label: 'Message', text};
-  const rest = text.slice(m[0].length), kind = m[1].toLowerCase() === 'warning' ? 'warning' : 'error';
+  const rest = text.slice(m[0].length), kind = (m[1] || m[2]).toLowerCase() === 'warning' ? 'warning' : 'error';
   return {kind, label: kind === 'error' ? 'Error' : 'Warning', text: rest[0].toUpperCase() + rest.slice(1)};
 }
 const messageTag = l => `<span class="msg-tag ${l.kind}">${l.label}</span>`;
+const MSG_LEVELS = {all: ['message', 'warning', 'error'], warning: ['warning', 'error'], error: ['error']};
+// View ▾ → Events: which kinds of event the view and the ticks show, and from which level messages. Kept in this
+// browser with the other view options; "Link to this view" carries it as events=mode,setting,waypoint,message:level.
+const EventFilter = {
+  KINDS: {mode: 'evMode', setting: 'evSetting', invalid: 'evSetting', waypoint: 'evWaypoint', message: 'evMessage', warning: 'evMessage', error: 'evMessage'},
+  shown(e) {
+    const box = this.KINDS[e.kind];
+    if (box && !$(box).checked) return false;
+    return !MSG_LEVELS.all.includes(e.kind) || MSG_LEVELS[$('evLevel').value || 'all'].includes(e.kind);
+  },
+  link(url) {
+    const on = ['mode', 'setting', 'waypoint', 'message'].filter(k => $(this.KINDS[k]).checked), level = $('evLevel').value;
+    if (on.length < 4 || level !== 'all') url.searchParams.set('events', on.join(',') + (level !== 'all' ? ':' + level : ''));
+  },
+  fromLink() {
+    if (shared.events == null) return;
+    const [kinds, level] = shared.events.split(':'), on = kinds.split(',');
+    for (const k of ['mode', 'setting', 'waypoint', 'message']) $(this.KINDS[k]).checked = on.includes(k);
+    $('evLevel').value = MSG_LEVELS[level] ? level : 'all';
+    delete shared.events;
+  },
+};
 function setupEvents() {
   const n = D.path?.length, first = n && D.path[0].time_s - 1, last = n && D.path[n - 1].time_s + 1;
   const setting = c => c.var || 'setting #' + (c.idx ?? c.index);
@@ -3374,8 +3408,10 @@ function setupEvents() {
       .map(p => ({t: p.time_s, kind: 'mode', text: `Mode ${p.flight_mode.ap_mode}`, html: `▸ Mode ${esc(p.flight_mode.ap_mode)}`}))]
     .filter(e => Number.isFinite(e.t) && n && e.t >= first && e.t <= last).sort((a, b) => a.t - b.t);
   $('eventsBox').hidden = !playEvents.length;
-  $('eventTicks').innerHTML = playEvents.map((e, i) => `<button type="button" class="ev-${e.kind}" data-i="${i}" tabindex="-1"
-    style="left:${sliderAt(e.t).toFixed(2)}%" title="${esc(rel(e.t))} ${esc(e.text)}"></button>`).join('');
+  for (const [kind, box] of Object.entries(EventFilter.KINDS)) if (playEvents.some(e => e.kind === kind)) $(box).closest('label').dataset.has = '1';
+  for (const box of new Set(Object.values(EventFilter.KINDS))) $(box).closest('label').hidden = !$(box).closest('label').dataset.has;
+  $('evLevel').hidden = $('evMessage').closest('label').hidden;
+  drawEventTicks();
   $('eventTicks').onclick = e => {
     const b = e.target.closest('button'); if (!b) return;
     const t = playEvents[+b.dataset.i].t;
@@ -3394,14 +3430,19 @@ function showOptions() {
 }
 try {
   const saved = JSON.parse(localStorage.getItem(SHOW_KEY) || '{}');
-  for (const box of document.querySelectorAll('#showMenu [data-show]')) if (typeof saved[box.id] === 'boolean') box.checked = saved[box.id];
+  for (const box of document.querySelectorAll('#showMenu [data-show]')) {
+    if (box.type === 'checkbox' && typeof saved[box.id] === 'boolean') box.checked = saved[box.id];
+    else if (box.tagName === 'SELECT' && [...box.options].some(o => o.value === saved[box.id])) box.value = saved[box.id];
+  }
 } catch { /* no saved choice */ }
 $('showMenu').onchange = () => {
-  const choice = Object.fromEntries([...document.querySelectorAll('#showMenu [data-show]')].map(b => [b.id, b.checked]));
+  const choice = Object.fromEntries([...document.querySelectorAll('#showMenu [data-show]')].map(b => [b.id, b.type === 'checkbox' ? b.checked : b.value]));
   try { localStorage.setItem(SHOW_KEY, JSON.stringify(choice)); } catch { /* private mode */ }
   showOptions();
+  if (playEvents) drawEventTicks();
   if (D?.path?.length) { showSpeech(D.path[shownAt]?.time_s); redraw(); }
 };
+EventFilter.fromLink();
 for (const [wrap, btn, menu] of [['showWrap', 'showBtn', 'showMenu'], ['videoWrap', 'videoBtn', 'videoMenu'], ['twoWrap', 'twoBtn', 'twoMenu']]) {
   $(btn).onclick = e => {
     e.stopPropagation();
@@ -3524,11 +3565,15 @@ function drawModeBand(band, i) {
   mark.hidden = !(t >= t0 && t <= t1);
   mark.style.left = at(t) + '%';
 }
+function drawEventTicks() {
+  $('eventTicks').innerHTML = playEvents.map((e, i) => !EventFilter.shown(e) ? '' : `<button type="button" class="ev-${e.kind}" data-i="${i}" tabindex="-1"
+    style="left:${sliderAt(e.t).toFixed(2)}%" title="${esc(rel(e.t))} ${esc(e.text)}"></button>`).join('');
+}
 function showEvents(t) {
   const box = $('eventLines');
   if (!playEvents?.length || !$('events').checked || t == null) { box.hidden = true; return; }
   const speed = playing ? +$('playSpeed').value : 1, problem = e => e.kind === 'error' || e.kind === 'warning';
-  const recent = playEvents.filter(e => e.t <= t && e.t > t - Math.min(60, (problem(e) ? 10 : 4) * speed));  // errors and warnings longer
+  const recent = playEvents.filter(e => EventFilter.shown(e) && e.t <= t && e.t > t - Math.min(60, (problem(e) ? 10 : 4) * speed));  // errors and warnings longer
   const kept = new Set([...recent.filter(e => !problem(e)), ...recent.filter(problem)].slice(-3));  // and not pushed out by others
   const lines = recent.filter(e => kept.has(e));
   box.hidden = !lines.length;
@@ -3568,7 +3613,7 @@ fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.rej
   setAvailableSeries(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
   paintEditButton(); paintMore(); loadLogInfo(); loadTranscript();
   $('allChanges').onchange = () => { listPages.changes = 0; renderLists(); };
-  $('allMsgs').onchange = () => { listPages.msgs = 0; renderLists(); };
+  $('allMsgs').onchange = $('msgLevel').onchange = () => { listPages.msgs = 0; renderLists(); };
 }).catch(err => { console.error(err); $('summary').textContent = typeof err === 'number' ? 'Flight not found (or not yours).' : 'Error: ' + err; });
 </script>
 </body>
