@@ -29,6 +29,7 @@
   /* title, count, search, period, person and Help on one row, the area chips below */
   .filters h2 { margin:0; } #auditCount { font-size:12px; }
   .filters .chips { flex-basis:100%; }
+  .audit-foot { display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
   .audit-help { margin-left:auto; }
   .audit-help[open] { flex-basis:100%; order:1; } .audit-help[open] summary { text-align:right; }
   .audit-help p { margin:6px 0 0; color:var(--mute); font-size:13px; line-height:1.5; }
@@ -88,7 +89,10 @@
     </div>
     <div class="scroll"><table class="audit"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Change</th></tr></thead>
       <tbody id="auditRows"></tbody></table></div>
-    <div style="display:flex;justify-content:flex-end;margin-top:8px"><div id="auditPages" class="navigation-pages"></div></div>
+    <div class="audit-foot"><span class="mute">Rows per page</span>
+      <select id="auditSize" aria-label="Rows per page" onchange="auditState = {...auditState, size: +this.value, page: 0}; saveAuditState(); loadAudit()">
+        <option>20</option><option>50</option><option>100</option><option>200</option></select>
+      <div id="auditPages" class="navigation-pages"></div></div>
   </section>
   </div>
   <div role="tabpanel" id="panel-emails" aria-labelledby="tab-emails" hidden>
@@ -100,7 +104,10 @@
     </div>
     <div class="scroll"><table class="mail-log"><thead><tr><th>Queued</th><th>To</th><th>Type</th><th>Subject</th><th>Status</th></tr></thead>
       <tbody id="mailRows"></tbody></table></div>
-    <div style="display:flex;justify-content:flex-end;margin-top:8px"><div id="mailPages" class="navigation-pages"></div></div>
+    <div class="audit-foot"><span class="mute">Rows per page</span>
+      <select id="mailSize" aria-label="Rows per page" onchange="mailState = {...mailState, size: +this.value, page: 0}; saveMailState(); loadMail()">
+        <option>20</option><option>50</option><option>100</option><option>200</option></select>
+      <div id="mailPages" class="navigation-pages"></div></div>
   </section>
   </div>
 </main>
@@ -160,14 +167,15 @@ fetch('/api/me').then(r => r.json()).then(d => {
 });
 
 // Admin changes: filters and page kept in the URL (area, person, period, q, page).
-const AUDIT_PAGE = 50;
+const AUDIT_SIZES = [20, 50, 100, 200];  // rows per page, as on the other lists (20 by default)
 let auditState = (() => { const p = new URLSearchParams(location.search);
   return {area: p.get('area') || '', person: p.get('person') || '', period: p.get('period') || '90d', q: p.get('q') || '',
-    page: Math.max(0, (+p.get('page') || 1) - 1)}; })();
+    page: Math.max(0, (+p.get('page') || 1) - 1), size: AUDIT_SIZES.includes(+p.get('size')) ? +p.get('size') : 20}; })();
 function saveAuditState() {
   const p = new URLSearchParams(location.search);
   for (const [k, v] of Object.entries({area: auditState.area, person: auditState.person, q: auditState.q,
-    period: auditState.period === '90d' ? '' : auditState.period, page: auditState.page ? auditState.page + 1 : ''}))
+    period: auditState.period === '90d' ? '' : auditState.period, page: auditState.page ? auditState.page + 1 : '',
+    size: auditState.size === 20 ? '' : auditState.size}))
     if (v) p.set(k, v); else p.delete(k);
   history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
 }
@@ -210,8 +218,9 @@ function auditRow(e) {
 }
 let peopleFilled = false;
 async function loadAudit() {
+  $('auditSize').value = String(auditState.size);
   const q = new URLSearchParams({area: auditState.area, period: auditState.period, q: auditState.q,
-    offset: auditState.page * AUDIT_PAGE, limit: AUDIT_PAGE});
+    offset: auditState.page * auditState.size, limit: auditState.size});
   if (auditState.person) q.set('person', auditState.person);
   const r = await fetch('/api/admin/audit?' + q);
   const d = await r.json().catch(() => ({}));
@@ -233,7 +242,7 @@ async function loadAudit() {
     cell.title = copy.textContent.replace(/\s+/g, ' ').trim();
   }
   window.fitColumns($('auditRows').closest('table'), {grow: {3: 1}, cap: 360});
-  window.viewState.pager($('auditPages'), auditState.page, AUDIT_PAGE, d.total, page => { auditState.page = page; saveAuditState(); loadAudit(); });
+  window.viewState.pager($('auditPages'), auditState.page, auditState.size, d.total, page => { auditState.page = page; saveAuditState(); loadAudit(); });
 }
 const refilter = changes => { auditState = {...auditState, ...changes, page: 0}; saveAuditState(); loadAudit(); };
 let searchTimer = 0;
@@ -243,17 +252,19 @@ $('auditPerson').onchange = () => refilter({person: $('auditPerson').value});
 $('auditAreas').onclick = e => { const b = e.target.closest('[data-area]'); if (b) refilter({area: b.dataset.area}); };
 
 // Sent emails: the mail outbox of the last 90 days; page and status filter are kept in the URL.
-const MAIL_PAGE = 10;
 let mailState = (() => { const p = new URLSearchParams(location.search);
-  return {page: Math.max(0, (+p.get('mailpage') || 1) - 1), status: p.get('mailstatus') || ''}; })();
+  return {page: Math.max(0, (+p.get('mailpage') || 1) - 1), status: p.get('mailstatus') || '',
+    size: AUDIT_SIZES.includes(+p.get('mailsize')) ? +p.get('mailsize') : 20}; })();
 function saveMailState() {
   const p = new URLSearchParams(location.search);
   if (mailState.page) p.set('mailpage', mailState.page + 1); else p.delete('mailpage');
   if (mailState.status) p.set('mailstatus', mailState.status); else p.delete('mailstatus');
+  if (mailState.size !== 20) p.set('mailsize', mailState.size); else p.delete('mailsize');
   history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : '') + location.hash);
 }
 async function loadMail() {
-  const r = await fetch(`/api/admin/mail?offset=${mailState.page * MAIL_PAGE}&limit=${MAIL_PAGE}&status=${mailState.status}`);
+  $('mailSize').value = String(mailState.size);
+  const r = await fetch(`/api/admin/mail?offset=${mailState.page * mailState.size}&limit=${mailState.size}&status=${mailState.status}`);
   if (!r.ok) return;
   const d = await r.json();
   $('mailCard').hidden = false;
@@ -267,9 +278,9 @@ async function loadMail() {
     + `<td class="mail-${m.status}" title="${esc(m.status === 'sent' ? 'Sent ' + when(m.sent_at, {label: true}) : m.error || '')}">`
     + `${{sent: 'Sent', waiting: 'Waiting', failed: 'Failed'}[m.status]}</td></tr>`).join('')
     || '<tr><td colspan="5" class="mute">No emails.</td></tr>';
-  window.viewState.pager($('mailPages'), mailState.page, MAIL_PAGE, d.total, page => { mailState.page = page; saveMailState(); loadMail(); });
+  window.viewState.pager($('mailPages'), mailState.page, mailState.size, d.total, page => { mailState.page = page; saveMailState(); loadMail(); });
 }
-$('mailStatus').onchange = () => { mailState = {page: 0, status: $('mailStatus').value}; saveMailState(); loadMail(); };
+$('mailStatus').onchange = () => { mailState = {...mailState, page: 0, status: $('mailStatus').value}; saveMailState(); loadMail(); };
 $('mailRows').onclick = async e => {
   const row = e.target.closest('tr[data-mail]');
   if (!row) return;
