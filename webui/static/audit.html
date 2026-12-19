@@ -26,6 +26,12 @@
   .filters input[type=search] { flex:0 1 260px; min-width:0; }
   .filters select { max-width:200px; }
   .chips { display:flex; gap:4px; flex-wrap:wrap; }
+  /* title, count, search, period, person and Help on one row, the area chips below */
+  .filters h2 { margin:0; } #auditCount { font-size:12px; }
+  .filters .chips { flex-basis:100%; }
+  .audit-help { margin-left:auto; }
+  .audit-help[open] { flex-basis:100%; order:1; } .audit-help[open] summary { text-align:right; }
+  .audit-help p { margin:6px 0 0; color:var(--mute); font-size:13px; line-height:1.5; }
   .chips button { border:1px solid var(--line); border-radius:12px; padding:2px 10px; background:transparent; color:var(--txt); cursor:pointer; font:inherit; font-size:12px; }
   .chips button[aria-pressed="true"] { background:var(--sec); border-color:var(--acc); }
   .audit .deleted { color:var(--err); }
@@ -73,13 +79,11 @@
   </div>
   <div role="tabpanel" id="panel-changes" aria-labelledby="tab-changes" hidden>
   <section class="card">
-    <div class="section-heading"><h2 class="tab-title">Admin changes</h2><span class="mute" id="auditCount" style="font-size:12px;float:left"></span>
-      <details><summary>Help</summary><p>What administrators changed, newest first: every change made with administrator rights (also admin roles of modules, and changes made while viewing as someone), deleted logs, paper records and aircraft (with the reason and a copy), and the qualification history (submissions, reviews, date corrections, account merges and sign-in moves). Modules with their own area, such as GitHub, add their changes, also refused and failed attempts. For aircraft, projects, people, locations, operators and authorisations it shows the values before → after. Passwords, keys and tokens are never kept. This list cannot be changed or emptied.</p></details>
-    </div>
-    <div class="filters">
+    <div class="filters"><h2 class="tab-title">Admin changes</h2><span class="mute" id="auditCount"></span>
       <input type="search" id="auditQ" placeholder="Search: aircraft, person, project, field…" aria-label="Search">
       <select id="auditPeriod" aria-label="Period"><option value="30d">Last 30 days</option><option value="90d" selected>Last 90 days</option><option value="year">Last year</option><option value="all">All time</option></select>
       <select id="auditPerson" aria-label="Person"><option value="">Anyone</option></select>
+      <details class="audit-help"><summary>Help</summary><p>What administrators changed, newest first: every change made with administrator rights (also admin roles of modules, and changes made while viewing as someone), deleted logs, paper records and aircraft (with the reason and a copy), and the qualification history (submissions, reviews, date corrections, account merges and sign-in moves). Modules with their own area, such as GitHub, add their changes, also refused and failed attempts. For aircraft, projects, people, locations, operators and authorisations it shows the values before → after. Passwords, keys and tokens are never kept. This list cannot be changed or emptied.</p></details>
       <div class="chips" id="auditAreas" role="group" aria-label="Area"></div>
     </div>
     <div class="scroll"><table class="audit"><thead><tr><th>When</th><th>Who</th><th>What</th><th>Change</th></tr></thead>
