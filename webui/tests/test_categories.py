@@ -1,3 +1,4 @@
+import hashlib
 import io
 from unittest.mock import patch
 
@@ -251,3 +252,103 @@ class CategoryTests(LinkFixtures):
         for table in ("flights", "flight_records", "projects", "places"):
             columns = {r[1] for r in self.con.execute(f"PRAGMA table_info({table})")}
             self.assertTrue({"category", "authorisation_id"} <= columns, table)
+
+
+class PicQualificationTests(LinkFixtures):
+    """The PIC (user 2) of outdoor flights needs a listed qualification valid on the day of the flight."""
+    on = CategoryTests.on
+    entry = CategoryTests.entry
+
+    def setUp(self):
+        super().setUp()
+        self.con.execute("INSERT INTO operators(id,name,own,created_at) VALUES (1,'Our lab',1,'now')")
+        self.con.executemany("INSERT INTO qualification_types(id,name,requires_evidence) VALUES (?,?,0)",
+                             [(901, "T-A1/A3"), (902, "T-A2"), (903, "T-STS")])
+        self.con.execute("INSERT INTO authorisations(id,name,category,created_at) VALUES (3,'OA-1','specific','now')")
+        self.con.executemany("INSERT INTO choice_qualifications(kind,ref,type_id) VALUES (?,?,?)",
+                             [("category", "open", 901), ("category", "open", 902), ("authorisation", "3", 903)])
+        self.flight(1, "12:00:00")
+        self.con.execute("UPDATE flights SET pic_user_id=2 WHERE id=1")
+        self.on(1, "2023-03-01")
+        self.sign_in(1)
+
+    def hold(self, type_id, start, until, status="approved"):
+        self.con.execute("INSERT INTO qualification_submissions(user_id,type_id,status,valid_from,valid_until,submitted_at)"
+                         " VALUES (2,?,?,?,?,'now')", (type_id, status, start, until))
+        self.con.commit()
+
+    def check(self):
+        return self.entry(flight_id=1)["category_check"]
+
+    def test_the_validity_on_the_day_of_the_flight_counts(self):
+        self.assertEqual(self.check(), "PIC had no valid T-A1/A3 or T-A2 on 2023-03-01")
+        self.hold(901, "2018-01-01", "2023-02-28")
+        self.assertEqual(self.check(), "PIC had no valid T-A1/A3 or T-A2 on 2023-03-01 (T-A1/A3 ended 2023-02-28)")
+        self.on(1, "2023-02-28")  # the last day counts, although it has expired since
+        self.assertIsNone(self.check())
+        self.on(1, "2023-03-01")
+        self.hold(902, "2023-03-02", None)
+        self.assertIn("T-A2 only from 2023-03-02", self.check())
+        self.on(1, "2023-03-02")
+        self.assertIsNone(self.check())
+        self.con.execute("UPDATE qualification_submissions SET status='pending'")
+        self.assertIsNotNone(self.check())
+
+    def test_a_missing_date_is_no_limit(self):
+        self.hold(902, None, None)
+        self.assertIsNone(self.check())
+
+    def test_the_list_of_the_authorisation(self):
+        self.hold(901, None, None)
+        self.con.execute("UPDATE flights SET category='specific', authorisation_id=3 WHERE id=1")
+        self.assertEqual(self.check(), "PIC had no valid T-STS on 2023-03-01")
+        self.hold(903, "2023-01-01", "2023-12-31")
+        self.assertIsNone(self.check())
+
+    def test_what_is_not_checked(self):
+        self.assertIsNotNone(self.check())
+        for change, back in (("UPDATE places SET indoor=1", "UPDATE places SET indoor=0"),
+                             ("UPDATE flights SET verdict='ground'", "UPDATE flights SET verdict='flight'"),
+                             ("UPDATE aircraft SET simulation='{\"detected\": true, \"evidence\": []}'", "UPDATE aircraft SET simulation=NULL"),
+                             ("UPDATE flights SET pic_user_id=NULL; UPDATE aircraft SET pic='Nobody'",  # no account
+                              "UPDATE flights SET pic_user_id=2; UPDATE aircraft SET pic=NULL")):
+            self.con.executescript(change)
+            self.assertIsNone(self.check(), change)
+            self.con.executescript(back)
+            self.assertIsNotNone(self.check(), back)
+        self.on(1, "2020-06-01")
+        self.assertIsNone(self.check())
+        self.on(1, "2023-03-01")
+        self.con.execute("DELETE FROM choice_qualifications")
+        self.assertIsNone(self.check())
+
+    def test_the_uploader_assumed_as_pic_is_named_as_such(self):
+        self.con.execute("UPDATE flights SET pic_user_id=NULL WHERE id=1")
+        self.assertTrue(self.check().endswith("(no PIC in the log: the uploader is assumed)"))
+
+    def test_paper_records_are_checked(self):
+        self.assertEqual(self.create(date="2023-05-01").status_code, 201)
+        paper = self.entry(source_type="paper")
+        self.assertEqual(paper["category_check"], "PIC had no valid T-A1/A3 or T-A2 on 2023-05-01")
+
+    def test_only_administrators_and_the_pic_see_it(self):
+        self.con.execute("INSERT INTO project_members(project_id,user_id,role) SELECT 1,3,'view'"
+                         " WHERE NOT EXISTS (SELECT 1 FROM project_members WHERE project_id=1 AND user_id=3)")
+        self.con.commit()
+        self.sign_in(2)
+        self.assertIsNotNone(self.check())
+        self.sign_in(3)
+        self.assertIsNone(self.check())
+
+    def test_another_operator_is_not_checked(self):
+        self.con.execute("INSERT INTO operators(id,name,own,created_at) VALUES (2,'Company',0,'now')")
+        self.con.execute("UPDATE flights SET operator_id=2 WHERE id=1")
+        self.assertIsNone(self.check())
+
+    def test_an_api_key_never_gets_it(self):
+        self.con.execute("INSERT INTO api_keys(user_id,name,key_hash,prefix,created_at) VALUES (1,'k',?,'logdb_x','now')",
+                         (hashlib.sha256(b"logdb_test").hexdigest(),))
+        self.con.commit()
+        self.assertIsNotNone(self.check())
+        rows = self.app.test_client().get("/api/logbook", headers={"Authorization": "Bearer logdb_test"}).json
+        self.assertEqual([r["category_check"] for r in rows if r.get("flight_id") == 1], [None])

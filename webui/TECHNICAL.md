@@ -1683,7 +1683,7 @@ stretches each row to the full width, so a card without content leaves no gap; o
 - **Needs your attention:** expired training passes; own approved qualification types (not internal ones) whose newest
   validity ends within 30 days or ended at most 60 days ago; [incomplete flights](#incomplete-flights); own uploads
   that failed (undated logs without flights are not counted); open review cases;
-  for admins, training passes and qualifications to approve.
+  for admins, training passes and qualifications to approve, and flights with a [category to check](#qualifications-of-the-pic).
 - **Flying:** with **Only mine** (on by default) real flights (no detected simulation, not judged ground/uncertain) where the user is PIC, including
   paper records (their flight count and time): days since the last one, flights in 90 days, flights and time this year
   (UTC dates) and flights per month for 12 months. Unticking **Only mine** switches to every real flight the user can see (their projects; admins
@@ -3783,13 +3783,14 @@ order:
 An authorisation from steps 3-5 only counts on the days it is valid; outside them the next step applies. Only step 1
 is stored per flight. Logbook rows carry `category`, `category_label`, `category_source` (`flight`, `indoor`,
 `booking`, `project`, `place`, `date`, `default` or null), `authorisation_id`, `authorisation_name` and `category_check`
-(own entries: SPECIFIC without an authorisation, or a date outside the authorisation's validity). The shared
+(own entries: SPECIFIC without an authorisation, a date outside the authorisation's validity, or the
+[PIC's qualifications](#qualifications-of-the-pic)). The shared
 flight filters (`category=all|national|open|specific|luc|indoor|unknown|check`) apply it like the operator filter.
 
 - `GET /api/authorisations`: the catalog and category labels; each authorisation with `qualification_types` and
   `may_choose`, plus `category_rules` ({category: type ids}), `may_choose_categories`, `free_categories` and the
   active `qualification_types`. `PUT /api/admin/categories/<key>` (admins) sets who may choose a category
-  (`{"qualification_types": [ids]}`; not for `open`). Admins: `POST /api/admin/authorisations`,
+  (`{"qualification_types": [ids]}`; for `open` only what the PIC needs). Admins: `POST /api/admin/authorisations`,
   `PUT`/`DELETE /api/admin/authorisations/<id>`; a `PUT` keeps the fields it leaves out and moves the category of
   everything that names it along; one still in use cannot be deleted.
 - An authorisation with `exemption: true` (such as a one-off BVLOS or Remote-ID exemption) only applies where it is
@@ -3814,6 +3815,17 @@ what). It is checked only for a new or changed value, so other edits of a flight
 save: in Plan flight (create, join, edit team), `PUT /api/logbook/records` (Edit flight) and the paper-record API.
 Admins set the rules on Directory → Projects: **Categories** (a table of the categories, then the authorisations) and
 **Operators**, column and dialog field **Who may choose**. Deleting an operator or authorisation removes its rules.
+
+#### Qualifications of the PIC
+
+The same lists check flown flights (`choices.pic_checks`): the PIC needs an approved qualification of one of the types
+listed for the category, and one of those listed for the authorisation, valid on the day of the flight (`valid_from` to
+`valid_until`, inclusive; an empty date is no limit), whatever its state is today. Otherwise `category_check` says so.
+`open` has a list only for this (**PIC needs** under Categories); an empty list checks nothing. Checked are logged
+flights and paper records of our own operator in `open`, `specific` or `luc`, from 31 Dec 2020, with a PIC linked to a
+person (a log without a PIC counts for its uploader, as everywhere, and the text says so); not indoor flights, simulations, ground tests or uncertain ones. Qualifications are private, so only
+administrators and that PIC get this text, and API keys never do. Administrators' Home counts the real flights of the
+last 30 days with a `category_check`, linking to the Logbook with that filter.
 
 **Lists: rows per page.** Every paginated list ends in the same foot, `viewState.rowsPager` in `theme.js`: Rows per page
 (20 by default, or 50, 100, 200) and the pages, hidden while everything fits on one page of 20; the size is in the URL.

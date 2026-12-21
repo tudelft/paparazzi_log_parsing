@@ -1413,13 +1413,13 @@ def init(path):
 LOGBOOK_UNRELATED = {
     "api_keys", "cli_logins", "module_scopes", "drone_requests", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
     "firmware_cache", "qualification_audit", "admin_audit", "trainings", "training_questions", "training_choices", "training_images",
-    "training_progress", "training_briefers", "training_extensions", "choice_qualifications",
+    "training_progress", "training_briefers", "training_extensions",
     "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "module_message_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",
     "safety_settings", "safety_reports", "safety_emergency",
     "mail_outbox", "mail_prefs", "mail_sent_keys",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
-    # files, qualifications and bookkeeping: shown on their own pages, not in the logbook read model
-    "attachments", "attachment_links", "attachment_media", "attachment_sound", "camera_origin", "qualification_submissions", "qualification_types", "setting_changes",
+    # files and bookkeeping: shown on their own pages, not in the logbook read model
+    "attachments", "attachment_links", "attachment_media", "attachment_sound", "camera_origin", "setting_changes",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) or the agenda's SuperSaaS

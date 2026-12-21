@@ -4,7 +4,10 @@ flight and on paper records.
 Each operator, authorisation and category may list qualification types (choice_qualifications); then only holders of
 a current approved qualification of one of them may choose it, and nothing listed means everyone. An authorisation
 also needs the rule of its category. Our own operator, OPEN and "nothing set" (the defaults) are free for everyone, and
-administrators may always choose. A choice must be allowed for the person who makes it and for the flight's PIC."""
+administrators may always choose. A choice must be allowed for the person who makes it and for the flight's PIC.
+
+The lists of the categories (OPEN has one too, only for this) and authorisations also give the check of flown flights:
+pic_check says when the PIC had none of the listed qualifications on the day of the flight."""
 
 from catalogs import categories
 from training import qualifications
@@ -100,6 +103,41 @@ def check(con, chooser, pic_id, operator_id=None, category=None, authorisation_i
                 what = " or ".join(names.get(t, str(t)) for t in types)
                 raise ChoiceError(f"{who} need{'s' if who != 'You' else ''} a current {what} qualification for this"
                                   " operator or category.")
+
+
+def pic_checks(con, viewer):
+    """A function (pic id, category, authorisation id, day) -> why the PIC did not meet the lists of the category and
+    the authorisation on that day (YYYY-MM-DD), or None. One of each list is enough; an empty list asks nothing.
+    Approved qualifications count from valid_from until valid_until, both inclusive (empty: no limit).
+    Qualifications are private: the viewer (a users row) gets it for their own flights, an administrator for all."""
+    listed = {key: types for key, types in rules(con).items() if key[0] in ("category", "authorisation")}
+    names = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM qualification_types")} if listed else {}
+    held = {}
+    if listed:
+        for r in con.execute("SELECT user_id, type_id, valid_from, valid_until FROM qualification_submissions"
+                             " WHERE status='approved'"):
+            held.setdefault((r["user_id"], r["type_id"]), []).append((r["valid_from"] or "", r["valid_until"] or "9999"))
+
+    def near(pic_id, type_id, day):
+        """The period that explains it best: the last one that ended before the day, else the first that began after."""
+        periods = held.get((pic_id, type_id), [])
+        ended = [until for start, until in periods if until < day]
+        later = [start for start, until in periods if start > day]
+        return (f"{names[type_id]} ended {max(ended)}" if ended
+                else f"{names[type_id]} only from {min(later)}" if later else None)
+
+    def check(pic_id, category, authorisation_id, day):
+        if not qualifications.can_see_quals(con, viewer, pic_id):
+            return None
+        for key in (("category", category), ("authorisation", str(authorisation_id))):
+            types = listed.get(key)
+            if not types or any(start <= day <= until for t in types for start, until in held.get((pic_id, t), [])):
+                continue
+            why = ", ".join(filter(None, (near(pic_id, t, day) for t in types)))
+            return f"PIC had no valid {' or '.join(names[t] for t in types)} on {day}" + (f" ({why})" if why else "")
+        return None
+
+    return check
 
 
 def allowed(con, user):

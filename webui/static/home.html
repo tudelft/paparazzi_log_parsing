@@ -343,6 +343,8 @@ async function paintTodo() {
   const late = data.preflight_overdue;  // administrators: still no pre-flight inspection 14 days after the flight
   if (late?.flights) add('err', late.flights, plural(late.flights, 'flight') + ' still without pre-flight',
     `Over ${late.days} days · ${late.names.join(', ')}`, '/?preflight_overdue=1');
+  if (data.category_check) add('err', data.category_check, plural(data.category_check, 'flight') + ' with a category to check',
+    'Last 30 days · PIC or authorisation', '/?period=30d&nonflights=0&category=check');
   if (data.review) add('info', data.review, plural(data.review, 'case') + ' to review', 'Paper records next to logs', '/review');
   if (me.is_admin) {
     const pending = await api('/api/admin/qualification-pending').catch(() => null);

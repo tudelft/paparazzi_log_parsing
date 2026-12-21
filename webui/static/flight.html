@@ -1154,7 +1154,7 @@ function renderSummary() {
         ${ekv('operator', 'Operator', e.operator_name ? esc(operatorLabel({name: e.operator_name, registration: e.operator_registration}))
           + (e.operator_source === 'flight' ? '' : ` <span class="mute">${OPERATOR_SOURCE[e.operator_source]}</span>`) : '')}
         ${ekv('category', 'Category', esc(categoryText(e)) + (e.category_source === 'flight' ? '' : ` <span class="mute">${CATEGORY_SOURCE[e.category_source] || 'no rule applies'}</span>`)
-          + (e.category_check ? ` <span class="warn">${esc(e.category_check)}</span>` : ''))}
+          + (e.category_check ? ` <span style="color:var(--err)">${esc(e.category_check)}</span>` : ''))}
         ${ekv('verdict', 'Classification', esc(VERDICT_LABEL[e.verdict] || 'Unknown') + ` <span class="mute">${e.verdict_override ? 'set by hand' : 'automatic'}</span>`)}
         ${ekv('tags', 'Tags', tagChips(e.tags, e.tags_hidden))}
         ${ekv('preflight', 'Pre-flight', preflightHTML(e))}

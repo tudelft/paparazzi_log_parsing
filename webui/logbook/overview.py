@@ -169,6 +169,7 @@ def home_data():
         review=len(review_queue().get_json()["cases"]),
         preflight=len(web.app_py.preflight_missing(con)),  # your own flights to confirm (PIC or uploader)
         preflight_overdue=web.app_py.preflight_overdue(con),  # administrators only
+        category_check=home.category_checks(rows, today) if g.user["is_admin"] else None,
         **web.MODULES.extend("home", con, g.user),  # e.g. the agenda's bookings
         places=[dict(id=p["id"], name=p["name"]) for p in choices],
         place_id=home.default_place(choices, stored), place_saved=stored if stored in {p["id"] for p in choices} else None,

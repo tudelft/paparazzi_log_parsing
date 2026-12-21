@@ -56,7 +56,7 @@ from logbook import media
 from logbook import motor_sound
 from logbook import date_suggest
 from catalogs import operators
-from catalogs import categories
+from catalogs import categories, choices
 from accounts import profiles
 from accounts import welcome
 from core import storage
@@ -3102,7 +3102,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
     booked = MODULES.extend("logbook", con, out)  # e.g. what an agenda slot chose for its flights (Plan flight)
     operators.apply(con, out, {r["flight_id"]: r["operator_id"] for r in prepared if r["operator_id"]}, booked)
     categories.apply(con, out, {r["flight_id"]: (r["category"], r["authorisation_id"]) for r in prepared if r["category"]},
-                     booked)
+                     booked, None if g.get("via_key") else choices.pic_checks(con, g.user))  # qualifications: browser only
     apply_preflight(con, out, source_rows)
     tags.apply(out, {fid: tags.ids_of(r["tags"]) for fid, r in source_rows.items()},
                {r["id"]: tags.ids_of(r["tags"]) for r in con.execute("SELECT id, tags FROM flight_records WHERE tags IS NOT NULL")},
