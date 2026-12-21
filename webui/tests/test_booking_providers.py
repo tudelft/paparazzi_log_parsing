@@ -1,0 +1,98 @@
+import datetime
+import os
+import unittest
+from unittest.mock import patch
+
+from modules.agenda import operations, providers
+from .test_historical import AgendaAppTests
+from .test_operations import FORECAST
+
+DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
+
+
+class FakeProvider(providers.Provider):
+    """Books nothing: remembers what the agenda told it."""
+
+    mode = "supersaas"  # the database allows only this mode next to none and mail
+
+    def __init__(self):
+        self.events, self.saved, self.choices = [], [], []
+
+    def settings(self, con, row):
+        return {"room": "A"}
+
+    def save_settings(self, con, body, place_id):
+        if body.get("room") == "bad":
+            raise ValueError("No such room.")
+        self.saved.append((place_id, body.get("room")))
+
+    def place_booking(self, con, row, user):
+        return {"rooms": 2}
+
+    def save_choice(self, con, booking_id, place_id, body, start, end):
+        if "room" not in body:
+            return None
+        self.choices.append((place_id, body["room"]))
+        return True
+
+    def event(self, con, booking_id, event, approved, book_by, was=None, was_start=None):
+        self.events.append((event, approved, book_by))
+        con.execute("UPDATE operation_slots SET external=?, external_status='requested' WHERE booking_id=?",
+                    (self.mode, booking_id))
+
+    def external(self, con, slot, user, decide):
+        return dict(mode=self.mode, provider="Fake", status=slot["external_status"], book_by=None)
+
+
+class BookingProviderTests(AgendaAppTests):
+    """The booking_provider hook: a module's provider books the slots of a location (agenda/providers.py)."""
+
+    def setUp(self):
+        super().setUp()
+        self.fake, self.desks = FakeProvider(), []
+        hooks = self.ns["MODULES"].hooks
+        for p in (patch.dict(os.environ, LOGDB_OPERATIONS="1"),
+                  patch.object(operations.weather, "forecast_window", return_value=FORECAST),
+                  patch.dict(hooks, booking_provider=[("fake", self.provide)])):
+            p.start()
+            self.addCleanup(p.stop)
+        self.sign_in(1)
+
+    def provide(self, desk):
+        self.desks.append(desk)
+        return [self.fake]
+
+    def save(self, **body):
+        return self.client.put("/api/admin/places/1", json={"bookable": True, "booking_mode": "supersaas", **body})
+
+    def test_location_settings(self):
+        self.assertEqual(self.save(room="A").status_code, 200)
+        self.assertEqual(self.fake.saved, [(1, "A")])
+        place = next(p for p in self.client.get("/api/places").json["places"] if p["id"] == 1)
+        self.assertEqual((place["booking_mode"], place["supersaas"]), ("supersaas", {"room": "A"}))
+        refused = self.save(room="bad")
+        self.assertEqual((refused.status_code, refused.json["error"]), (400, "No such room."))
+        self.assertIs(self.desks[0].Provider, providers.Provider)
+
+    def test_slot_is_booked_by_the_provider(self):
+        self.save(booking_lead_hours=24)
+        self.assertEqual(operations.providers.by_mode("supersaas"), self.fake)
+        r = self.client.post("/api/operations", json={"place_id": 1, "start": f"{DAY}T08:30", "end": f"{DAY}T10:30",
+                                                      "projects": [1], "room": "B"})
+        self.assertEqual(r.status_code, 201, r.json)
+        self.assertEqual(self.fake.choices, [(1, "B")])
+        day_before = (datetime.date.fromisoformat(DAY) - datetime.timedelta(days=1)).isoformat()
+        self.assertEqual(self.fake.events[0], ("request", 1, f"{day_before}T08:30"))
+        external = self.client.get(f"/api/operations/{r.json['id']}").json["external"]
+        self.assertEqual((external["provider"], external["status"]), ("Fake", "requested"))
+        self.client.delete(f"/api/operations/{r.json['id']}")
+        self.assertEqual(self.fake.events[-1][0], "cancelled")
+
+    def test_mode_needs_its_provider(self):
+        with patch.dict(self.ns["MODULES"].hooks, booking_provider=[]):
+            refused = self.save()
+        self.assertEqual((refused.status_code, refused.json["error"]), (400, "booking_mode must be none or mail."))
+
+
+if __name__ == "__main__":
+    unittest.main()

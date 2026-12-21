@@ -17,15 +17,11 @@ as they were when it booked (operation_teams.preparation). The slot itself is a 
 'approved' while a team has not been rejected (team approval is separate), so the ordinary booking queue never lists
 it; the generic booking endpoints refuse the operations item.
 """
-import concurrent.futures
 import datetime
 import json
-import re
-import threading
-import time
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flask import abort, g, has_request_context, jsonify, redirect, request
+from flask import abort, g, has_request_context, jsonify, request
 
 from catalogs import categories
 from catalogs import choices
@@ -41,7 +37,7 @@ from logbook import weather
 from core.config import env, env_bool
 from training.qualifications import has_qualification
 
-from . import bookings, schema, supersaas
+from . import bookings, providers, schema
 from .bookings import BookingError, person_name, utc_now, when
 
 ITEM_NAME = "Outdoor operations"
@@ -180,14 +176,17 @@ def forecast(con, place_id, start, end):
 
 def place_geometry(con, place_id):
     """{id, name, shape, max_height_m, flight_area, booking} of a location, for the map, the buffer and the external
-    booking notice (booking: {mode, provider, lead_hours, mail_to} when it is booked elsewhere, else None)."""
+    booking notice (booking: {mode, provider, lead_hours} and mail_to, or what its booking provider adds, when it is
+    booked elsewhere, else None)."""
     r = con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone()
-    booking = dict(mode=r["booking_mode"], provider=r["booking_provider"], lead_hours=r["booking_lead_hours"],
-                   mail_to=r["booking_mail_to"]) if r["booking_mode"] == "mail" else None
-    if r["booking_mode"] == "supersaas":  # the picker's map, and whether you may open it logged in (Book there)
-        booking = dict(mode="supersaas", provider=r["booking_provider"], lead_hours=r["booking_lead_hours"],
-                       has_map=r["supersaas_map"] is not None,
-                       can_book=bool(getattr(g, "user", None)) and supersaas.is_booker(con, place_id, g.user))
+    booking = dict(mode=r["booking_mode"], provider=r["booking_provider"], lead_hours=r["booking_lead_hours"])
+    provider = providers.by_mode(r["booking_mode"])
+    if provider:
+        booking.update(provider.place_booking(con, r, getattr(g, "user", None)))
+    elif r["booking_mode"] == "mail":
+        booking["mail_to"] = r["booking_mail_to"]
+    else:
+        booking = None
     return dict(id=r["id"], name=r["name"], shape=json.loads(r["shape"]), max_height_m=r["max_height_m"],
                 flight_area=json.loads(r["flight_area"]) if r["flight_area"] else None, booking=booking,
                 operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"])
@@ -196,13 +195,14 @@ def place_geometry(con, place_id):
 def parse_booking_settings(body, row):
     """The external booking settings of a location from PUT /api/admin/places (missing keys keep `row`'s):
     (mode, provider, lead_hours, mail_to, mail_text); ValueError when invalid. By mail needs the mailbox and a text;
-    SuperSaaS's own settings: parse_supersaas_settings."""
+    a booking provider saves its own settings (place_save)."""
     from training import training
     get = lambda key: body[key] if key in body else row[key]  # noqa: E731
     mode, provider, lead, to, text = (get("booking_mode"), get("booking_provider"), get("booking_lead_hours"),
                                       get("booking_mail_to"), get("booking_mail_text"))
-    if mode not in ("none", "mail", "supersaas"):
-        raise ValueError("booking_mode must be none, mail or supersaas.")
+    modes = ["none", "mail", *(p.mode for p in providers.available())]
+    if mode not in modes:
+        raise ValueError(f"booking_mode must be {', '.join(modes[:-1])} or {modes[-1]}.")
     if not isinstance(provider, str) or len(provider.strip()) > 80 or not isinstance(text, str) or len(text) > 5000:
         raise ValueError("Who books it is at most 80 characters and the mail at most 5000.")
     if lead is not None and (type(lead) is not int or not 0 <= lead <= 720):
@@ -214,120 +214,6 @@ def parse_booking_settings(body, row):
     if mode == "mail" and not (to and text.strip()):
         raise ValueError("Booking by mail needs the mailbox and the mail text.")
     return mode, provider.strip(), lead, to, text.strip()
-
-
-def supersaas_from_body(con, body, place_id):
-    """A location's SuperSaaS settings from PUT /api/admin/places (or its Test) as a dict (cfg, see
-    supersaas.settings_of); missing keys keep the stored ones. Keys: supersaas_page (the schedule page address), supersaas_login,
-    supersaas_checksum (empty keeps the stored one), supersaas_name, supersaas_mobile, supersaas_block_minutes,
-    supersaas_fields and supersaas_form (text, see supersaas.parse_fields and parse_questions) and optionally
-    supersaas_schedule_id (else read from the page when the page is new). ValueError when invalid."""
-    old = supersaas.settings_of(con.execute("SELECT * FROM places WHERE id=?", (place_id,)).fetchone())
-    page = body.get("supersaas_page")
-    account, schedule = supersaas.parse_page(page) if page or not old.get("account") \
-        else (old["account"], old["schedule"])
-    login = body.get("supersaas_login", old.get("login") or "")
-    checksum = (body.get("supersaas_checksum") or "").strip() or old.get("checksum") or ""
-    if not isinstance(login, str) or not login.strip() or len(login) > 200:
-        raise ValueError("Enter the SuperSaaS login the checksum belongs to.")
-    if not re.fullmatch(r"[0-9a-fA-F]{32}", checksum):
-        raise ValueError("The checksum is the 32-character MD5 hash from the location.")
-    minutes = body.get("supersaas_block_minutes", old.get("block_minutes") or 120)
-    if type(minutes) is not int or not 15 <= minutes <= 720:
-        raise ValueError("A block lasts 15 to 720 minutes.")
-    fields = supersaas.parse_fields(body["supersaas_fields"]) if "supersaas_fields" in body \
-        else json.loads(old.get("fields") or "[]")
-    questions = supersaas.parse_questions(body["supersaas_form"]) if "supersaas_form" in body \
-        else json.loads(old.get("questions") or "[]")
-    name, mobile = body.get("supersaas_name", old.get("booking_name") or ""), body.get("supersaas_mobile", old.get("mobile") or "")
-    if not isinstance(name, str) or not name.strip() or len(name.strip()) > 50 or not isinstance(mobile, str) \
-            or len(mobile.strip()) > 31:
-        raise ValueError("Enter the name on a booking (at most 50 characters); the mobile number is at most 31.")
-    cfg = dict(place_id=place_id, account=account, schedule=schedule, login=login.strip(),
-               checksum=checksum.lower(), block_minutes=minutes,
-               fields=json.dumps(fields), booking_name=name.strip(), mobile=mobile.strip(), questions=json.dumps(questions),
-               schedule_id=body.get("supersaas_schedule_id") if "supersaas_schedule_id" in body else (
-                   old.get("schedule_id") if (account, schedule) == (old.get("account"), old.get("schedule")) else None))
-    if "supersaas_map" in body:  # a data: URL of an image, or null to remove it
-        cfg["map"], cfg["map_type"] = parse_map(body["supersaas_map"])
-    else:
-        cfg["map"], cfg["map_type"] = old.get("map"), old.get("map_type")
-    if cfg["schedule_id"] is None:
-        try:
-            cfg["schedule_id"] = supersaas.schedule_id(cfg)
-        except supersaas.SuperSaasError as exc:
-            raise ValueError(f"Could not read the schedule's number: {exc}") from None
-    if type(cfg["schedule_id"]) is not int or not 0 < cfg["schedule_id"] < 10**9:
-        raise ValueError("The schedule number is a whole number.")
-    return cfg
-
-
-MAP_TYPES = ("image/png", "image/jpeg", "image/webp")
-
-
-def parse_map(raw):
-    """(bytes, type) from a data: URL of a PNG, JPEG or WebP image of at most 2 MB; (None, None) for null."""
-    import base64
-    if raw is None:
-        return None, None
-    m = re.fullmatch(r"data:(image/[a-z]+);base64,([A-Za-z0-9+/=\s]+)", raw if isinstance(raw, str) else "")
-    if not m or m[1] not in MAP_TYPES:
-        raise ValueError("The map is a PNG, JPEG or WebP image.")
-    data = base64.b64decode(m[2])
-    if len(data) > 2_000_000:
-        raise ValueError("The map is at most 2 MB.")
-    return data, m[1]
-
-
-def parse_supersaas_settings(con, body, place_id, cfg=None):
-    """Save a location's SuperSaaS settings from PUT /api/admin/places with booking_mode supersaas, in the caller's
-    transaction (cfg: supersaas_from_body's, read before it; bookers: account ids). Another mode keeps them for later.
-    ValueError when invalid."""
-    if body.get("booking_mode") != "supersaas":
-        return
-    cfg = cfg or supersaas_from_body(con, body, place_id)
-    cols = [k for k in supersaas.COLUMNS if k in cfg]
-    con.execute(f"UPDATE places SET {', '.join(supersaas.COLUMNS[k] + '=?' for k in cols)} WHERE id=?",
-                (*(cfg[k] for k in cols), place_id))
-    if "bookers" in body:
-        ids = body["bookers"]
-        if not isinstance(ids, list) or len(ids) > 200 or any(type(i) is not int for i in ids):
-            raise ValueError("bookers must be a list of account ids.")
-        for i in ids:
-            if not con.execute("SELECT 1 FROM users WHERE id=? AND is_active=1 AND is_external=0", (i,)).fetchone():
-                raise ValueError("Bookers must be active accounts.")
-        con.execute("DELETE FROM place_bookers WHERE place_id=?", (place_id,))
-        con.executemany("INSERT INTO place_bookers(place_id, user_id) VALUES (?,?)", [(place_id, i) for i in set(ids)])
-
-
-def supersaas_settings(con, place):
-    """A location's (places row) SuperSaaS settings for its Edit location dialog (administrators): never the checksum
-    itself; None when never set."""
-    r = supersaas.settings_of(place)
-    if not r["account"]:
-        return None
-    return dict(page=supersaas.schedule_url(r), schedule_id=r["schedule_id"], login=r["login"],
-                checksum_set=bool(r["checksum"]), block_minutes=r["block_minutes"],
-                fields=supersaas.fields_text(supersaas.fields_of(r)), name=r["booking_name"], mobile=r["mobile"],
-                form=supersaas.questions_text(supersaas.questions_of(r)), form_brief=supersaas.answers_brief(r),
-                has_map=r["map"] is not None,
-                bookers=[x[0] for x in con.execute("SELECT user_id FROM place_bookers WHERE place_id=?", (r["place_id"],))])
-
-
-def test_supersaas(cfg):
-    """What the settings reach (for Test): {schedule_id, fields: [names], blocks, bookings} or {error}."""
-    today = datetime.datetime.now(zone()).date()
-    try:
-        rows = []
-        for i in range(14):  # the first days with free blocks show the fields and blocks
-            rows = supersaas.free(cfg, (today + datetime.timedelta(days=i)).isoformat(), fresh=True)
-            if rows:
-                break
-        ours = supersaas.our_bookings(cfg, today.isoformat())
-    except supersaas.SuperSaasError as exc:
-        return dict(error=str(exc))
-    return dict(schedule_id=cfg["schedule_id"], fields=list(dict.fromkeys(r["field"] for r in rows)),
-                blocks=sorted({r["start"][11:] for r in rows}), bookings=len(ours))
 
 
 def local_time(t, hours=0):
@@ -402,7 +288,8 @@ def log_booking(con, place_id, booking_id, action, blocks="", refs="", reason=""
 def external_event(con, booking_id, event, was=None, was_start=None):
     """Keep a slot's external booking up to date after a change (in the caller's transaction). A slot at a location
     booked by mail asks for the booking when it gets its first approved team (status requested); after that the
-    mailbox hears of joins, leaves, a new time (requested again) and the cancellation (before the slot is removed)."""
+    mailbox hears of joins, leaves, a new time (requested again) and the cancellation (before the slot is removed).
+    A booking provider does its own (Provider.event)."""
     r = con.execute("SELECT s.*, b.starts_at, b.ends_at, p.booking_mode, p.booking_lead_hours, p.booking_mail_to FROM operation_slots s"
                     " JOIN bookings b ON b.id=s.booking_id JOIN places p ON p.id=s.place_id WHERE s.booking_id=?",
                     (booking_id,)).fetchone()
@@ -411,8 +298,9 @@ def external_event(con, booking_id, event, was=None, was_start=None):
     approved = con.execute("SELECT COUNT(*) FROM operation_teams WHERE booking_id=? AND status='approved'",
                            (booking_id,)).fetchone()[0]
     book_by = local_time(r["starts_at"], -r["booking_lead_hours"]) if r["booking_lead_hours"] is not None else None
-    if r["external"] == "supersaas" or (r["external"] is None and r["booking_mode"] == "supersaas"):
-        supersaas_event(con, booking_id, event, approved, book_by, was, was_start)
+    provider = providers.of_slot(r)
+    if provider:
+        provider.event(con, booking_id, event, approved, book_by, was, was_start)
         return
     def send(kind):
         subject, body, reply_to = booking_mail(con, booking_id, kind, was)
@@ -440,344 +328,13 @@ def external_event(con, booking_id, event, was=None, was_start=None):
                         r["external_ref"] or "", f"Slot cancelled: cancellation mailed to {r['booking_mail_to']}")
 
 
-def supersaas_event(con, booking_id, event, approved, book_by, was=None, was_start=None):
-    """external_event for a location booked through SuperSaaS (in the caller's transaction). Its first approved team
-    makes the slot requested: the SuperSaaS worker then books its ticked blocks (book_supersaas), or the bookers are
-    mailed when none were ticked. A new time (was_start: the old start) moves the blocks as far as the start moved
-    (a longer or shorter slot keeps them), cancels the bookings no moved block uses (those named with the slot's
-    reference; others only outside the new time), and books again; a cancelled slot has its bookings there cancelled
-    (supersaas_cancels). Joins and leaves need nothing there."""
-    slot = con.execute("SELECT s.*, b.starts_at, b.ends_at FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
-                       " WHERE s.booking_id=?", (booking_id,)).fetchone()
-    found, blocks = json.loads(slot["supersaas_found"]), json.loads(slot["supersaas_blocks"])
-    if slot["external"] is None:
-        if approved and event != "cancelled":
-            con.execute("UPDATE operation_slots SET external='supersaas', external_status='requested', requested_at=?,"
-                        " book_by=? WHERE booking_id=?", (utc_now(), book_by, booking_id))
-            if blocks:
-                supersaas.wake()
-            else:  # nothing ticked (e.g. SuperSaaS could not be read while planning): a booker books it
-                mail_bookers(con, booking_id, "request")
-            log_booking(con, slot["place_id"], booking_id, "requested", blocks_text(blocks) or slot_text(slot),
-                        reason="Plan approved" + ("" if blocks else ": nothing ticked, bookers mailed"))
-        return
-    if event == "moved":
-        moved = blocks
-        if blocks:  # the ticked blocks keep their place in the slot: shifted as far as its start moved
-            hours = (datetime.datetime.strptime(slot["starts_at"], bookings.TIME_FORMAT) - datetime.datetime.strptime(
-                was_start or slot["starts_at"], bookings.TIME_FORMAT)).total_seconds() / 3600
-            moved = [dict(b, start=local_time(b["start"], hours), end=local_time(b["end"], hours)) for b in blocks]
-            moved = [b for b in moved if slot["starts_at"][:10] <= b["start"][:10] <= slot["ends_at"][:10]]
-            con.execute("UPDATE operation_slots SET supersaas_blocks=?, supersaas_attempted=NULL, supersaas_error=NULL"
-                        " WHERE booking_id=?", (json.dumps(moved), booking_id))
-        queue_cancels(con, slot["place_id"], [b for b in found if not supersaas.covered(b, moved) and (
-            b.get("ref") == booking_id or not (b["start"] < slot["ends_at"] and b["end"] > slot["starts_at"]))], booking_id)
-        con.execute("UPDATE operation_slots SET external_status='requested', external_ref=NULL, book_by=?,"
-                    " reminded_at=NULL WHERE booking_id=?", (book_by, booking_id))
-        if not blocks:
-            mail_bookers(con, booking_id, "change", was)
-        supersaas.wake()
-        log_booking(con, slot["place_id"], booking_id, "requested", blocks_text(moved) or slot_text(slot),
-                    reason=("Blocks changed" if was == when(slot["starts_at"], slot["ends_at"]) else f"Time changed (was {was})")
-                    + ("" if blocks else ": bookers mailed"))
-    elif event == "cancelled":
-        queue_cancels(con, slot["place_id"], found, booking_id)
-        con.execute("UPDATE operation_slots SET external=NULL, external_status=NULL, external_ref=NULL,"
-                    " supersaas_found='[]' WHERE booking_id=?", (booking_id,))
-        supersaas.wake()
-
-
 def slot_text(r):
     """A slot's time for the booking log, from a row with starts_at and ends_at."""
     return blocks_text([dict(field="", start=r["starts_at"], end=r["ends_at"])])
 
 
-def queue_cancels(con, place_id, found, booking_id=None):
-    con.executemany("INSERT INTO supersaas_cancels(place_id, external_id, start, created_at, booking_id, field, end)"
-                    " VALUES (?,?,?,?,?,?,?)", [(place_id, b["id"], b["start"], utc_now(), booking_id, b.get("field", ""),
-                                                 b.get("end")) for b in found if b.get("id")])
-
-
-def fields_ref(found):
-    """The fields of our bookings, as the slot's external_ref (shown as Booked · …)."""
-    return ", ".join(dict.fromkeys(b["field"] for b in found)) or None
-
-
-def supersaas_mail(con, booking_id, event, was=None):
-    """(subject, body, path) of a mail to the bookers about a slot: request, change, cancelled, reminder or failed."""
-    r = con.execute("SELECT b.starts_at, b.ends_at, b.thing_id, s.book_by, s.external_ref, p.name AS place,"
-                    " p.booking_provider, COALESCE(u.display_name,u.username) AS planner, s.supersaas_blocks AS blocks,"
-                    " s.supersaas_error AS error FROM bookings b JOIN operation_slots s ON s.booking_id=b.id"
-                    " JOIN places p ON p.id=s.place_id JOIN users u ON u.id=b.user_id WHERE b.id=?",
-                    (booking_id,)).fetchone()
-    span, at = when(r["starts_at"], r["ends_at"]), r["booking_provider"] or "the location"
-    blocks = json.loads(r["blocks"] or "[]")
-    wanted = "; ".join(f"{b['field']} {b['start'][11:]}–{b['end'][11:]}" for b in blocks) or "any free field"
-    teams = [f"{t['pic']}" + (f" ({', '.join(d['name'] for d in drones_of(con, t['id']))})" if drones_of(con, t["id"]) else "")
-             + (f": {t['goal']}" if t["goal"] else "")
-             for t in con.execute("SELECT o.id, o.goal, COALESCE(u.display_name,u.username) AS pic FROM operation_teams o"
-                                  " JOIN users u ON u.id=o.pic_id WHERE o.booking_id=? AND o.status='approved'"
-                                  " ORDER BY o.id", (booking_id,))]
-    intro = {"request": f"{r['planner']} planned an outdoor flight at {r['place']} for {span}. Please book it at {at}.",
-             "change": f"The slot at {r['place']} is now {span} (was {was}). Please change the booking at {at}"
-                       + (f" ({r['external_ref']})." if r["external_ref"] else "."),
-             "cancelled": f"The slot at {r['place']} for {span} was cancelled, but it is booked at {at}"
-                          f" ({r['external_ref'] or '?'}). Please cancel it there.",
-             "reminder": f"The slot at {r['place']} for {span} is not booked at {at} yet.",
-             "failed": f"The logbook could not book everything at {at} for the slot at {r['place']}, {span}:"
-                       f" {r['error'] or 'see the slot'}."}[event]
-    lines = [intro, "", f"Fields and blocks: {wanted}", f"Teams: {'; '.join(teams) or '-'}"]
-    if r["book_by"] and event != "cancelled":
-        lines.append(f"Book by: {r['book_by'].replace('T', ' ')}")
-    lines.append("Open the slot: Book there opens the booking page logged in, Try again lets the logbook book it again."
-                 " The logbook finds bookings made there by itself.")
-    subject = {"request": "Please book", "change": "Booking change", "cancelled": "Please cancel",
-               "reminder": "Not booked yet", "failed": "Not booked"}[event]
-    return f"{subject}: {r['place']}, {span}", "\n".join(lines), f"/agenda?item={r['thing_id']}&slot={booking_id}"
-
-
-def mail_bookers(con, booking_id, event, was=None, skip=None):
-    """Mail the location's bookers (kind external_booking, which each can turn off); when none gets it, the
-    administrators' notices do, so a request is never lost."""
-    subject, body, path = supersaas_mail(con, booking_id, event, was)
-    place_id = con.execute("SELECT place_id FROM operation_slots WHERE booking_id=?", (booking_id,)).fetchone()[0]
-    key = {"reminder": f"supersaas:{booking_id}:reminder", "failed": f"supersaas:{booking_id}:failed:{utc_now()}"}.get(
-        event, f"supersaas:{booking_id}:{event}:{was or ''}")
-    sent = sum(mail.notify(con, uid, "external_booking", subject, body, path, key=key)
-               for uid in supersaas.bookers(con, place_id) if uid != skip)
-    if not sent:
-        mail.notify_admins(con, subject, body, path, key=key, skip=skip)
-
-
-def sync_supersaas(con, place_id=None, booking_id=None, force=False):
-    """Find our bookings at SuperSaaS locations again: each slot that has not ended gets the bookings named with its
-    reference (S<slot>, see supersaas.booking_name), and those without one that overlap it (operation_slots.supersaas_found); a requested slot is booked (external_ref: the fields) when they hold every ticked
-    block, requested again when not. One agenda call per location; a location is looked at again after SYNC_EVERY seconds (SYNC_OPEN for one
-    slot that is opened or still requested), or now with force. Errors are kept quiet (the next look tries again). Commits."""
-    today = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
-    every = supersaas.SYNC_OPEN if booking_id else supersaas.SYNC_EVERY
-    sql = ("SELECT s.booking_id, s.place_id, s.external, s.external_status, s.supersaas_checked_at AS checked_at,"
-           " b.starts_at, b.ends_at,"
-           " s.supersaas_blocks AS blocks"
-           " FROM operation_slots s JOIN bookings b ON b.id=s.booking_id JOIN places p ON p.id=s.place_id"
-           " WHERE p.booking_mode='supersaas' AND COALESCE(s.external, 'supersaas')='supersaas' AND b.ends_at>?"
-           " AND b.status!='rejected'")
-    args = [today]
-    if place_id is not None:
-        sql, args = sql + " AND s.place_id=?", args + [place_id]
-    if booking_id is not None:
-        sql, args = sql + " AND s.booking_id=?", args + [booking_id]
-    slots = con.execute(sql, args).fetchall()
-    ago = lambda seconds: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(seconds=seconds)).strftime(  # noqa: E731
-        "%Y-%m-%dT%H:%M:%SZ")
-    cutoff, soon = ago(every), ago(supersaas.SYNC_OPEN)
-    stale = {} if force else None
-    for s in slots:  # a slot still being booked is looked at as often as an opened one
-        if force or not s["checked_at"] or s["checked_at"] < (soon if s["external_status"] == "requested" else cutoff):
-            stale = stale if stale is not None else {}
-            stale.setdefault(s["place_id"], []).append(s)
-    for pid, rows in (stale or {}).items():
-        cfg = supersaas.config(con, pid)
-        try:
-            ours = supersaas.our_bookings(cfg, min(r["starts_at"] for r in rows)[:10])
-        except supersaas.SuperSaasError:
-            continue
-        stamp = utc_now()
-        for s in rows:
-            ticked = json.loads(s["blocks"] or "[]")  # may reach outside the slot's time
-            since = min([s["starts_at"]] + [t["start"] for t in ticked])
-            until = max([s["ends_at"]] + [t["end"] for t in ticked])
-            here = [supersaas.brief(b) for b in ours  # its reference, else (made by hand) the time
-                    if supersaas.brief(b)["ref"] == s["booking_id"] or supersaas.brief(b)["ref"] is None
-                    and str(b.get("start"))[:16] < until and str(b.get("finish"))[:16] > since]
-            with db.write_lock:
-                x = con.execute("SELECT external, external_status, supersaas_blocks FROM operation_slots WHERE booking_id=?",
-                                (s["booking_id"],)).fetchone()
-                if x is None:  # gone meanwhile
-                    continue
-                con.execute("UPDATE operation_slots SET supersaas_found=?, supersaas_checked_at=? WHERE booking_id=?",
-                            (json.dumps(here), stamp, s["booking_id"]))
-                done = bool(here) and all(supersaas.covered(b, here) for b in json.loads(x["supersaas_blocks"]))
-                if x["external"]:  # booked: everything ticked is there (or anything, when nothing was ticked)
-                    con.execute("UPDATE operation_slots SET external_status=?, external_ref=?,"
-                                " booked_at=CASE WHEN ? AND booked_at IS NULL THEN ? ELSE booked_at END WHERE booking_id=?",
-                                ("booked" if done else "requested", fields_ref(here), done, stamp, s["booking_id"]))
-                    if done and x["external_status"] != "booked":
-                        mail_booked(con, s["booking_id"], fields_ref(here))
-                con.commit()
-
-
-def parse_blocks(con, place_id, raw, start, end):
-    """The SuperSaaS blocks ticked in Plan flight ([{field, start, end}]) for a slot from start to end, on its day(s)
-    but not necessarily within its time (Plan flight warns); [] when the location is not booked through SuperSaaS or
-    nothing was ticked. ValueError when invalid."""
-    if not raw or not supersaas.config(con, place_id):
-        return []
-    if not isinstance(raw, list) or len(raw) > 60:
-        raise ValueError("supersaas_blocks: at most 60 blocks.")
-    out = []
-    for b in raw:
-        if not isinstance(b, dict) or not isinstance(b.get("field"), str) or not 0 < len(b["field"]) <= 80:
-            raise ValueError("Each block has a field, start and end.")
-        bs, be = (bookings.parse_time(b.get(k), "Block " + k).strftime(bookings.TIME_FORMAT) for k in ("start", "end"))
-        if not (start[:10] <= bs[:10] <= end[:10]):
-            raise ValueError("The ticked blocks must be on the plan's day.")
-        if any(supersaas.key(o["field"]) == supersaas.key(b["field"]) and o["start"] < be and o["end"] > bs for o in out):
-            raise ValueError("A block is ticked twice.")
-        out.append(dict(field=b["field"], start=bs, end=be))
-    return sorted(out, key=lambda b: (b["start"], b["field"]))
-
-
-def book_supersaas(con, booking_id):
-    """Book a requested slot's ticked blocks that are not booked yet (the SuperSaaS worker), once for each set of
-    missing blocks: checks what is booked, books what is free through the schedule page with the location's name,
-    mobile and form answers, checks again and keeps why anything is missing (operation_slots.supersaas_error, mailed to the
-    bookers). A slot cancelled meanwhile has what was just booked cancelled again."""
-    r = con.execute("SELECT s.place_id, s.external, s.external_status, b.starts_at, b.ends_at, b.status,"
-                    " s.supersaas_blocks AS blocks, s.supersaas_attempted AS attempted,"
-                    " COALESCE(u.display_name,u.username) AS booker"
-                    " FROM operation_slots s JOIN bookings b ON b.id=s.booking_id LEFT JOIN users u ON u.id=b.user_id"
-                    " WHERE s.booking_id=?",
-                    (booking_id,)).fetchone()
-    cfg = r and supersaas.config(con, r["place_id"])
-    if not cfg or r["external"] != "supersaas" or r["external_status"] != "requested" or r["status"] == "rejected":
-        return
-    blocks = json.loads(r["blocks"] or "[]")
-    sync_supersaas(con, booking_id=booking_id, force=True)
-    found = json.loads(con.execute("SELECT supersaas_found FROM operation_slots WHERE booking_id=?",
-                                   (booking_id,)).fetchone()[0])
-    todo = [b for b in blocks if not supersaas.covered(b, found)]
-    if not todo or json.dumps(todo) == r["attempted"]:
-        return
-    before = {b.get("id") for b in found}
-    now = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
-    problems, sessions = {}, {}
-    label = lambda b: f"{b['field']} {b['start'][11:]}–{b['end'][11:]}"  # noqa: E731
-    for b in todo:
-        try:
-            if b["start"] <= now:
-                problems[label(b)] = "has begun"
-                continue
-            day = b["start"][:10]
-            row = next((f for f in supersaas.free(cfg, day, fresh=day not in sessions)
-                        if supersaas.key(f["field"]) == supersaas.key(b["field"]) and f["start"] == b["start"]), None)
-            if row is None:
-                problems[label(b)] = "was taken"
-                continue
-            if day not in sessions:
-                sessions[day] = supersaas.Session(cfg, day)
-            sessions[day].book(row["resource_id"], row["start"], row["end"], supersaas.booking_name(cfg["booking_name"], booking_id, r["booker"]), cfg["mobile"],
-                               supersaas.answers(cfg))
-        except supersaas.SuperSaasError as exc:
-            problems[label(b)] = f"could not be booked ({exc})"
-    sync_supersaas(con, booking_id=booking_id, force=True)
-    found = json.loads((con.execute("SELECT supersaas_found FROM operation_slots WHERE booking_id=?",
-                                    (booking_id,)).fetchone() or ["[]"])[0])
-    if not con.execute("SELECT 1 FROM bookings WHERE id=?", (booking_id,)).fetchone():  # cancelled meanwhile
-        ours = supersaas.our_bookings(cfg, r["starts_at"][:10])
-        with db.write_lock:
-            queue_cancels(con, r["place_id"], [supersaas.brief(b) for b in ours if any(
-                supersaas.covered(t, [supersaas.brief(b)]) for t in todo)], booking_id)
-            con.commit()
-        return
-    missing = [b for b in todo if not supersaas.covered(b, found)]
-    error = "; ".join(f"{label(b)} {problems.get(label(b), 'is not there after booking')}" for b in missing) or None
-    with db.write_lock:
-        con.execute("UPDATE operation_slots SET supersaas_attempted=?, supersaas_error=? WHERE booking_id=?",
-                    (json.dumps(todo), error, booking_id))
-        new = [b for b in found if b.get("id") not in before]
-        if new:
-            log_booking(con, r["place_id"], booking_id, "booked", blocks_text(new),
-                        "no. " + ", ".join(str(b["id"]) for b in new))
-        if error:
-            mail_bookers(con, booking_id, "failed")
-            log_booking(con, r["place_id"], booking_id, "not_booked", blocks_text(missing), error, "Bookers mailed")
-        con.commit()
-
-
-def cancel_supersaas(con):
-    """Cancel the bookings of moved and cancelled slots (supersaas_cancels) through the schedule page; each is
-    tried a few times, then the administrators are told to cancel it by hand."""
-    now = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
-    for c in con.execute("SELECT * FROM supersaas_cancels WHERE tries<3 ORDER BY id").fetchall():
-        place = con.execute("SELECT * FROM places WHERE id=?", (c["place_id"],)).fetchone()
-        cfg = supersaas.settings_of(place) if place and place["supersaas_checksum"] else None
-        error = None
-        if cfg is None or c["start"] <= now:
-            error = "gone"
-        else:
-            try:
-                supersaas.Session(cfg, c["start"][:10]).cancel(c["external_id"])
-                if any(b.get("id") == c["external_id"] for b in supersaas.our_bookings(cfg, c["start"][:10])):
-                    error = "still there after cancelling"
-            except supersaas.SuperSaasError as exc:
-                error = str(exc)
-        what = blocks_text([dict(field=c["field"], start=c["start"], end=c["end"] or c["start"])])
-        with db.write_lock:
-            if error in (None, "gone"):
-                con.execute("DELETE FROM supersaas_cancels WHERE id=?", (c["id"],))
-                if error is None:
-                    log_booking(con, c["place_id"], c["booking_id"], "cancelled", what, f"no. {c['external_id']}")
-            else:
-                con.execute("UPDATE supersaas_cancels SET tries=tries+1, error=? WHERE id=?", (error, c["id"]))
-                if c["tries"] + 1 >= 3:
-                    log_booking(con, c["place_id"], c["booking_id"], "cancel_failed", what,
-                                f"no. {c['external_id']}: {error}", "Administrators mailed to cancel it there")
-                    place = con.execute("SELECT name FROM places WHERE id=?", (c["place_id"],)).fetchone()
-                    mail.notify_admins(con, f"Please cancel: {place[0] if place else 'SuperSaaS'}, {c['start'].replace('T', ' ')}",
-                                       f"The logbook could not cancel booking {c['external_id']} ({c['start'].replace('T', ' ')})"
-                                       f" at SuperSaaS: {error}. Please cancel it there.", key=f"supersaas-cancel:{c['id']}")
-            con.commit()
-
-
-def supersaas_round(con):
-    """One round of the SuperSaaS worker: cancel, book what is requested, look for our bookings now and then."""
-    cancel_supersaas(con)
-    today = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
-    for (bid,) in con.execute("SELECT s.booking_id FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
-                              " JOIN places p ON p.id=s.place_id WHERE p.booking_mode='supersaas' AND s.external='supersaas'"
-                              " AND s.external_status='requested' AND b.ends_at>? AND b.status!='rejected'"
-                              " AND s.supersaas_blocks!='[]' ORDER BY b.starts_at", (today,)).fetchall():
-        book_supersaas(con, bid)
-    sync_supersaas(con)
-
-
-_worker_started = False
-LAST_ROUND = {"at": None, "error": None}  # the SuperSaaS worker's last round (UTC) and why it failed, for Statistics
-
-
-def start_supersaas(connect_db):
-    """The SuperSaaS worker thread: a round when woken (supersaas.wake) and every minute."""
-    global _worker_started
-    if _worker_started or not enabled():
-        return
-    _worker_started = True
-
-    def loop():
-        import logging
-        while True:
-            supersaas.WAKE.wait(60)
-            supersaas.WAKE.clear()
-            time.sleep(1)  # let the request that woke it commit first
-            con = None
-            try:
-                con = connect_db()
-                if con.execute("SELECT 1 FROM places WHERE booking_mode='supersaas'").fetchone() \
-                        or con.execute("SELECT 1 FROM supersaas_cancels").fetchone():
-                    supersaas_round(con)
-                    LAST_ROUND.update(at=utc_now(), error=None)
-            except Exception as exc:  # never let one problem stop the thread
-                LAST_ROUND.update(at=utc_now(), error=str(exc)[:200])
-                logging.getLogger(__name__).exception("SuperSaaS round failed")
-                try:
-                    con and con.rollback()
-                except Exception:
-                    pass
-    threading.Thread(target=loop, daemon=True, name="supersaas").start()
-
-
 def queue_booking_reminders(con, now=None):
-    """Remind the location's mailbox and the administrators (a SuperSaaS location: its bookers) of slots still not
+    """Remind the location's mailbox and the administrators (or whoever its booking provider tells) of slots still not
     booked REMIND_BEFORE before their deadline (or before the slot without one), once per slot. Run by the mail
     thread."""
     now = now or datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
@@ -795,8 +352,9 @@ def queue_booking_reminders(con, now=None):
 
 
 def external_reminder(con, r):
-    if r["external"] == "supersaas":  # its bookers (the administrators when none gets it)
-        mail_bookers(con, r["booking_id"], "reminder")
+    provider = providers.by_mode(r["external"])
+    if provider:
+        provider.reminder(con, r["booking_id"])
         return
     subject, body, reply_to = booking_mail(con, r["booking_id"], "reminder")
     to = con.execute("SELECT p.booking_mail_to FROM operation_slots s JOIN places p ON p.id=s.place_id"
@@ -1090,9 +648,10 @@ def chosen(con, rows):
 
 def flight_operation(con, entry):
     """The outdoor operation a logbook entry belongs to, for the flight page: {booking_id, thing_id, place, start, end,
-    team_id, pic, height_m, buffer_m, buffer_inside, automatic, map}; {missing: place, supersaas, map} for a flight at a
-    bookable location without one (supersaas: its booking there, see supersaas_booking); None otherwise. map: {boundary, area, buffer_m, inside} to draw under the path: the team's
-    flight area and buffer, or (missing) the location's default area with its maximum height; area None when unset."""
+    team_id, pic, height_m, buffer_m, buffer_inside, automatic, map}; {missing: place, map} for a flight at a bookable
+    location without one, with what each booking provider finds booked there ({mode: ..}, Provider.flight_booking); None
+    otherwise. map: {boundary, area, buffer_m, inside} to draw under the path: the team's flight area and buffer, or
+    (missing) the location's default area with its maximum height; area None when unset."""
     if not enabled() or entry.get("source_type") != "telemetry":
         return None
     decisions = flight_decisions(con)
@@ -1134,28 +693,8 @@ def flight_operation(con, entry):
         return None
     place = place_geometry(con, bookable[0][0])
     a = area_plan(place)
-    return {"missing": place["name"], "supersaas": supersaas_booking(con, place, entry),
+    return {"missing": place["name"], **providers.by_mode_answers("flight_booking", con, place, entry),
             "map": dict(boundary=place["shape"], area=a["area"], buffer_m=a["buffer_m"], inside=a["inside"])}
-
-
-def supersaas_booking(con, place, entry):
-    """A flight without a planned slot at a location booked through SuperSaaS: our booking there during its takeoff
-    (bookings made there by hand, or before the logbook booked): {provider, field, start, end, id} or None (also when
-    SuperSaaS cannot be read)."""
-    cfg = supersaas.config(con, place["id"])
-    ts = links._ts(entry.get("takeoff_utc"))
-    if not cfg or ts is None:
-        return None
-    t = datetime.datetime.fromtimestamp(ts, zone()).strftime(bookings.TIME_FORMAT)
-    try:
-        found = [b for b in supersaas.bookings_on(cfg, t[:10]) if b["start"] <= t < b["end"]]
-    except supersaas.SuperSaasError:
-        return None
-    if not found:
-        return None
-    return dict(provider=place["booking"]["provider"] if place["booking"] else "", field=", ".join(dict.fromkeys(
-        b["field"] for b in found)), start=min(b["start"] for b in found), end=max(b["end"] for b in found),
-        ids=[b["id"] for b in found])
 
 
 def register(app, connection, require_session, logbook=None):
@@ -1187,6 +726,20 @@ def register(app, connection, require_session, logbook=None):
         if row is None:
             raise BookingError("No such slot.", 404)
         return row
+
+    def save_choices(cid, booking_id, place_id, body, start, end):
+        """What was chosen for the booking providers (Provider.save_choice): whether each new choice changed."""
+        try:
+            saved = [p.save_choice(cid, booking_id, place_id, body, start, end) for p in providers.available()]
+        except BookingError:
+            raise
+        except ValueError as exc:
+            raise BookingError(str(exc)) from None
+        return [changed for changed in saved if changed is not None]
+
+    def booked_by_provider(cid, place_id):
+        mode = cid.execute("SELECT booking_mode FROM places WHERE id=?", (place_id,)).fetchone()[0]
+        return providers.by_mode(mode) is not None
 
     def parse_time_window(body):
         start = bookings.parse_time(body.get("start"), "Start")
@@ -1380,16 +933,9 @@ def register(app, connection, require_session, logbook=None):
                         mail_to=ext["booking_mail_to"], requested_at=ext["requested_at"], book_by=ext["book_by"],
                         booked_at=ext["booked_at"], booked_by=ext["booker"], reminded_at=ext["reminded_at"],
                         can_set=bool(g.user["is_admin"])) if ext["external"] == "mail" else None
-        if ext["external"] == "supersaas" or (ext["external"] is None and ext["booking_mode"] == "supersaas"):
-            booker = supersaas.is_booker(cid, slot["place_id"], g.user)
-            blocks = json.loads(ext["supersaas_blocks"])
-            external = dict(provider=ext["booking_provider"], status=ext["external_status"], book_by=ext["book_by"],
-                            blocks=blocks, found=json.loads(ext["supersaas_found"]), error=ext["supersaas_error"],
-                            checked_at=ext["supersaas_checked_at"],
-                            trying=bool(ext["external_status"] == "requested" and blocks
-                                        and ext["supersaas_attempted"] is None),
-                            can_book=booker, can_retry=booker or bool(g.user["is_admin"]) or decide,
-                            mode="supersaas")
+        provider = providers.of_slot(ext)
+        if provider:
+            external = provider.external(cid, ext, g.user, decide)
         return dict(id=slot["id"], place_id=slot["place_id"], place=slot["place"], start=slot["starts_at"],
                     geometry=place_geometry(cid, slot["place_id"]), other_flights=other, external=external,
                     end=slot["ends_at"], user_id=slot["user_id"], teams=teams,
@@ -1455,7 +1001,7 @@ def register(app, connection, require_session, logbook=None):
     @app.post("/api/operations")
     def plan_flight():
         """A new slot with the booker's team: {place_id, start, end, projects, pic_id, crew, drones, goal,
-        notam: {checked, reference}, supersaas_blocks: [{field, start, end}] (a location booked through SuperSaaS)}."""
+        notam: {checked, reference}, and what its booking provider asks (Provider.save_choice)}."""
         signed_in()
         cid = connection()
         body = request.get_json(silent=True) or {}
@@ -1465,16 +1011,12 @@ def register(app, connection, require_session, logbook=None):
             place = bookable_place(cid, body.get("place_id"))
             start, end = parse_time_window(body)
             team, crew, status = parse_team(cid, thing, body, start, place_geometry(cid, place["id"]))
-            try:
-                blocks = parse_blocks(cid, place["id"], body.get("supersaas_blocks"), start, end)
-            except ValueError as exc:
-                raise BookingError(str(exc)) from None
             stamp = utc_now()
             bid = cid.execute("INSERT INTO bookings(thing_id,user_id,description,starts_at,ends_at,created_at,status)"
                               " VALUES (?,?,?,?,?,?,'approved')",
                               (thing["id"], g.user["id"], place["name"], start, end, stamp)).lastrowid
-            cid.execute("INSERT INTO operation_slots(booking_id, place_id, supersaas_blocks) VALUES (?,?,?)",
-                        (bid, place["id"], json.dumps(blocks)))
+            cid.execute("INSERT INTO operation_slots(booking_id, place_id) VALUES (?,?)", (bid, place["id"]))
+            save_choices(cid, bid, place["id"], body, start, end)
             tid = insert_team(cid, bid, team, crew, status, preparation(cid, thing, place["id"], start, end, team, crew))
             sync_slot(cid, bid)
             external_event(cid, bid, "request")
@@ -1487,118 +1029,8 @@ def register(app, connection, require_session, logbook=None):
     def get_slot(booking_id):
         signed_in()
         cid = connection()
-        sync_supersaas(cid, booking_id=booking_id)  # a slot at a SuperSaaS location: look there now and then
+        providers.by_mode_answers("refresh", cid, booking_id)  # a slot booked elsewhere: look there now and then
         return jsonify(slot_json(cid, slot_row(cid, booking_id), operations_item(cid), flights=True))
-
-    def supersaas_place(cid, place_id):
-        cfg = supersaas.config(cid, place_id)
-        if cfg is None:
-            raise BookingError("This location is not booked through SuperSaaS.", 404)
-        return cfg
-
-    @app.get("/api/operations/places/<int:place_id>/free")
-    def free_blocks(place_id):
-        """Plan flight's block picker: a day's blocks, fields and free blocks at a SuperSaaS location (?date=)."""
-        signed_in()
-        cid = connection()
-        cfg = supersaas_place(cid, place_id)
-        day = request.args.get("date", "")
-        try:
-            datetime.date.fromisoformat(day)
-        except ValueError:
-            raise BookingError("date is YYYY-MM-DD.") from None
-        try:
-            rows = supersaas.free(cfg, day)
-        except supersaas.SuperSaasError as exc:
-            raise BookingError(f"SuperSaaS: {exc}", 502) from None
-        return jsonify(**supersaas.grid(cfg, day, rows), form=supersaas.answers_brief(cfg))
-
-    @app.get("/api/operations/supersaas/free")
-    def free_week():
-        """Free at the SuperSaaS locations for the Agenda (?from=YYYY-MM-DD&days=1..7): {places: [{id, name, provider,
-        days: {day: [{start, end, fields: [{name, use, note}]}]}, error}]}; past days and blocks that have begun are left
-        out. A location that cannot be read gets error (and no days)."""
-        signed_in()
-        cid = connection()
-        try:
-            first = datetime.date.fromisoformat(request.args.get("from", ""))
-            n = int(request.args.get("days", 7))
-        except ValueError:
-            raise BookingError("from is YYYY-MM-DD; days is 1 to 7.") from None
-        if not 1 <= n <= 7:
-            raise BookingError("from is YYYY-MM-DD; days is 1 to 7.")
-        now = datetime.datetime.now(zone()).strftime(bookings.TIME_FORMAT)
-        days = [d for d in ((first + datetime.timedelta(days=i)).isoformat() for i in range(n)) if d >= now[:10]]
-        out = []
-        for r in cid.execute("SELECT * FROM places WHERE booking_mode='supersaas' ORDER BY name").fetchall():
-            cfg = supersaas.settings_of(r)
-            place = dict(id=r["id"], name=r["name"], provider=r["booking_provider"] or "", days={}, error=None)
-            try:  # the days are asked at once (one SuperSaaS call each, unless cached)
-                with concurrent.futures.ThreadPoolExecutor(max_workers=7) as pool:
-                    rows = dict(zip(days, pool.map(lambda d: supersaas.free(cfg, d, stale=True), days)))
-                for day in days:
-                    g = supersaas.grid(cfg, day, rows[day])
-                    fields = {f["name"]: f for f in g["fields"]}
-                    order = sorted(fields.values(), key=lambda f: (f["rank"] is None, f["rank"] or 0))
-                    place["days"][day] = [
-                        dict(start=b["start"], end=b["end"], fields=[
-                            dict(name=f["name"], use=f["use"], note=f["note"]) for f in order
-                            if [f["name"], b["start"]] in g["free"]])
-                        for b in g["blocks"] if b["start"] > now]
-            except supersaas.SuperSaasError as exc:
-                place["days"], place["error"] = {}, f"SuperSaaS: {exc}"
-            out.append(place)
-        return jsonify(places=out)
-
-    @app.get("/api/operations/places/<int:place_id>/supersaas")
-    def open_supersaas(place_id):
-        """Book there: open the schedule (on ?date=) logged in as the shared login. Bookers and administrators only;
-        the address carries the checksum, so it is never shown, only redirected to."""
-        signed_in()
-        cid = connection()
-        cfg = supersaas_place(cid, place_id)
-        if not supersaas.is_booker(cid, place_id, g.user):
-            raise BookingError("Only this location's bookers open SuperSaaS logged in.", 403)
-        day = request.args.get("date", "")
-        try:
-            day = datetime.date.fromisoformat(day).isoformat()
-        except ValueError:
-            day = None
-        response = redirect(supersaas.login_url(cfg, day))
-        response.headers["Cache-Control"] = "no-store"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        return response
-
-    @app.get("/api/operations/places/<int:place_id>/map")
-    def place_map(place_id):
-        """The map of a SuperSaaS location's fields, as uploaded in its settings."""
-        signed_in()
-        cfg = supersaas_place(connection(), place_id)
-        if cfg["map"] is None:
-            abort(404)
-        response = app.response_class(cfg["map"], mimetype=cfg["map_type"])
-        response.headers["Cache-Control"] = "private, max-age=300"
-        return response
-
-    @app.post("/api/operations/<int:booking_id>/supersaas/retry")
-    def retry_supersaas(booking_id):
-        """Try again: the worker books the slot's missing blocks once more."""
-        signed_in()
-        cid = connection()
-        with db.write_lock, cid:
-            cid.execute("BEGIN IMMEDIATE")
-            thing = operations_item(cid)
-            slot = slot_row(cid, booking_id)
-            external = slot_json(cid, slot, thing)["external"]
-            if not external or external.get("mode") != "supersaas" or external["status"] != "requested":
-                raise BookingError("This slot is not waiting to be booked through SuperSaaS.", 409)
-            if not external["can_retry"]:
-                raise BookingError("Only bookers, approvers and administrators can try again.", 403)
-            cid.execute("UPDATE operation_slots SET supersaas_attempted=NULL, supersaas_error=NULL WHERE booking_id=?",
-                        (booking_id,))
-            log_booking(cid, slot["place_id"], booking_id, "requested", blocks_text(external["blocks"]), reason="Try again")
-        supersaas.wake()
-        return jsonify(ok=True)
 
     @app.post("/api/operations/<int:booking_id>/teams")
     def join_slot(booking_id):
@@ -1720,8 +1152,8 @@ def register(app, connection, require_session, logbook=None):
 
     @app.put("/api/operations/<int:booking_id>")
     def move_slot(booking_id):
-        """Change the time of a slot: administrators and approvers, or its only team. {start, end, supersaas_blocks}:
-        with supersaas_blocks (a SuperSaaS location) these become the slot's blocks, else they move with its start."""
+        """Change the time of a slot: administrators and approvers, or its only team. {start, end} and what its
+        booking provider asks (else what was chosen there moves with the start)."""
         signed_in()
         cid = connection()
         body = request.get_json(silent=True) or {}
@@ -1733,18 +1165,10 @@ def register(app, connection, require_session, logbook=None):
                 raise BookingError("Only administrators, approvers or a slot's only team can change its time.", 403)
             start, end = parse_time_window(body)
             cid.execute("UPDATE bookings SET starts_at=?, ends_at=? WHERE id=?", (start, end, booking_id))
-            old = cid.execute("SELECT supersaas_blocks FROM operation_slots WHERE booking_id=?", (booking_id,)).fetchone()[0]
-            if "supersaas_blocks" in body:
-                try:
-                    blocks = parse_blocks(cid, slot["place_id"], body["supersaas_blocks"], start, end)
-                except ValueError as exc:
-                    raise BookingError(str(exc)) from None
-                cid.execute("UPDATE operation_slots SET supersaas_blocks=? WHERE booking_id=?", (json.dumps(blocks), booking_id))
-            changed = json.loads(old or "[]") != json.loads(cid.execute(
-                "SELECT supersaas_blocks FROM operation_slots WHERE booking_id=?", (booking_id,)).fetchone()[0] or "[]")
-            if (start, end) != (slot["starts_at"], slot["ends_at"]) or changed:  # new blocks stay where they are
+            choices = save_choices(cid, booking_id, slot["place_id"], body, start, end)
+            if (start, end) != (slot["starts_at"], slot["ends_at"]) or any(choices):
                 external_event(cid, booking_id, "moved", was=when(slot["starts_at"], slot["ends_at"]),
-                               was_start=start if "supersaas_blocks" in body else slot["starts_at"])
+                               was_start=start if choices else slot["starts_at"])  # a new choice does not move along
             if (start, end) != (slot["starts_at"], slot["ends_at"]):
                 mail_slot(cid, booking_id, slot_people(cid, booking_id), "New time",
                           f"{person_name(cid, g.user['id'])} changed the time of the outdoor flight: now at {{where}}"
@@ -1780,7 +1204,7 @@ def register(app, connection, require_session, logbook=None):
             sync_slot(cid, slot["id"])
             if action == "approve":  # the first approved team asks for the booking; later ones join it
                 external_event(cid, slot["id"], "joined")
-            elif supersaas.config(cid, slot["place_id"]) and not cid.execute(
+            elif booked_by_provider(cid, slot["place_id"]) and not cid.execute(
                     "SELECT 1 FROM operation_teams WHERE booking_id=? AND status!='rejected'", (slot["id"],)).fetchone():
                 external_event(cid, slot["id"], "cancelled")  # nobody flies: what was booked there is cancelled
             span = when(slot["starts_at"], slot["ends_at"])
@@ -1878,47 +1302,34 @@ def register(app, connection, require_session, logbook=None):
                             submitted_at=r["created_at"]))
         return jsonify(teams=out)
 
+    def slot(cid, booking_id):
+        return slot_json(cid, slot_row(cid, booking_id), operations_item(cid))
+
+    return signed_in, slot  # for booking providers (desk.Desk)
+
 
 # ---- the agenda's parts of the base pages (hooks, modules.HOOKS) and its administration routes outside the agenda
 
 def place_fields(con, row, admin):
-    """A location's booking settings for Locations (the "place" hook); the mailbox, mail and SuperSaaS settings for
-    administrators only."""
+    """A location's booking settings for Locations (the "place" hook); the mailbox, mail and booking providers'
+    settings for administrators only."""
     out = dict(booking_mode=row["booking_mode"], booking_provider=row["booking_provider"],
                booking_lead_hours=row["booking_lead_hours"])
     if admin:
         out.update(booking_mail_to=row["booking_mail_to"], booking_mail_text=row["booking_mail_text"],
-                   supersaas=supersaas_settings(con, row))
+                   **providers.by_mode_answers("settings", con, row))
     return out
 
 
 def place_save(con, body, place_id, row):
-    """The booking settings of an edited location (the "place_save" hook): the places columns to save; the SuperSaaS
-    settings and bookers are written here, in the caller's transaction. ValueError when invalid."""
+    """The booking settings of an edited location (the "place_save" hook): the places columns to save; a booking
+    provider writes its own settings, in the caller's transaction. ValueError when invalid."""
     mode, provider, lead, to, text = parse_booking_settings(body, row)
-    cfg = supersaas_from_body(con, body, place_id) if body.get("booking_mode") == "supersaas" else None
-    parse_supersaas_settings(con, body, place_id, cfg)
+    chosen_provider = providers.by_mode(body.get("booking_mode"))
+    if chosen_provider:
+        chosen_provider.save_settings(con, body, place_id)
     return dict(booking_mode=mode, booking_provider=provider, booking_lead_hours=lead, booking_mail_to=to,
                 booking_mail_text=text)
-
-
-def is_booker(user, con=None):
-    """Who may choose the Location bookings mails: administrators and the bookers of a location."""
-    return bool(user["is_admin"]) or bool(con and con.execute(
-        "SELECT 1 FROM place_bookers WHERE user_id=?", (user["id"],)).fetchone())
-
-
-def server_status(con):
-    """The SuperSaaS worker for the Server tab of Statistics (the "server" hook); None when no location uses it."""
-    one = lambda sql, *args: con.execute(sql, args).fetchone()[0]  # noqa: E731
-    if not one("SELECT COUNT(*) FROM places WHERE booking_mode='supersaas'"):
-        return dict(supersaas=None)
-    return dict(supersaas=dict(
-        enabled=True, last_round=LAST_ROUND["at"], error=LAST_ROUND["error"],
-        requested=one("SELECT COUNT(*) FROM operation_slots s JOIN bookings b ON b.id=s.booking_id"
-                      " WHERE s.external='supersaas' AND s.external_status='requested' AND b.ends_at>?",
-                      datetime.datetime.now().strftime("%Y-%m-%dT%H:%M")),
-        cancels=one("SELECT COUNT(*) FROM supersaas_cancels WHERE tries<3")))
 
 
 def activity(con, since):
@@ -1938,25 +1349,12 @@ LOCATION_LOG_ACTIONS = {"booked": ("booked",), "cancelled": ("cancelled",), "fai
 
 
 def register_admin(app, connection, require_admin):
-    """Administration routes of the agenda used by base pages: testing a location's SuperSaaS settings (Locations)
-    and the log of what the logbook did at locations booked elsewhere (Statistics)."""
-
-    @app.post("/api/admin/places/<int:place_id>/supersaas/test")
-    def admin_test_supersaas(place_id):
-        """Test a location's SuperSaaS settings as sent (not saved): what they reach, or why not."""
-        require_admin()
-        con = connection()
-        if not con.execute("SELECT 1 FROM places WHERE id=?", (place_id,)).fetchone():
-            abort(404)
-        try:
-            cfg = supersaas_from_body(con, request.get_json(silent=True) or {}, place_id)
-        except ValueError as exc:
-            return jsonify(error=str(exc))
-        return jsonify(test_supersaas(cfg))
+    """Administration route of the agenda used by base pages: the log of what the logbook did at locations booked
+    elsewhere (Statistics)."""
 
     @app.get("/api/admin/location-bookings")
     def admin_location_bookings():
-        """What the logbook did at locations booked elsewhere (SuperSaaS and mail) for the Statistics page (admins),
+        """What the logbook did at locations booked elsewhere for the Statistics page (admins),
         newest first; ?action=booked|cancelled|failed|requested."""
         require_admin()
         con = connection()

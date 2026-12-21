@@ -56,6 +56,8 @@ HOOKS = {
     "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
     "approval_queue": "list",    # (con, user): waiting items for the People approval queue that this administrator may
                                  #   see, each a dict (qualifications.module_queue_item); read-only unless can_approve
+    "booking_provider": "list",  # (desk): where locations of Outdoor operations are booked, each a desk.Provider
+                                 #   (agenda/providers.py); only called while the agenda is loaded
     "audit": "list",          # (con, since, person): the module's own rows of the Audit log (Core.audit_area first),
                               #   each a dict: at, who, who_id, action and where known seq, target, detail, result
                               #   (ok, refused or failed); since is a UTC time or None, person a user id or None
@@ -253,6 +255,10 @@ class Core:
         if hook not in HOOKS:
             raise ModuleError(f"module {self.name}: unknown hook {hook!r} (one of: {', '.join(HOOKS)})")
         self._registry.hooks.setdefault(hook, []).append((self.name, fn))
+
+    def collect(self, hook, *args):
+        """The joined lists the loaded modules add at a "list" hook, for a module that offers one to others."""
+        return self._registry.collect(hook, *args)
 
     def audit_area(self, label):
         """An area of the Audit log for this module (its filter button, e.g. "GitHub"): the rows of its "audit" hook
