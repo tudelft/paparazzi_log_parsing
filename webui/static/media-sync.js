@@ -5,6 +5,8 @@
 // own (metadata + offset, GET /api/flights/<id>/media), changed with Sync… (PUT /api/attachments/<id>/sync).
 // flight.html calls setup() once the flight is loaded, at(t) whenever the shown time changes (play loop, seeking),
 // map2d() after drawing the map, scene3d() after building the 3D view, and link(url) for "Link to this view".
+// Keep offline (Video ▾, a video's ⋯): whole videos copied into this browser's Cache Storage and played from there, for
+// replay over a slow link (eduVPN, 4G); they stay until removed.
 // URL: ?video=12,34 (chosen videos; none: video=none; without it all), ?vlayout=side, ?look=aircraft|north|free (360°), ?photos=0.
 window.MediaSync = (() => {
   const MAX_RATE = 16;  // the highest playbackRate browsers accept; above it the video is moved by seeking
@@ -69,6 +71,89 @@ window.MediaSync = (() => {
       .filter(Boolean).join(' · ');
   }
 
+  // ---- Offline copies: GET /view of the whole file into Cache Storage; a kept video plays from a local blob
+  const OFFLINE = 'replay-videos';
+  const viewUrl = m => `/api/attachments/${m.id}/view`;
+  const kept = new Set(), keeping = new Map();  // ids with a copy; id -> {done, total, abort}
+  let offlineError = '', offlinePaint = 0;
+  const offlineOk = () => 'caches' in window && window.isSecureContext;
+  async function loadKept() {
+    if (!offlineOk()) return;
+    kept.clear();
+    for (const r of await (await caches.open(OFFLINE)).keys()) kept.add(+new URL(r.url).pathname.split('/')[3]);
+  }
+  async function srcOf(m) {  // the kept copy (seeking needs no network), else the server's file
+    if (kept.has(m.id)) {
+      const r = await (await caches.open(OFFLINE)).match(viewUrl(m)).catch(() => null);
+      if (r) return URL.createObjectURL(await r.blob());
+      kept.delete(m.id);
+    }
+    return viewUrl(m);
+  }
+  function setSrc(video, m) {  // after any earlier blob is let go
+    if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src);
+    video.removeAttribute('src');
+    const want = video.dataset.media = String(m.id);
+    srcOf(m).then(url => {
+      if (video.dataset.media === want && video.isConnected) video.src = url;
+      else if (url.startsWith('blob:')) URL.revokeObjectURL(url);
+    });
+  }
+  async function keep(m) {
+    if (!offlineOk() || kept.has(m.id) || keeping.has(m.id)) return;
+    const job = {done: 0, total: m.size_bytes || 0, abort: new AbortController()};
+    keeping.set(m.id, job); offlineError = ''; paintOffline();
+    try {
+      navigator.storage?.persist?.().catch(() => {});  // so the browser does not drop it when space runs low
+      const r = await fetch(viewUrl(m), {signal: job.abort.signal});
+      if (!r.ok) throw new Error(`the server answered ${r.status}`);
+      job.total = +r.headers.get('Content-Length') || job.total;
+      const counted = r.body.pipeThrough(new TransformStream({transform(chunk, out) {
+        job.done += chunk.length; out.enqueue(chunk); paintOffline(true);
+      }}));
+      await (await caches.open(OFFLINE)).put(viewUrl(m), new Response(counted,
+        {headers: {'Content-Type': r.headers.get('Content-Type') || 'video/mp4'}}));
+      kept.add(m.id);
+      const p = panels.get(m.id);  // an open window goes over to the copy; the replay puts it back at its time
+      if (p) { p.video.addEventListener('loadedmetadata', () => p.sync(now), {once: true}); setSrc(p.video, m); }
+    } catch (e) {
+      if (!job.abort.signal.aborted) offlineError = `${m.filename}: ${e.name === 'QuotaExceededError'
+        ? 'not enough space in this browser' : 'the download broke off (connection lost?); try again'}`;
+    } finally {
+      keeping.delete(m.id); paintOffline();
+    }
+  }
+  async function unkeep(m) {
+    keeping.get(m.id)?.abort.abort();
+    if (offlineOk()) await (await caches.open(OFFLINE)).delete(viewUrl(m));
+    kept.delete(m.id); paintOffline();
+  }
+  function paintOffline(soon) {  // the Keep offline line of Video ▾ (progress at most once a frame)
+    if (soon) { if (!offlinePaint) offlinePaint = requestAnimationFrame(() => { offlinePaint = 0; paintOffline(); }); return; }
+    const line = el('msOffline');
+    if (!line) return;
+    const list = chosen().map(id => items.find(m => m.id === id)).filter(Boolean);
+    line.hidden = !offlineOk() || !list.length;
+    if (line.hidden) return;
+    const size = ms => fmtBytes(ms.reduce((n, m) => n + (m.size_bytes || 0), 0));
+    const jobs = [...keeping.values()], have = list.filter(m => kept.has(m.id)), rest = list.filter(m => !kept.has(m.id));
+    const status = jobs.length
+      ? `Keeping… ${Math.floor(100 * jobs.reduce((n, j) => n + j.done, 0) / Math.max(1, jobs.reduce((n, j) => n + j.total, 0)))}%`
+      : have.length ? `${have.length === list.length ? 'Kept' : `${have.length} of ${list.length} kept`} offline (${size(have)})` : '';
+    line.innerHTML = `${rest.length && !jobs.length ? `<button type="button" class="ms-fix" data-offline="keep" title="Download ${
+      rest.length > 1 ? `these ${rest.length} videos` : 'this video'} into this browser, so the replay plays ${rest.length > 1 ? 'them' : 'it'} without the network (eduVPN, 4G). Kept until removed">Keep offline (${size(rest)})</button>` : ''}
+      <span class="mute">${h(status)}</span>${jobs.length ? '<button type="button" class="ms-fix" data-offline="stop">Stop</button>'
+      : have.length ? `<button type="button" class="ms-fix" data-offline="remove" title="Remove the kept ${have.length > 1 ? 'copies' : 'copy'} from this browser">Remove</button>` : ''}
+      ${offlineError ? `<span class="ms-offline-error" title="${h(offlineError)}">${h(offlineError)}</span>` : ''}`;
+    line.onclick = async e => {
+      e.stopPropagation();  // the line is drawn again at once: the menu would take the click for one outside it
+      const act = e.target.closest('[data-offline]')?.dataset.offline;
+      if (act === 'keep') for (const m of rest) await keep(m);  // one at a time: the link is the limit
+      else if (act === 'stop') for (const j of keeping.values()) j.abort.abort();
+      else if (act === 'remove') for (const m of have) await unkeep(m);
+    };
+  }
+
   // ---- Chosen videos: ?video=ids (none: video=none), else all of them
   function chosen() {
     const raw = params().get('video');
@@ -116,7 +201,8 @@ window.MediaSync = (() => {
       + (usable.length ? `<span class="pair"><select id="mediaLayout" aria-label="Video layout" title="Picture in picture: the video floats over the map or 3D view (drag its title to move it, its corner to resize it); side by side: next to it. A window shows while its video runs, two at most">
         <option value="pip">Layout: picture in picture</option><option value="side">Layout: side by side</option></select>
         <select id="mediaLook" aria-label="360° look" title="360° video. With the aircraft: looking along the heading. Fixed north: turns against the logged attitude (FlowState off, camera level and facing forward). Free: drag to look (ground cameras)">
-        ${Object.entries(LOOKS).map(([k, v]) => `<option value="${k}">Look: ${v}</option>`).join('')}</select></span>` : '')
+        ${Object.entries(LOOKS).map(([k, v]) => `<option value="${k}">Look: ${v}</option>`).join('')}</select></span>
+        <div class="ms-offline" id="msOffline" hidden></div>` : '')
       + (pics.length ? `<label title="A window with the photo when the replay reaches it, thumbnails under the time slider, and camera markers on the map and in 3D"><input type="checkbox" id="mediaPhotos" ${params().get('photos') === '0' ? '' : 'checked'}> Photos (${pics.length})</label>` : '');
     const layout = el('mediaLayout'), look = el('mediaLook');
     if (layout) {
@@ -295,6 +381,7 @@ window.MediaSync = (() => {
       p.box.hidden = !p.popped && !show.includes(m);
     }
     applyLayout();
+    paintOffline();
   }
   function panel(m) {
     const box = document.createElement('div');
@@ -307,7 +394,7 @@ window.MediaSync = (() => {
       <div class="mp-body"><video muted playsinline preload="auto"></video></div>`;
     el('mediaPanels').append(box);
     const video = box.querySelector('video');
-    video.src = `/api/attachments/${m.id}/view`;
+    setSrc(video, m);  // the kept copy when there is one
     const p = {item: m, box, video, slot: 0, color: colorOf(m), sound: false, ft: null};
     p.update = item => {
       p.item = item; p.color = colorOf(item); p.ft = flightTime(item);
@@ -415,7 +502,7 @@ window.MediaSync = (() => {
       }
       p.draw?.(t);
     };
-    p.close = () => { p.popped = false; MediaWindows.close(p.item.id); p.dispose?.(); video.pause(); video.removeAttribute('src'); video.load(); box.remove(); };
+    p.close = () => { p.popped = false; MediaWindows.close(p.item.id); p.dispose?.(); video.pause(); if (video.src.startsWith('blob:')) URL.revokeObjectURL(video.src); video.removeAttribute('src'); video.load(); box.remove(); };
     if (m.kind === 'video360') sphere(p);
     return p;
   }
@@ -489,6 +576,9 @@ window.MediaSync = (() => {
     const pop = el('mediaMenu'), m = p.item;
     pop.innerHTML = (m.can_sync ? `<button type="button" class="ext-item" data-act="sync">Sync…</button>
       <div class="ms-origin mute">Filmed <button type="button" class="ext-item${m.origin === 'onboard' ? ' on' : ''}" data-origin="onboard">Onboard</button><button type="button" class="ext-item${m.origin === 'ground' ? ' on' : ''}" data-origin="ground">Ground</button></div>` : '')
+      + (!offlineOk() ? '' : kept.has(m.id) ? '<button type="button" class="ext-item" data-act="unkeep" title="Remove the copy kept in this browser">Remove offline copy</button>'
+        : keeping.has(m.id) ? '<button type="button" class="ext-item" data-act="unkeep">Stop keeping offline</button>'
+        : `<button type="button" class="ext-item" data-act="keep" title="Download it into this browser, so the replay plays it without the network (eduVPN, 4G). Kept until removed">Keep offline${m.size_bytes ? ` (${fmtBytes(m.size_bytes)})` : ''}</button>`)
       + `<a class="ext-item" href="/api/attachments/${m.id}/view" target="_blank" rel="noopener">Open in a new tab</a>
       <a class="ext-item" href="/api/attachments/${m.id}/download">Download</a>`;
     const d = button.ownerDocument;  // the second window has its own
@@ -502,6 +592,8 @@ window.MediaSync = (() => {
       if (!b) return;
       pop.hidden = true;
       if (b.dataset.act === 'sync') openSync(m.id);
+      else if (b.dataset.act === 'keep') await keep(m);
+      else if (b.dataset.act === 'unkeep') await unkeep(m);
       else await setOrigin(m, b.dataset.origin);
     };
   }
@@ -645,7 +737,7 @@ window.MediaSync = (() => {
     v.hidden = m.kind === 'photo' || !m.playable;
     for (const b of d.querySelectorAll('.ms-steps button, #msSyncMatch')) b.disabled = v.hidden;
     if (!v.hidden) {
-      v.src = `/api/attachments/${m.id}/view`;
+      setSrc(v, m);
       const ft = flightTime(m), t = ft == null ? 0 : Math.max(0, flightNow() - ft);
       v.addEventListener('loadedmetadata', () => { v.currentTime = Math.min(t, v.duration || t); }, {once: true});
     }
@@ -777,7 +869,7 @@ window.MediaSync = (() => {
 
   // ---- Loading
   async function reload() {
-    const r = await fetch(`/api/flights/${flightId}/media`);
+    const [r] = await Promise.all([fetch(`/api/flights/${flightId}/media`), loadKept().catch(() => {})]);
     if (!r.ok) return;
     items = (await r.json()).media || [];
     loaded = true;

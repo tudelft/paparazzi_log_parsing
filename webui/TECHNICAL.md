@@ -1032,7 +1032,7 @@ Space plays or pauses). It stays open when its video is not running and does not
 closing it puts the video back, and leaving the page closes it. With two screens, ⧉ asks once whether the site may
 manage windows (`getScreenDetails`, Chrome and Edge) and then opens on the other screen; without that the browser
 may keep it on the page's screen. Browsers allow a window only within seconds of a press, so after a long drag the
-window asks to click ⧉. Phones and tablets use the browser's picture in picture instead (not for 360°). While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
+window asks to click ⧉. Phones and tablets use the browser's picture in picture instead (not for 360°). **Keep offline** (Video ▾ for the chosen videos, or a video's ⋯) streams `GET /view` of the whole file into the browser's Cache Storage (`replay-videos`, asking for persistent storage) with its progress; a kept video then plays from a local blob URL, also an open window. Copies stay until **Remove**; attachment responses themselves stay `no-store` (making them cacheable stalled replay, webui-v5.72.0). Needs a secure context (HTTPS or localhost). While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
 look, scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
 camera), *Fixed north* turns the picture back by the logged attitude (FlowState off, camera level and facing forward),
 *Free* for ground cameras. Photos: an onboard photo is placed on the path at its time (no GPS needed), a ground photo
