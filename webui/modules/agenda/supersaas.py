@@ -410,5 +410,5 @@ WAKE = threading.Event()
 
 
 def wake():
-    """Ask the worker (operations.start_supersaas) to book and cancel now; it also runs every minute."""
+    """Ask the worker (supersaas_booking.start_supersaas) to book and cancel now; it also runs every minute."""
     WAKE.set()

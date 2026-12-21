@@ -1,7 +1,7 @@
 // The agenda on the Statistics and Audit log pages (modules/agenda, page hooks of stats.html and audit.html), for
-// administrators: its activity tiles and approvals waiting, the SuperSaaS round under Background work (Statistics),
-// and the Location bookings tab of the Audit log (the booking log of locations booked elsewhere; its page and filter
-// are kept in the URL).
+// administrators: its activity tiles and approvals waiting (Statistics), and the
+// Location bookings tab of the Audit log (the booking log of locations booked elsewhere; its page and filter are kept
+// in the URL).
 (function () {
   const $ = id => document.getElementById(id);
   document.head.insertAdjacentHTML('beforeend', `<style>
@@ -16,13 +16,6 @@
     tile(a.bookings, 'Agenda bookings', 'Bookings made in the agenda during the last 30 days, planned flights not included')
     + tile(a.planned, 'Planned flights', 'Teams that planned an outdoor flight during the last 30 days'));
   Modules.on('stats.waiting', w => `${w.bookings} booking(s), ${w.plans} flight plan(s)`);
-  Modules.on('stats.background_help', () => ' <em>Location bookings</em> books and cancels blocks at locations booked'
-    + ' through SuperSaaS, every few minutes; details are in the Audit log (Location bookings). ');
-  Modules.on('stats.background', (d, row, ago) => {
-    const ss = d.supersaas;
-    return ss ? row('Location bookings', ss.error ? 'Failed' : ss.last_round ? 'Working' : 'Starting',
-      (ss.error ? ss.error + ' · ' : '') + `last round ${ago(ss.last_round)} · ${ss.requested} to book · ${ss.cancels} to cancel`, !!ss.error) : '';
-  });
 
   const LABEL = {requested: 'Requested', booked: 'Booked', not_booked: 'Not booked', cancelled: 'Cancelled', cancel_failed: 'Cancel failed'};
   let state = (() => { const p = new URLSearchParams(location.search);

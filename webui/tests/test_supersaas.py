@@ -3,7 +3,7 @@ import os
 import unittest
 from unittest.mock import patch
 
-from modules.agenda import operations, schema, supersaas
+from modules.agenda import operations, schema, supersaas, supersaas_booking
 from .test_historical import AgendaAppTests
 from .test_operations import FORECAST
 
@@ -108,12 +108,19 @@ class SuperSaasTests(AgendaAppTests):
         self.assertEqual((r.status_code, r.headers["Cache-Control"]), (302, "no-store"))
         self.assertIn("/api/login?", r.headers["Location"])
 
+    def test_map(self):
+        self.assertEqual(self.client.get("/api/operations/places/1/map").status_code, 404)
+        self.con.execute("UPDATE places SET supersaas_map=?, supersaas_map_type='image/png' WHERE id=1", (b"picture",))
+        self.con.commit()
+        r = self.client.get("/api/operations/places/1/map")
+        self.assertEqual((r.status_code, r.mimetype, r.data), (200, "image/png", b"picture"))
+
     def test_books_and_cancels(self):
         r = self.plan([("08:30", "10:30"), ("10:30", "12:30")])
         self.assertEqual(r.status_code, 201, r.json)
         bid = r.json["id"]
         self.assertEqual(self.client.get(f"/api/operations/{bid}").json["external"]["status"], "requested")
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         self.assertEqual([b[0] for b in self.fake.booked], [108, 108])
         self.assertEqual(self.fake.booked[0][3:], (f"Lab S{bid}", "0600000000", {"7": "VTOL", "1": "Ja"}))
         x = self.client.get(f"/api/operations/{bid}").json["external"]
@@ -121,15 +128,15 @@ class SuperSaasTests(AgendaAppTests):
         for n, name in ((601, f"Lab S{bid + 1}"), (602, "By hand")):  # another slot's booking; one made by hand
             self.fake.bookings.append({"id": n, "res_name": "Field 9", "start": f"{DAY}T08:30", "finish": f"{DAY}T10:30",
                                        "schedule_id": 4242, "full_name": name})
-        operations.sync_supersaas(self.con, booking_id=bid, force=True)
+        supersaas_booking.sync_supersaas(self.con, booking_id=bid, force=True)
         x = self.client.get(f"/api/operations/{bid}").json["external"]
         self.assertEqual([b["id"] for b in x["found"]], [501, 502, 602])
         self.fake.bookings = self.fake.bookings[:2]
-        operations.sync_supersaas(self.con, booking_id=bid, force=True)
-        operations.supersaas_round(self.con)  # nothing more to book
+        supersaas_booking.sync_supersaas(self.con, booking_id=bid, force=True)
+        supersaas_booking.supersaas_round(self.con)  # nothing more to book
         self.assertEqual(len(self.fake.booked), 2)
         self.assertEqual(self.client.delete(f"/api/operations/{bid}").status_code, 200)
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         self.assertEqual(sorted(self.fake.cancelled), [501, 502])
         self.assertFalse(self.con.execute("SELECT 1 FROM supersaas_cancels").fetchone())
         log = self.client.get("/api/admin/location-bookings").json
@@ -145,17 +152,17 @@ class SuperSaasTests(AgendaAppTests):
     def test_taken_block_mails_bookers_and_retries(self):
         self.fake.taken.add(("Field 8", f"{DAY}T10:30"))
         bid = self.plan([("08:30", "10:30"), ("10:30", "12:30")]).json["id"]
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         x = self.client.get(f"/api/operations/{bid}").json["external"]
         self.assertEqual((x["status"], x["error"]), ("requested", "Field 8 10:30–12:30 was taken"))
         self.assertTrue(x["can_retry"])
         mails = self.con.execute("SELECT subject FROM mail_outbox WHERE kind='external_booking'").fetchall()
         self.assertTrue(mails and mails[0][0].startswith("Not booked"))
-        operations.supersaas_round(self.con)  # tried once per change
+        supersaas_booking.supersaas_round(self.con)  # tried once per change
         self.assertEqual(len(self.fake.booked), 1)
         self.fake.taken.clear()
         self.assertEqual(self.client.post(f"/api/operations/{bid}/supersaas/retry").status_code, 200)
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         self.assertEqual(self.client.get(f"/api/operations/{bid}").json["external"]["status"], "booked")
 
     def test_blocks_outside_the_plan_are_kept(self):
@@ -166,31 +173,31 @@ class SuperSaasTests(AgendaAppTests):
         self.assertEqual(r.status_code, 400)  # another day
         r = self.plan([("10:30", "12:30")], start=f"{DAY}T09:00", end=f"{DAY}T11:00")
         self.assertEqual(r.status_code, 201, r.json)
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         x = self.client.get(f"/api/operations/{r.json['id']}").json["external"]
         self.assertEqual((x["status"], [b["start"][11:] for b in x["found"]]), ("booked", ["10:30"]))
 
     def test_longer_or_moved_slot_keeps_its_blocks(self):
         bid = self.plan([("08:30", "10:30")], start=f"{DAY}T08:00", end=f"{DAY}T10:30").json["id"]
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         blocks = lambda: [(b["start"][11:], b["end"][11:]) for b in self.client.get(f"/api/operations/{bid}").json["external"]["blocks"]]  # noqa: E731
         r = self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T08:00", "end": f"{DAY}T12:00"})  # longer
         self.assertEqual(r.status_code, 200, r.json)
         self.assertEqual(blocks(), [("08:30", "10:30")])
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         self.assertEqual((len(self.fake.booked), self.fake.cancelled), (1, []))
         self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T10:00", "end": f"{DAY}T14:00"})  # two hours later
         self.assertEqual(blocks(), [("10:30", "12:30")])
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         self.assertEqual(self.fake.cancelled, [501])
 
     def test_change_time_with_other_blocks(self):
         bid = self.plan([("08:30", "10:30")]).json["id"]
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         r = self.client.put(f"/api/operations/{bid}", json={"start": f"{DAY}T08:30", "end": f"{DAY}T14:30", "supersaas_blocks": [
             {"field": "Field 8", "start": f"{DAY}T{a}", "end": f"{DAY}T{b}"} for a, b in (("10:30", "12:30"),)]})
         self.assertEqual(r.status_code, 200, r.json)
-        operations.supersaas_round(self.con)
+        supersaas_booking.supersaas_round(self.con)
         self.assertEqual(([b[1] for b in self.fake.booked], self.fake.cancelled), ([f"{DAY}T08:30", f"{DAY}T10:30"], [501]))
         x = self.client.get(f"/api/operations/{bid}").json["external"]
         self.assertEqual((x["status"], [b["start"][11:] for b in x["found"]]), ("booked", ["10:30"]))
@@ -201,10 +208,10 @@ class SuperSaasTests(AgendaAppTests):
         place = {"id": 1, "booking": {"provider": "Example site"}}
         ts = datetime.datetime.strptime(f"{DAY}T09:15", "%Y-%m-%dT%H:%M").replace(tzinfo=operations.zone()).timestamp()
         entry = {"takeoff_utc": datetime.datetime.fromtimestamp(ts, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
-        b = operations.supersaas_booking(self.con, place, entry)
+        b = supersaas_booking.supersaas_booking(self.con, place, entry)
         self.assertEqual((b["field"], b["start"][11:], b["end"][11:], b["ids"]), ("Field 9", "08:30", "10:30", [777]))
         entry["takeoff_utc"] = entry["takeoff_utc"][:11] + "22:30:00Z"  # in the evening: nothing booked
-        self.assertIsNone(operations.supersaas_booking(self.con, place, entry))
+        self.assertIsNone(supersaas_booking.supersaas_booking(self.con, place, entry))
 
 
 class ParseTests(unittest.TestCase):

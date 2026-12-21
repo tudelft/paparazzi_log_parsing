@@ -6,7 +6,8 @@ A module that ships with the Web UI: it uses only the module interface (modules.
 Its tables are its own schema steps (schema.py); only its columns of places stay in db.py. Its parts of the base
 pages (Home, People, Locations, Statistics, the flight page) are page scripts in static/ (core.script).
 """
-from . import bookings, cards, history, operations, schema
+from . import bookings, cards, history, operations, providers, schema, supersaas_provider
+from .desk import Desk
 
 LOGDB_API = 1
 
@@ -16,8 +17,9 @@ def register(core):
     bp = core.blueprint(api_keys=True)
     bookings.register(bp, core.conn, core.require_session, core.page)
     core.public("calendar_feed")  # the private calendar feed: its link carries a secret token instead of a sign-in
-    operations.register(bp, core.conn, core.require_session, core.logbook_rows)
+    signed_in, slot = operations.register(bp, core.conn, core.require_session, core.logbook_rows)
     operations.register_admin(bp, core.conn, core.require_admin)
+    providers.use(core, Desk(signed_in, slot))  # booking providers: the booking_provider hook of the loaded modules
     # its tables: created by db.py until it became a module, so these steps change nothing in an existing database
     core.migration("tables", schema.TABLES)
     core.migration("columns-from-before", schema.upgrade)
@@ -30,7 +32,7 @@ def register(core):
     core.script("locations.js", ["/locations"])
     core.script("people.js", ["/people"])
 
-    core.on("start", operations.start_supersaas)
+    core.on("start", lambda connect: providers.by_mode_answers("start", connect))
     core.on("mail_round", lambda con: operations.queue_booking_reminders(con) if operations.enabled() else None)
     core.on("me", lambda: dict(bookings=True, operations=operations.enabled()))
     core.on("home", cards.home_data)
@@ -41,7 +43,7 @@ def register(core):
     core.on("logbook", lambda con, rows: operations.chosen(con, rows))
     core.on("flight", lambda con, entry: dict(operation=operations.flight_operation(con, entry),
                                              time_zone=operations.zone().key))
-    core.on("server", operations.server_status)
+    core.on("server", lambda con: providers.by_mode_answers("status", con))
     core.on("activity", operations.activity)
     core.on("approval_history", history.items)
 
@@ -55,6 +57,4 @@ def register(core):
     core.mail_kind("operations", "Outdoor flights", "Outdoor flight slots where you are PIC or crew: when you are "
                    "added or removed, a team joins or leaves, the time changes, the location is booked or the slot "
                    "is cancelled.", after="booking_requests", visible=lambda user, con=None: operations.enabled())
-    core.mail_kind("external_booking", "Location bookings", "Bookers of a location booked through SuperSaaS: when the "
-                   "logbook could not book a planned flight there, or a slot needs booking by hand.", after="preflight",
-                   visible=operations.is_booker, group="decisions")
+    supersaas_provider.register(core, bp)
