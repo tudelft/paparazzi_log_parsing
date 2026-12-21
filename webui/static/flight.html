@@ -228,6 +228,7 @@
     text-shadow:-1px -1px 1px var(--card), 1px -1px 1px var(--card), -1px 1px 1px var(--card), 1px 1px 1px var(--card);
   }
   .leaflet-tooltip.wp::before { display:none; }
+  .leaflet-tooltip.carrot-dist { color:#b86e00; }
   .src a.cur { font-weight:600; text-decoration:none; color:var(--txt); }
   tr.out td { color:var(--mute); }
   textarea.comment { width:100%; max-width:520px; min-height:72px; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
@@ -446,6 +447,9 @@
           <div class="group" id="pathSourceBox" hidden><b>Path</b>
             <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
         <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
+          <div class="group" id="carrotBox" hidden><b>Setpoint</b>
+            <select id="carrotArrow" aria-label="Arrow to the position target" title="With Setpoint on: an arrow from the aircraft to the position target (the carrot), to scale, with or without its distance">
+              <option value="dist">Arrow with distance</option><option value="arrow">Arrow</option><option value="off">No arrow</option></select></div>
           <div class="group" id="view3dBox"><b>3D</b>
             <span class="pair"><select id="model3d" aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
               <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
@@ -1606,6 +1610,8 @@ function setView3d(on) {
   $('model3d').options[0].textContent = D?.aircraft_model_3d === 'custom' && D.aircraft_model_file ? 'Model: uploaded (aircraft)'
     : D?.aircraft_model_3d && D.aircraft_model_3d !== 'custom' ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
+  $('carrotBox').hidden = !(D?.path || []).some(p => p.setpoint?.offset_m);
+  $('carrotArrow').value = carrotMode();
   $('ghostBox').hidden = !(D?.path || []).some(p => on ? p.setpoint : p.setpoint?.offset_m);  // the map: the position target only
   const ref = (D?.path || []).map(mapPos).find(geographicPosition);
   $('ground3d').hidden = !(ref && World3d.inNL(ref.lat, ref.lon));  // the aerial photo: the Netherlands only
@@ -1662,6 +1668,15 @@ $('model3d').onchange = () => {
 $('ghost').onchange = () => {
   const url = new URL(location.href);
   $('ghost').checked ? url.searchParams.set('ghost', '1') : url.searchParams.delete('ghost');
+  history.replaceState(history.state, '', url);
+  if (D?.path?.length) show(shownAt);
+};
+// The arrow to the position target (?carrot=arrow: without its distance, ?carrot=off: none): only with Setpoint on.
+const carrotMode = () => ({arrow: 'arrow', off: 'off'})[new URLSearchParams(location.search).get('carrot')] || 'dist';
+const carrotDistance = m => m < 10 ? m.toFixed(1) + ' m' : Math.round(m) + ' m';
+$('carrotArrow').onchange = () => {
+  const url = new URL(location.href);
+  $('carrotArrow').value === 'dist' ? url.searchParams.delete('carrot') : url.searchParams.set('carrot', $('carrotArrow').value);
   history.replaceState(history.state, '', url);
   if (D?.path?.length) show(shownAt);
 };
@@ -1963,6 +1978,11 @@ async function build3d() {
   }
   carrotArrow.visible = false;
   scene.add(carrotArrow);
+  const carrotLabel = new THREE.Sprite(new THREE.SpriteMaterial({depthTest: false, sizeAttenuation: false}));
+  carrotLabel.center.set(.5, -.4);  // just above the arrow's middle
+  carrotLabel.renderOrder = 3;
+  carrotLabel.visible = false;
+  scene.add(carrotLabel);
   const light = Model3d.lights(renderer, scene), utc = D.path.find(p => p.utc)?.utc;
   const sunDir = utc ? Model3d.sunDirection(Date.parse(utc), ref.lat, ref.lon) : null;
   light.set(lightMode(), sunDir);
@@ -1991,7 +2011,7 @@ async function build3d() {
     scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
-  view3d = {renderer, scene, camera, controls, render, main, others, carrot, carrotArrow, resize, light, sky, sunDir, ref, at, size, r,
+  view3d = {renderer, scene, camera, controls, render, main, others, carrot, carrotArrow, carrotLabel, resize, light, sky, sunDir, ref, at, size, r,
     groundBox: ground, reach: r * 2.5};
   setGround3d();
   setBuildings3d();
@@ -2345,10 +2365,16 @@ function fade(model, on) {
 }
 // The arrow from the aircraft to the position target, ending at the dot's edge; its head a fixed size on screen.
 function aimCarrotArrow(camera, height) {
-  const {carrotArrow: arrow, carrot, marker} = view3d;
-  arrow.visible = false;
-  if (!carrot.visible || !marker.visible) return;
+  const {carrotArrow: arrow, carrotLabel: label, carrot, marker} = view3d;
+  arrow.visible = label.visible = false;
+  if (!carrot.visible || !marker.visible || carrotMode() === 'off') return;
   const to = carrot.position.clone().sub(marker.position);
+  if (carrotMode() === 'dist') {  // the distance in metres (true height, also with the heights stretched)
+    const d = to.clone().setY(to.y / heightScale()).length();
+    setCarrotLabel(label, carrotDistance(d), height * camera.projectionMatrix.elements[5]);
+    label.position.lerpVectors(marker.position, carrot.position, .5);
+    label.visible = true;
+  }
   const m = camera.position.distanceTo(carrot.position) * 2 / (height * camera.projectionMatrix.elements[5]);  // metres a pixel
   const length = to.length() - carrot.userData.r * carrot.scale.x, head = 14 * m;
   if (length < head * 1.5) return;  // the target on the aircraft: the dot alone
@@ -2356,6 +2382,23 @@ function aimCarrotArrow(camera, height) {
   arrow.setDirection(to.normalize());
   arrow.setLength(length, head, 9 * m);
   arrow.visible = true;
+}
+// The label's text drawn again only when it changes; 12 px text, a fixed size on screen.
+function setCarrotLabel(label, text, k) {
+  if (label.userData.text !== text) {
+    label.userData.text = text;
+    const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
+    g.font = '600 36px system-ui';
+    canvas.width = Math.ceil(g.measureText(text).width) + 16; canvas.height = 48;
+    g.font = '600 36px system-ui'; g.lineWidth = 8; g.strokeStyle = '#fff'; g.fillStyle = '#b86e00'; g.textBaseline = 'middle';
+    g.strokeText(text, 8, 24); g.fillText(text, 8, 24);
+    label.material.map?.dispose();
+    label.material.map = new THREE.CanvasTexture(canvas);
+    label.material.map.encoding = THREE.sRGBEncoding;
+    label.material.needsUpdate = true;
+    label.userData.size = [canvas.width * 12 / 36, canvas.height * 12 / 36];
+  }
+  label.scale.set(label.userData.size[0] * 2 / k, label.userData.size[1] * 2 / k, 1);
 }
 // The ghost on the aircraft at the requested attitude (missing yaw: the measured one); the position target a small dot.
 function placeGhost(at) {
@@ -2634,22 +2677,25 @@ function setpointOffsetAt(t) {
 function placeCarrot2d(t) {
   if (carrot2d?.map !== map) {
     const style = {color: '#f0a020', weight: 3, opacity: .95, interactive: false};
-    carrot2d = {map, arrow: L.polyline([], style), dot: L.circleMarker([0, 0], {...style, weight: 2, radius: 5, fillOpacity: .5})};
+    carrot2d = {map, arrow: L.polyline([], style), dot: L.circleMarker([0, 0], {...style, weight: 2, radius: 5, fillOpacity: .5}),
+      label: L.tooltip({permanent: true, direction: 'right', offset: [6, 0], className: 'wp carrot-dist', interactive: false})};
     map.on('zoomend', () => { if (carrot2d?.map === map && carrot2d.t != null) placeCarrot2d(carrot2d.t); });
   }
-  const {arrow, dot} = carrot2d, o = !estimate && marker && map.hasLayer(marker) && $('ghost').checked && setpointOffsetAt(t);
+  const {arrow, dot, label} = carrot2d, o = !estimate && marker && map.hasLayer(marker) && $('ghost').checked && setpointOffsetAt(t);
   carrot2d.t = t;
-  if (!o) { arrow.remove(); dot.remove(); return; }
+  arrow.remove(); label.remove();
+  if (!o) { dot.remove(); return; }
   const from = marker.getLatLng(), to = L.latLng(from.lat + o.north / 111320,
     from.lng + o.east / (111320 * Math.cos(from.lat * Math.PI / 180)));
   dot.setLatLng(to).addTo(map);
   // In pixels: from the aircraft marker's edge to the dot's edge, with a head of two short strokes.
   const a = map.latLngToLayerPoint(from), b = map.latLngToLayerPoint(to), d = b.subtract(a), n = d.distanceTo(L.point(0, 0));
-  if (n < 8 + 5 + 14) { arrow.remove(); return; }
+  if (n < 8 + 5 + 14 || carrotMode() === 'off') return;
   const u = d.divideBy(n), start = a.add(u.multiplyBy(9)), tip = b.subtract(u.multiplyBy(6));
   const side = L.point(-u.y, u.x), back = tip.subtract(u.multiplyBy(10));
   const ll = pt => map.layerPointToLatLng(pt);
   arrow.setLatLngs([[ll(start), ll(tip)], [ll(back.add(side.multiplyBy(6))), ll(tip), ll(back.subtract(side.multiplyBy(6)))]]).addTo(map);
+  if (carrotMode() === 'dist') label.setLatLng(ll(a.add(b).divideBy(2))).setContent(carrotDistance(Math.hypot(o.east, o.north))).addTo(map);
 }
 function placeMarkers(i, t = pt(i).time_s) {
   const p = pt(i);
