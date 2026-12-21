@@ -51,6 +51,7 @@ HOOKS = {
                               #   ValueError refuses the change (400) and undoes what the hook wrote
     "logbook": "dict",        # (con, rows): flight id of an entry -> (operator id, category, authorisation id) its
                               #   planned slot chose (operators.apply, categories.apply)
+    "logbook_pics": "dict",   # (con, rows): flight id of an entry -> user id of the PIC of its planned slot
     "flight": "dict",         # (con, entry): added to a flight's page data (/api/flights/<id>)
     "server": "dict",         # (con): added to the Server tab of Statistics (/api/admin/server)
     "activity": "dict",       # (con, since): added to the Server tab's activity counts (its "waiting" dict merges)

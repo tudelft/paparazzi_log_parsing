@@ -744,7 +744,10 @@ each person's own view decides. A person gets one mail listing all their open fl
 most `PREFLIGHT_REMIND_DAYS` old when one of them was in no reminder yet (`mail_sent_keys` `<user>:preflight:f<flight>`:
 the morning after the flight), was in only one, on an earlier day (`<user>:preflight:f<flight>:2`: the next morning),
 or the last mail (`<user>:preflight:day:<date>`) is at least `PREFLIGHT_REMIND_AGAIN` (3) days old. There is no
-escalation to project managers. For administrators, `preflight_overdue` adds `preflight_overdue` (count, names of the
+escalation to project managers. The same mail, on the same days (`<user>:preflight:pic<flight>`), asks the PIC and
+uploaders who may correct the crew about flights whose PIC [had no valid qualification](#qualifications-of-the-pic)
+(`pic_to_check`): each with a link to Edit flight (`/flight/<id>?edit=pic`) and the PIC of the planned slot when that is
+someone else. Only administrators and that PIC get the reason; an uploader reads that no qualification is recorded. For administrators, `preflight_overdue` adds `preflight_overdue` (count, names of the
 PICs and uploaders) to `GET /api/home` for entries still open `PREFLIGHT_ADMIN_DAYS` (14) days after the flight; Home's
 item links to `/?preflight_overdue=1`, the Logbook showing only those entries until **Show all**. Mail texts may hold
 `[label](address)` links, shown as a link with that label in the HTML part (`mail.linked`).
@@ -2513,7 +2516,7 @@ name, a button for the link, the footer with a link to the email settings) with 
 |---|---|---|---|
 | Account | everyone | immediately (fixed) | the one-time link to set a password, when an admin ticks **Email the sign-in link** (Add user, New setup link) |
 | Expiry reminders | everyone | immediately | 30 and 7 days before an approved qualification ends (not when a newer approved or pending one of the type runs longer) and before the profile's expected end date (with person profiles on; it links to Request extension… of the trainings that offer one) |
-| Pre-flight reminders | everyone | daily summary | flights of the last 30 days without a pre-flight inspection where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
+| Pre-flight reminders | everyone | daily summary | flights of the last 30 days without a pre-flight inspection, or whose PIC had no valid qualification, where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
 | Bookings | everyone | immediately | own new booking; someone else changed or removed yours; a new or moved booking overlaps yours |
 | Aircraft requests | everyone | immediately | your aircraft request was approved or rejected (with the reason); project managers: a new request for their project |
 | Others' expiry reminders | admins | off | a copy of everyone's expiry reminders |
@@ -2689,8 +2692,8 @@ a person either way (not admins or yourself); marking someone external removes t
 Log crew matching uses case-insensitive explicit aliases first, then unique display names. Login usernames
 are not implicit log aliases; admins may add them deliberately. Duplicate display names stay unresolved
 unless an explicit alias selects the person. Existing aliases are preserved and should be reviewed if
-ambiguous. Explicit crew assignments override name matching; the existing unnamed-PIC uploader fallback
-is unchanged. Paper CSV imports use the same crew matching rules, rejecting unknown or ambiguous names;
+ambiguous. Explicit crew assignments override name matching. A log without a PIC gets, in this order, the PIC of its linked paper
+record, of its planned slot (`use_booked_pics`; source `booking`), and else its uploader (source `uploader`). Paper CSV imports use the same crew matching rules, rejecting unknown or ambiguous names;
 manual paper entry keeps direct person selection. SAML account linking is unaffected. Previously generated
 `provider='log'` profiles are preserved, including their data and password-setup workflow.
 Removing a profile no longer recreates it from log names. Deletion is not a merge: historical records
@@ -3094,7 +3097,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home
   cards: key, the card it follows, off by default, its Only mine options), `place` and
   `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
-  and category), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
+  and category), `logbook_pics` (the PIC of a flight's planned slot), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
   `approval_history` (People, approval queue: decided items), `booking_provider` (`(desk)`: where locations of Outdoor
   operations are booked, see [Booking providers](#outdoor-operations)) and `approval_queue` (`(con, user)`: waiting items this
   administrator may see, e.g. only for holders of a scope; dicts with `key` (unique in the module), `kind` (lower-case
@@ -3769,7 +3772,7 @@ An authorisation from steps 3-5 only counts on the days it is valid; outside the
 is stored per flight. Logbook rows carry `category`, `category_label`, `category_source` (`flight`, `indoor`,
 `booking`, `project`, `place`, `date`, `default` or null), `authorisation_id`, `authorisation_name` and `category_check`
 (own entries: SPECIFIC without an authorisation, a date outside the authorisation's validity, or the
-[PIC's qualifications](#qualifications-of-the-pic)). The shared
+[PIC's qualifications](#qualifications-of-the-pic), which `pic_check` gives on its own). The shared
 flight filters (`category=all|national|open|specific|luc|indoor|unknown|check`) apply it like the operator filter.
 
 - `GET /api/authorisations`: the catalog and category labels; each authorisation with `qualification_types` and
@@ -3806,11 +3809,12 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
 The same lists check flown flights (`choices.pic_checks`): the PIC needs an approved qualification of one of the types
 listed for the category, and one of those listed for the authorisation, valid on the day of the flight (`valid_from` to
 `valid_until`, inclusive; an empty date is no limit), whatever its state is today: one replaced by a renewal still
-counts for its own dates, and a revoked one (with those it had replaced) until the day of the revocation. Otherwise `category_check` says so.
+counts for its own dates, and a revoked one (with those it had replaced) until the day of the revocation. Otherwise `category_check`
+and `pic_check` say so, and the Logbook and the flight page show **⚠ (not qualified)** at the PIC's name.
 `open` has a list only for this (**PIC needs** under Categories); an empty list checks nothing. Checked are logged
 flights and paper records of our own operator in `open`, `specific` or `luc`, from 31 Dec 2020, with a PIC linked to a
-person (a log without a PIC counts for its uploader, as everywhere, and the text says so); not indoor flights, simulations, ground tests or uncertain ones. Qualifications are private, so only
-administrators and that PIC get this text, and API keys never do. Administrators' Home counts the real flights of the
+person (a log without a PIC counts for the PIC of its planned slot, else its uploader, as everywhere, and the text says so); not indoor flights, simulations, ground tests or uncertain ones. Qualifications are private, so only
+administrators and that PIC get these texts, and API keys never do. Administrators' Home counts the real flights of the
 last 30 days with a `category_check`, linking to the Logbook with that filter.
 
 **Lists: rows per page.** Every paginated list ends in the same foot, `viewState.rowsPager` in `theme.js`: Rows per page

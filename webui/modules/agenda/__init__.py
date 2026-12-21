@@ -42,6 +42,7 @@ def register(core):
     core.on("place", operations.place_fields)
     core.on("place_save", operations.place_save)
     core.on("logbook", lambda con, rows: operations.chosen(con, rows))
+    core.on("logbook_pics", lambda con, rows: operations.booked_pics(con, rows))
     core.on("flight", lambda con, entry: dict(operation=operations.flight_operation(con, entry),
                                              time_zone=operations.zone().key))
     core.on("server", lambda con: providers.by_mode_answers("status", con))

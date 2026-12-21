@@ -278,7 +278,9 @@ class PicQualificationTests(LinkFixtures):
         self.con.commit()
 
     def check(self):
-        return self.entry(flight_id=1)["category_check"]
+        entry = self.entry(flight_id=1)
+        self.assertEqual(entry["pic_check"], entry["category_check"])  # OPEN: only the PIC is checked
+        return entry["category_check"]
 
     def test_the_validity_on_the_day_of_the_flight_counts(self):
         self.assertEqual(self.check(), "PIC had no valid T-A1/A3 or T-A2 on 2023-03-01")
@@ -351,6 +353,13 @@ class PicQualificationTests(LinkFixtures):
         self.con.execute("UPDATE flights SET pic_user_id=NULL WHERE id=1")
         self.assertTrue(self.check().endswith("(no PIC in the log: the uploader is assumed)"))
 
+    def test_the_pic_is_marked_only_for_their_own_part_of_the_check(self):
+        self.con.execute("UPDATE flights SET category='specific' WHERE id=1")  # and no authorisation
+        self.con.execute("DELETE FROM choice_qualifications")
+        self.con.commit()
+        entry = self.entry(flight_id=1)
+        self.assertEqual((entry["category_check"], entry["pic_check"]), ("SPECIFIC without an authorisation", None))
+
     def test_paper_records_are_checked(self):
         self.assertEqual(self.create(date="2023-05-01").status_code, 201)
         paper = self.entry(source_type="paper")
@@ -376,4 +385,4 @@ class PicQualificationTests(LinkFixtures):
         self.con.commit()
         self.assertIsNotNone(self.check())
         rows = self.app.test_client().get("/api/logbook", headers={"Authorization": "Bearer logdb_test"}).json
-        self.assertEqual([r["category_check"] for r in rows if r.get("flight_id") == 1], [None])
+        self.assertEqual([(r["category_check"], r["pic_check"]) for r in rows if r.get("flight_id") == 1], [(None, None)])

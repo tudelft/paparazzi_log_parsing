@@ -91,7 +91,8 @@ Each flight has an **operator** and a **category** (national rules before 2021, 
 The default is OPEN under our own operator; set another on the project or location, in Plan flight, or for one flight
 in Edit flight. Grey values are inferred (hover for where from). Admins manage operators, categories and who may choose
 them under Projects ([order and rules](TECHNICAL.md#operator-per-flight)).
-A red **(check)** marks a flight that needs a look, such as a PIC without a valid qualification on that day
+A red **(check)** marks a flight that needs a look, such as a PIC without a valid qualification on that day, who is
+also marked **(not qualified)**
 ([which flights](TECHNICAL.md#qualifications-of-the-pic)).
 
 ### Statistics and audit log

@@ -495,6 +495,19 @@ class OperationsTests(AgendaAppTests):
         self.assertEqual(self.client.put("/api/logbook/records", json={"record_keys": ["log:11"], "category": "luc"})
                          .status_code, 200)
 
+    def test_the_booked_pic_goes_before_the_uploader(self):
+        self.sign_in(2)
+        self.assertEqual(self.plan(pic_id=3, crew=[2]).status_code, 201)
+        self.flight(11, "10:30")  # no PIC in the log, uploaded by the crew of the team
+        self.flight(12, "16:00")  # after the slot
+        self.flight(13, "11:00", pic=2)  # a PIC set by hand stays
+        self.flight(14, "11:30")
+        self.con.execute("UPDATE aircraft SET pic='Someone' WHERE id=14")  # so does a name in the log
+        self.con.commit()
+        rows = self.client.get("/api/logbook").json
+        pics = {r["flight_id"]: ((r["pic_user"] or {}).get("id"), (r["pic_user"] or {}).get("source")) for r in rows}
+        self.assertEqual(pics, {11: (3, "booking"), 12: (2, "uploader"), 13: (2, "edit"), 14: (None, None)})
+
     def booking_mails(self):
         return self.con.execute("SELECT * FROM mail_outbox WHERE kind='booking' ORDER BY id").fetchall()
 

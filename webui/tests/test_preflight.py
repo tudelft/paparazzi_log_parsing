@@ -210,6 +210,32 @@ class PreflightReminderTests(test_historical.AppTests):
             queue(self.con, self.today + datetime.timedelta(days=4))  # nothing open: no mail
             self.assertEqual(count(), 2)
 
+    def test_the_same_mail_asks_to_correct_a_pic_without_a_valid_qualification(self):
+        import datetime
+        queue = self.ns["queue_preflight_reminders"]
+        self.con.execute("INSERT INTO operators(id,name,own,created_at) VALUES (1,'Our lab',1,'now')")
+        self.con.execute("INSERT INTO qualification_types(id,name,requires_evidence) VALUES (901,'T-A2',0)")
+        self.con.execute("INSERT INTO choice_qualifications(kind,ref,type_id) VALUES ('category','open',901)")
+        self.con.execute("UPDATE logs SET start_utc=(SELECT takeoff_utc FROM flights WHERE id=1)")  # a known date
+        self.con.execute("UPDATE flights SET preflight_by=2, preflight_at='2026-01-01T00:00:00Z' WHERE id=1")
+        self.con.commit()
+        with patch.dict(os.environ, {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org"}):
+            queue(self.con, self.today)
+            mails = {r["user_id"]: r for r in self.con.execute("SELECT * FROM mail_outbox WHERE kind='preflight'")}
+            self.assertEqual(sorted(mails), [2, 5])
+            for r in mails.values():  # flight 1 has its inspection: only its PIC is asked
+                self.assertEqual(r["subject"], "Pre-flight inspection not recorded: 1 flight · PIC to check: 2 flights")
+                self.assertNotIn("/?preflight=1)", r["body"])
+                self.assertIn("[Correct the PIC…](/flight/1?edit=pic)", r["body"])
+            self.assertIn("PIC had no valid T-A2", mails[2]["body"])
+            self.assertNotIn("T-A2", mails[5]["body"])  # the uploader does not see the PIC's qualifications
+            self.con.execute("INSERT INTO qualification_submissions(user_id,type_id,status,submitted_at)"
+                             " VALUES (2,901,'approved','now')")
+            self.con.execute("UPDATE flights SET preflight_by=2, preflight_at='2026-01-01T00:00:00Z'")
+            self.con.commit()
+            queue(self.con, self.today + datetime.timedelta(days=1))  # both put right: no more mail
+            self.assertEqual(self.con.execute("SELECT COUNT(*) FROM mail_outbox").fetchone()[0], 2)
+
     def test_administrators_home_shows_flights_open_after_14_days(self):
         import datetime
         day = (self.today - datetime.timedelta(days=20)).isoformat() + "T12:00:00.000Z"
