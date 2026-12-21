@@ -1438,6 +1438,7 @@ function shareLink() {
   if ($('showHiddenWaypoints').checked) url.searchParams.set('wp', '1');
   if (!$('showSectors').checked) url.searchParams.set('sectors', '0');
   if (!$('follow').checked) url.searchParams.set('follow', '0');
+  if (linkColors()) url.searchParams.set('colors', linkColors());
   EventFilter.link(url);
   MediaSync.link(url);
   return url.href;
@@ -1696,28 +1697,37 @@ $('ghost').onchange = () => {
   history.replaceState(history.state, '', url);
   if (D?.path?.length) show(shownAt);
 };
-// Colours of the view's layers (View ▾ → Colours; ?colors=path-ff0000.arrow-00aa00 keeps the changed ones).
+// Colours of the view's layers (View ▾ → Colours) and the setpoint arrow's options: kept in this browser, not in the
+// address. A copied link (Link to this view) carries changed colours (?colors=path-ff0000.arrow-00aa00): they show
+// on the page it opens without changing that browser's own choice.
 const COLORS = {path: '#1f6feb', aircraft: '#ffd33d', waypoints: '#8250df', setpoint: '#f0a020', arrow: '#f0a020'};
-function chosenColors() {
-  const out = {};
-  for (const pair of (new URLSearchParams(location.search).get('colors') || '').split('.')) {
-    const [k, v] = pair.split('-');
-    if (k in COLORS && /^[0-9a-f]{6}$/i.test(v || '')) out[k] = '#' + v.toLowerCase();
-  }
-  return out;
-}
-const layerColor = key => chosenColors()[key] || COLORS[key];
+const VIEW_KEY = 'logbook.flight.view';
+const viewPrefs = (() => {
+  try { const v = JSON.parse(localStorage.getItem(VIEW_KEY) || '{}'); return v && typeof v === 'object' ? v : {}; } catch { return {}; }
+})();
+const saveViewPrefs = () => { try { localStorage.setItem(VIEW_KEY, JSON.stringify(viewPrefs)); } catch { /* private mode */ } };
+const validColors = c => Object.fromEntries(Object.entries(c || {}).filter(([k, v]) => k in COLORS && /^#[0-9a-f]{6}$/.test(v) && v !== COLORS[k]));
+let pageColors = (() => {
+  const url = new URL(location.href), param = url.searchParams.get('colors');
+  if (param == null) return validColors(viewPrefs.colors);
+  url.searchParams.delete('colors');  // from a shared link: shown here, the address stays short
+  history.replaceState(history.state, '', url);
+  return validColors(Object.fromEntries(param.split('.').map(pair => pair.split('-')).map(([k, v]) => [k, '#' + (v || '').toLowerCase()])));
+})();
+const chosenColors = () => pageColors;
+const linkColors = () => Object.entries(pageColors).map(([k, v]) => k + '-' + v.slice(1)).join('.');
+const layerColor = key => pageColors[key] || COLORS[key];
 const darker = (c, f = .75) => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0')).join('');
 function paintSwatches() {
   for (const box of document.querySelectorAll('#showMenu [data-color]')) box.value = layerColor(box.dataset.color);
-  $('defaultColors').hidden = !Object.keys(chosenColors()).length;
+  $('defaultColors').hidden = !Object.keys(pageColors).length;
   document.documentElement.style.setProperty('--carrot-dist', darker(layerColor('arrow')));
 }
 // Draw the map and the 3D view again in the new colours, keeping where they look.
 function setColors(chosen) {
-  const url = new URL(location.href), keys = Object.keys(chosen).filter(k => chosen[k] !== COLORS[k]);
-  keys.length ? url.searchParams.set('colors', keys.map(k => k + '-' + chosen[k].slice(1)).join('.')) : url.searchParams.delete('colors');
-  history.replaceState(history.state, '', url);
+  pageColors = validColors(chosen);
+  viewPrefs.colors = pageColors;
+  saveViewPrefs();
   paintSwatches();
   if (!D?.path?.length) return;
   if (map) {
@@ -1730,22 +1740,17 @@ function setColors(chosen) {
   if (view3d) build3d();
 }
 for (const box of document.querySelectorAll('#showMenu [data-color]')) {
-  box.onchange = () => setColors({...chosenColors(), [box.dataset.color]: box.value.toLowerCase()});
+  box.onchange = () => setColors({...pageColors, [box.dataset.color]: box.value.toLowerCase()});
 }
 $('defaultColors').onclick = () => setColors({});
 paintSwatches();
-// The arrow to the position target (?carrot=0: none) and its distance (?carrotdist=0: none): only with Setpoint on.
-const carrotMode = () => {
-  const q = new URLSearchParams(location.search);
-  return q.get('carrot') === '0' ? 'off' : q.get('carrotdist') === '0' ? 'arrow' : 'dist';
-};
+// The arrow to the position target and its distance (both on by default): only with Setpoint on.
+const carrotMode = () => viewPrefs.carrot === false ? 'off' : viewPrefs.carrotDist === false ? 'arrow' : 'dist';
 const carrotDistance = m => m < 10 ? m.toFixed(1) + ' m' : Math.round(m) + ' m';
 $('carrotArrow').onchange = $('carrotDist').onchange = () => {
-  const url = new URL(location.href);
-  for (const [box, key] of [['carrotArrow', 'carrot'], ['carrotDist', 'carrotdist']]) {
-    $(box).checked ? url.searchParams.delete(key) : url.searchParams.set(key, '0');
-  }
-  history.replaceState(history.state, '', url);
+  viewPrefs.carrot = $('carrotArrow').checked;
+  viewPrefs.carrotDist = $('carrotDist').checked;
+  saveViewPrefs();
   $('carrotDist').disabled = !$('carrotArrow').checked;
   if (D?.path?.length) show(shownAt);
 };
