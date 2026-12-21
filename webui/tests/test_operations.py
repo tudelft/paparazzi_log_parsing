@@ -508,18 +508,18 @@ class OperationsTests(AgendaAppTests):
                                                                       "booking_mail_text": "x"}):
             self.assertEqual(self.client.put("/api/admin/places/1", json=bad).status_code, 400, bad)
         self.assertEqual(self.client.put("/api/admin/places/1", json={
-            "booking_mode": "mail", "booking_provider": "Unmanned Valley", "booking_lead_hours": 24,
+            "booking_mode": "mail", "booking_provider": "Test centre", "booking_lead_hours": 24,
             "booking_mail_to": "ops@example.org", "booking_mail_text": "Please book {place} on {date} {start}-{end} for {teams}."
         }).status_code, 200)
         self.sign_in(2)
         self.assertEqual(self.client.get("/api/operations/options").json["places"][0]["booking"],
-                         {"mode": "mail", "provider": "Unmanned Valley", "lead_hours": 24, "mail_to": "ops@example.org"})
+                         {"mode": "mail", "provider": "Test centre", "lead_hours": 24, "mail_to": "ops@example.org"})
         bid = self.plan(goal="Wind").json["id"]
         request, = self.booking_mails()
         self.assertEqual((request["to_addr"], request["reply_to"]), ("ops@example.org", "pic@example.org"))
         self.assertTrue(request["subject"].startswith("Booking request: Field, "), request["subject"])
         self.assertIn(f"Please book Field on {DAY} 10:00-14:00 for Pilot (Research).", request["body"])
-        self.assertIn(f"\nType: request\nLocation: Field\nBooked at: Unmanned Valley\nDate: {DAY}\nStart: 10:00\nEnd: 14:00\n"
+        self.assertIn(f"\nType: request\nLocation: Field\nBooked at: Test centre\nDate: {DAY}\nStart: 10:00\nEnd: 14:00\n"
                       f"Book by: {(datetime.date.fromisoformat(DAY) - datetime.timedelta(days=1)).isoformat()} 10:00\n",
                       request["body"])
         self.assertTrue(request["body"].endswith(f"Reference: S{bid}"), request["body"])

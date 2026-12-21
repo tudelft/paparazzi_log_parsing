@@ -29,7 +29,7 @@
   - `training/`: Training, qualifications and their import, licence QR codes.
   - `documents/`: Documents and their import, Safety reports (`safety.py`).
 - `webui/modules/`: modules loaded with `LOGDB_MODULES` (the loader and its hooks in `__init__.py`; built-in
-  `agenda/`: bookings, Outdoor operations, SuperSaaS); see the technical guide's [Modules](webui/TECHNICAL.md#modules).
+  `agenda/`: bookings, Outdoor operations); see the technical guide's [Modules](webui/TECHNICAL.md#modules).
 - `python/mavlab-logbook-client/`: Python package `mavlab-logbook-client` (PyPI; browser login, cached downloads, uploads), sharing its
   login and cache with `matlab/` (`+pprz/config.m`); released to PyPI only when a merged pull request raises
   `__version__` to one not on PyPI: `.github/workflows/client.yml` then waits for maintainer approval of the `pypi` environment, publishes

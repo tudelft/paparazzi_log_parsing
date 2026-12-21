@@ -1,8 +1,8 @@
-"""The agenda's tables (bookings, Outdoor operations, SuperSaaS), its schema steps (core.migration, recorded in
+"""The agenda's tables (bookings, Outdoor operations), its schema steps (core.migration, recorded in
 module_migrations). They were created by db.py before the agenda was a module: the steps create nothing in a database
 that has them already, and its once-only data fixes keep their names in data_migrations, so none runs twice.
 
-The agenda's columns of places (bookable, max_height_m, flight_area, booking_*, supersaas_*) stay in db.py: the
+The agenda's columns of places (bookable, max_height_m, flight_area, booking_*) stay in db.py: the
 locations of the base keep them.
 """
 from core import db
@@ -34,37 +34,14 @@ CREATE TABLE IF NOT EXISTS operation_slots (
     booking_id INTEGER PRIMARY KEY REFERENCES bookings(id) ON DELETE CASCADE,
     place_id INTEGER NOT NULL REFERENCES places(id),
     -- external booking (places.booking_mode): how it was asked, its state and the external booking number
-    external TEXT CHECK(external IN ('mail','supersaas')),
+    external TEXT,                     -- mail or the mode of a booking provider
     external_status TEXT CHECK(external_status IN ('requested','booked')),
     external_ref TEXT,
     requested_at TEXT,
     book_by TEXT,                      -- local time it must be booked by (slot start minus the lead hours)
     booked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     booked_at TEXT,
-    reminded_at TEXT,
-    -- SuperSaaS: the blocks ticked in Plan flight, our bookings found there and the server's last try
-    supersaas_blocks TEXT NOT NULL DEFAULT '[]',  -- JSON [{field, start, end}]
-    supersaas_found TEXT NOT NULL DEFAULT '[]',   -- JSON [{id, field, start, end, status}]
-    supersaas_checked_at TEXT,                    -- UTC time of the last look there
-    supersaas_attempted TEXT,                     -- the blocks last tried (JSON): one try per change
-    supersaas_error TEXT                          -- why the last try did not book everything
-);
-CREATE TABLE IF NOT EXISTS place_bookers (  -- who may book a SuperSaaS location (gets the shared login); admins always
-    place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
-    user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-    PRIMARY KEY (place_id, user_id)
-);
-CREATE TABLE IF NOT EXISTS supersaas_cancels (  -- bookings there the server still has to cancel (slot moved or gone)
-    id INTEGER PRIMARY KEY AUTOINCREMENT,
-    place_id INTEGER NOT NULL REFERENCES places(id) ON DELETE CASCADE,
-    external_id INTEGER NOT NULL,
-    start TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    tries INTEGER NOT NULL DEFAULT 0,
-    error TEXT,
-    booking_id INTEGER,                           -- the slot (S<id>) it was booked for, for the log
-    field TEXT NOT NULL DEFAULT '',
-    end TEXT
+    reminded_at TEXT
 );
 CREATE TABLE IF NOT EXISTS location_booking_log (  -- what the logbook did at locations booked elsewhere (Statistics, admins)
     id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -72,7 +49,7 @@ CREATE TABLE IF NOT EXISTS location_booking_log (  -- what the logbook did at lo
     place_id INTEGER REFERENCES places(id) ON DELETE SET NULL,
     booking_id INTEGER,                           -- the slot (S<id>); kept when the slot is gone
     action TEXT NOT NULL CHECK(action IN ('requested','booked','not_booked','cancelled','cancel_failed')),
-    blocks TEXT NOT NULL DEFAULT '',              -- e.g. "21 Dec Testveld 8 08:30–12:30"
+    blocks TEXT NOT NULL DEFAULT '',              -- e.g. "21 Dec Field 8 08:30–12:30"
     refs TEXT NOT NULL DEFAULT '',                -- booking numbers there, or why it failed
     reason TEXT NOT NULL DEFAULT '',              -- why: plan approved, time changed, Try again, ...
     actor_id INTEGER REFERENCES users(id) ON DELETE SET NULL  -- who caused it (none: the logbook by itself)
@@ -178,7 +155,7 @@ OPERATION_PROJECTS_FROM_TEAMS = ("INSERT OR IGNORE INTO operation_projects(team_
 
 # Tables the logbook never reads (db.LOGBOOK_UNRELATED): writes to them leave the logbook cache alone.
 LOGBOOK_UNRELATED = ("booking_things", "booking_thing_rules", "operation_projects", "booking_flags",
-                     "booking_flag_values", "calendar_tokens", "location_booking_log", "supersaas_cancels")
+                     "booking_flag_values", "calendar_tokens", "location_booking_log")
 
 # Every bookable item has a colour (its bookings, its tab's dot); a new one gets the first of these no item uses yet.
 ITEM_COLOURS = ("#4493f8", "#2da44e", "#e5534b", "#f0883e", "#a371f7", "#db61a2", "#1f9eb3", "#c69026", "#768390")
@@ -207,15 +184,11 @@ def upgrade(con):
         ("decided_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL"), ("decided_at", "TEXT"),
         ("review_note", "TEXT")))
     add_columns(con, "operation_slots", (
-        ("external", "TEXT CHECK(external IN ('mail','supersaas'))"),
+        ("external", "TEXT"),
         ("external_status", "TEXT CHECK(external_status IN ('requested','booked'))"),
         ("external_ref", "TEXT"), ("requested_at", "TEXT"), ("book_by", "TEXT"),
         ("booked_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL"), ("booked_at", "TEXT"),
-        ("reminded_at", "TEXT"), ("supersaas_blocks", "TEXT NOT NULL DEFAULT '[]'"),
-        ("supersaas_found", "TEXT NOT NULL DEFAULT '[]'"), ("supersaas_checked_at", "TEXT"),
-        ("supersaas_attempted", "TEXT"), ("supersaas_error", "TEXT")))
-    add_columns(con, "supersaas_cancels", (
-        ("booking_id", "INTEGER"), ("field", "TEXT NOT NULL DEFAULT ''"), ("end", "TEXT")))
+        ("reminded_at", "TEXT")))
     add_columns(con, "operation_teams", (
         ("height_m", "INTEGER"), ("flight_area", "TEXT"), ("buffer_m", "REAL"), ("buffer_method", "TEXT"),
         ("buffer_inside", "INTEGER CHECK(buffer_inside IN (0,1))"),
@@ -227,5 +200,3 @@ def upgrade(con):
     db.run_once(con, "operation_projects_from_teams", OPERATION_PROJECTS_FROM_TEAMS)
     for (item_id,) in con.execute("SELECT id FROM booking_things WHERE colour IS NULL ORDER BY sort_order, id").fetchall():
         con.execute("UPDATE booking_things SET colour=? WHERE id=?", (item_colour(con), item_id))  # colours are required
-    # SuperSaaS became a booking mode: older databases only allow mail (db.widen_check commits)
-    db.widen_check(con, "operation_slots", "CHECK(external IN ('mail'))", "CHECK(external IN ('mail','supersaas'))")

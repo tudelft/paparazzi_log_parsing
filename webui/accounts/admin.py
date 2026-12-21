@@ -134,7 +134,7 @@ def admin_server():
         mail=dict(enabled=mail.enabled(), last_sent=one("SELECT MAX(sent_at) FROM mail_outbox"),
                   waiting=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['waiting']}"),
                   failed=one(f"SELECT COUNT(*) FROM mail_outbox m WHERE {MAIL_STATUS_SQL['failed']}")),
-        **{"supersaas": None, **web.MODULES.extend("server", con)},  # e.g. the agenda's SuperSaaS worker
+        **web.MODULES.extend("server", con),  # e.g. a booking provider's worker
         cache=dict(local_cache.usage(), swept_at=local_cache.STATE["swept_at"], sweeping=local_cache.STATE["sweeping"],
                    sweep_seconds=local_cache.STATE["sweep_seconds"], error=local_cache.STATE["error"])
         if local_cache.STATE["on"] else None,

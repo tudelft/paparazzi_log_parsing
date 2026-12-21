@@ -3,7 +3,8 @@ import os
 import unittest
 from unittest.mock import patch
 
-from modules.agenda import operations, providers
+from modules import ModuleError
+from modules.agenda import bookings, operations, providers
 from .test_historical import AgendaAppTests
 from .test_operations import FORECAST
 
@@ -13,7 +14,7 @@ DAY = (datetime.date.today() + datetime.timedelta(days=3)).isoformat()
 class FakeProvider(providers.Provider):
     """Books nothing: remembers what the agenda told it."""
 
-    mode = "supersaas"  # the database allows only this mode next to none and mail
+    mode = "fake"
 
     def __init__(self):
         self.events, self.saved, self.choices = [], [], []
@@ -63,20 +64,20 @@ class BookingProviderTests(AgendaAppTests):
         return [self.fake]
 
     def save(self, **body):
-        return self.client.put("/api/admin/places/1", json={"bookable": True, "booking_mode": "supersaas", **body})
+        return self.client.put("/api/admin/places/1", json={"bookable": True, "booking_mode": "fake", **body})
 
     def test_location_settings(self):
         self.assertEqual(self.save(room="A").status_code, 200)
         self.assertEqual(self.fake.saved, [(1, "A")])
         place = next(p for p in self.client.get("/api/places").json["places"] if p["id"] == 1)
-        self.assertEqual((place["booking_mode"], place["supersaas"]), ("supersaas", {"room": "A"}))
+        self.assertEqual((place["booking_mode"], place["fake"]), ("fake", {"room": "A"}))
         refused = self.save(room="bad")
         self.assertEqual((refused.status_code, refused.json["error"]), (400, "No such room."))
         self.assertIs(self.desks[0].Provider, providers.Provider)
 
     def test_slot_is_booked_by_the_provider(self):
         self.save(booking_lead_hours=24)
-        self.assertEqual(operations.providers.by_mode("supersaas"), self.fake)
+        self.assertEqual(operations.providers.by_mode("fake"), self.fake)
         r = self.client.post("/api/operations", json={"place_id": 1, "start": f"{DAY}T08:30", "end": f"{DAY}T10:30",
                                                       "projects": [1], "room": "B"})
         self.assertEqual(r.status_code, 201, r.json)
@@ -96,3 +97,16 @@ class BookingProviderTests(AgendaAppTests):
 
 if __name__ == "__main__":
     unittest.main()
+
+    def test_start_is_refused_without_the_provider(self):
+        providers.check(self.con)  # booked nowhere else: fine
+        self.save()
+        providers.check(self.con)  # its provider is loaded
+        with patch.dict(self.ns["MODULES"].hooks, booking_provider=[]):
+            with self.assertRaisesRegex(ModuleError, "Field: booked through 'fake'"):
+                providers.check(self.con)
+
+    def test_refusal_on_a_providers_own_route(self):
+        """desk.BookingError answers with its text and status on any route, not only on the agenda's own."""
+        handlers = self.ns["app"].error_handler_spec[None][None]
+        self.assertIn(bookings.BookingError, handlers)

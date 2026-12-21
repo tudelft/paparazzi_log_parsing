@@ -138,7 +138,7 @@ or an approval (the booking stays **Pending** until approved). Admins add, edit 
 **Outdoor operations** (when enabled) plans outdoor flights: **Plan flight** books a slot at a bookable location for
 your team, with projects, PIC, crew, aircraft, operator and category. It shows the flight area and ground risk buffer,
 the weather forecast and checks of qualifications, aircraft, daylight and NOTAMs. Other teams **Join** a slot; flights
-uploaded there later appear in it. Locations booked by mail or on SuperSaaS are requested or booked for you. Rules:
+uploaded there later appear in it. Locations booked elsewhere are requested or booked for you. Rules:
 [outdoor operations](TECHNICAL.md#outdoor-operations).
 
 ## Documents
