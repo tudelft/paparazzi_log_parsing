@@ -895,6 +895,9 @@ never run script in the site's origin. `nosniff` and `Cache-Control: private, no
 routes; inline text and images also get `Content-Security-Policy: sandbox` (not PDF, whose built-in
 browser viewers break under a sandbox). Video and audio get `default-src 'none'; media-src 'self'` instead: a sandbox
 stops the browser's player. Video and audio are stored uncompressed, so range requests (seeking) always work.
+Viewed video and audio are sent with `Cache-Control: private, max-age` of 30 days (`MEDIA_MAX_AGE`; an attachment's file
+never changes), so replay over a slow link plays from the browser's copy; every other attachment response is
+`private, no-store`. Replay players load only the metadata until played (`preload="metadata"`).
 
 **Flight transcripts.** The Paparazzi GCS (log upload, audio) uploads what was said around a flight as a flight file
 `<time>__transcript.json`, with the audio per microphone as `<time>__audio__<label>.opus` when chosen.

@@ -41,6 +41,9 @@ DEFAULT_CATEGORIES = ["Preparation & permits", "Notes", "Media", "Data", "Analys
 PREFIX = re.compile(r"\[([^\]\n]{1,40})\][ \t]*")
 
 
+MEDIA_MAX_AGE = 30 * 86400  # seconds a browser keeps a viewed video or audio file
+
+
 def playable(filename):
     """Video or audio the browser plays itself."""
     return (view_type(filename) or "").startswith(("video/", "audio/"))
@@ -1002,7 +1005,10 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
             disposition, {"filename": row["filename"].encode("ascii", "ignore").decode() or "attachment"}) \
             + "; filename*=UTF-8''" + quote(row["filename"], safe="")
         response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Cache-Control"] = "private, no-store"
+        # an attachment's file never changes, so the browser may keep video and audio (replay over a slow link plays
+        # from its copy); other files are not kept
+        response.headers["Cache-Control"] = (f"private, max-age={MEDIA_MAX_AGE}" if inline and playable(row["filename"])
+                                             else "private, no-store")
         if inline and mimetype != "application/pdf":
             # Defense in depth. Browsers' built-in PDF viewers break under a sandbox, and so does their video/audio
             # player: those get no sandbox but may load nothing except the media itself (no script either way).
