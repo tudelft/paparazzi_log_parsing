@@ -38,6 +38,7 @@ PLACES = ("main", "directory")  # a tab in the menu, or an entry in Directory â–
 # added to it, "call" hooks return nothing.
 HOOKS = {
     "start": "call",          # (connect): at the start of the server, after the database is ready (background work)
+    "check": "call",          # (con): before the server starts, after the schema steps; an exception stops the start
     "mail_round": "call",     # (con): every round of the mail thread (about a minute), e.g. reminders to queue
     "me": "dict",             # (): switches for the pages, added to /api/me (and read by the base, e.g. Locations)
     "home": "dict",           # (con, user): added to /api/home
@@ -245,10 +246,15 @@ class Core:
             raise ModuleError(f"module {self.name}: migration {step!r} added twice")
         self._module.migrations.append((str(step), change))
 
-    def logbook_unrelated(self, *tables):
+    def logbook_unrelated(self, *tables, columns=None):
         """Tables of the module the logbook never reads: writes to them leave the logbook cache alone (any other table
-        empties it, which is only slower)."""
-        self._base["logbook_unrelated"](tables)
+        empties it, which is only slower). columns: {table: names} of its columns in tables the logbook does read."""
+        self._base["logbook_unrelated"](tables, columns or {})
+
+    def requires(self, name):
+        """This module works with another module (e.g. the agenda), which must come before it in LOGDB_MODULES."""
+        if not self._registry.loaded(name):
+            raise ModuleError(f"module {self.name} needs the module {name}: put {name} before it in LOGDB_MODULES")
 
     def on(self, hook, fn):
         """Add to the base Web UI at one of the HOOKS (see there for the arguments and what to return)."""

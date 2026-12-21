@@ -1,12 +1,12 @@
 """Agenda (LOGDB_MODULES=agenda): a week agenda of bookable items, and with LOGDB_OPERATIONS=1 Outdoor operations
-(plan and book outdoor flights at bookable locations, also through SuperSaaS). Details in TECHNICAL.md (Booking
+(plan and book outdoor flights at bookable locations). Details in TECHNICAL.md (Booking
 agenda).
 
 A module that ships with the Web UI: it uses only the module interface (modules.Core), like any other module.
 Its tables are its own schema steps (schema.py); only its columns of places stay in db.py. Its parts of the base
 pages (Home, People, Locations, Statistics, the flight page) are page scripts in static/ (core.script).
 """
-from . import bookings, cards, history, operations, providers, schema, supersaas_provider
+from . import bookings, cards, history, operations, providers, schema
 from .desk import Desk
 
 LOGDB_API = 1
@@ -32,6 +32,7 @@ def register(core):
     core.script("locations.js", ["/locations"])
     core.script("people.js", ["/people"])
 
+    core.on("check", providers.check)
     core.on("start", lambda connect: providers.by_mode_answers("start", connect))
     core.on("mail_round", lambda con: operations.queue_booking_reminders(con) if operations.enabled() else None)
     core.on("me", lambda: dict(bookings=True, operations=operations.enabled()))
@@ -57,4 +58,3 @@ def register(core):
     core.mail_kind("operations", "Outdoor flights", "Outdoor flight slots where you are PIC or crew: when you are "
                    "added or removed, a team joins or leaves, the time changes, the location is booked or the slot "
                    "is cancelled.", after="booking_requests", visible=lambda user, con=None: operations.enabled())
-    supersaas_provider.register(core, bp)

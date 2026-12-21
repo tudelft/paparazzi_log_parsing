@@ -16,7 +16,7 @@
           <legend style="font-size:12px;color:var(--mute)">External booking</legend>
           <label class="field" title="By mail: a slot planned here mails your mailbox to book it (and when teams join or leave, the time changes or it is cancelled); an administrator then enters the booking number.${bookingProviders().map(p => ' ' + esc(p.help)).join('')}">Booked<select id="placeBookingMode" onchange="syncFields()"><option value="none">Only in our agenda</option><option value="mail">By mail</option>${bookingProviders().map(p => `<option value="${p.mode}">${esc(p.option)}</option>`).join('')}</select></label>
           <div style="display:grid;grid-template-columns:1fr 9em;gap:8px" id="placeBookingCommon">
-            <label class="field" id="placeBookingProviderField">Booked at<input id="placeBookingProvider" maxlength="80" placeholder="e.g. Unmanned Valley"></label>
+            <label class="field" id="placeBookingProviderField">Booked at<input id="placeBookingProvider" maxlength="80" placeholder="e.g. Test centre"></label>
             <label class="field" title="The deadline is this many hours before the slot; a reminder goes 12 h before it" style="grid-column:2">Hours ahead<input id="placeBookingLead" type="number" min="0" max="720" placeholder="none"></label></div>
           <div id="placeBookingMail" style="display:grid;gap:8px">
             <label class="field" title="Several addresses separated by commas">Mail to<input id="placeBookingTo" maxlength="300" placeholder="e.g. ops@example.org"></label>

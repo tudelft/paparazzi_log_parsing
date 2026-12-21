@@ -5,6 +5,7 @@ desk (desk.Desk) is what the agenda offers it; Provider below is also desk.Provi
 The agenda keeps the slots, their teams and the status Requested or Booked (operation_slots.external: the provider's
 mode, external_status, external_ref, book_by). The provider books and cancels there and says what is shown of it.
 """
+from modules import ModuleError
 
 
 class Provider:
@@ -80,6 +81,20 @@ def by_mode(mode):
 def of_slot(row):
     """The provider of a slot (a row with external and its location's booking_mode), or None: by mail or not at all."""
     return by_mode(row["external"] or row["booking_mode"])
+
+
+
+def check(con):
+    """The server does not start while a location is booked through a provider that is not loaded: its slots would no
+    longer be booked or cancelled, without anyone noticing (the "check" hook)."""
+    known = {"none", "mail", *(p.mode for p in available())}
+    missing = {}
+    for name, mode in con.execute("SELECT name, booking_mode FROM places ORDER BY name"):
+        if mode not in known:
+            missing.setdefault(mode, []).append(name)
+    if missing:
+        raise ModuleError("; ".join(f"{', '.join(names)}: booked through {mode!r}, but no module in LOGDB_MODULES"
+                                    " provides it. Load that module" for mode, names in missing.items()) + ".")
 
 
 def by_mode_answers(method, *args):

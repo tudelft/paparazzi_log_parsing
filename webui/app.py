@@ -406,6 +406,7 @@ def migrate_modules(con):
         with db.write_lock:
             db.logbook_version_triggers(con)
             con.commit()
+    MODULES.call("check", con)  # a module may refuse the start
 
 
 def clear_tmp():
@@ -464,7 +465,7 @@ def start_workers():
     for _ in range(max(1, WORKERS)):
         threading.Thread(target=worker, daemon=True).start()
     mail.start(lambda: conn(), daily=[queue_preflight_reminders, incomplete.queue_reminders], rounds=[lambda con: MODULES.call("mail_round", con)])
-    MODULES.call("start", lambda: conn())  # background work of modules (the agenda: SuperSaaS bookings)
+    MODULES.call("start", lambda: conn())  # background work of modules (a booking provider's worker)
     if configure_cache():  # STORAGE_DIR exists now
         local_cache.start(lambda: conn())
     threading.Thread(target=compress_old_messages, daemon=True, name="compress-messages").start()
@@ -3727,7 +3728,7 @@ modules.add_path(env("MODULES_PATH"))
 MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLIC_ENDPOINTS, conn=lambda: conn(),
                                   write_lock=db.write_lock, now=now, require_session=session_required,
                                   require_admin=admin_required, logbook_rows=lambda: logbook_rows(),
-                                  logbook_unrelated=db.LOGBOOK_UNRELATED.update)
+                                  logbook_unrelated=db.logbook_unrelated)
 web.MODULES = MODULES
 audit.MODULE_AREAS.update(MODULES.audit_areas)  # their own areas of the Audit log (Core.audit_area)
 if MODULES.scopes:  # Module admins: the person whose role changes is told (always, at once)

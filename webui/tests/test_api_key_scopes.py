@@ -136,8 +136,6 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    "delete_notice", "upload_emergency", "remove_emergency", "save_welcome",
                    # Training order, booking review and moving an account off single sign-on
                    "training_order", "review_booking", "admin_remove_sso",
-                   # SuperSaaS of the agenda: retrying a slot's booking and testing a location's settings
-                   "retry_supersaas", "admin_test_supersaas",
                    # an aircraft's 3D model (Edit aircraft; browser session only)
                    "upload_drone_model", "delete_drone_model",
                    # a location's 3D model (Edit location), as an aircraft's
@@ -147,8 +145,7 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
         agenda = {"add_booking", "delete_booking", "edit_booking", "review_booking", "new_calendar_link",
                   "remove_calendar_link", "add_booking_thing", "edit_booking_thing", "delete_booking_thing",
                   "order_booking_things", "operation_prepare", "plan_flight", "join_slot", "edit_team", "leave_slot",
-                  "move_slot", "cancel_slot", "review_team", "link_flight", "set_external", "retry_supersaas",
-                  "admin_test_supersaas"}  # routes of the agenda module: named agenda.<function>
+                  "move_slot", "cancel_slot", "review_team", "link_flight", "set_external"}  # routes of the agenda module: named agenda.<function>
         refused = {f"agenda.{e}" if e in agenda else e for e in refused}
         unmapped = {rule.endpoint for rule in self.app.url_map.iter_rules()
                     if rule.rule.startswith("/api/") and rule.methods - {"GET", "HEAD", "OPTIONS"}

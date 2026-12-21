@@ -264,7 +264,7 @@ def booking_mail(con, booking_id, event, was=None):
 
 
 def blocks_text(blocks):
-    """Blocks or bookings ([{field, start, end}]) for the booking log: '21 Dec Testveld 8 08:30–12:30, ...' (one time per
+    """Blocks or bookings ([{field, start, end}]) for the booking log: '21 Dec Field 8 08:30–12:30, ...' (one time per
     field and day for consecutive blocks)."""
     out = []
     for b in sorted(blocks, key=lambda b: (b["start"][:10], b.get("field", ""), b["start"])):

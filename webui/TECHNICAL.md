@@ -417,8 +417,7 @@ stays as it was), and an admin tab loads its data only when first opened. **Serv
 API keys used, flights, flight hours and PICs who flew as the logbook counts them (its read model, all projects),
 files uploaded, agenda bookings and planned flights (`operation_teams`) made, logs waiting to parse, parse errors and
 what waits for approval now (bookings, flight plans, qualification submissions); for email the last mail sent and the mails waiting or failed; for
-SuperSaaS locations the worker's last round and error (`supersaas_booking.LAST_ROUND`, in memory per process, so empty until
-the first round after a restart), the requested future slots and the cancels still to do; and the
+locations booked through a [booking provider](#outdoor-operations) what it says of its background work; and the
 [local cache](#storage-and-backup). **Requests** lists the routes that took the most server time since the process
 started (count, average, slowest, how many over `LOGDB_SLOW_REQUEST_MS`) and **Slow requests** the last 20 slow ones
 (in memory per process; the service log has each with more detail).
@@ -2404,7 +2403,7 @@ optional reason). The booker and the PIC both need a rule qualification (403 oth
 needs approval the team is `pending`. An edited team stays approved while its PIC is the same.
 The PICs and crew of a slot get a mail (kind `operations`, *Outdoor flights* in My account; `operations.mail_slot`, never
 to whoever did it) when they are added to or taken out of a team, another team joins or leaves, the time changes, the
-location booking is confirmed (booking number entered, or found in SuperSaaS) and the slot is cancelled; approval or
+location booking is confirmed (booking number entered, or found by a booking provider) and the slot is cancelled; approval or
 rejection goes to the team's PIC, crew and creator (kind `booking_requests`).
 
 **Flight area and ground risk buffer** (`ground_risk.py`, the operations manual's 1:1 rule; SORA 2.5 terms such as
@@ -2424,7 +2423,7 @@ the linked team's, else the bookable location's default area with its maximum he
 with a thicker line and fill when it crosses the boundary.
 
 **External booking** (step 2 of issue 134). A bookable location may be booked elsewhere: Edit location → *External
-booking* (`places.booking_mode` `none`, `mail` or `supersaas` below; `booking_provider`, e.g. Unmanned Valley;
+booking* (`places.booking_mode` `none`, `mail` or a booking provider's mode, below; `booking_provider`, who books it, e.g. a test centre;
 `booking_lead_hours`, how many hours before the slot it must be booked; `booking_mail_to`, the mailbox that books it;
 `booking_mail_text` with the tags `{place}` `{provider}` `{date}` `{start}` `{end}` `{book_by}` `{teams}` `{booker}`
 `{reference}` `{request}` and the access mail's markup). Plan flight then says where the request goes and the deadline
@@ -2446,52 +2445,16 @@ status Requested or Booked; the provider has a `mode` (`places.booking_mode`, `o
 rest: its settings of a location, what was chosen in Plan flight, booking and cancelling after a change (`event`), the
 booking in the slot dialog, background work. It uses only what `desk` (`modules/agenda/desk.py`) offers, not the
 agenda's own files. In the browser it adds its picker, bands and texts at `agenda.booking_provider` and its part of Edit location at
-`locations.booking_provider`. A mode without a loaded provider cannot be chosen. The database checks still name the
-modes (`none`, `mail`, `supersaas`), so a provider with another mode needs these widened first (`db.widen_check`).
-
-**SuperSaaS** (a booking provider: `modules/agenda/supersaas_provider.py`, with its settings in
-`supersaas_settings.py`, booking in `supersaas_booking.py`, the connection in `supersaas.py` and the page scripts in
-`static/supersaas-*.js`). *Booked*: SuperSaaS (`places.booking_mode` `supersaas`) keeps in the `places.supersaas_*`
-columns (kept when another mode is chosen; on older databases `db.widen_check` lets the `booking_mode` and
-`operation_slots.external` checks allow `supersaas` in place, at start): the schedule page (account and schedule; its number `schedule_id` is read from
-the page as the shared login, `rp_id`, which the page shows only when logged in; when that fails, Edit location shows
-a Schedule no. field to enter it), the shared login and its checksum (MD5 of account, the location's API key and login, from the
-location; never sent back, only to SuperSaaS), the name put on bookings (at most 50 characters; tags `{reference}`, the slot's
-`S<id>`, and `{booker}`, filled by `supersaas.booking_name`; suggested `MAVLab {reference}`) and the mobile, the block length, the fields (one
-per line in the order Plan flight tries them: `Testveld 8: 80-100 m ★ Taxitrack`; ★ usual, `rarely` hidden unless asked
-for; matched to SuperSaaS's resources by their number), their booking form's fixed answers (`7 | Drone type | VTOL`,
-`1 | Pilot known | Ja = Yes`: number as in their form, the value sent, how it is shown), a map image and the bookers
-(`place_bookers`; administrators always). **Test** (`POST /api/admin/places/<id>/supersaas/test`) shows what the settings
-reach and adds missing fields. The checksum only reads through the API (`/api/free` for free blocks, `/api/agenda` for
-the login's own bookings); booking and cancelling through the API need the location's administrator key, so the server
-logs in with the checksum (`/api/login`) and sends the schedule page's own reservation form (`supersaas.Session`, with
-browser-like headers: the pages turn other clients away), as agreed with SuperSaaS and the location.
-
-Plan flight shows the day's blocks × fields (`GET /api/operations/places/<id>/free?date=`, cached 5 minutes) and sends
-the ticked ones (`supersaas_blocks`, on the plan's day; Plan flight warns when they differ from the plan's time,
-which they need not match, `operation_slots.supersaas_blocks`; the agenda check spans both). The Outdoor operations agenda
-shows each free block as a band with its usual and sometimes-booked fields (`GET /api/operations/supersaas/free?from=&days=`,
-the same cache); a click plans a flight there for that block; **Hide free blocks** in the line under the tabs turns them off (`free=0` in the address, remembered). **Change time**
-on a slot there shows the same picker: the blocks move with the start unless others are ticked, which are then sent
-as `supersaas_blocks` (`PUT /api/operations/<id>`); saving books the new blocks and cancels the unticked ones. Once the slot has an approved
-team it is *Requested* (`external` `supersaas`) and the worker thread (`supersaas_booking.start_supersaas`, woken by `supersaas.wake` and every minute)
-books the missing blocks once per change (`supersaas_attempted`), checks the agenda and keeps what it found
-(`supersaas_found`: the bookings named with the slot's reference, and those without one during the slot; each with
-its approval or payment state, `supersaas.state_of`, shown in English in the slot) or why not (`supersaas_error`; the bookers get kind `external_booking`, **Location bookings**, which only bookers and administrators see in
-My account; administrators' notices when no booker gets it). **Try again** (`POST /api/operations/<id>/supersaas/retry`)
-clears that. A new time moves the blocks with the slot and cancels the bookings outside it; cancelling the slot (or
-rejecting its last team) cancels them (`supersaas_cancels`, three tries, then administrators are mailed). Bookings made
-on SuperSaaS by hand are found too (the agenda is read every 10 minutes and when a slot is opened). **Book there**
-(`GET /api/operations/places/<id>/supersaas?date=`, bookers only) redirects to the login link, which carries the
-checksum. Slots planned with nothing ticked mail the bookers instead; reminders go to the bookers. A telemetry flight at such a location
-without a slot (*Not planned*) shows the login's booking there during its takeoff (`supersaas_booking.supersaas_booking`: the
-day's agenda, cached an hour; nothing when SuperSaaS cannot be read), so older bookings made on SuperSaaS by hand show too.
+`locations.booking_provider`: each a function that returns an object with its `mode` and the members the page calls
+(`bookingProviders` in `agenda.html` and `static/locations.js`). A mode without a loaded provider cannot be chosen, and the
+server does not start while a location still uses one (`providers.check`): load the provider's module again, or first set
+the location to another way of booking. A provider keeps its settings and state in the database itself, and in a
+database made when only some modes were allowed it widens that check (`db.widen_check`).
 
 **Location bookings** on **Statistics** (administrators; `GET /api/admin/location-bookings`, `?action=booked|cancelled|failed|requested`,
 20 rows per page, Rows per page in the URL as `locsize`) lists what the logbook did at locations booked elsewhere, from `location_booking_log` (`operations.log_booking`):
 requests (plan approved, time or blocks changed, **Try again**, the request and change mails of mail locations), bookings
-with their numbers there (or the number entered by hand), *Not booked* with why, cancellations (`supersaas_cancels` keeps the
-slot, field and end for it) and *Cancel failed*; with the slot (`S<id>`, kept when the slot is gone) and who caused it.
+with their numbers there (or the number entered by hand), *Not booked* with why, cancellations and *Cancel failed*; with the slot (`S<id>`, kept when the slot is gone) and who caused it.
 It starts empty: earlier actions were not recorded.
 
 **Flights.** A slot's flights are matched when they are shown (`operations.slot_flights`, from the viewer's logbook
@@ -3112,7 +3075,10 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   (recorded in `module_migrations`). Use tables of your own, named after the module, with `IF NOT EXISTS`; read core
   tables (`users`, `projects`, `drones`, …) but never change them. Never edit a deployed step: add a new one.
   `core.logbook_unrelated(*tables)` names the module's tables the logbook never reads (writes to them keep the
-  logbook cache; any other table empties it, which is only slower).
+  logbook cache; any other table empties it, which is only slower); `columns={table: names}` does so for its columns in
+  a table the logbook does read.
+- `core.requires(module)`: it works with another module, which must come before it in `LOGDB_MODULES`; the start stops
+  with that reason otherwise.
 - `core.nav(href, label, place="main"|"directory", admin=False, after=None, visible=None)`: a menu tab after Safety
   (or after the tab whose href is `after`), or an entry under Directory ▾ before Logs. `admin=True` shows it to
   administrators only; `visible(user, con)` shows it only to the people it returns true for (a module's own role; an
@@ -3123,7 +3089,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   (commit under `write_lock`). Mail policy: mail the person whose access changes; mail all holders of a role only for
   a request waiting in a queue; the history stays in the app.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
-  `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `home_messages`
+  `check` (before the start, after the schema steps; an exception stops it), `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `home_messages`
   ([messages at the top of Home](#welcome-message), closable per person), `choice_tables`
   (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home
   cards: key, the card it follows, off by default, its Only mine options), `place` and
@@ -3148,7 +3114,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `.more(place, ctx)` (the Edit location dialog of `edit-dialogs.js`: its fields, and ⋯ items, also in the ⋯ of a Locations row
   `[[label, run, danger]]` with `ctx = {confirm, reload, place}`), `.details(place, row, admin)`, `.map(place, layer)`
   (the location page); `agenda.booking_provider`, `locations.booking_provider` (a booking provider's part of the agenda and of
-  Edit location: `supersaas-agenda.js` and `supersaas-locations.js` show what they give); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
+  Edit location, see [Booking providers](#outdoor-operations)); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
   `account.tabs(me)` (tabs of My account: `[{key, label, order, open(el, me)}]`, each tab gets its own card `el`, filled by
   `open` once, placed before API keys; several modules may fill one tab by giving the same `key`: each `open` gets
@@ -3168,7 +3134,7 @@ its own tests and documentation there.
 People, Locations, Statistics, the flight page) are its page scripts in `modules/agenda/static/`, and its tables are its
 own steps (`modules/agenda/schema.py`). Until it was a module `db.py` created them, so in such a database the steps
 create nothing and its once-only data fixes keep their names in `data_migrations`; a server without the agenda creates
-none of them. Only its columns of `places` (bookable, height, flight area, external booking, SuperSaaS) stay in
+none of them. Only its columns of `places` (bookable, height, flight area, external booking) stay in
 `db.py`.
 
 ## Resumable browser uploads
