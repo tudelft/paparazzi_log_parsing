@@ -42,13 +42,13 @@
   .table-scroll { max-height:45vh; overflow:auto; }
   input, select { max-width:100%; }
   select { font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--txt); }
-  .mail-prefs { max-width:760px; }
-  .mail-prefs h3 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:16px 0 2px; }
-  .mail-row { display:grid; grid-template-columns:minmax(0,1fr) 170px; gap:4px 16px; align-items:center; padding:8px 0; border-top:1px solid var(--line); }
-  .mail-row select { width:100%; }
-  .mail-help { color:var(--mute); font-size:13px; margin-top:2px; }
+  .mail-prefs h3 { font-size:13px; text-transform:uppercase; letter-spacing:.05em; color:var(--mute); margin:12px 0 2px; }
+  .mail-list { display:grid; grid-template-columns:repeat(auto-fill, minmax(min(100%, 320px), 1fr)); column-gap:32px; }
+  .mail-row { position:relative; display:flex; align-items:center; gap:8px; padding:4px 0; border-top:1px solid var(--line); }
+  .mail-row select { width:140px; margin-left:auto; }
+  .mail-row .info-tip { position:static; margin:0; }  /* the text is as wide as the row, so it never leaves the screen */
+  .mail-row .tip { right:0; top:calc(100% - 2px); white-space:normal; }
   .mail-always { color:var(--mute); font-size:13px; margin:14px 0 0; }
-  @media (max-width:560px) { .mail-row { grid-template-columns:1fr; } }
   .keys-when { white-space:nowrap; }
   .keys-act { white-space:nowrap; }
 </style>
@@ -294,14 +294,26 @@ async function loadEmail() {
   const d = await api('/api/account/email');
   if (!d.enabled) return;
   $('emailTo').textContent = d.email ? 'to ' + d.email : 'Your account has no email address, so none are sent.';
-  // grouped (mail.GROUPS, else the module's own group name), a line of help under each; kinds with one mode are listed once
+  // grouped (mail.GROUPS, else the module's own group name), the help behind the i; kinds with one mode are listed once
   const groups = {}, always = d.kinds.filter(k => k.modes.length < 2);
   for (const k of d.kinds) if (k.modes.length > 1) (groups[k.group] ||= []).push(k);
-  $('emailPrefs').innerHTML = Object.entries(groups).map(([g, kinds]) => `<h3>${esc((d.groups || {})[g] || g)}</h3>`
-    + kinds.map(k => `<div class="mail-row"><div><label for="mail-${k.kind}">${esc(k.label)}</label><div class="mail-help">${esc(k.help)}</div></div>`
-      + `<select id="mail-${k.kind}" data-kind="${k.kind}">`
-      + k.modes.map(m => `<option value="${m}"${m === k.mode ? ' selected' : ''}>${esc(d.modes[m])}</option>`).join('') + '</select></div>').join('')).join('')
-    + (always.length ? `<p class="mail-always">Always sent, cannot be turned off: ${always.map(k => `<span title="${esc(k.help)}">${esc(k.label)}</span>`).join(', ')}.</p>` : '');
+  const groupHtml = ([group, kinds]) => `<h3>${esc((d.groups || {})[group] || group)}</h3>
+    <div class="mail-list">${kinds.map(kind => mailRowHtml(kind, d.modes)).join('')}</div>`;
+  const alwaysHtml = always.map(kind => `<span title="${esc(kind.help)}">${esc(kind.label)}</span>`).join(', ');
+  $('emailPrefs').innerHTML = Object.entries(groups).map(groupHtml).join('')
+    + (always.length ? `<p class="mail-always">Always sent, cannot be turned off: ${alwaysHtml}.</p>` : '');
+}
+function mailRowHtml(kind, modeLabels) {
+  const id = `mail-${kind.kind}`;
+  const option = mode => `<option value="${mode}"${mode === kind.mode ? ' selected' : ''}>${esc(modeLabels[mode])}</option>`;
+  return `<div class="mail-row">
+    <label for="${id}">${esc(kind.label)}</label>
+    <span class="info-tip">
+      <button type="button" aria-label="About ${esc(kind.label)}" aria-describedby="${id}-help">i</button>
+      <span class="tip" role="tooltip" id="${id}-help">${esc(kind.help)}</span>
+    </span>
+    <select id="${id}" data-kind="${kind.kind}">${kind.modes.map(option).join('')}</select>
+  </div>`;
 }
 $('emailPrefs').onchange = async e => {
   const sel = e.target.closest('select[data-kind]');

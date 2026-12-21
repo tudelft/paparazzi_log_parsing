@@ -32,9 +32,9 @@ KINDS = {
     "requests": ("Aircraft requests", "When your aircraft request is approved or rejected, and (project managers) new "
                  "requests to decide.", ("immediate", "daily", "off"), "immediate", False),
     "preflight": ("Pre-flight reminders", "Flights of the last 30 days where you are PIC or uploaded the log and no "
-                  "pre-flight inspection is recorded, or the PIC had no valid qualification that day: the morning after the flight, the next morning, then every 3 days "
-                  "while any is open.",
-                  ("daily", "immediate", "off"), "daily", False),
+                  "pre-flight inspection is recorded, or the PIC had no valid qualification that day: the morning after the flight, the "
+                  "next morning, then every 3 days while any is open. Cannot be turned off.",
+                  ("daily", "immediate"), "daily", False),
     "incomplete": ("Incomplete flights", "Flights you uploaded without a date or location: the morning after the "
                    "upload, then weekly while any is open.", ("daily", "immediate", "off"), "daily", False),
     "expiry_all": ("Others' expiry reminders", "A copy of everyone's expiry reminders (30 and 7 days before).",
