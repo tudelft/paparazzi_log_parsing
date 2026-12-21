@@ -1747,6 +1747,8 @@ paintSwatches();
 // The arrow to the position target and its distance (both on by default): only with Setpoint on.
 const carrotMode = () => viewPrefs.carrot === false ? 'off' : viewPrefs.carrotDist === false ? 'arrow' : 'dist';
 const carrotDistance = m => m < 10 ? m.toFixed(1) + ' m' : Math.round(m) + ' m';
+// The distance with the target's height difference beside it ("12 m ↑3.0 m"); none under half a metre.
+const carrotLabelText = (m, up) => carrotDistance(m) + (Number.isFinite(up) && Math.abs(up) >= .5 ? ` ${up > 0 ? '↑' : '↓'}${carrotDistance(Math.abs(up))}` : '');
 $('carrotArrow').onchange = $('carrotDist').onchange = () => {
   viewPrefs.carrot = $('carrotArrow').checked;
   viewPrefs.carrotDist = $('carrotDist').checked;
@@ -2445,8 +2447,8 @@ function aimCarrotArrow(camera, height) {
   if (!carrot.visible || !marker.visible || carrotMode() === 'off') return;
   const to = carrot.position.clone().sub(marker.position);
   if (carrotMode() === 'dist') {  // the distance in metres (true height, also with the heights stretched)
-    const d = to.clone().setY(to.y / heightScale()).length();
-    setCarrotLabel(label, carrotDistance(d), height * camera.projectionMatrix.elements[5]);
+    const up = to.y / heightScale(), d = to.clone().setY(up).length();
+    setCarrotLabel(label, carrotLabelText(d, up), height * camera.projectionMatrix.elements[5]);
     label.position.lerpVectors(marker.position, carrot.position, .5);
     label.visible = true;
   }
@@ -2744,7 +2746,7 @@ function setpointOffsetAt(t) {
   const a = sp[lo].setpoint.offset_m, b = sp[hi].setpoint.offset_m, span = sp[hi].time_s - sp[lo].time_s;
   if (span > 0 && span <= SMOOTH_GAP && t > sp[lo].time_s && t < sp[hi].time_s) {
     const f = (t - sp[lo].time_s) / span;
-    return {east: a.east + (b.east - a.east) * f, north: a.north + (b.north - a.north) * f};
+    return {east: a.east + (b.east - a.east) * f, north: a.north + (b.north - a.north) * f, up: a.up + (b.up - a.up) * f};
   }
   const near = Math.abs(sp[hi].time_s - t) < Math.abs(sp[lo].time_s - t) ? sp[hi] : sp[lo];
   return Math.abs(near.time_s - t) > 5 ? null : near.setpoint.offset_m;
@@ -2770,7 +2772,7 @@ function placeCarrot2d(t) {
   const side = L.point(-u.y, u.x), back = tip.subtract(u.multiplyBy(10));
   const ll = pt => map.layerPointToLatLng(pt);
   arrow.setLatLngs([[ll(start), ll(tip)], [ll(back.add(side.multiplyBy(6))), ll(tip), ll(back.subtract(side.multiplyBy(6)))]]).addTo(map);
-  if (carrotMode() === 'dist') label.setLatLng(ll(a.add(b).divideBy(2))).setContent(carrotDistance(Math.hypot(o.east, o.north))).addTo(map);
+  if (carrotMode() === 'dist') label.setLatLng(ll(a.add(b).divideBy(2))).setContent(carrotLabelText(Math.hypot(o.east, o.north), o.up)).addTo(map);
 }
 function placeMarkers(i, t = pt(i).time_s) {
   const p = pt(i);
