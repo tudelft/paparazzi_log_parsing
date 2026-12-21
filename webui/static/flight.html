@@ -417,7 +417,7 @@
       <span class="view-switch" role="group" aria-label="Map view"><button type="button" id="view2d" aria-pressed="false">Map</button><button type="button" id="view3d" aria-pressed="true" title="3D view of the path: drag to rotate, right-drag to pan, scroll to zoom">3D</button></span>
       <button type="button" class="sec" id="overlapBtn" hidden aria-haspopup="true" aria-expanded="false"
         title="Other aircraft in the air during this flight: show their paths on the map, moving with this flight's time">Overlapping flights ▾</button>
-      <label class="toggle" id="ghostBox" hidden title="An orange copy of the aircraft at the requested attitude, and an orange dot at the position target (logged setpoints)"><input type="checkbox" id="ghost"> Setpoint</label>
+      <label class="toggle" id="ghostBox" hidden title="The position target (logged setpoint): an orange dot with an arrow from the aircraft; in 3D also an orange copy of the aircraft at the requested attitude"><input type="checkbox" id="ghost"> Setpoint</label>
       <span class="show-wrap" id="videoWrap" hidden><button type="button" class="sec" id="videoBtn" aria-haspopup="true" aria-expanded="false"
         title="Videos and photos of this flight: which play along, and the layout">🎬 <span class="btn-text">Video </span>▾</button>
         <div class="menu-pop" id="videoMenu" hidden><div class="group" id="mediaBox" hidden></div></div></span>
@@ -1606,7 +1606,7 @@ function setView3d(on) {
   $('model3d').options[0].textContent = D?.aircraft_model_3d === 'custom' && D.aircraft_model_file ? 'Model: uploaded (aircraft)'
     : D?.aircraft_model_3d && D.aircraft_model_3d !== 'custom' ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
-  $('ghostBox').hidden = !on || !(D?.path || []).some(p => p.setpoint);  // 3D only
+  $('ghostBox').hidden = !(D?.path || []).some(p => on ? p.setpoint : p.setpoint?.offset_m);  // the map: the position target only
   const ref = (D?.path || []).map(mapPos).find(geographicPosition);
   $('ground3d').hidden = !(ref && World3d.inNL(ref.lat, ref.lon));  // the aerial photo: the Netherlands only
   $('ground3d').value = !$('ground3d').hidden && new URLSearchParams(location.search).get('ground') !== 'map' ? 'aerial' : 'map';
@@ -1614,7 +1614,10 @@ function setView3d(on) {
   $('ghost').checked = new URLSearchParams(location.search).get('ghost') === '1';
   $('heightScale').value = String(heightScale());
   if (on) build3d();
-  else { dispose3d(); map?.invalidateSize(); if (mapNeedsFit) { mapNeedsFit = false; mapFit?.(); } }
+  else {
+    dispose3d(); map?.invalidateSize(); if (mapNeedsFit) { mapNeedsFit = false; mapFit?.(); }
+    if (marker && D?.path?.length) placeCarrot2d(+$('scrub').value);  // Setpoint as just set from the URL
+  }
 }
 $('view2d').onclick = () => setView3d(false);
 $('view3d').onclick = () => setView3d(true);
@@ -1660,7 +1663,7 @@ $('ghost').onchange = () => {
   const url = new URL(location.href);
   $('ghost').checked ? url.searchParams.set('ghost', '1') : url.searchParams.delete('ghost');
   history.replaceState(history.state, '', url);
-  if (view3d) update3d(shownAt);
+  if (D?.path?.length) show(shownAt);
 };
 // The ghost: the same model as a see-through orange outline over faint faces (as the PprzGCS attitude panel draws its setpoint).
 // It mirrors the model's parts, so moving parts (rotors, tilting wings, flaps) move on the ghost as on the aircraft:
@@ -1916,6 +1919,7 @@ async function build3d() {
     if (view3d.ghost?.visible) view3d.ghost.userData.sync();  // its moving parts as the aircraft's
     view3d.land?.near(controls.target, camera.position.distanceTo(controls.target));  // sharp ground where looked at
     scaleDots([...(view3d.plan?.visible && view3d.plan.userData.dots || []), view3d.carrot], camera, el.clientHeight);
+    aimCarrotArrow(camera, el.clientHeight);
     renderer.render(scene, camera);
   };
   controls.addEventListener('change', render);
@@ -1952,6 +1956,13 @@ async function build3d() {
   const carrot = waypointDot('#f0a020', Math.max(size * .003, .2));  // the position target
   carrot.visible = false;
   scene.add(carrot);
+  const carrotArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0xf0a020);
+  for (const part of [carrotArrow.line, carrotArrow.cone]) {  // seen through the aircraft, as the ghost
+    Object.assign(part.material, {depthTest: false, transparent: true, opacity: .9});
+    part.renderOrder = 2;
+  }
+  carrotArrow.visible = false;
+  scene.add(carrotArrow);
   const light = Model3d.lights(renderer, scene), utc = D.path.find(p => p.utc)?.utc;
   const sunDir = utc ? Model3d.sunDirection(Date.parse(utc), ref.lat, ref.lon) : null;
   light.set(lightMode(), sunDir);
@@ -1980,7 +1991,7 @@ async function build3d() {
     scaleLabels(scene, camera, el.clientHeight); render();
   });
   resize.observe(el);
-  view3d = {renderer, scene, camera, controls, render, main, others, carrot, resize, light, sky, sunDir, ref, at, size, r,
+  view3d = {renderer, scene, camera, controls, render, main, others, carrot, carrotArrow, resize, light, sky, sunDir, ref, at, size, r,
     groundBox: ground, reach: r * 2.5};
   setGround3d();
   setBuildings3d();
@@ -2332,6 +2343,20 @@ function fade(model, on) {
     m.needsUpdate = true;
   });
 }
+// The arrow from the aircraft to the position target, ending at the dot's edge; its head a fixed size on screen.
+function aimCarrotArrow(camera, height) {
+  const {carrotArrow: arrow, carrot, marker} = view3d;
+  arrow.visible = false;
+  if (!carrot.visible || !marker.visible) return;
+  const to = carrot.position.clone().sub(marker.position);
+  const m = camera.position.distanceTo(carrot.position) * 2 / (height * camera.projectionMatrix.elements[5]);  // metres a pixel
+  const length = to.length() - carrot.userData.r * carrot.scale.x, head = 14 * m;
+  if (length < head * 1.5) return;  // the target on the aircraft: the dot alone
+  arrow.position.copy(marker.position);
+  arrow.setDirection(to.normalize());
+  arrow.setLength(length, head, 9 * m);
+  arrow.visible = true;
+}
 // The ghost on the aircraft at the requested attitude (missing yaw: the measured one); the position target a small dot.
 function placeGhost(at) {
   const {ghost, carrot, marker} = view3d, s = at?.s;
@@ -2590,6 +2615,42 @@ function moveWaypoints2d(t) {
     else { g.plan.remove(); g.link.remove(); }
   }
 }
+// The position target on the map (Setpoint): an orange dot, and an arrow to it from the aircraft. The logged offset
+// from the measured position, between the path points that carry one, as smooth as the aircraft.
+let carrot2d = null;
+function setpointOffsetAt(t) {
+  const sp = D.path.setpoints ||= D.path.filter(p => Number.isFinite(p.setpoint?.offset_m?.east) && Number.isFinite(p.setpoint.offset_m.north));
+  if (!sp.length) return null;
+  let lo = 0, hi = sp.length - 1;
+  while (hi - lo > 1) { const mid = (lo + hi) >> 1; sp[mid].time_s < t ? lo = mid : hi = mid; }
+  const a = sp[lo].setpoint.offset_m, b = sp[hi].setpoint.offset_m, span = sp[hi].time_s - sp[lo].time_s;
+  if (span > 0 && span <= SMOOTH_GAP && t > sp[lo].time_s && t < sp[hi].time_s) {
+    const f = (t - sp[lo].time_s) / span;
+    return {east: a.east + (b.east - a.east) * f, north: a.north + (b.north - a.north) * f};
+  }
+  const near = Math.abs(sp[hi].time_s - t) < Math.abs(sp[lo].time_s - t) ? sp[hi] : sp[lo];
+  return Math.abs(near.time_s - t) > 5 ? null : near.setpoint.offset_m;
+}
+function placeCarrot2d(t) {
+  if (carrot2d?.map !== map) {
+    const style = {color: '#f0a020', weight: 3, opacity: .95, interactive: false};
+    carrot2d = {map, arrow: L.polyline([], style), dot: L.circleMarker([0, 0], {...style, weight: 2, radius: 5, fillOpacity: .5})};
+    map.on('zoomend', () => { if (carrot2d?.map === map && carrot2d.t != null) placeCarrot2d(carrot2d.t); });
+  }
+  const {arrow, dot} = carrot2d, o = !estimate && marker && map.hasLayer(marker) && $('ghost').checked && setpointOffsetAt(t);
+  carrot2d.t = t;
+  if (!o) { arrow.remove(); dot.remove(); return; }
+  const from = marker.getLatLng(), to = L.latLng(from.lat + o.north / 111320,
+    from.lng + o.east / (111320 * Math.cos(from.lat * Math.PI / 180)));
+  dot.setLatLng(to).addTo(map);
+  // In pixels: from the aircraft marker's edge to the dot's edge, with a head of two short strokes.
+  const a = map.latLngToLayerPoint(from), b = map.latLngToLayerPoint(to), d = b.subtract(a), n = d.distanceTo(L.point(0, 0));
+  if (n < 8 + 5 + 14) { arrow.remove(); return; }
+  const u = d.divideBy(n), start = a.add(u.multiplyBy(9)), tip = b.subtract(u.multiplyBy(6));
+  const side = L.point(-u.y, u.x), back = tip.subtract(u.multiplyBy(10));
+  const ll = pt => map.layerPointToLatLng(pt);
+  arrow.setLatLngs([[ll(start), ll(tip)], [ll(back.add(side.multiplyBy(6))), ll(tip), ll(back.subtract(side.multiplyBy(6)))]]).addTo(map);
+}
 function placeMarkers(i, t = pt(i).time_s) {
   const p = pt(i);
   moveWaypoints2d(t);
@@ -2600,6 +2661,7 @@ function placeMarkers(i, t = pt(i).time_s) {
         .setStyle(estimate ? {opacity: .45, fillOpacity: .3, dashArray: '3 3'} : {opacity: 1, fillOpacity: 1, dashArray: null});
       if ($('follow').checked && !view3d) map.panTo(marker.getLatLng(), {animate: false});
     } else marker.remove();
+    placeCarrot2d(t);
   }
   update3d(i, t);
 }
