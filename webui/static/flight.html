@@ -628,7 +628,16 @@ fetch('/api/me').then(r => r.json()).then(async d => {
     fetch('/api/people').then(r => r.json()),
   ]);
   if (D) renderSummary();
+  openAskedEdit();
 });
+// ?edit=pic (the link in the reminder email) opens Edit flight at that field, once the flight and the people are there.
+function openAskedEdit() {
+  const url = new URL(location.href), field = url.searchParams.get('edit');
+  if (!field || !D || !people.length) return;
+  url.searchParams.delete('edit');
+  history.replaceState(history.state, '', url);
+  if (mayEdit(field)) openEdit(field);
+}
 
 let D, map, planLayer, marker, trail, chartGeom, playing = null;
 const flightId = +location.pathname.split('/').pop();
@@ -760,7 +769,7 @@ async function openEdit(focus) {
   const set = logInfo[D.log_id]?.date_override || '';
   const crewNow = role => { const u = e[role + '_user']; return u && (u.source === 'edit' || u.source === 'alias') ? u.id : ''; };
   const crewLogged = role => { const u = e[role + '_user'];
-    return e[role] ? `From the log: ${e[role]}` : u && !crewNow(role) ? `From the log: ${u.display_name} (uploader)` : 'From the log: none'; };
+    return e[role] ? `From the log: ${e[role]}` : u && !crewNow(role) ? `${u.source === 'booking' ? 'From the booking' : 'From the log'}: ${u.display_name}${u.source === 'uploader' ? ' (uploader)' : ''}` : 'From the log: none'; };
   // the default (empty) says what the flight gets without an exception; choices that need a qualification the editor
   // lacks are disabled (the server also checks the PIC)
   const operatorDefault = e.operator_source !== 'flight' && e.operator_name
@@ -1156,7 +1165,8 @@ function renderSummary() {
         ${kv('Distance flown', fmtDist(e.distance_m))}${kv('Max from takeoff', fmtDist(e.max_from_takeoff_m))}${kv('At landing', fmtDist(e.from_takeoff_m))}
         ${kv('Battery', [pair(e, volts), batteryOverview()].filter(Boolean).join(' · '))}${kv('Wind (logged)', pair(e, wind))}${kv('Datalink', linkShort(e))}
       </div></div>
-      <div><h3>Crew</h3><div class="kv">${ekv('pic', 'PIC', person(e, 'pic'))}${ekv('pac', 'PAC', person(e, 'pac'))}${ekv('gcs', 'GCS operator', person(e, 'gcs'))}</div></div>
+      <div><h3>Crew</h3><div class="kv">${ekv('pic', 'PIC', person(e, 'pic')
+        + (e.pic_check ? ` <span style="color:var(--err)" title="${esc(e.pic_check)}">⚠ (not qualified)</span>` : ''))}${ekv('pac', 'PAC', person(e, 'pac'))}${ekv('gcs', 'GCS operator', person(e, 'gcs'))}</div></div>
       <div><h3>Operation</h3><div class="kv">
         ${ekv('project', 'Project', projectLink(e))}
         ${ekv('operator', 'Operator', e.operator_name ? esc(operatorLabel({name: e.operator_name, registration: e.operator_registration}))
@@ -3806,7 +3816,7 @@ fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.rej
   setupEvents();
   MediaSync.setup(flightId);
   setAvailableSeries(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
-  paintEditButton(); paintMore(); loadLogInfo(); loadTranscript();
+  paintEditButton(); paintMore(); loadLogInfo(); loadTranscript(); openAskedEdit();
   $('allChanges').onchange = () => { listPages.changes = 0; renderLists(); };
   $('allMsgs').onchange = $('msgLevel').onchange = () => { listPages.msgs = 0; renderLists(); };
 }).catch(err => { console.error(err); $('summary').textContent = typeof err === 'number' ? 'Flight not found (or not yours).' : 'Error: ' + err; });

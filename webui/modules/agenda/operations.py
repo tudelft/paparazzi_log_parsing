@@ -621,12 +621,25 @@ def chosen(con, rows):
     settings = {r["id"]: (r["operator_id"], r["category"], r["authorisation_id"]) for r in con.execute(
         "SELECT id, operator_id, category, authorisation_id FROM operation_teams"
         " WHERE status!='rejected' AND (operator_id IS NOT NULL OR category IS NOT NULL)")}
-    if not settings:
+    return {fid: settings[tid] for fid, tid in matched_teams(con, rows, settings).items()}
+
+
+def booked_pics(con, rows):
+    """{flight id of a logbook entry: user id of the PIC of the team it belongs to} (matched as in slot_flights)."""
+    if not enabled():
+        return {}
+    pics = dict(con.execute("SELECT id, pic_id FROM operation_teams WHERE status!='rejected'").fetchall())
+    return {fid: pics[tid] for fid, tid in matched_teams(con, rows, pics).items()}
+
+
+def matched_teams(con, rows, wanted):
+    """{flight id of a logbook entry: team id} for the entries that belong to one of the wanted teams."""
+    if not wanted or not rows:
         return {}
     slots = con.execute(
         f"SELECT DISTINCT b.id, b.starts_at, b.ends_at, s.place_id FROM operation_teams o JOIN bookings b ON b.id=o.booking_id"
         f" JOIN operation_slots s ON s.booking_id=b.id WHERE b.status!='rejected'"
-        f" AND o.id IN ({','.join('?' * len(settings))})", tuple(settings)).fetchall()
+        f" AND o.id IN ({','.join('?' * len(wanted))})", tuple(wanted)).fetchall()
     decisions = flight_decisions(con)
     telemetry = [e for e in rows if e.get("source_type") == "telemetry" and e.get("flight_id")]
     out = {}
@@ -641,8 +654,8 @@ def chosen(con, rows):
             if not here and not {src["flight_id"] for src in e["sources"]} & linked_here:
                 continue
             tid, _ = assign(e, teams, decisions)
-            if tid in settings:
-                out[e["flight_id"]] = settings[tid]
+            if tid in wanted:
+                out[e["flight_id"]] = tid
     return out
 
 

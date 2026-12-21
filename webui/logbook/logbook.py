@@ -246,7 +246,7 @@ LOGBOOK_OVERVIEW_KEYS = (
     "source_selection_reason",
     "can_edit_project", "can_edit_date", "linked_records", "conflicts", "possible_duplicates",
     "operator_id", "operator_name", "operator_registration", "operator_own", "operator_source", "operator_check",
-    "category", "category_label", "category_source", "category_check", "authorisation_id", "authorisation_name",
+    "category", "category_label", "category_source", "category_check", "pic_check", "authorisation_id", "authorisation_name",
     "preflight", "preflight_by", "preflight_at", "preflight_special", "tags", "tags_hidden",
 )
 
@@ -303,7 +303,7 @@ DETAIL_FLIGHT_KEYS = (
     "pic", "pac", "gcs", "pic_user", "pac_user", "gcs_user", "goal", "comment", "simulation",
     "takeoff_voltage_v", "landing_voltage_v", "manual_id", "source_type", "flight_count", "record_kind",
     "operator_id", "operator_name", "operator_registration", "operator_own", "operator_source",
-    "category", "category_label", "category_source", "category_check", "authorisation_id", "authorisation_name",
+    "category", "category_label", "category_source", "category_check", "pic_check", "authorisation_id", "authorisation_name",
     "tags", "tags_hidden")
 
 

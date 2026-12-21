@@ -1235,6 +1235,20 @@ def add_people(rows, resolve, users=None):
     return rows
 
 
+def use_booked_pics(con, rows):
+    """The uploader is only a guess for a log without a PIC: the PIC of the flight's planned slot goes first."""
+    guessed = [r for r in rows if r.get("source_type") == "telemetry" and not (r.get("pic") or "").strip()
+               and (r.get("pic_user") or {}).get("source") in (None, "uploader")]
+    booked = MODULES.extend("logbook_pics", con, guessed) if guessed else {}
+    if not booked:
+        return
+    users = {u["id"]: dict(id=u["id"], username=u["username"], display_name=u["display_name"] or u["username"])
+             for u in con.execute("SELECT id, username, display_name FROM users")}
+    for r in guessed:
+        if booked.get(r["flight_id"]) in users:
+            r["pic_user"] = dict(users[booked[r["flight_id"]]], source="booking")
+
+
 # ---------------------------------------------------------------------------------------------------------------------
 # Fleet aircraft (drones) and aliases that match names in parsed logs
 # ---------------------------------------------------------------------------------------------------------------------
@@ -3100,6 +3114,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         r["date_ok"] = bool(r.get("date_override")) or not clock_implausible(r.get("log_start_utc"))
     out.extend(historical.rows(con, g.user, request.args.get("project"), hidden=hidden))
     out = links.combine(con, add_people(out, person_resolver(con)))
+    use_booked_pics(con, out)
     booked = MODULES.extend("logbook", con, out)  # e.g. what an agenda slot chose for its flights (Plan flight)
     operators.apply(con, out, {r["flight_id"]: r["operator_id"] for r in prepared if r["operator_id"]}, booked)
     categories.apply(con, out, {r["flight_id"]: (r["category"], r["authorisation_id"]) for r in prepared if r["category"]},
@@ -3161,6 +3176,28 @@ def preflight_missing(con, uploaded_since=None):
     cutoff = (datetime.now(timezone.utc) - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = [r for r in logbook_rows(copy=False) if r["source_type"] == "telemetry" and r.get("preflight") is None
             and r.get("can_edit_comment") and (r.get("takeoff_utc") or "") >= cutoff]
+    return own_entries(con, rows, uploaded_since)
+
+
+def pic_to_check(con, flagged):
+    """The entries among flagged (flight ids whose PIC had no valid qualification that day, as an administrator sees
+    them) where the signed-in person is the PIC or uploaded one of the logs and may correct the PIC. why is only there
+    for who may see the PIC's qualifications; booked is the PIC of the flight's planned slot, when that is someone else."""
+    rows = [r for r in logbook_rows(copy=False) if r.get("flight_id") in flagged and r["source_type"] == "telemetry"
+            and r.get("can_edit_crew")]
+    booked = MODULES.extend("logbook_pics", con, rows) if rows else {}
+    names = dict(con.execute("SELECT id, COALESCE(display_name, username) FROM users").fetchall()) if booked else {}
+    details = {}
+    for r in rows:
+        pic, planned = r.get("pic_user") or {}, booked.get(r["flight_id"])
+        details[r["flight_id"]] = dict(pic=pic.get("display_name") or r.get("pic"), why=r.get("pic_check"),
+                                       booked=names.get(planned) if planned != pic.get("id") else None)
+    return [{**entry, **details[entry["flight_id"]]} for entry in own_entries(con, rows)]
+
+
+def own_entries(con, rows, uploaded_since=None):
+    """The logbook rows where the signed-in person is the PIC or uploaded one of the logs (since uploaded_since), as
+    short entries with their role, oldest first."""
     ids = [s["flight_id"] for r in rows for s in r["sources"]]
     logs = {}
     for i in range(0, len(ids), 500):
@@ -3189,13 +3226,14 @@ PREFLIGHT_REMIND_AGAIN = 3  # days between reminders after the second (the morni
 PREFLIGHT_ADMIN_DAYS = 14  # flights still open this many days after the flight show on administrators' Home
 
 
-def preflight_open(con, older_than_days=0):
-    """Every entry (an administrator's view) of the last PREFLIGHT_REMIND_DAYS days without a pre-flight inspection,
-    taken off at least older_than_days ago, with its PIC and the uploaders of its logs: [(row, {uploader ids})]."""
+def preflight_open(con, older_than_days=0, wanted=lambda row: row.get("preflight") is None):
+    """Every entry (an administrator's view) of the last PREFLIGHT_REMIND_DAYS days without a pre-flight inspection
+    (or what wanted asks), taken off at least older_than_days ago, with its PIC and the uploaders of its logs:
+    [(row, {uploader ids})]."""
     now = datetime.now(timezone.utc)
     cutoff = (now - timedelta(days=PREFLIGHT_REMIND_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
     until = (now - timedelta(days=older_than_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
-    rows = [r for r in logbook_rows(copy=False) if r["source_type"] == "telemetry" and r.get("preflight") is None
+    rows = [r for r in logbook_rows(copy=False) if r["source_type"] == "telemetry" and wanted(r)
             and cutoff <= (r.get("takeoff_utc") or "") and (not older_than_days or r["takeoff_utc"] <= until)]
     ids = [s["flight_id"] for r in rows for s in r["sources"]]
     uploaders = {}
@@ -3223,60 +3261,83 @@ def preflight_overdue(con):
     return dict(flights=len(entries), days=PREFLIGHT_ADMIN_DAYS, names=sorted(set(names.values()), key=str.lower))
 
 
+def reminder_flight(entry):
+    """What a reminder says of a flight before its link: when, aircraft and place."""
+    when = (entry["takeoff_utc"] or "")[:16].replace("T", " ")
+    return f"- {when} UTC · {entry['aircraft'] or 'aircraft'}{' · ' + entry['place'] if entry['place'] else ''}"
+
+
+def preflight_mail_part(entries):
+    """The part of the reminder about flights without a pre-flight inspection, with a Confirm link each."""
+    n = len(entries)
+    lines = "\n".join(
+        f"{reminder_flight(e)} · as {e['role'].lower() if e['role'] != 'PIC' else 'PIC'}: "
+        f"[Confirm…]({mail.link('/?preflight=' + str(e['flight_id']))})" for e in entries)
+    return (f"{'This flight has' if n == 1 else f'These {n} flights have'} no pre-flight inspection recorded. "
+            f"Confirm {'it' if n == 1 else 'them'} in the logbook, with the last-minute risk assessment (LMRA): the risks of the location, "
+            "airspace or weather that day and how you mitigated them.\n\n" + lines)
+
+
+def pic_mail_part(entries):
+    """The part of the reminder about flights whose PIC had no valid qualification, with a link each to correct the PIC."""
+    lines = "\n".join(
+        f"{reminder_flight(e)} · PIC {e['pic'] or 'unknown'}{' (' + e['why'] + ')' if e['why'] else ''}"
+        f"{' · booked with PIC ' + e['booked'] if e['booked'] else ''}: "
+        f"[Correct the PIC…]({mail.link('/flight/' + str(e['flight_id']) + '?edit=pic')})" for e in entries)
+    return (f"The PIC of {'this flight' if len(entries) == 1 else f'these {len(entries)} flights'} is probably not right: no "
+            "qualification for the flight, valid on that day, is recorded for them. Correct the PIC if someone else was PIC. If the "
+            "PIC is right, their qualification has to be added on their page under People.\n\n" + lines)
+
+
 def queue_preflight_reminders(con, today=None):
-    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection, one mail listing
-    them all with a Confirm link each: the morning after a flight, again the next morning, then every
-    PREFLIGHT_REMIND_AGAIN days while any stays open, until the flight is PREFLIGHT_REMIND_DAYS days old."""
+    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection and of flights whose
+    PIC had no valid qualification that day, in one mail listing them all with a link each to put it right: the morning
+    after a flight, again the next morning, then every PREFLIGHT_REMIND_AGAIN days while any stays open, until the
+    flight is PREFLIGHT_REMIND_DAYS days old."""
     today = today or datetime.now(timezone.utc).date()
     users = {u["id"]: u for u in con.execute(
         "SELECT * FROM users WHERE is_active=1 AND is_external=0 AND COALESCE(email, '')!=''").fetchall()}
 
-    def missing_for(user):
+    def seen_by(user, read):
         with app.test_request_context("/"):
             g.user, g.via_key, g.key_scopes, g.real_user = user, False, None, None
-            return preflight_missing(con)
+            return read()
 
     # one pass as an administrator finds the people concerned (PIC or uploader), then each one's own view decides
     admin = next((u for u in users.values() if u["is_admin"]), None)
     if admin is None:
         return
-    with app.test_request_context("/"):
-        g.user, g.via_key, g.key_scopes, g.real_user = admin, False, None, None
-        entries = preflight_open(con)
-    concerned = {(r.get("pic_user") or {}).get("id") for r, _ in entries} | {u for _, up in entries for u in up}
+    entries, wrong_pic = seen_by(admin, lambda: (preflight_open(con), preflight_open(con, wanted=lambda r: r.get("pic_check"))))
+    flagged = {r["flight_id"] for r, _ in wrong_pic}
+    concerned = ({(r.get("pic_user") or {}).get("id") for r, _ in entries + wrong_pic}
+                 | {u for _, up in entries + wrong_pic for u in up})
     oldest = (today - timedelta(days=PREFLIGHT_REMIND_DAYS)).isoformat()
+    is_due = lambda e: oldest <= (e["takeoff_utc"] or "")[:10] < today.isoformat()  # noqa: E731
     sent = lambda key: con.execute("SELECT 1 FROM mail_sent_keys WHERE key=?", (key,)).fetchone()  # noqa: E731
     for uid in sorted(u for u in concerned if u in users):
-        user = users[uid]
         if mail.mode_for(con, uid, "preflight") == "off":
             continue
-        due = [e for e in missing_for(user) if oldest <= (e["takeoff_utc"] or "")[:10] < today.isoformat()]
-        if not due:
+        missing, pics = seen_by(users[uid], lambda: (preflight_missing(con), pic_to_check(con, flagged)))
+        missing, pics = list(filter(is_due, missing)), list(filter(is_due, pics))
+        if not missing and not pics:
             continue
-        first = f"{uid}:preflight:f"  # + flight id: its first reminder; + ":2" after it: its second
-        new = [e for e in due if not sent(f"{first}{e['flight_id']}")]
-        second = [e for e in due if e not in new and not sent(f"{first}{e['flight_id']}:2")]
+        # one key per flight and question: its first reminder; + ":2" after it: its second
+        keys = ([f"{uid}:preflight:f{e['flight_id']}" for e in missing] + [f"{uid}:preflight:pic{e['flight_id']}" for e in pics])
+        new = [key for key in keys if not sent(key)]
+        second = [f"{key}:2" for key in keys if key not in new and not sent(f"{key}:2")]
         last = con.execute("SELECT MAX(substr(key, -10)) FROM mail_sent_keys WHERE key LIKE ?",
                            (f"{uid}:preflight:day:%",)).fetchone()[0]
         again = last is None or last <= (today - timedelta(days=PREFLIGHT_REMIND_AGAIN)).isoformat()
         if not new and not second and not again:
             continue
-        n = len(due)
-        lines = "\n".join(
-            f"- {(e['takeoff_utc'] or '')[:16].replace('T', ' ')} UTC · {e['aircraft'] or 'aircraft'}"
-            f"{' · ' + e['place'] if e['place'] else ''} · as {e['role'].lower() if e['role'] != 'PIC' else 'PIC'}: [Confirm…]({mail.link('/?preflight=' + str(e['flight_id']))})"
-            for e in due)
-        text = (f"{'This flight has' if n == 1 else f'These {n} flights have'} no pre-flight inspection recorded. "
-                f"Confirm {'it' if n == 1 else 'them'} in the logbook, with the last-minute risk assessment (LMRA): the risks of the location, "
-                "airspace or weather that day and how you mitigated them.\n\n" + lines)
-        if mail.notify(con, user["id"], "preflight", f"Pre-flight inspection not recorded: {n} flight{'s' * (n != 1)}",
-                       text, "/?preflight=all", key=f"preflight:day:{today.isoformat()}"):
-            for e in new:
-                con.execute("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
-                            (f"{first}{e['flight_id']}", mail.now()))
-            for e in second:
-                con.execute("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
-                            (f"{first}{e['flight_id']}:2", mail.now()))
+        n, m = len(missing), len(pics)
+        subject = " · ".join(filter(None, (n and f"Pre-flight inspection not recorded: {n} flight{'s' * (n != 1)}",
+                                           m and f"PIC to check: {m} flight{'s' * (m != 1)}")))
+        parts = [preflight_mail_part(missing) + f"\n\n{mail.link('/?preflight=all')}"] if missing else []
+        parts += [pic_mail_part(pics)] if pics else []
+        if mail.notify(con, uid, "preflight", subject, "\n\n".join(parts), key=f"preflight:day:{today.isoformat()}"):
+            con.executemany("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
+                            [(key, mail.now()) for key in new + second])
     con.commit()
 
 
