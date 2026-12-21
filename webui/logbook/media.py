@@ -1,6 +1,6 @@
 """Media sync: when, where and with which camera a video or photo attached to a flight was taken, read once from the
 file (ffprobe for video, EXIF for photos) and kept in `attachment_media`; and whether it was filmed onboard or from
-the ground. The routes are in attachments.py; the flight page plays the files along with the replay (media-sync.js).
+the ground. The routes are in attachments.py; the flight page plays the files along with the replay (media-*.js).
 """
 import json
 import math

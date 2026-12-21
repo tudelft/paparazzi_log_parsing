@@ -5,7 +5,6 @@ const UasZones = (() => {
   const LABELS = {PROHIBITED: 'Prohibited', REQ_AUTHORISATION: 'Requires authorisation', CONDITIONAL: 'Conditional', NO_RESTRICTION: 'No restriction'};
   const COLORS = {PROHIBITED: '#cf222e', REQ_AUTHORISATION: '#bc4c00', CONDITIONAL: '#8250df', NO_RESTRICTION: '#1a7f37'};
   const KEY = 'uasZonesHidden';
-  const escape = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   let data = null;
   const load = force => {
     if (force) data = null;
@@ -26,8 +25,8 @@ const UasZones = (() => {
   }
   const at = (zones, ll) => zones.filter(z => z.shapes.some(s => s.type === 'circle'
     ? ll.distanceTo(s.center) <= s.radius_m : inside(ll.lat, ll.lng, s.points)));
-  const zoneHTML = z => `<div class="uas-zone" title="${escape(z.message)}"><b style="color:${color(z.restriction)}">${escape(label(z.restriction))}</b>
-    ${limits(z) ? `<span class="uas-lim">${escape(limits(z))}</span>` : ''}<br>${escape(z.name)}</div>`;
+  const zoneHTML = z => `<div class="uas-zone" title="${esc(z.message)}"><b style="color:${color(z.restriction)}">${esc(label(z.restriction))}</b>
+    ${limits(z) ? `<span class="uas-lim">${esc(limits(z))}</span>` : ''}<br>${esc(z.name)}</div>`;
   // Add the zones to map m (once). Returns a promise of the data ({info, zones}). popups(): whether a click on the map
   // may list the zones there now (an editor says no while drawing).
   function attach(m, {popups = () => true} = {}) {
@@ -46,18 +45,18 @@ const UasZones = (() => {
       }
       if (!hidden()) group.addTo(m);
       const swatch = r => `<i style="display:inline-block;width:9px;height:9px;margin:0 2px 0 6px;border:1px solid ${color(r)};background:${color(r)}33"></i>`;
-      const name = `Drone zones <span style="font-size:11px" title="${escape(d.info.title)}">${swatch('PROHIBITED')}prohibited${swatch('REQ_AUTHORISATION')}authorisation${swatch('CONDITIONAL')}conditional</span>`;
+      const name = `Drone zones <span style="font-size:11px" title="${esc(d.info.title)}">${swatch('PROHIBITED')}prohibited${swatch('REQ_AUTHORISATION')}authorisation${swatch('CONDITIONAL')}conditional</span>`;
       L.control.layers(null, {[name]: group}, {collapsed: false, position: 'topright'}).addTo(m);
       m.on('overlayadd overlayremove', e => { if (e.layer === group) remember(e.type === 'overlayremove'); });
       m.on('click', e => {
         if (!m.hasLayer(group) || !popups()) return;
         const here = at(d.zones, e.latlng);
         L.popup({maxWidth: 320, className: 'uas-popup'}).setLatLng(e.latlng).setContent(here.length
-          ? here.map(zoneHTML).join('') + `<div class="uas-src">${escape(d.info.title)}</div>`
-          : `No drone zone here. <div class="uas-src">${escape(d.info.title)}</div>`).openOn(m);
+          ? here.map(zoneHTML).join('') + `<div class="uas-src">${esc(d.info.title)}</div>`
+          : `No drone zone here. <div class="uas-src">${esc(d.info.title)}</div>`).openOn(m);
       });
       return d;
     });
   }
-  return {load, attach, label, color, limits, escape};
+  return {load, attach, label, color, limits};
 })();

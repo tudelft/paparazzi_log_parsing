@@ -4,7 +4,6 @@
 // flight area with its 1:1 ground risk buffer on its map, drawn with Edit location → Edit boundary and flight
 // area and removed with ⋯ → Remove flight area.
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const $ = id => document.getElementById(id);
   const operations = () => !!window.EditDialogs?.place.operations;  // in the Edit location dialog
   let placeId = null;  // the location in Edit location (none while adding one)

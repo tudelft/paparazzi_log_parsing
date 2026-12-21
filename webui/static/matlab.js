@@ -5,8 +5,6 @@
 // selected logbook entries as a .zip with one .mat per log; entries() returns, per entry, its recordings' flight ids.
 // See TECHNICAL.md, "MATLAB export".
 (() => {
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
-    ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const TYPES = {onboard_sd: 'SD log', gcs: 'GCS log'};
   const SCOPES = [
     ['flight', 'This flight', 'Only this flight, from 10 s before takeoff until 10 s after landing'],

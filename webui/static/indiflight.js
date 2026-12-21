@@ -4,8 +4,6 @@
 // {type: "indiflight-log", name, data: ArrayBuffer}. The browser downloads the log here, so the app never needs
 // to reach this server. See TECHNICAL.md, "Open in Flight Plotter".
 (() => {
-  const esc = value => String(value ?? '').replace(/[&<>"']/g, c =>
-    ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const TYPES = ['betaflight', 'indiflight', 'blackbox'];
   const TOOLS = {plotter: 'Flight Plotter', viewer: 'Blackbox Viewer'};
   // Another app origin for testing: localStorage.setItem('logdbIndiflightApp', 'http://localhost:8080')

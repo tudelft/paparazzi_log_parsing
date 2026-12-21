@@ -2,7 +2,6 @@
 // (agendas that need approval) and flight plans (Outdoor operations teams whose qualification needs approval), waiting
 // and decided. Bookings get the negative ids -booking id and flight plans -(2e9 + team id), apart from the others.
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   document.head.insertAdjacentHTML('beforeend', `<style>
   .aq-kind.booking, .aq-kind.operation { background:color-mix(in srgb, var(--ok) 15%, transparent); color:var(--ok); }
 </style>`);

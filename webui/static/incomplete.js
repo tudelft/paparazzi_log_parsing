@@ -2,7 +2,6 @@
 // the Logbook, the link in the reminder email and on Home (/?incomplete=all) and after an upload (upload.js).
 // Dates are saved per log (PUT /api/logs/<id>/date), locations per flight (PUT /api/logbook/records).
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const CUT = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
   let dlg = null, shown = [], saved = false, closed = null;
 

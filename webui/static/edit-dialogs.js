@@ -11,7 +11,6 @@
 // actions through locations.more(place, ctx) and the flight area through locations.area (TECHNICAL.md, Modules).
 (function () {
   const $ = id => document.getElementById(id);
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const escKey = e => { if (e.key === 'Escape') { e.preventDefault(); e.currentTarget.close(); } };
   document.head.insertAdjacentHTML('beforeend', `<style>
   .row-edit { text-align:right; white-space:nowrap; }

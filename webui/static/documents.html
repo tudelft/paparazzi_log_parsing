@@ -207,7 +207,6 @@
 </dialog>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let me = null, data = null, editingId = null;
 const admin = () => !!me?.is_admin;
 

@@ -72,16 +72,10 @@ def world3d_js():
     return send_from_directory(web.PAGES_DIR, "world3d.js")
 
 
-@routes.get("/media-sync.js")
-def media_sync_js():
-    """Videos and photos of the flight page in step with the replay."""
-    return send_from_directory(web.PAGES_DIR, "media-sync.js")
-
-
-@routes.get("/media-windows.js")
-def media_windows_js():
-    """A video of the flight page in a browser window of its own."""
-    return send_from_directory(web.PAGES_DIR, "media-windows.js")
+@routes.get("/media-<part>.js")
+def media_js(part):
+    """Videos and photos of the flight page in step with the replay; media-sync.js names the parts."""
+    return send_from_directory(web.PAGES_DIR, f"media-{part}.js")
 
 
 @routes.get("/two-screens.js")

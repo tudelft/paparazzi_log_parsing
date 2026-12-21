@@ -3,7 +3,6 @@
 // and the Location bookings tab of the Audit log (the booking log of locations booked elsewhere; its page and filter
 // are kept in the URL).
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const $ = id => document.getElementById(id);
   document.head.insertAdjacentHTML('beforeend', `<style>
   table.loc-log { table-layout:fixed; width:100%; }

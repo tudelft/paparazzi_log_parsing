@@ -9,7 +9,6 @@
 //   PersonDialog.close(), .current() ({id, tab} while open), .showSetup(...) (Add user), .noAutofill(form)
 (function () {
   const $ = id => document.getElementById(id);
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   let ctx = {}, people = {users: []}, me = null, profileOn = false, mailOn = false;
   let selectedPerson = null, selectedTab = 'details', qualificationManager = null, panelGeneration = 0;
   const personTabs = user => ['details', ...(profileOn && !user?.is_external ? ['profile'] : []), 'qualifications', 'api', 'aliases'];

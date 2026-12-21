@@ -104,7 +104,6 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const esc = value => String(value ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const pathId = location.pathname.split('/').pop();
 const recordId = /^\d+$/.test(pathId) ? +pathId : null;
 if (recordId) {

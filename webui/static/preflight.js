@@ -2,7 +2,6 @@
 // the Logbook, the dialog after an upload (upload.js) and the links in the reminder emails (/?preflight=<flight>|all).
 // Saving uses PUT /api/flights/<id>/preflight for every log of an entry, like Confirm… on the flight page.
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   let dlg = null, shown = [];
 
   async function missing(since, visit) {

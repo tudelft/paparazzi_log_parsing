@@ -3,7 +3,6 @@
 // parsing. When a batch is sent, a 'logsuploaded' event lets the open page refresh (the Logs list, the Logbook).
 // Other files (photos, videos, documents) go to AttachmentFiles.review (attachments.js), which matches them to flights.
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const MAV_SINGLE = /\.(ulg|bin|tlog|bfl|bbl)$/i;
   const UPLOAD_CONCURRENCY = 3;
   const PAIRS_PER_POST = 20;
