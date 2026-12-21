@@ -41,7 +41,7 @@ function setView3d(on) {
   if (on) build3d();
   else {
     dispose3d(); map?.invalidateSize(); if (mapNeedsFit) { mapNeedsFit = false; mapFit?.(); }
-    if (marker && D?.path?.length) placeCarrot2d(+$('scrub').value);  // Setpoint as just set from the URL
+    if (marker && D?.path?.length) MapSetpoint.place(+$('scrub').value);  // Setpoint as just set from the URL
   }
 }
 $('view2d').onclick = () => setView3d(false);
@@ -125,8 +125,7 @@ function setColors(chosen) {
   if (!D?.path?.length) return;
   if (map) {
     const at = shownAt, center = map.getCenter(), zoom = map.getZoom();
-    map.remove(); map = null; marker = null;
-    initMap(); drawOverviewMap();
+    FlightMap.rebuild();
     map.setView(center, zoom, {animate: false});
     show(at);
   }

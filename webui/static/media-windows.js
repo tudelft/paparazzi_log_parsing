@@ -1,6 +1,6 @@
 // A video of the flight page in a browser window of its own, on any screen (media-panels.js: ⧉, or dragged out of the
 // view). The live <video> or 360° canvas moves into the window, so the page keeps driving it.
-// From flight-*.js: playerKey(), notTabbed().
+// From flight-*.js: PlayerKeys.
 window.MediaWindows = (() => {
   const MIN_WIDTH = 480;
 
@@ -83,9 +83,9 @@ window.MediaWindows = (() => {
     page.onkeydown = event => {
       if (event.ctrlKey || event.metaKey || event.altKey) return;
       if (event.key.toLowerCase() === 'f') toggleFullscreen();
-      else playerKey(event);
+      else PlayerKeys.handle(event);
     };
-    page.addEventListener('pointerdown', notTabbed, true);
+    page.addEventListener('pointerdown', PlayerKeys.onPointerDown, true);
   }
 
   function close(id) { windows.get(id)?.close(); }

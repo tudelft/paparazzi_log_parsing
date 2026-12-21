@@ -1,246 +1,319 @@
-// Draws the charts, their hover values and zoom.
+// Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
+// per unit, the battery's alarm levels, the speech and the time shown.
+// From flight-*.js: D, viewT0, spanT(), rel(), fmtAxis(), BAT, cellLevels(), FlightModes, Overlap, Series, Speech,
+// Transcript.
+window.ChartPlot = (() => {
+  // Pixels around the plot; the time slider has the same sides
+  const LEFT = 58;
+  const RIGHT = 58;
+  const TOP = 8;
+  const BOTTOM = 16;
+  const TICKS = 4;  // steps on each axis
+  const ROUND_STEPS = [1, 2, 2.5, 5, 10];
+  const CELL_UNIT = 'V/cell';
+  const COMPASS_UNIT = '° from';
+  const ZOOMED_MARGIN = .08;  // of the values, above and below them
+  const MAX_GAP_S = 5;  // a longer gap in an overlapping flight breaks its line
+  const LABEL_HEIGHT = 12;
+  const SPEECH_HEIGHT = 6;
+  const MIN_SPEECH_WIDTH = 2;
+  let area = null;  // the last plot drawn {t0, t1, width}: all charts have the same time axis and width
 
-const fmtValue = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
-// A transcript line in the values shown at the pointer
-function speechTipHtml(line) {
-  const text = line.text.length > 90 ? line.text.slice(0, 89) + '…' : line.text;
-  const color = `hsl(${Transcript.hueOf(line.speaker)} 60% 45%)`;
-  const speaker = line.speaker ? `<b style="color:${color}">${esc(line.speaker)}:</b> ` : '';
-  return `<div class="tip-speech">${speaker}${esc(text)}</div>`;
-}
-// Hovering a chart shows a guide line and the exact values of that chart's series at that moment.
-function bindChartHover(ch, hover, tip) {
-  const hide = () => { hover.style.display = tip.style.display = 'none'; };
-  ch.canvas.addEventListener('pointermove', e => {
-    if (drag || !D || D.path.length < 2 || !chartGeom) return hide();
-    const r = ch.canvas.getBoundingClientRect(), g = chartGeom, x = e.clientX - r.left;
-    if (x < g.L || x > g.W - g.R) return hide();
-    const p = D.path[nearestIndex(timeAt(ch.canvas, e.clientX))];
-    const keys = ch.keys.filter(k => available.has(k));
-    const row = (color, label, s, v, dash) => `<div><span class="sw" style="${dash ? `background:none;height:0;border-top:2px dashed ${color};vertical-align:middle` : 'background:' + color}"></span>${label} <b>${v == null ? '–' : fmtValue(v) + ' ' + esc(s.unit)}</b></div>`;
-    const rows = keys.map(k => row(SERIES[k].color, esc(SERIES[k].label), SERIES[k], SERIES[k].val(p)));
-    for (const o of Overlap.loaded()) {  // the overlapping flights at the same moment (within 2 s)
-      const q = o.samples[nearestSample(o.samples, p.time_s)];
-      if (Math.abs(q.time_s - p.time_s) > 2) continue;
-      rows.push(...keys.map(k => [SERIES[k], SERIES[k].val(q)]).filter(([, v]) => v != null)
-        .map(([s, v]) => row(o.color, `${esc(o.info.aircraft || 'Unknown aircraft')} · ${esc(s.label)}`, s, v, true)));
-    }
-    // what was said at that moment (within 6 pixels)
-    const near = 6 / (g.W - g.L - g.R) * (g.t1 - g.t0);
-    rows.push(...Speech.chartLines().filter(line => Math.abs(line.time_s - p.time_s) <= near).map(speechTipHtml));
-    if (!rows.length) return hide();
-    tip.innerHTML = `<div class="mute">${rel(p.time_s)}${p.utc ? ' · ' + esc(Times.time(p.utc, {seconds: true})) : ''}</div>` + rows.join('');
-    hover.style.left = x + 'px';
-    hover.style.display = tip.style.display = 'block';
-    const w = tip.offsetWidth;
-    tip.style.left = (x + 12 + w > r.width ? x - 12 - w : x + 12) + 'px';
-  });
-  ch.canvas.addEventListener('pointerleave', hide);
-}
-function bindChartPointer(canvas, sel) {
-  canvas.addEventListener('pointerdown', e => {
-    if (e.button !== 0 || !chartGeom) return;
-    canvas.setPointerCapture(e.pointerId);
-    drag = {canvas, sel, x0: e.clientX, x1: e.clientX, moved: false};
-  });
-  canvas.addEventListener('pointermove', e => {
-    if (!drag || drag.canvas !== canvas) return;
-    drag.x1 = e.clientX;
-    if (Math.abs(drag.x1 - drag.x0) > 6) drag.moved = true;
-    if (!drag.moved) return;
-    const r = canvas.getBoundingClientRect(), g = chartGeom;
-    const clamp = x => Math.min(Math.max(x, r.left + g.L), r.left + g.W - g.R);
-    const a = clamp(drag.x0), b = clamp(drag.x1);
-    sel.style.display = 'block';
-    sel.style.left = (Math.min(a, b) - r.left) + 'px';
-    sel.style.width = Math.max(1, Math.abs(b - a)) + 'px';
-  });
-  const end = e => {
-    if (!drag || drag.canvas !== canvas) return;
-    sel.style.display = 'none';
-    const moved = drag.moved, x0 = drag.x0, x1 = drag.x1;
-    drag = null;
-    if (moved) setView(timeAt(canvas, x0), timeAt(canvas, x1));
-    else pickTime(e, canvas);
-  };
-  canvas.addEventListener('pointerup', end);
-  canvas.addEventListener('pointercancel', () => {
-    if (!drag || drag.canvas !== canvas) return;
-    sel.style.display = 'none';
-    drag = null;
-  });
-  canvas.addEventListener('wheel', e => {
-    e.preventDefault();
-    if (!D || D.path.length < 2 || !chartGeom) return;
-    const [t0, t1] = spanT();
-    const t = timeAt(canvas, e.clientX);
-    const f = e.deltaY > 0 ? 1.25 : 0.8;
-    setView(t - (t - t0) * f, t + (t1 - t) * f);
-  }, {passive: false});
-  canvas.addEventListener('dblclick', e => { e.preventDefault(); resetZoom(); });
-}
-function drawSeriesChart(c, keys, cursor) {
-  const r = c.getBoundingClientRect(), dpr = c.ownerDocument.defaultView?.devicePixelRatio || 1;
-  c.width = r.width * dpr; c.height = r.height * dpr;
-  const x = c.getContext('2d');
-  x.scale(dpr, dpr);
-  const W = r.width, H = r.height, n = D.path.length;
-  x.clearRect(0, 0, W, H);
-  if (n < 2) return;
-  const [t0, t1] = spanT(), L = 58, R = 58, T = 8, B = 16, zoomed = viewT0 != null;
-  chartGeom = {t0, t1, L, R, W};
-  if ($('modeColors').checked) {
-    const at = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
-    x.globalAlpha = .13;
-    for (const m of FlightModes.parts()) if (m.t1 > t0 && m.t0 < t1) { x.fillStyle = m.color; x.fillRect(at(m.t0), T, at(m.t1) - at(m.t0), H - T - B); }
-    x.globalAlpha = 1;
+  // ---- Where a time is, for the pointer (flight-chart-pointer.js); x in pixels from the canvas's left
+
+  const isDrawn = () => area != null;
+  const plotWidth = () => area.width - LEFT - RIGHT;
+  const secondsPerPixel = () => (area.t1 - area.t0) / plotWidth();
+  const xOf = (canvas, clientX) => clientX - canvas.getBoundingClientRect().left;
+
+  function clampX(canvas, clientX) {
+    return Math.min(Math.max(xOf(canvas, clientX), LEFT), area.width - RIGHT);
   }
-  const groups = [], seen = new Map(), others = Overlap.loaded();
-  for (const k of keys) {
-    const s = SERIES[k];
-    if (!s) continue;
-    // This flight's line, then the overlapping flights' (dashed, in their map colour) on the same axis.
-    const lines = [{path: D.path, vals: D.path.map(s.val), color: s.color},
-      ...others.map(o => ({path: o.samples, vals: o.samples.map(s.val), color: o.color, dash: true}))];
-    let lo = Infinity, hi = -Infinity;
-    for (const line of lines) {
-      for (let i = 0; i < line.path.length; i++) {
-        const t = line.path[i].time_s, v = line.vals[i];
-        if (v == null || t < t0 || t > t1) continue;
-        if (v < lo) lo = v;
-        if (v > hi) hi = v;
-      }
-    }
-    if (lo === Infinity) continue;
-    let g = seen.get(s.unit);
-    const fromZero = !zoomed && !s.noZero;
-    if (!g) {
-      g = {unit: s.unit, lo, hi, items: []};
-      if (fromZero) { g.lo = Math.min(lo, 0); g.hi = Math.max(hi, 0); }
-      seen.set(s.unit, g); groups.push(g);
-    } else {
-      g.lo = Math.min(g.lo, fromZero ? Math.min(lo, 0) : lo);
-      g.hi = Math.max(g.hi, fromZero ? Math.max(hi, 0) : hi);
-    }
-    if (s.unit === 'V/cell' && BAT && !zoomed) {   // room for the LOW_BAT and CRITIC_BAT lines
-      const levels = cellLevels().filter(l => l.key !== 'catastrophic_v').map(l => l.v);
-      g.lo = Math.min(g.lo, ...levels) - 0.05;
-    }
-    if (g.hi <= g.lo) g.hi = g.lo + 1;
-    g.items.push(...lines);
+
+  function contains(canvas, clientX) {
+    if (!isDrawn()) return false;
+    const x = xOf(canvas, clientX);
+    return x >= LEFT && x <= area.width - RIGHT;
   }
-  if (zoomed) {
-    for (const g of groups) {
-      const pad = (g.hi - g.lo) * 0.08 || 0.1;
-      g.lo -= pad; g.hi += pad;
+
+  function timeAt(canvas, clientX) {
+    const fraction = (clampX(canvas, clientX) - LEFT) / plotWidth();
+    return area.t0 + fraction * (area.t1 - area.t0);
+  }
+
+  // ---- Drawing
+
+  // keys: of Series.all; cursor: the path point to mark
+  function draw(canvas, keys, cursor) {
+    const plot = preparePlot(canvas);
+    if (D.path.length < 2) return;
+    [plot.t0, plot.t1] = spanT();
+    area = {t0: plot.t0, t1: plot.t1, width: plot.width};
+    if ($('modeColors').checked) drawModes(plot);
+    const axes = findAxes(keys, plot);
+    const cellAxis = axes.find(axis => axis.unit === CELL_UNIT);
+    plot.ctx.font = '11px system-ui';
+    plot.ctx.textBaseline = 'middle';
+    drawGrid(plot);
+    if (cellAxis && BAT?.settings.low_v) drawLowBattery(plot);
+    if (cellAxis) drawAlarmLevels(plot, cellAxis);
+    axes.forEach((axis, i) => {
+      for (const line of axis.lines) drawLine(plot, axis, line);
+      drawAxisLabels(plot, axis, i % 2 === 0);
+    });
+    drawTimeLabels(plot);
+    drawSpeech(plot);
+    if (cursor != null) drawCursor(plot, D.path[cursor].time_s);
+  }
+
+  // Clears the canvas at its size on the page
+  function preparePlot(canvas) {
+    const {width, height} = canvas.getBoundingClientRect();
+    const scale = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
+    canvas.width = width * scale;
+    canvas.height = height * scale;
+    const ctx = canvas.getContext('2d');
+    ctx.scale(scale, scale);
+    ctx.clearRect(0, 0, width, height);
+    return {ctx, width, height, right: width - RIGHT, bottom: height - BOTTOM};
+  }
+
+  // x of time t, at the edge when it is outside the plot
+  function timeX({t0, t1, width}, t) {
+    const inside = Math.min(Math.max(t, t0), t1);
+    return LEFT + (inside - t0) / (t1 - t0 || 1) * (width - LEFT - RIGHT);
+  }
+
+  function valueY({height}, axis, value) {
+    return TOP + (1 - (value - axis.low) / (axis.high - axis.low)) * (height - TOP - BOTTOM);
+  }
+
+  const tickY = ({height}, k) => TOP + k / TICKS * (height - TOP - BOTTOM);
+
+  // On half a pixel: a sharp line of one pixel
+  function drawHorizontal({ctx, right}, y) {
+    ctx.beginPath();
+    ctx.moveTo(LEFT, y);
+    ctx.lineTo(right, y);
+    ctx.stroke();
+  }
+
+  function pageColor(name, fallback) {
+    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
+  }
+
+  // ---- Axes: one per unit, shared by the lines with that unit
+
+  // [{unit, low, high, lines}]
+  function findAxes(keys, plot) {
+    const isZoomed = viewT0 != null;
+    const axes = [];
+    for (const series of keys.map(key => Series.all[key]).filter(Boolean)) {
+      const lines = linesOf(series);
+      const range = rangeOf(lines, plot);
+      if (!range) continue;
+      if (!isZoomed && !series.noZero) includeZero(range);
+      let axis = axes.find(other => other.unit === series.unit);
+      if (!axis) axes.push(axis = {unit: series.unit, ...range, lines: []});
+      axis.low = Math.min(axis.low, range.low);
+      axis.high = Math.max(axis.high, range.high);
+      if (series.unit === CELL_UNIT && BAT && !isZoomed) addRoomForLevels(axis);
+      if (axis.high <= axis.low) axis.high = axis.low + 1;
+      axis.lines.push(...lines);
     }
-  }
-  // Round each axis to four equal steps of 1, 2, 2.5 or 5 × 10^n so the gridline labels are easy to read.
-  for (const g of groups) {
-    if (g.unit === '° from' && !zoomed) { g.lo = 0; g.hi = 360; continue; }  // compass directions: 0, 90, 180, 270, 360
-    const raw = (g.hi - g.lo) / 4, mag = 10 ** Math.floor(Math.log10(raw));
-    let step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(st => st >= raw);
-    let lo = Math.floor(g.lo / step + 1e-9) * step;
-    while (lo + 4 * step < g.hi - 1e-9) {
-      step = [1, 2, 2.5, 5, 10].map(f => f * mag).find(st => st > step) || step * 2;
-      lo = Math.floor(g.lo / step + 1e-9) * step;
+    for (const axis of axes) {
+      if (isZoomed) addMargin(axis);
+      if (axis.unit === COMPASS_UNIT && !isZoomed) Object.assign(axis, {low: 0, high: 360});  // 0, 90, 180, 270, 360
+      else roundAxis(axis);
     }
-    g.lo = lo; g.hi = lo + 4 * step;
+    return axes;
   }
-  x.font = '11px system-ui'; x.textBaseline = 'middle';
-  const ink0 = getComputedStyle(document.documentElement);
-  x.strokeStyle = ink0.getPropertyValue('--line').trim() || '#dfe3e8'; x.lineWidth = 1;
-  for (let k = 0; k <= 4; k++) {
-    const py = Math.round(T + k / 4 * (H - T - B)) + .5;
-    x.beginPath(); x.moveTo(L, py); x.lineTo(W - R, py); x.stroke();
+
+  // This flight's line, then the overlapping flights' (dashed, in their map colour) on the same axis
+  function linesOf(series) {
+    const own = {path: D.path, values: D.path.map(series.val), color: series.color};
+    const others = Overlap.loaded().map(({samples, color}) =>
+      ({path: samples, values: samples.map(series.val), color, isOther: true}));
+    return [own, ...others];
   }
-  const plotY = (g, v) => T + (1 - (v - g.lo) / (g.hi - g.lo)) * (H - T - B);
-  const cellGroup = groups.find(g => g.unit === 'V/cell');
-  if (cellGroup && BAT?.settings.low_v) {   // time below LOW_BAT_LEVEL, shaded
-    x.fillStyle = 'rgba(188, 76, 0, .13)';
-    const low = BAT.settings.low_v, tx = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
-    let from = null;
-    for (let i = 0; i < n; i++) {   // one band per stretch below the level
-      const p = D.path[i], below = p.battery_voltage_v < low;
-      if (below && from == null) from = p.time_s;
-      if ((!below || i === n - 1) && from != null) {
-        x.fillRect(tx(from), T, Math.max(tx(p.time_s) - tx(from), 1), H - T - B);
-        from = null;
-      }
-    }
-  }
-  if (cellGroup) {   // the airframe's alarm levels, per cell
-    x.save(); x.setLineDash([5, 4]); x.textAlign = 'left'; x.textBaseline = 'bottom';
-    let lastLabel = -Infinity;
-    for (const l of cellLevels()) {
-      if (l.v < cellGroup.lo || l.v > cellGroup.hi) continue;
-      const py = Math.round(plotY(cellGroup, l.v)) + .5;
-      x.strokeStyle = x.fillStyle = l.color; x.beginPath(); x.moveTo(L, py); x.lineTo(W - R, py); x.stroke();
-      if (py - lastLabel >= 12) { x.fillText(l.name, L + 4, py - 2); lastLabel = py; }   // no labels on top of each other
-    }
-    x.restore();
-  }
-  groups.forEach((g, gi) => {
-    const left = gi % 2 === 0;
-    for (const {path, vals, color, dash} of g.items) {
-      x.strokeStyle = color; x.lineWidth = dash ? 1.25 : 1.5; x.setLineDash(dash ? [5, 3] : []); x.beginPath();
-      let started = false;
+
+  // The lowest and highest value in the time shown; null without any
+  function rangeOf(lines, {t0, t1}) {
+    let low = Infinity;
+    let high = -Infinity;
+    for (const {path, values} of lines) {
       for (let i = 0; i < path.length; i++) {
-        const t = path[i].time_s, v = vals[i];
-        if (v == null || t < t0 || t > t1) { started = false; continue; }
-        if (dash && i && t - path[i - 1].time_s > 5) started = false;  // a gap in the other recording
-        const px = L + (t - t0) / (t1 - t0 || 1) * (W - L - R);
-        const py = T + (1 - (v - g.lo) / (g.hi - g.lo)) * (H - T - B);
-        started ? x.lineTo(px, py) : x.moveTo(px, py); started = true;
+        const t = path[i].time_s;
+        const value = values[i];
+        if (value == null || t < t0 || t > t1) continue;
+        if (value < low) low = value;
+        if (value > high) high = value;
       }
-      x.stroke();
     }
-    x.setLineDash([]);
-    x.fillStyle = g.items[0].color; x.textAlign = left ? 'left' : 'right';
-    const ax = left ? 2 : W - 2;
-    for (let k = 0; k <= 4; k++) {
-      const py = T + k / 4 * (H - T - B), v = g.hi - (g.hi - g.lo) * k / 4;
-      x.fillText(fmtAxis(v) + (k === 0 ? ' ' + g.unit : ''), ax, Math.min(Math.max(py, T + 4), H - B - 2));
-    }
-  });
-  const ink = getComputedStyle(document.documentElement);
-  x.fillStyle = ink.getPropertyValue('--mute').trim() || '#6b7785'; x.textAlign = 'center';
-  for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; x.fillText(rel(t), L + (W - L - R) * k / 4, H - 6); }
-  // a short bar on the time axis per line, as long as it was spoken: a talkative flight stays readable
-  const at = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
-  for (const line of Speech.chartLines()) {
-    if (Math.max(line.end_s, line.time_s) < t0 || line.time_s > t1) continue;
-    const px = at(line.time_s);
-    x.fillStyle = `hsl(${Transcript.hueOf(line.speaker)} 60% 50%)`;
-    x.fillRect(px, H - B - 6, Math.max(at(line.end_s) - px, 2), 6);
+    return low === Infinity ? null : {low, high};
   }
-  if (cursor != null) {
-    const t = D.path[cursor].time_s;
-    if (t >= t0 && t <= t1) {
-      const px = L + (t - t0) / (t1 - t0 || 1) * (W - L - R);
-      x.strokeStyle = ink.getPropertyValue('--txt').trim() || '#000'; x.lineWidth = 1; x.beginPath(); x.moveTo(px, T); x.lineTo(px, H - B); x.stroke();
-    }
-  }
-}
 
-function drawChart(cursor) {
-  FlightModes.draw(cursor);
-  for (const ch of charts) {
-    if (ch.kind === DISCHARGE) drawDischargeChart(ch, cursor);
-    else drawSeriesChart(ch.canvas, ch.keys.filter(k => available.has(k)), cursor);
+  function includeZero(range) {
+    range.low = Math.min(range.low, 0);
+    range.high = Math.max(range.high, 0);
   }
-}
-function pickTime(e, el) {
-  if (!chartGeom || D.path.length < 2) return;
-  const t = timeAt(el, e.clientX);
-  let best = 0;
-  D.path.forEach((p, i) => { if (Math.abs(p.time_s - t) < Math.abs(D.path[best].time_s - t)) best = i; });
-  show(best);
-  if (playing) playing.t = D.path[best].time_s;
-}
-$('resetZoom').onclick = resetZoom;
-addEventListener('resize', () => D && activeTab === 'path' && drawChart(shownAt));
-addEventListener('nightchange', () => D && activeTab === 'path' && drawChart(shownAt));
-// The two charts of every flight; here, as they use the pointer functions above.
-addChart(CHART_DEFAULTS[0], false);
-addChart(CHART_DEFAULTS[1], false);
+
+  // For the LOW_BAT and CRITIC_BAT lines
+  function addRoomForLevels(axis) {
+    const levels = cellLevels().filter(level => level.key !== 'catastrophic_v').map(level => level.v);
+    axis.low = Math.min(axis.low, ...levels) - .05;
+  }
+
+  function addMargin(axis) {
+    const margin = (axis.high - axis.low) * ZOOMED_MARGIN || .1;
+    axis.low -= margin;
+    axis.high += margin;
+  }
+
+  // Rounds the axis to four equal steps of 1, 2, 2.5 or 5 × 10^n, so the labels at the grid lines are easy to read
+  function roundAxis(axis) {
+    const exactStep = (axis.high - axis.low) / TICKS;
+    const magnitude = 10 ** Math.floor(Math.log10(exactStep));
+    const steps = ROUND_STEPS.map(step => step * magnitude);
+    const lowFor = step => Math.floor(axis.low / step + 1e-9) * step;
+    let step = steps.find(candidate => candidate >= exactStep);
+    let low = lowFor(step);
+    while (low + TICKS * step < axis.high - 1e-9) {
+      const current = step;
+      step = steps.find(candidate => candidate > current) || current * 2;
+      low = lowFor(step);
+    }
+    axis.low = low;
+    axis.high = low + TICKS * step;
+  }
+
+  // ---- Behind the lines
+
+  function drawModes(plot) {
+    const {ctx, t0, t1, bottom} = plot;
+    ctx.globalAlpha = .13;
+    for (const part of FlightModes.parts()) {
+      if (part.t1 <= t0 || part.t0 >= t1) continue;
+      const x = timeX(plot, part.t0);
+      ctx.fillStyle = part.color;
+      ctx.fillRect(x, TOP, timeX(plot, part.t1) - x, bottom - TOP);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function drawGrid(plot) {
+    plot.ctx.strokeStyle = pageColor('--line', '#dfe3e8');
+    plot.ctx.lineWidth = 1;
+    for (let k = 0; k <= TICKS; k++) drawHorizontal(plot, Math.round(tickY(plot, k)) + .5);
+  }
+
+  // The time below LOW_BAT_LEVEL, shaded: one band per stretch
+  function drawLowBattery(plot) {
+    const {ctx, bottom} = plot;
+    ctx.fillStyle = 'rgba(188, 76, 0, .13)';
+    let from = null;
+    D.path.forEach((point, i) => {
+      const isLow = point.battery_voltage_v < BAT.settings.low_v;
+      if (isLow && from == null) from = point.time_s;
+      const isEnd = !isLow || i === D.path.length - 1;
+      if (!isEnd || from == null) return;
+      const x = timeX(plot, from);
+      ctx.fillRect(x, TOP, Math.max(timeX(plot, point.time_s) - x, 1), bottom - TOP);
+      from = null;
+    });
+  }
+
+  // The airframe's alarm levels, per cell
+  function drawAlarmLevels(plot, axis) {
+    const {ctx} = plot;
+    ctx.save();
+    ctx.setLineDash([5, 4]);
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'bottom';
+    let lastLabelY = -Infinity;
+    for (const level of cellLevels()) {
+      if (level.v < axis.low || level.v > axis.high) continue;
+      const y = Math.round(valueY(plot, axis, level.v)) + .5;
+      ctx.strokeStyle = ctx.fillStyle = level.color;
+      drawHorizontal(plot, y);
+      if (y - lastLabelY < LABEL_HEIGHT) continue;  // no labels on top of each other
+      ctx.fillText(level.name, LEFT + 4, y - 2);
+      lastLabelY = y;
+    }
+    ctx.restore();
+  }
+
+  // ---- Lines and labels
+
+  function drawLine(plot, axis, {path, values, color, isOther}) {
+    const {ctx, t0, t1} = plot;
+    ctx.strokeStyle = color;
+    ctx.lineWidth = isOther ? 1.25 : 1.5;
+    ctx.setLineDash(isOther ? [5, 3] : []);
+    ctx.beginPath();
+    let isStarted = false;
+    for (let i = 0; i < path.length; i++) {
+      const t = path[i].time_s;
+      if (values[i] == null || t < t0 || t > t1) {
+        isStarted = false;
+        continue;
+      }
+      if (isOther && i && t - path[i - 1].time_s > MAX_GAP_S) isStarted = false;
+      const x = timeX(plot, t);
+      const y = valueY(plot, axis, values[i]);
+      if (isStarted) ctx.lineTo(x, y);
+      else ctx.moveTo(x, y);
+      isStarted = true;
+    }
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // The axes are left and right in turn, each in the colour of its first line
+  function drawAxisLabels(plot, axis, isLeft) {
+    const {ctx, width, bottom} = plot;
+    ctx.fillStyle = axis.lines[0].color;
+    ctx.textAlign = isLeft ? 'left' : 'right';
+    for (let k = 0; k <= TICKS; k++) {
+      const value = axis.high - (axis.high - axis.low) * k / TICKS;
+      const text = fmtAxis(value) + (k === 0 ? ' ' + axis.unit : '');
+      const y = Math.min(Math.max(tickY(plot, k), TOP + 4), bottom - 2);
+      ctx.fillText(text, isLeft ? 2 : width - 2, y);
+    }
+  }
+
+  function drawTimeLabels({ctx, t0, t1, width, height}) {
+    ctx.fillStyle = pageColor('--mute', '#6b7785');
+    ctx.textAlign = 'center';
+    for (let k = 0; k <= TICKS; k++) {
+      const x = LEFT + (width - LEFT - RIGHT) * k / TICKS;
+      ctx.fillText(rel(t0 + (t1 - t0) * k / TICKS), x, height - 6);
+    }
+  }
+
+  // A short bar on the time axis per line, as long as it was spoken: a talkative flight stays readable
+  function drawSpeech(plot) {
+    const {ctx, t0, t1, bottom} = plot;
+    for (const line of Speech.chartLines()) {
+      if (Math.max(line.end_s, line.time_s) < t0 || line.time_s > t1) continue;
+      const x = timeX(plot, line.time_s);
+      const width = Math.max(timeX(plot, line.end_s) - x, MIN_SPEECH_WIDTH);
+      ctx.fillStyle = `hsl(${Transcript.hueOf(line.speaker)} 60% 50%)`;
+      ctx.fillRect(x, bottom - SPEECH_HEIGHT, width, SPEECH_HEIGHT);
+    }
+  }
+
+  function drawCursor(plot, t) {
+    const {ctx, t0, t1, bottom} = plot;
+    if (t < t0 || t > t1) return;
+    const x = timeX(plot, t);
+    ctx.strokeStyle = pageColor('--txt', '#000');
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(x, TOP);
+    ctx.lineTo(x, bottom);
+    ctx.stroke();
+  }
+
+  return {clampX, contains, draw, isDrawn, secondsPerPixel, timeAt};
+})();

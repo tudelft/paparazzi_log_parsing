@@ -26,7 +26,7 @@ fetch('/api/me').then(r => r.json()).then(async d => {
   openAskedEdit();
 });
 
-let D, map, planLayer, marker, trail, chartGeom, playing = null;
+let D, map, marker, playing = null;
 const flightId = +location.pathname.split('/').pop();
 // Files tab: list, search, category filter, Upload files and Edit, right here (attachments.js).
 AttachmentFiles.manage($('additionalFiles'), 'flight', flightId, {toolbar: $('filesTools'), onload: (d, count, shown) => {

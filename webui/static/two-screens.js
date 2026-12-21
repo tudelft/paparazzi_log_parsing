@@ -125,9 +125,9 @@ window.TwoScreens = (() => {
         if (menu && !menu.hidden) menu.hidden = true; else end(true);
         return;
       }
-      if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input:not([type=checkbox]), select')) full(); else playerKey(e);
+      if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input:not([type=checkbox]), select')) full(); else PlayerKeys.handle(e);
     });
-    d.addEventListener('pointerdown', notTabbed, true);
+    d.addEventListener('pointerdown', PlayerKeys.onPointerDown, true);
     w.addEventListener('resize', fit);
     w.addEventListener('pagehide', () => end());
   }

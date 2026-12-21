@@ -31,6 +31,7 @@ function update3d(i, t = D.path[i]?.time_s) {
       Model3d.pose(marker, act, performance.now() / 1000);
     }
   }
+  const estimate = MapMarkers.estimate();
   const a = estimate && view3d.main.byIndex.get(estimate.a), b = estimate && view3d.main.byIndex.get(estimate.b);
   if (a && b) {  // in a break: on the dashed estimate, faded, keeping the last known attitude
     view3d.marker.position.lerpVectors(a.v, b.v, estimate.f);

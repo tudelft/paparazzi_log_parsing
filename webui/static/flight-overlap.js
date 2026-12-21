@@ -2,7 +2,7 @@
 // their own, and a marker that follows the shown time of this flight by UTC. The ones shown are kept in the address
 // (?with=12,34).
 // From flight-*.js: D, map, view3d, shownAt, SMOOTH_GAP, geographicPosition(), deriveGroundspeed(), aircraftKind(),
-// drawChart(), build3d().
+// Charts, build3d().
 window.Overlap = (() => {
   // Not the path blue, takeoff green, landing red or flight-plan purple
   const COLORS = ['#bf3989', '#0a7d8c', '#e16f24', '#6e40c9', '#bf8700', '#57606a'];
@@ -181,7 +181,7 @@ window.Overlap = (() => {
       : 'Other aircraft in the air during this flight: show their paths on the map, moving with this flight\'s time';
     if (added != null) zoomToInclude(flights.get(added));
     moveMarkers(shownAt);
-    drawChart(shownAt);
+    Charts.draw(shownAt);
     if (view3d) build3d();  // rebuild the 3D view with the chosen flights
   }
 

@@ -1,6 +1,6 @@
 // The transcript on Path & charts: as subtitles, as ticks above the time slider and on the time axis of the charts, and
 // its audio along while the flight plays at 1×. Started by flight-transcript.js once there are lines.
-// From flight-*.js: D, map, playing, shownAt, rel(), sliderAt(), show(), nearestIndex(), drawChart(), showCaptions(),
+// From flight-*.js: D, map, playing, shownAt, rel(), sliderAt(), show(), nearestIndex(), Charts, showCaptions(),
 // ShowMenu, Transcript.
 window.Speech = (() => {
   const SUBTITLE_MIN_S = 3;  // a subtitle shows at least this long
@@ -22,11 +22,11 @@ window.Speech = (() => {
       show(nearestIndex(t), t);
       if (playing) playing.t = t;
     };
-    $('speechMarks').onchange = () => drawChart(shownAt);
+    $('speechMarks').onchange = () => Charts.draw(shownAt);
     $('speechAudio').onclick = () => setSound(!isSoundOn());
     if (!map) return;
     showCaptions(D.path[shownAt]?.time_s);
-    drawChart(shownAt);
+    Charts.draw(shownAt);
   }
 
   // ---- Ticks and subtitles

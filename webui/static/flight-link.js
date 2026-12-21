@@ -15,16 +15,11 @@ if (shared.sectors) $('showSectors').checked = shared.sectors !== '0';
 if (shared.follow) $('follow').checked = shared.follow !== '0';  // on unless the link turns it off
 function applySharedCharts() {
   if (shared.charts == null) return;
-  const specs = shared.charts.split(';').slice(0, MAX_CHARTS);
+  Charts.fromLink(shared.charts);
   delete shared.charts;
-  for (const ch of charts) ch.block.remove();
-  charts.length = 0;
-  specs.forEach((spec, i) => spec === DISCHARGE ? addChart([], i >= 2, DISCHARGE)
-    : addChart(spec.split(',').filter(k => SERIES[k]), i >= 2));
-  renderAddChart();
 }
 function applySharedTime() {
-  if (shared.zoom) { const [a, b] = shared.zoom.split(',').map(Number); if (Number.isFinite(a) && Number.isFinite(b)) setView(a, b); }
+  if (shared.zoom) { const [a, b] = shared.zoom.split(',').map(Number); if (Number.isFinite(a) && Number.isFinite(b)) zoomCharts(a, b); }
   if (shared.t && D.path.length) { const t = Number(shared.t); if (Number.isFinite(t)) show(nearestIndex(t)); }
   delete shared.zoom; delete shared.t;
 }
@@ -33,7 +28,7 @@ function shareLink() {
   const url = new URL(location.href);
   url.hash = 'path';
   if (hasInsPath() && hasGpsPath()) url.searchParams.set('path', pathSource());
-  url.searchParams.set('charts', charts.map(ch => ch.kind === DISCHARGE ? DISCHARGE : ch.keys.join(',')).join(';'));
+  url.searchParams.set('charts', Charts.toLink());
   const p = D.path[shownAt];
   if (p) url.searchParams.set('t', round(p.time_s, 2));
   if (viewT0 != null) url.searchParams.set('zoom', [viewT0, viewT1].map(v => round(v, 2)).join(','));
