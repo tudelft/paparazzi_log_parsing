@@ -1108,7 +1108,7 @@ the camera. The play bar under the view has ▶, the time from takeoff and the e
 **Follow** (on by default; a link turns it off with `follow=0`), and below them the time slider (speech ticks above,
 event ticks below). The slider is in seconds and has the margins of the charts, so a moment is at the same place in
 both; it always shows the whole flight, also when the charts are zoomed. **Flight mode:** the band under it has a part per `ap_mode`, and per block in
-NAV and AUTO2 (hover for the name and times, click to go there), with a fixed colour per mode (`MODE_COLORS`). It zooms with the
+NAV and AUTO2 (hover for the name and times, click to go there), with a fixed colour per mode (`COLORS` in `flight-modes.js`). It zooms with the
 charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ → Colours in the charts** (off by default,
 kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
@@ -1126,7 +1126,7 @@ when the browser reports one screen. **⇄ Swap the screens** (with that permiss
 both windows. Closing the window or **Back to one screen** puts everything back and leaves this screen fullscreen; Esc (in
 either window; in a fullscreen second window it first leaves that) or another tab leaves that too; it is not kept in the address.
 
-**Keys** (`playerKey()` in `flight-replay.js`, in every window of the page; list on ⌨ in the play bar). On Path & charts ← and →
+**Keys** (`PlayerKeys` in `flight-keys.js`, in every window of the page; list on ⌨ in the play bar). On Path & charts ← and →
 move 5 s in time, so previous/next flight is Shift+←/→ there; Home and End only in fullscreen or on the slider, as they scroll the page.
 
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
