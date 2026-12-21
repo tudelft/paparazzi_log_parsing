@@ -1,7 +1,7 @@
 // The Sync… dialog: sets the time of a video or photo by matching a moment in it with the play bar, by typing an
 // offset, or from the motor sound (GET/POST /api/attachments/<id>/motor-sound). Not modal, so the play bar can be moved
 // meanwhile. Nothing changes until Save.
-// From flight.html: D, shownAt, rel().
+// From flight-*.js: D, shownAt, rel().
 window.MediaSyncDialog = (() => {
   const {utcSeconds, utcText} = MediaFiles;
   const POLL_MS = 2000;     // while the server compares the motor sound

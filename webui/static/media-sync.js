@@ -12,9 +12,9 @@
 //   media-menu.js         Video ▾, and ⋯ of a video
 //   media-sync-dialog.js  Sync…: the time of a file
 //
-// flight.html calls setup() once the flight is loaded, at(time) whenever the shown time changes (play loop, seeking),
+// flight-page.js calls setup() once the flight is loaded, at(time) whenever the shown time changes (play loop, seeking),
 // map2d() after drawing the map, scene3d() after building the 3D view, and link(url) for "Link to this view".
-// From flight.html: D, playing, show(), nearestIndex().
+// From flight-*.js: D, playing, show(), nearestIndex().
 window.MediaSync = (() => {
   let flightId = null;
   let isLoaded = false;
@@ -108,7 +108,7 @@ window.MediaSync = (() => {
   }
 
   return {
-    // for flight.html, two-screens.js and attachments.js
+    // for flight-*.js, two-screens.js and attachments.js
     setup, at,
     link: MediaFiles.copyChoices,
     layout: () => { if (isLoaded) MediaPanels.render(); },

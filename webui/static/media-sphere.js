@@ -1,6 +1,6 @@
 // The 360° view of a video window: the video on the inside of a sphere (three.js, as the 3D view). Drag to look,
 // scroll to zoom. Look (Video ▾): with the aircraft, fixed north, or free.
-// From flight.html: D, loadThree(), nearestIndex(), attitudeQuaternion().
+// From flight-*.js: D, loadThree(), nearestIndex(), attitudeQuaternion().
 window.MediaSphere = (() => {
   const START_ZOOM = 80, MIN_ZOOM = 25, MAX_ZOOM = 110;  // the angle of view from top to bottom [°]
   const MAX_PITCH = 1.5;                                  // [rad]

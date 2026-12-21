@@ -1,5 +1,5 @@
 // The media lane under the time slider: a band per chosen video and a thumbnail per photo, each at its time. A click
-// goes there. From flight.html: D, sliderAt() (the place of a flight time on the slider, in %).
+// goes there. From flight-*.js: D, sliderAt() (the place of a flight time on the slider, in %).
 window.MediaLane = (() => {
   const MAX_ROWS = 2, ROW_PX = 4;  // overlapping videos go on a row below
   const THUMB_GAP_PX = 40;         // photos closer together than this fold into the first one (+n)

@@ -1,5 +1,5 @@
 // The menus of the flight page's videos: Video ▾ (which videos and photos to show, and how) and ⋯ of one video.
-// From flight.html: rel() (flight time as text).
+// From flight-*.js: rel() (flight time as text).
 window.MediaMenu = (() => {
   const {flightTime, isDuringFlight, isPlayable} = MediaFiles;
   const option = (value, text) => `<option value="${value}">${text}</option>`;
