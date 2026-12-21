@@ -1059,7 +1059,8 @@ kept in the browser) puts the same colours behind the charts. **🔗 Link to thi
 overlapping flights, charts) and says so over the view.
 
 **Scripts.** The page's own scripts are the `static/flight-*.js` files, one per part of the page; `flight.html` lists them in
-load order, and `flight-page.js`, the last one, loads the flight and starts them.
+load order, and `flight-page.js`, the last one, loads the flight and starts them. The 3D view is `flight-3d-scene.js` (builds it, and
+lists the state its parts share in `view3d`) with a `flight-3d-*.js` file per part.
 
 **Two screens** (`static/two-screens.js`, next to Fullscreen). The page fills this screen and a second window takes part of
 it: the play bar and charts (**View and charts**, videos under the view, a single one beside it), the videos and charts (**Drone big**) or the videos
@@ -3364,7 +3365,7 @@ seen from above; 0: the model's +X to the east), **East m**, **North m**, **Up m
 The flight page draws the model of the location the flight landed at (else took off from, else whose centre its track
 without GPS is drawn around) with **Buildings**, stretched with the heights. Administrators can also place it by eye,
 both saving through `POST /api/admin/places/<id>/model` (`placement` only): on the flight page, View ▾ → 3D → **Place
-3D model…** (`startPlacing` in `static/flight-3d-place.js`) shows the values in a bar over the 3D view, the flight path still
+3D model…** (`static/flight-3d-placing.js`) shows the values in a bar over the 3D view, the flight path still
 visible; dragging the model moves it over the ground (a level plane at the point grabbed), the orange ring turns it and
 the arrow raises it (three.js r147 `TransformControls`), and typed values move it too; **Save** stores, **Cancel** or
 Escape puts it back. In Edit location, **Place on map…** (`openModelPlacer` in `static/area_editor.js`) draws the

@@ -2,7 +2,7 @@
 
 // 3D view of the path (Map / 3D switch, ?view=3d): this flight and the chosen overlapping flights over a flat
 // OpenStreetMap ground, heights above each flight's first recorded height. three.js is loaded on first use.
-let threeLoad = null, view3d = null, build3dRun = 0;
+let threeLoad = null, view3d = null;  // view3d: flight-3d-scene.js
 let mapFit = null, mapNeedsFit = false;  // the map fitted while hidden (3D shown) fits again when first shown
 const loadScript = src => new Promise((ok, fail) => {
   const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s); });
@@ -38,9 +38,9 @@ function setView3d(on) {
   $('buildings3d').checked = new URLSearchParams(location.search).get('buildings') !== '0';
   $('ghost').checked = new URLSearchParams(location.search).get('ghost') === '1';
   $('heightScale').value = String(heightScale());
-  if (on) build3d();
+  if (on) Scene3d.build();
   else {
-    dispose3d(); map?.invalidateSize(); if (mapNeedsFit) { mapNeedsFit = false; mapFit?.(); }
+    Scene3d.dispose(); map?.invalidateSize(); if (mapNeedsFit) { mapNeedsFit = false; mapFit?.(); }
     if (marker && D?.path?.length) MapSetpoint.place(+$('scrub').value);  // Setpoint as just set from the URL
   }
 }
@@ -52,7 +52,7 @@ $('heightScale').onchange = () => {
   const url = new URL(location.href);
   $('heightScale').value === '1' ? url.searchParams.delete('zx') : url.searchParams.set('zx', $('heightScale').value);
   history.replaceState(history.state, '', url);
-  build3d();
+  Scene3d.build();
 };
 // Height lines in the 3D view, off by default (?lines=1 shows them): shown or hidden without rebuilding the scene.
 const heightLine = line => { line.userData.heightLine = true; line.visible = $('heightLines').checked; return line; };
@@ -68,20 +68,20 @@ $('ground3d').onchange = () => {
   const url = new URL(location.href);
   $('ground3d').value === 'map' ? url.searchParams.set('ground', 'map') : url.searchParams.delete('ground');
   history.replaceState(history.state, '', url);
-  setGround3d();
+  Ground3d.replace();
 };
 $('buildings3d').onchange = () => {
   const url = new URL(location.href);
   $('buildings3d').checked ? url.searchParams.delete('buildings') : url.searchParams.set('buildings', '0');
   history.replaceState(history.state, '', url);
-  setBuildings3d();
+  Ground3d.toggleBuildings();
 };
 // Aircraft model in 3D (?model=quad|plane|dot; default: a plane when the flight keeps an airspeed, else a quad).
 $('model3d').onchange = () => {
   const url = new URL(location.href);
   $('model3d').value ? url.searchParams.set('model', $('model3d').value) : url.searchParams.delete('model');
   history.replaceState(history.state, '', url);
-  setModels3d();
+  Aircraft3d.replace();
 };
 // Setpoint ghost, off by default (?ghost=1): the requested attitude and position target, from the parser's setpoint.
 $('ghost').onchange = () => {
@@ -129,7 +129,7 @@ function setColors(chosen) {
     map.setView(center, zoom, {animate: false});
     show(at);
   }
-  if (view3d) build3d();
+  if (view3d) Scene3d.build();
 }
 for (const box of document.querySelectorAll('#showMenu [data-color]')) {
   box.onchange = () => setColors({...pageColors, [box.dataset.color]: box.value.toLowerCase()});
@@ -150,4 +150,4 @@ $('carrotArrow').onchange = $('carrotDist').onchange = () => {
 };
 
 // Show flight plan also applies to the 3D view.
-$('showPlan').addEventListener('change', () => setPlan3d());
+$('showPlan').addEventListener('change', () => Waypoints3d.toggle());

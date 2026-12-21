@@ -89,13 +89,13 @@ window.MediaMarkers = (() => {
     view3d.render();
   }
   function sprite3d(file, spot) {
-    const onPath = spot.pathIndex == null ? null : view3d.main.byIndex.get(spot.pathIndex)?.v;
-    const position = onPath || view3d.at(spot.lat, spot.lon, 1.5);
+    const onPath = spot.pathIndex == null ? null : view3d.main.byIndex.get(spot.pathIndex)?.position;
+    const position = onPath || view3d.toLocal(spot.lat, spot.lon, 1.5);
     // the same size on screen at any distance, just above the spot
     const map = iconTexture(file.origin);
     const material = new THREE.SpriteMaterial({map, depthTest: false, sizeAttenuation: false});
     const sprite = new THREE.Sprite(material);
-    sprite.position.copy(position).add(new THREE.Vector3(0, view3d.r * 1.5, 0));
+    sprite.position.copy(position).add(new THREE.Vector3(0, view3d.aircraftRadius * 1.5, 0));
     sprite.scale.setScalar(SPRITE_SCALE);
     sprite.renderOrder = 10;
     sprite.userData.photo = file;
