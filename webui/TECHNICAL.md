@@ -949,61 +949,6 @@ the Sync dialog proposes it (never applied by itself); not for a photo whose tim
 or GPS time). Video is stored uncompressed (also `.insv`, `.lrv`, `.mkv`, ...),
 so range requests (seeking) work; streaming is the normal `/view`.
 
-<a id="motor-sound"></a>**Motor sound** (`logbook/motor_sound.py`). The sound of a video tells when it was taken:
-trimmed exports of some (360°) cameras keep the start time of the whole recording, and the clock of a phone is a
-second or two off. One background thread compares the sound with the logs of the linked flights; videos synced by hand
-(`synced_by`; *Reset to metadata* clears it) come last. Only a clear match by pitch changes a time by itself (*Set by itself* below).
-
-*Pitch*, when the log has the speed of the motors (`ESC_TELEMETRY` with its `age`, `ESC`, `BEBOP_ACTUATORS`,
-`ACTUATORS_T4_IN`; in a Blackbox log INDIFlight's `omega` in rad/s or Betaflight's `eRPM` with `motor_poles`, of the
-log in the file with the flight's clock), for onboard and ground videos. The 20 strongest tones per 0.1 s of the sound (47 to 2000 Hz) are
-compared with the blade frequency of every motor and three harmonics, for every possible start at once (one FFT per
-tone), then in steps of 0.025 s. The unit of the speed (rpm, 10 or 100 rpm, electrical rpm with 7 pole pairs) and the
-number of blades (2 to 6) are the combination that fits best. For a ground video the speeds are first changed to what
-is heard there: later by the distance (0.3 s per 100 m) and higher or lower by the Doppler shift, from the flight's
-path and the video's own position, else the takeoff point. Its start is only looked for within 10 s of its own time.
-The video is then cut in 3 to 12 parts of about 20 s that each find their own start. The match is clear when three
-quarters of the parts (at least 3) are within 0.15 s of the whole, it stands out at least 1.5 times more than
-any start more than 1 s away, and at least 4% more of the expected tones are there than by chance. These limits come
-from 9 videos of two flights of one aircraft, cut in pieces of 25 s and longer: none of the 3609 comparisons with a
-wrong moment or the other flight was clear, and of the 492 with the right one 333 were, all within 0.2 s.
-
-*Loudness*, for onboard videos without motor speed or without a clear pitch: the loudness (first audio channel, dB per
-0.5 s) against log10 of the power per 0.5 s, as a normalised correlation for every start with at least 60 s (and half
-of the shorter of the two) of overlap, then in steps of 0.1 s. The power comes from the first of these with usable
-data: `ENERGY` (`power`, else voltage × current, old and new field names), `BAT`, `ESC_TELEMETRY`/`ESC` (power, else
-voltage × current, else rpm), `ROTORCRAFT_CMD` thrust, `ACTUATORS`; for other log formats, and without a message
-protocol, the battery power on the flight's path. It is clear when the correlation is at least 0.7 and every start
-more than 15 s away leaves at least twice as much unexplained (1 − r), for a video of at least 240 s: in pieces of
-70 to 120 s, one takeoff or landing was as loud as another (9 wrong matches in 92; none from 240 s, in 16).
-
-A match (`result='match'`) must also touch a linked flight. Its error (`error_s`) is how far the parts of the video
-are from it: about 0.03 s by pitch and 0.4 s by loudness. An unclear result keeps its start only when it is worth a
-look (`PITCH_MAYBE`, `MAYBE`): of the test pieces without a clear match, 114 of 159 with the right moment and 95 of
-3609 with a wrong one.
-
-The Sync dialog always has a motor sound row (`motor_sound.state`, in the answer as `motor_sound`): *match* or
-*unclear* (marked as uncertain) with the `offset_s` that fits, against the offset in the field, and *Use this*;
-*waiting* with **Try motor sound**, which puts the video first in the queue (`POST
-/api/attachments/<id>/motor-sound`, with the right to sync it; the dialog then reads the same address every 2 s while
-it is `busy`); or *none* with the `reason`. A time nearer than `near_s` (twice the error, at least 0.1 s by pitch and
-0.5 s by loudness) is in step. The Video menu marks a video with ♪ only for a clear match that differs from a time not
-set by hand or by the match itself (`mark`).
-
-**Set by itself:** a clear match by pitch (not by loudness, not an uncertain one) sets `offset_s` and `by_sound=1`
-(`follow`), also for videos compared before. When a later comparison gives another clear match, for example after the
-log's clock moved, the time moves along; without a clear one it stays. A time set by hand (`synced_at`) is never
-touched, and **Reset to metadata** sets `by_sound=0`: the sound then only suggests. Saving exactly the matched time
-(*Use this*) makes the video follow it again (`is_fit`). The search for a ground video stays near the file's own
-time, not the one found. These changes are in the service log, not in the audit log.
-
-`attachment_sound` keeps the loudness (a byte per 0.1 s), the tones (about 0.25 kB per second of video, 0.9 MB per
-hour) and the result, also an unclear or failed one: the sound of a video is read once (ffmpeg, one thread, `nice` 19,
-one video at a time, never during a page request; a sound track that starts later than the picture is filled with
-silence), and only the comparison is repeated when its flights, their log's date, the parser version or a ground
-video's time or position change. The log is read first, so a video without motor data is not read at all. A video is
-taken up once its flight page was opened (then it is known to be onboard or from the ground). Off without ffmpeg.
-
 **Onboard or ground** (`origin`) is never asked at upload. The guess: a photo's own GPS against the aircraft at that
 time (within 30 m and 20 m of height: onboard, else ground); else Insta360 and 360° files (Make Insta360, `.insv`,
 spherical or 2:1 video) onboard; else the choice remembered for the camera (`camera_origin`, make + model + serial; not
@@ -1014,8 +959,8 @@ only: downloadable, not played (no server-side conversion).
 
 `GET /api/flights/<id>/media` returns, per current video/photo the user may see on the flight: `id`, `filename`,
 `kind` (`video`, `video360`, `photo`), `origin`, `origin_set`, `start_utc`, `meta_start_utc`, `source`, `duration_s`,
-`offset_s`, `suggest_offset_s`, `motor_sound`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
-`height`, `camera`, `playable` and `can_sync`. `PUT /api/attachments/<id>/sync` (browser session) takes `{offset_s}`,
+`offset_s`, `suggest_offset_s`, `lat`/`lon`/`alt`, `position_source` (`exif` or `manual`), `projection`, `width`,
+`height`, `camera`, `playable` and `can_sync`, plus what modules add ([hooks](#modules) `media` and `media_flight`). `PUT /api/attachments/<id>/sync` (browser session) takes `{offset_s}`,
 `{reset: true}`, `{projection: auto|flat|equirect}`, `{origin: onboard|ground}` or `{lat, lon}` (where a ground photo
 was taken, null clears), with the right of Edit file (Edit on a linked flight/log, or Upload for one's own file), and
 is recorded in the audit log (*Logs & flights*). `GET /api/attachments` adds `media` (once read) for the Files tab's
@@ -3094,13 +3039,17 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   kind, subject, text, path=None, key=None)` queues a mail of such a kind to one person in the caller's transaction
   (commit under `write_lock`). Mail policy: mail the person whose access changes; mail all holders of a role only for
   a request waiting in a queue; the history stays in the app.
+- `core.storage_dir`, `core.ffmpeg` (None without it) and `core.flight_log(con, flight_id)`: for background work on
+  stored logs and videos: where they are, and where a flight's log is and how its clock runs. They check no access.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
   `check` (before the start, after the schema steps; an exception stops it), `start` (background work), `mail_round`, `me` (switches in `/api/me`), `home` (`/api/home`), `home_messages`
   ([messages at the top of Home](#welcome-message), closable per person), `choice_tables`
   (tables that name an operator, category or authorisation: counted before one is removed), `home_cards` (Home
   cards: key, the card it follows, off by default, its Only mine options), `place` and
   `place_save` (a location's settings on Locations), `logbook` (what a planned slot chose for its flights: operator
-  and category), `logbook_pics` (the PIC of a flight's planned slot), `flight` (the flight page), `server` and `activity` (Statistics, Server tab) and
+  and category), `logbook_pics` (the PIC of a flight's planned slot), `flight` (the flight page), `media`, `media_flight`,
+  `media_sync` and `media_changed` (videos and photos: what is shown of them, a change of their time before it is saved,
+  and that there is something new), `server` and `activity` (Statistics, Server tab) and
   `approval_history` (People, approval queue: decided items), `booking_provider` (`(desk)`: where locations of Outdoor
   operations are booked, see [Booking providers](#outdoor-operations)) and `approval_queue` (`(con, user)`: waiting items this
   administrator may see, e.g. only for holders of a scope; dicts with `key` (unique in the module), `kind` (lower-case
@@ -3121,6 +3070,9 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `[[label, run, danger]]` with `ctx = {confirm, reload, place}`), `.details(place, row, admin)`, `.map(place, layer)`
   (the location page); `agenda.booking_provider`, `locations.booking_provider` (a booking provider's part of the agenda and of
   Edit location, see [Booking providers](#outdoor-operations)); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
+  `media.sync_rows`, `.sync_help`, `.sync_open(ctx)`, `.sync_paint(ctx)` (the Sync dialog of a video, `ctx` as
+  `getContext` in `media-sync-dialog.js` makes it), `media.sync_mark(file)` (`{text, why}` when its time is probably off),
+  `media.offset_note(file)`, `media.offset_mark(file)` (text at its offset);
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
   `account.tabs(me)` (tabs of My account: `[{key, label, order, open(el, me)}]`, each tab gets its own card `el`, filled by
   `open` once, placed before API keys; several modules may fill one tab by giving the same `key`: each `open` gets
