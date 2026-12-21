@@ -1,6 +1,13 @@
 // Draws the charts, their hover values and zoom.
 
 const fmtValue = v => Math.abs(v) >= 100 ? v.toFixed(0) : Math.abs(v) >= 10 ? v.toFixed(1) : v.toFixed(2);
+// A transcript line in the values shown at the pointer
+function speechTipHtml(line) {
+  const text = line.text.length > 90 ? line.text.slice(0, 89) + '…' : line.text;
+  const color = `hsl(${Transcript.hueOf(line.speaker)} 60% 45%)`;
+  const speaker = line.speaker ? `<b style="color:${color}">${esc(line.speaker)}:</b> ` : '';
+  return `<div class="tip-speech">${speaker}${esc(text)}</div>`;
+}
 // Hovering a chart shows a guide line and the exact values of that chart's series at that moment.
 function bindChartHover(ch, hover, tip) {
   const hide = () => { hover.style.display = tip.style.display = 'none'; };
@@ -12,17 +19,15 @@ function bindChartHover(ch, hover, tip) {
     const keys = ch.keys.filter(k => available.has(k));
     const row = (color, label, s, v, dash) => `<div><span class="sw" style="${dash ? `background:none;height:0;border-top:2px dashed ${color};vertical-align:middle` : 'background:' + color}"></span>${label} <b>${v == null ? '–' : fmtValue(v) + ' ' + esc(s.unit)}</b></div>`;
     const rows = keys.map(k => row(SERIES[k].color, esc(SERIES[k].label), SERIES[k], SERIES[k].val(p)));
-    for (const o of shownOverlaps()) {  // the overlapping flights at the same moment (within 2 s)
+    for (const o of Overlap.loaded()) {  // the overlapping flights at the same moment (within 2 s)
       const q = o.samples[nearestSample(o.samples, p.time_s)];
       if (Math.abs(q.time_s - p.time_s) > 2) continue;
       rows.push(...keys.map(k => [SERIES[k], SERIES[k].val(q)]).filter(([, v]) => v != null)
         .map(([s, v]) => row(o.color, `${esc(o.info.aircraft || 'Unknown aircraft')} · ${esc(s.label)}`, s, v, true)));
     }
-    if (transcript && $('speechMarks').checked) {  // what was said at that moment (within 6 pixels)
-      const near = 6 / (g.W - g.L - g.R) * (g.t1 - g.t0);
-      for (const l of transcript.lines) if (Math.abs(l.time_s - p.time_s) <= near) rows.push(`<div class="tip-speech">${
-        l.speaker ? `<b style="color:hsl(${speakerHue(l.speaker)} 60% 45%)">${esc(l.speaker)}:</b> ` : ''}${esc(l.text.length > 90 ? l.text.slice(0, 89) + '…' : l.text)}</div>`);
-    }
+    // what was said at that moment (within 6 pixels)
+    const near = 6 / (g.W - g.L - g.R) * (g.t1 - g.t0);
+    rows.push(...Speech.chartLines().filter(line => Math.abs(line.time_s - p.time_s) <= near).map(speechTipHtml));
     if (!rows.length) return hide();
     tip.innerHTML = `<div class="mute">${rel(p.time_s)}${p.utc ? ' · ' + esc(Times.time(p.utc, {seconds: true})) : ''}</div>` + rows.join('');
     hover.style.left = x + 'px';
@@ -87,10 +92,10 @@ function drawSeriesChart(c, keys, cursor) {
   if ($('modeColors').checked) {
     const at = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
     x.globalAlpha = .13;
-    for (const m of modeParts) if (m.t1 > t0 && m.t0 < t1) { x.fillStyle = m.color; x.fillRect(at(m.t0), T, at(m.t1) - at(m.t0), H - T - B); }
+    for (const m of FlightModes.parts()) if (m.t1 > t0 && m.t0 < t1) { x.fillStyle = m.color; x.fillRect(at(m.t0), T, at(m.t1) - at(m.t0), H - T - B); }
     x.globalAlpha = 1;
   }
-  const groups = [], seen = new Map(), others = shownOverlaps();
+  const groups = [], seen = new Map(), others = Overlap.loaded();
   for (const k of keys) {
     const s = SERIES[k];
     if (!s) continue;
@@ -201,14 +206,13 @@ function drawSeriesChart(c, keys, cursor) {
   const ink = getComputedStyle(document.documentElement);
   x.fillStyle = ink.getPropertyValue('--mute').trim() || '#6b7785'; x.textAlign = 'center';
   for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; x.fillText(rel(t), L + (W - L - R) * k / 4, H - 6); }
-  if (transcript && $('speechMarks').checked) {
-    // a short bar on the time axis per line, as long as it was spoken: a talkative flight stays readable
-    const at = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
-    for (const l of transcript.lines) {
-      if (Math.max(l.end_s, l.time_s) < t0 || l.time_s > t1) continue;
-      const px = at(l.time_s);
-      x.fillStyle = `hsl(${speakerHue(l.speaker)} 60% 50%)`; x.fillRect(px, H - B - 6, Math.max(at(l.end_s) - px, 2), 6);
-    }
+  // a short bar on the time axis per line, as long as it was spoken: a talkative flight stays readable
+  const at = t => L + (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * (W - L - R);
+  for (const line of Speech.chartLines()) {
+    if (Math.max(line.end_s, line.time_s) < t0 || line.time_s > t1) continue;
+    const px = at(line.time_s);
+    x.fillStyle = `hsl(${Transcript.hueOf(line.speaker)} 60% 50%)`;
+    x.fillRect(px, H - B - 6, Math.max(at(line.end_s) - px, 2), 6);
   }
   if (cursor != null) {
     const t = D.path[cursor].time_s;
@@ -220,7 +224,7 @@ function drawSeriesChart(c, keys, cursor) {
 }
 
 function drawChart(cursor) {
-  drawModes(cursor);
+  FlightModes.draw(cursor);
   for (const ch of charts) {
     if (ch.kind === DISCHARGE) drawDischargeChart(ch, cursor);
     else drawSeriesChart(ch.canvas, ch.keys.filter(k => available.has(k)), cursor);

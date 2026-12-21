@@ -1,175 +1,264 @@
-// Transcript tab and the speech during the replay.
+// Transcript tab: what was said around the flight (transcript files uploaded by the GCS, read by the server), with the
+// audio uploaded with it. Click a line to play it; click its time to see that moment on Path & charts. The search and
+// the hidden speakers are kept in the address (?tq=, ?tsp=). flight-speech.js shows the same lines during the replay.
+// From flight-*.js: D, flightId, rel(), settingText(), selectTab(), showOnPath().
+window.Transcript = (() => {
+  const SPEAKER_HUES = [210, 280, 25, 140, 340, 50, 180];
+  const EVENT_MARGIN_S = 60;  // mode changes this long before takeoff and after landing are listed too
+  const EARLY_AUDIO_S = .5;  // a line may start this long before the recording
+  const EARLY_MARK_S = .2;  // a line is marked this long before it starts
+  let lines = [];  // [{start, end, speaker, text, time_s, end_s}]: UTC seconds, and seconds of the flight's log
+  let speakers = [];
+  let recordings = [];  // [{id, start, label, file}], one per microphone
+  let recording = null;  // the one in the player
+  let logStart = NaN;  // UTC seconds of the log's time 0
+  let hiddenSpeakers = new Set();
+  const player = $('transcriptPlayer');
 
-// Transcript tab: what was said around the flight (transcript files uploaded by the GCS, read by the server), with
-// the audio uploaded with it. Click a line to play it; click its time to see that moment on Path & charts.
-let transcript = null;
-const SPEAKER_HUES = [210, 280, 25, 140, 340, 50, 180];
-async function loadTranscript() {
-  const r = await fetch(`/api/flights/${flightId}/transcript`).catch(() => null);
-  const data = r?.ok ? await r.json() : null;
-  const docs = data?.transcripts || [];
-  const own = (D.path || []).find(p => p.utc);
-  const base = own ? Date.parse(own.utc) / 1000 - own.time_s
-    : D.entry.takeoff_utc ? Date.parse(D.entry.takeoff_utc) / 1000 - D.takeoff_time_s : NaN;
-  const seen = new Set(), lines = [];
-  for (const doc of docs) for (const l of doc.lines) {
-    const key = `${l.start.toFixed(1)}|${l.speaker}|${l.text}`;
-    if (!seen.has(key)) { seen.add(key); lines.push({...l, time_s: l.start - base, end_s: l.end - base}); }
+  // ---- Loading
+
+  function findLogStart() {
+    const point = (D.path || []).find(p => p.utc);
+    if (point) return Date.parse(point.utc) / 1000 - point.time_s;
+    return D.entry.takeoff_utc ? Date.parse(D.entry.takeoff_utc) / 1000 - D.takeoff_time_s : NaN;
   }
-  lines.sort((a, b) => a.start - b.start);
-  if (!lines.length || !Number.isFinite(base)) return;
-  const speakers = [...new Set([...docs.flatMap(d => d.speakers), ...lines.map(l => l.speaker)].filter(Boolean))];
-  const audio = [...new Map(docs.flatMap(d => d.audio).map(a => [a.id, a])).values()];
-  const params = new URLSearchParams(location.search);
-  transcript = {lines, speakers, audio, base, hidden: new Set((params.get('tsp') || '').split('|').filter(Boolean))};
-  $('transcriptSearch').value = params.get('tq') || '';
-  $('tab-transcript').hidden = false;
-  $('transcriptBadge').textContent = lines.length;
-  const engines = [...new Set(docs.map(d => d.engine).filter(Boolean))].join(', ');
-  $('transcriptAbout').innerHTML = `Transcribed automatically${engines ? ' with ' + esc(engines) : ''}${docs.every(d => d.reviewed) ? ', reviewed before the upload' : ''}: check the audio when it matters.
-    Times from takeoff; hover a time for the clock time. From ${docs.map(d => esc(d.filename)).join(', ')} (Files tab).`;
-  $('transcriptSpeakers').innerHTML = speakers.length > 1 ? speakers.map(s => `<button type="button" class="speaker" style="--h:${speakerHue(s)}"
-    aria-pressed="${!transcript.hidden.has(s)}" title="Show or hide the lines of ${esc(s)}">${esc(s)}</button>`).join('') : '';
-  $('transcriptSpeakers').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    const s = b.textContent; transcript.hidden.has(s) ? transcript.hidden.delete(s) : transcript.hidden.add(s);
-    b.setAttribute('aria-pressed', String(!transcript.hidden.has(s))); saveTranscriptState(); renderTranscript();
-  };
-  $('transcriptSearch').oninput = () => { saveTranscriptState(); renderTranscript(); };
-  $('transcriptEvents').onchange = renderTranscript;
-  if (audio.length) {
+
+  // The lines of all files in time order, those in more than one file once
+  function mergeLines(docs) {
+    const unique = new Map();
+    for (const line of docs.flatMap(doc => doc.lines)) {
+      const key = `${line.start.toFixed(1)}|${line.speaker}|${line.text}`;
+      if (unique.has(key)) continue;
+      unique.set(key, {...line, time_s: line.start - logStart, end_s: line.end - logStart});
+    }
+    return [...unique.values()].sort((a, b) => a.start - b.start);
+  }
+
+  async function load() {
+    const response = await fetch(`/api/flights/${flightId}/transcript`).catch(() => null);
+    const data = response?.ok ? await response.json() : null;
+    const docs = data?.transcripts || [];
+    logStart = findLogStart();
+    const found = mergeLines(docs);
+    if (!found.length || !Number.isFinite(logStart)) return;
+    lines = found;
+    const names = [...docs.flatMap(doc => doc.speakers), ...lines.map(line => line.speaker)];
+    speakers = [...new Set(names.filter(Boolean))];
+    recordings = [...new Map(docs.flatMap(doc => doc.audio).map(audio => [audio.id, audio])).values()];
+    setupTab(docs);
+    Speech.setup();
+    if (location.hash === '#transcript') selectTab('transcript');  // opened at the tab before it was shown
+  }
+
+  // ---- The tab
+
+  function aboutHtml(docs) {
+    const engines = [...new Set(docs.map(doc => doc.engine).filter(Boolean))].join(', ');
+    const reviewed = docs.every(doc => doc.reviewed) ? ', reviewed before the upload' : '';
+    return `Transcribed automatically${engines ? ' with ' + esc(engines) : ''}${reviewed}:
+      check the audio when it matters. Times from takeoff; hover a time for the clock time.
+      From ${docs.map(doc => esc(doc.filename)).join(', ')} (Files tab).`;
+  }
+
+  function speakerButtonHtml(speaker) {
+    return `<button type="button" class="speaker" style="--h:${hueOf(speaker)}"
+      aria-pressed="${!hiddenSpeakers.has(speaker)}"
+      title="Show or hide the lines of ${esc(speaker)}">${esc(speaker)}</button>`;
+  }
+
+  function setupTab(docs) {
+    const params = new URLSearchParams(location.search);
+    hiddenSpeakers = new Set((params.get('tsp') || '').split('|').filter(Boolean));
+    $('transcriptSearch').value = params.get('tq') || '';
+    $('tab-transcript').hidden = false;
+    $('transcriptBadge').textContent = lines.length;
+    $('transcriptAbout').innerHTML = aboutHtml(docs);
+    $('transcriptSpeakers').innerHTML = speakers.length > 1 ? speakers.map(speakerButtonHtml).join('') : '';
+    $('transcriptSpeakers').onclick = onSpeakerClick;
+    $('transcriptSearch').oninput = () => { saveState(); render(); };
+    $('transcriptEvents').onchange = render;
+    $('transcriptLines').onclick = onLineClick;
+    if (recordings.length) setupPlayer();
+    render();
+  }
+
+  function onSpeakerClick(event) {
+    const button = event.target.closest('button');
+    if (!button) return;
+    const speaker = button.textContent;
+    if (!hiddenSpeakers.delete(speaker)) hiddenSpeakers.add(speaker);
+    button.setAttribute('aria-pressed', String(!hiddenSpeakers.has(speaker)));
+    saveState();
+    render();
+  }
+
+  function onLineClick(event) {
+    const row = event.target.closest('tr[data-i]');
+    if (!row) return;
+    const line = lines[+row.dataset.i];
+    if (event.target.closest('.t')) showOnPath(line.time_s);
+    else if (isInRecording(line)) seek(line.start, true);
+  }
+
+  function saveState() {
+    const url = new URL(location.href);
+    const setParam = (name, value) => value ? url.searchParams.set(name, value) : url.searchParams.delete(name);
+    setParam('tq', $('transcriptSearch').value.trim());
+    setParam('tsp', [...hiddenSpeakers].join('|'));
+    history.replaceState(history.state, '', url);
+  }
+
+  function hueOf(speaker) {
+    const index = Math.max(speakers.indexOf(speaker), 0);
+    return SPEAKER_HUES[index % SPEAKER_HUES.length];
+  }
+
+  // ---- Its rows
+
+  function modeEvents(takeoff, landing) {
+    const events = [];
+    let lastMode = null;
+    for (const point of D.path || []) {
+      const mode = point.flight_mode?.ap_mode;
+      if (!mode || mode === lastMode) continue;
+      const isNear = point.time_s >= takeoff - EVENT_MARGIN_S && point.time_s <= landing + EVENT_MARGIN_S;
+      if (lastMode && isNear) events.push({time_s: point.time_s, text: `Mode ${mode}`});
+      lastMode = mode;
+    }
+    return events;
+  }
+
+  function settingEvent(change) {
+    const values = `${settingText(change, 'from')} → ${settingText(change, 'to')}`;
+    return {time_s: change.time_s, text: `Setting ${change.var || '#' + change.idx}: ${values}`};
+  }
+
+  // Takeoff, landing, modes and settings, between the lines
+  function flightEvents() {
+    const takeoff = D.takeoff_time_s;
+    const landing = D.landing_time_s ?? Infinity;
+    const settings = (D.setting_changes || []).filter(({time_s}) => time_s >= takeoff && time_s <= landing);
+    return [
+      {time_s: takeoff, text: 'Takeoff'},
+      ...(D.landing_time_s == null ? [] : [{time_s: landing, text: 'Landing'}]),
+      ...modeEvents(takeoff, landing),
+      ...settings.map(settingEvent),
+    ];
+  }
+
+  // The text with every place where `query` (lower case) is found marked
+  function markedHtml(text, query) {
+    if (!query) return esc(text);
+    const lower = text.toLowerCase();
+    let html = '';
+    let done = 0;
+    let found = lower.indexOf(query);
+    while (found >= 0) {
+      const end = found + query.length;
+      html += `${esc(text.slice(done, found))}<mark>${esc(text.slice(found, end))}</mark>`;
+      done = end;
+      found = lower.indexOf(query, done);
+    }
+    return html + esc(text.slice(done));
+  }
+
+  const clockTime = utc => esc(Times.time(new Date(utc * 1000).toISOString(), {seconds: true}));
+
+  function eventRowHtml(event) {
+    return `<tr class="event">
+      <td class="mono" title="${clockTime(event.time_s + logStart)}">${rel(event.time_s)}</td>
+      <td colspan="2">${esc(event.text)}</td></tr>`;
+  }
+
+  function rowTitle(line) {
+    if (!recordings.length) return '';
+    return isInRecording(line) ? ' title="Play from here"' : ' title="Not in the uploaded audio"';
+  }
+
+  function lineRowHtml(line, query) {
+    const isOutside = line.time_s < D.takeoff_time_s || line.time_s > (D.landing_time_s ?? Infinity);
+    const name = esc(line.speaker);
+    const speaker = `<span class="speaker" style="--h:${hueOf(line.speaker)}" title="${name}">${name}</span>`;
+    const timeTitle = `${clockTime(line.start)} · show on Path &amp; charts`;
+    return `<tr class="say${isOutside ? ' out' : ''}" data-i="${line.i}"${rowTitle(line)}>
+      <td class="mono"><button type="button" class="t" title="${timeTitle}">${rel(line.time_s)}</button></td>
+      <td>${line.speaker ? speaker : ''}</td>
+      <td>${markedHtml(line.text, query)}</td></tr>`;
+  }
+
+  function render() {
+    const query = $('transcriptSearch').value.trim().toLowerCase();
+    const matches = line => [line.text, line.speaker].some(text => text.toLowerCase().includes(query));
+    const shown = lines.map((line, i) => ({...line, i}))
+      .filter(line => !hiddenSpeakers.has(line.speaker) && matches(line));
+    const events = !query && $('transcriptEvents').checked ? flightEvents() : [];
+    const rows = [...shown, ...events].sort((a, b) => a.time_s - b.time_s);
+    const count = shown.length === lines.length ? lines.length : `${shown.length} of ${lines.length}`;
+    $('transcriptCount').textContent = `${count} lines`;
+    $('transcriptLines').innerHTML = rows
+      .map(row => row.i == null ? eventRowHtml(row) : lineRowHtml(row, query))
+      .join('') || '<tr><td class="mute">No line matches.</td></tr>';
+    markPlaying();
+  }
+
+  // ---- Audio
+
+  function setupPlayer() {
+    const options = recordings.map((audio, i) => `<option value="${i}">${esc(audio.label || audio.file)}</option>`);
     $('transcriptAudio').hidden = false;
-    $('transcriptMic').hidden = audio.length < 2;
-    $('transcriptMic').innerHTML = audio.map((a, i) => `<option value="${i}">${esc(a.label || a.file)}</option>`).join('');
-    $('transcriptMic').onchange = () => { const t = playerTime(); pickAudio(+$('transcriptMic').value); seekAudio(t, false); };
-    pickAudio(0);
-    $('transcriptPlayer').ontimeupdate = markPlaying;
+    $('transcriptMic').hidden = recordings.length < 2;
+    $('transcriptMic').innerHTML = options.join('');
+    $('transcriptMic').onchange = () => {
+      const utc = playerTime();
+      pickRecording(+$('transcriptMic').value);
+      seek(utc, false);
+    };
+    pickRecording(0);
+    player.ontimeupdate = markPlaying;
   }
-  $('transcriptLines').onclick = e => {
-    const row = e.target.closest('tr[data-i]'); if (!row) return;
-    const line = transcript.lines[+row.dataset.i];
-    if (e.target.closest('.t')) { showOnPath(line.time_s); return; }
-    if (inAudio(line)) seekAudio(line.start, true);
-  };
-  renderTranscript();
-  setupPathSpeech();
-  if (location.hash === '#transcript') selectTab('transcript');  // opened at the tab before it was shown
-}
-function speakerHue(name) {
-  const i = transcript.speakers.indexOf(name);
-  return SPEAKER_HUES[(i < 0 ? 0 : i) % SPEAKER_HUES.length];
-}
-function saveTranscriptState() {
-  const url = new URL(location.href), q = $('transcriptSearch').value.trim();
-  q ? url.searchParams.set('tq', q) : url.searchParams.delete('tq');
-  transcript.hidden.size ? url.searchParams.set('tsp', [...transcript.hidden].join('|')) : url.searchParams.delete('tsp');
-  history.replaceState(history.state, '', url);
-}
-function flightEvents() {
-  const t0 = D.takeoff_time_s, t1 = D.landing_time_s ?? Infinity, ev = [{time_s: t0, text: 'Takeoff'}];
-  if (D.landing_time_s != null) ev.push({time_s: D.landing_time_s, text: 'Landing'});
-  let mode = null;
-  for (const p of D.path || []) {
-    const m = p.flight_mode?.ap_mode;
-    if (m && m !== mode) { if (mode && p.time_s >= t0 - 60 && p.time_s <= t1 + 60) ev.push({time_s: p.time_s, text: `Mode ${m}`}); mode = m; }
+
+  function pickRecording(index) {
+    recording = recordings[index];
+    player.src = `/api/attachments/${recording.id}/view`;
   }
-  for (const c of D.setting_changes || []) if (c.time_s >= t0 && c.time_s <= t1)
-    ev.push({time_s: c.time_s, text: `Setting ${c.var || '#' + c.idx}: ${settingText(c, 'from')} → ${settingText(c, 'to')}`});
-  return ev;
-}
-function renderTranscript() {
-  const q = $('transcriptSearch').value.trim().toLowerCase(), {lines, hidden} = transcript;
-  const t0 = D.takeoff_time_s, t1 = D.landing_time_s ?? Infinity;
-  const shown = lines.map((l, i) => ({...l, i})).filter(l => !hidden.has(l.speaker)
-    && (!q || l.text.toLowerCase().includes(q) || l.speaker.toLowerCase().includes(q)));
-  const rows = [...shown, ...(!q && $('transcriptEvents').checked ? flightEvents() : [])].sort((a, b) => a.time_s - b.time_s);
-  const mark = text => {
-    if (!q) return esc(text);
-    const lower = text.toLowerCase(); let out = '', at = 0, k;
-    while ((k = lower.indexOf(q, at)) >= 0) { out += esc(text.slice(at, k)) + '<mark>' + esc(text.slice(k, k + q.length)) + '</mark>'; at = k + q.length; }
-    return out + esc(text.slice(at));
-  };
-  const clockOf = l => esc(Times.time(new Date((l.start ?? l.time_s + transcript.base) * 1000).toISOString(), {seconds: true}));
-  $('transcriptCount').textContent = shown.length === lines.length ? `${lines.length} lines` : `${shown.length} of ${lines.length} lines`;
-  $('transcriptLines').innerHTML = rows.map(l => l.i == null
-    ? `<tr class="event"><td class="mono" title="${clockOf(l)}">${rel(l.time_s)}</td><td colspan="2">${esc(l.text)}</td></tr>`
-    : `<tr class="say${l.time_s < t0 || l.time_s > t1 ? ' out' : ''}" data-i="${l.i}"${!transcript.audio.length ? '' : inAudio(l) ? ' title="Play from here"' : ' title="Not in the uploaded audio"'}>
-      <td class="mono"><button type="button" class="t" title="${clockOf(l)} · show on Path &amp; charts">${rel(l.time_s)}</button></td>
-      <td>${l.speaker ? `<span class="speaker" style="--h:${speakerHue(l.speaker)}" title="${esc(l.speaker)}">${esc(l.speaker)}</span>` : ''}</td><td>${mark(l.text)}</td></tr>`).join('')
-    || '<tr><td class="mute">No line matches.</td></tr>';
-  markPlaying();
-}
-function pickAudio(i) {
-  transcript.current = transcript.audio[i];
-  $('transcriptPlayer').src = `/api/attachments/${transcript.current.id}/view`;
-}
-// Whether the recording holds this line: a review can keep talk from before or after the part of the audio uploaded.
-const inAudio = l => {
-  const a = transcript.current, length = $('transcriptPlayer').duration;
-  return !!a && l.start >= a.start - .5 && !(l.start > a.start + length);
-};
-const playerTime = () => transcript.current.start + $('transcriptPlayer').currentTime;
-function seekAudio(t, play) {
-  const player = $('transcriptPlayer'), go = () => { player.currentTime = Math.max(0, t - transcript.current.start); if (play) player.play(); };
-  player.readyState >= 1 ? go() : player.addEventListener('loadedmetadata', go, {once: true});
-}
-function markPlaying() {
-  if (!transcript?.current) return;
-  const player = $('transcriptPlayer'), t = playerTime();
-  let now = -1;
-  if (!player.paused || player.currentTime > 0) transcript.lines.forEach((l, i) => { if (l.start <= t + .2) now = i; });
-  for (const row of $('transcriptLines').querySelectorAll('tr.now')) if (+row.dataset.i !== now) row.classList.remove('now');
-  const row = $('transcriptLines').querySelector(`tr[data-i="${now}"]`);
-  if (row && !row.classList.contains('now')) {
+
+  // Whether the recording holds this line: a review can keep talk from before or after the part of the audio uploaded
+  function isInRecording(line) {
+    if (!recording || line.start < recording.start - EARLY_AUDIO_S) return false;
+    return !(line.start > recording.start + player.duration);  // also true while the duration is not known (NaN)
+  }
+
+  const playerTime = () => recording.start + player.currentTime;
+
+  function seek(utc, play) {
+    const go = () => {
+      player.currentTime = Math.max(0, utc - recording.start);
+      if (play) player.play();
+    };
+    if (player.readyState >= HTMLMediaElement.HAVE_METADATA) go();
+    else player.addEventListener('loadedmetadata', go, {once: true});
+  }
+
+  // Marks the line that is played
+  function markPlaying() {
+    if (!recording) return;
+    const isStarted = !player.paused || player.currentTime > 0;
+    const now = isStarted ? lines.findLastIndex(line => line.start <= playerTime() + EARLY_MARK_S) : -1;
+    for (const row of $('transcriptLines').querySelectorAll('tr.now')) {
+      if (+row.dataset.i !== now) row.classList.remove('now');
+    }
+    const row = $('transcriptLines').querySelector(`tr[data-i="${now}"]`);
+    if (!row || row.classList.contains('now')) return;
     row.classList.add('now');
     if ($('transcriptFollow').checked && !player.paused) row.scrollIntoView({block: 'nearest'});
   }
-}
-// Path & charts: the transcript as subtitles, ticks above the time slider and on the time axis of the charts where
-// someone spoke, and the audio along while the flight plays at 1×.
-function setupPathSpeech() {
-  $('subtitlesBox').hidden = $('speechMarksBox').hidden = false;
-  showOptions();
-  $('speechAudio').hidden = !transcript.audio.length;
-  speechSound(true);
-  const n = D.path.length;
-  $('speechTicks').innerHTML = n ? transcript.lines.map((l, i) => l.time_s < D.path[0].time_s - 1 || l.time_s > D.path[n - 1].time_s + 1 ? '' : `<button type="button" data-i="${i}" tabindex="-1"
-    style="left:${sliderAt(l.time_s).toFixed(2)}%;--h:${speakerHue(l.speaker)}"
-    title="${esc(rel(l.time_s))} ${esc(l.speaker ? l.speaker + ': ' : '')}${esc(l.text)}"></button>`).join('') : '';
-  $('speechTicks').onclick = e => {
-    const b = e.target.closest('button'); if (!b) return;
-    const t = transcript.lines[+b.dataset.i].time_s;
-    show(nearestIndex(t), t);
-    if (playing) playing.t = t;
-  };
-  $('speechMarks').onchange = () => drawChart(shownAt);
-  $('speechAudio').onclick = () => speechSound(!speechSoundOn());
-  if (map) { showSpeech(D.path[shownAt]?.time_s); drawChart(shownAt); }
-}
-function showSpeech(t) {
-  showEvents(t);
-  const box = $('subtitle');
-  if (!transcript || !$('subtitles').checked || t == null) { box.hidden = true; return; }
-  let line = null;  // the last line started by t, shown until 1.5 s after it ends (at least 3 s)
-  for (const l of transcript.lines) { if (l.time_s > t) break; if (t <= Math.max(l.end_s, l.time_s + 1.5) + 1.5) line = l; }
-  box.hidden = !line;
-  if (line) box.innerHTML = (line.speaker ? `<b style="--h:${speakerHue(line.speaker)}">${esc(line.speaker)}:</b> ` : '') + esc(line.text);
-}
 
-const speechPlayer = () => transcript?.current && !$('speechAudio').hidden;
-const speechSoundOn = () => $('speechAudio').getAttribute('aria-pressed') === 'true';
-function speechSound(on) {  // the button next to the speed: 🔊/🔇, as on the videos
-  const button = $('speechAudio');
-  button.setAttribute('aria-pressed', String(on));
-  button.innerHTML = `${on ? '🔊' : '🔇'} <span class="btn-text">Speech</span>`;
-  button.title = `${on ? 'Mute' : 'Play'} the recorded speech (plays at 1× only; the microphone chosen in the Transcript tab)`;
-  if (!on) $('transcriptPlayer').pause();
-}
-function syncSpeechAudio(t) {  // the audio at the flight's time t, only at 1× and inside the recording
-  if (!speechPlayer()) return;
-  const player = $('transcriptPlayer'), at = t + transcript.base - transcript.current.start;
-  const on = speechSoundOn() && +$('playSpeed').value === 1 && at >= 0 && (!player.duration || at < player.duration);
-  if (!on) { if (!player.paused) player.pause(); return; }
-  if (Math.abs(player.currentTime - at) > .5) player.currentTime = at;
-  if (player.paused) player.play().catch(() => {});
-}
+  return {
+    load,
+    hueOf,
+    lines: () => lines,
+    hasAudio: () => !!recording,
+    // Where the flight's time is in the recording (s); below 0 or past its end when it is not in it
+    audioTimeAt: time_s => time_s + logStart - recording.start,
+  };
+})();

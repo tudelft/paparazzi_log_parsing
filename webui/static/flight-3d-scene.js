@@ -157,7 +157,7 @@ function fallbackToMap() {
 async function build3d() {
   const run = ++build3dRun;
   try { await loadThree(); await Model3d.prepare(); } catch { fallbackToMap(); return; }
-  const items = await Promise.all([...overlapShown()].map(loadOverlap));
+  const items = await Overlap.loadShown();
   await Promise.all([...(modelKind() === 'custom' ? [D.aircraft_model_file] : []), D.place_model,
     ...items.filter(item => item.model === 'custom').map(item => item.file)].map(Model3d.load));
   if (run !== build3dRun || !is3d()) return;

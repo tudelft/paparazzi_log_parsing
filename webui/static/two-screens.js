@@ -85,7 +85,7 @@ window.TwoScreens = (() => {
       const band = d.createElement('div');
       band.className = 'modes'; band.id = 'modesSecond'; band.hidden = $('modes').hidden;
       d.getElementById('charts').before(band);
-      bindModes(band);
+      FlightModes.bind(band);
     }
     const charts = d.getElementById('charts');
     if (charts) (watch = new MutationObserver(fit)).observe(charts, {childList: true});

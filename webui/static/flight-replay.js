@@ -5,10 +5,15 @@ function stopPlay() {
   if (!playing) return;
   cancelAnimationFrame(playing.frame);
   playing = null;
-  if (speechPlayer()) $('transcriptPlayer').pause();
+  Speech.pause();
   MediaSync.at();  // the videos pause where the flight stopped
   $('play').textContent = '▶';
   $('play').setAttribute('aria-label', 'Play');
+}
+// The events and the speech at time t, in the view
+function showCaptions(t) {
+  FlightEvents.showAt(t);
+  Speech.showAt(t);
 }
 function startPlay() {
   if (!D?.path?.length) return;
@@ -24,8 +29,8 @@ function startPlay() {
     playing.last = now;
     const t = Math.min(playing.t, end), j = nearestIndex(t);
     if (j !== shownAt) show(j, t);
-    else { $('scrub').value = t; moveOverlapMarkers(j, t); placeMarkers(j, t); showSpeech(t); }  // between path points (smooth), or along an estimated part
-    syncSpeechAudio(t);
+    else { $('scrub').value = t; Overlap.moveMarkers(j, t); placeMarkers(j, t); showCaptions(t); }  // between path points (smooth), or along an estimated part
+    Speech.sync(t);
     MediaSync.at(t);
     if (playing.t >= end) { stopPlay(); return; }
     playing.frame = requestAnimationFrame(step);
@@ -84,13 +89,13 @@ $('follow').onchange = () => { if (D?.path?.length) show(shownAt); };
 function show(i, t) {
   const p = pt(i);
   if (!p) { $('readout').innerHTML = ''; return; }
-  moveOverlapMarkers(i, t);
+  Overlap.moveMarkers(i, t);
   placeMarkers(i, t);
   shownAt = i;
   $('scrub').value = t ?? p.time_s;
   $('playNow').textContent = rel(t ?? p.time_s).replace(/\.\d$/, '');
   $('scrub').setAttribute('aria-valuetext', $('playNow').textContent);
-  showSpeech(t ?? p.time_s);
+  showCaptions(t ?? p.time_s);
   MediaSync.at(t ?? p.time_s);
   const a = alt(p), g = gs(p), m = p.flight_mode, n = p.nav, at = p.attitude?.euler_deg;
   const cell = (k, v) => v == null || v === '' ? '' : `<div><b>${k}</b>${v}</div>`;

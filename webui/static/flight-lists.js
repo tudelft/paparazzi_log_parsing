@@ -30,11 +30,11 @@ function renderLists() {
     <td class="mono">${settingValue(c, 'from')}</td><td class="mono">${c.invalid_value ? 'Invalid value (' + esc(c.invalid_value) + ')' : settingValue(c, 'to')}</td><td>${inFlight(c.time_s) ? '<span class="tag">in flight</span>' : ''}</td></tr>`).join('')
     || '<tr><td colspan="5" class="mute">No setting changed during this flight.</td></tr>';
 
-  const levels = MSG_LEVELS[$('msgLevel').value] || MSG_LEVELS.all;
-  const ms = D.info_messages.filter(m => (allM || near(m.time_s)) && levels.includes(messageLevel(m.text).kind));
+  const levels = MessageLevel.KINDS[$('msgLevel').value] || MessageLevel.KINDS.all;
+  const ms = D.info_messages.filter(m => (allM || near(m.time_s)) && levels.includes(MessageLevel.of(m.text).kind));
   $('messagesBadge').textContent = D.info_messages.filter(m => near(m.time_s)).length;
   $('msgCount').textContent = `${ms.length} of ${D.info_messages.length}`;
-  $('msgs').innerHTML = pageRows(ms, 'msgs').map(m => [m, messageLevel(m.text)]).map(([m, l]) => `<tr class="${inFlight(m.time_s) ? '' : 'out'} ${l.kind}"><td class="mono" style="white-space:nowrap">${rel(m.time_s)}</td><td>${l.kind === 'message' ? '' : messageTag(l)}${esc(l.text)}${fromLog(m)}</td></tr>`).join('')
+  $('msgs').innerHTML = pageRows(ms, 'msgs').map(m => [m, MessageLevel.of(m.text)]).map(([m, l]) => `<tr class="${inFlight(m.time_s) ? '' : 'out'} ${l.kind}"><td class="mono" style="white-space:nowrap">${rel(m.time_s)}</td><td>${l.kind === 'message' ? '' : MessageLevel.tagHtml(l)}${esc(l.text)}${fromLog(m)}</td></tr>`).join('')
     || '<tr><td colspan="2" class="mute">No messages around this flight.</td></tr>';
 }
 

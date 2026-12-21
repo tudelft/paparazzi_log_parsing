@@ -44,7 +44,7 @@ function shareLink() {
   if (!$('showSectors').checked) url.searchParams.set('sectors', '0');
   if (!$('follow').checked) url.searchParams.set('follow', '0');
   if (linkColors()) url.searchParams.set('colors', linkColors());
-  EventFilter.link(url);
+  FlightEvents.link(url);
   MediaSync.link(url);
   return url.href;
 }

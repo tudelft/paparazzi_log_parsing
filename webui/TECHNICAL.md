@@ -661,7 +661,7 @@ are kept separate rather than choosing an identity.
 Tabs separate the path/charts, weather, settings, messages, the checklist (with a count) and files.
 Messages and settings show 20 rows per page (Rows per page: 20, 50, 100 or 200), scoped to the flight by default; their checkboxes include
 the whole log. A message that starts with `Warning:` is amber and one with `Error:` or `Alarm:` red, as in PprzGCS
-(`messageLevel`), in the tab, in the view (10 s instead of 4 s) and as a tick on the slider. Tab counts reflect the flight scope (messages also include 30 seconds either side).
+(`MessageLevel`), in the tab, in the view (10 s instead of 4 s) and as a tick on the slider. Tab counts reflect the flight scope (messages also include 30 seconds either side).
 PX4 levels are read too: `[WARNING]` amber, `[ERROR]`, `[CRITICAL]`, `[ALERT]` and `[EMERGENCY]` red. The Messages tab
 filters by level (all, warnings and errors, errors only; not kept). **View ▾ → Events** has tick boxes for Modes,
 Settings (with invalid values), Waypoints and Messages, and the same level choice for messages; they filter both the

@@ -125,7 +125,7 @@ function initMap() {
   $('playEnd').textContent = D.path.length ? '/ ' + rel(D.path[D.path.length - 1].time_s).replace(/\.\d$/, '') : '';
   $('scrub').oninput = () => { stopPlay(); const t = +$('scrub').value; show(nearestIndex(t), t); };
   $('scrub').disabled = $('play').disabled = !D.path.length;
-  renderOverlapMenu(); drawOverlaps();
+  Overlap.renderMenu(); Overlap.draw();
   drawChart(); show(0);
   applySharedTime();
   setView3d(is3d());

@@ -12,10 +12,12 @@ fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.rej
   setupWaypointMoves();
   runBattery();
   $('matlabMenu').innerHTML = logDownloadButtons(D.entry.sources) + IndiflightOpen.button(D.entry.sources) + MatlabExport.button(D.entry.sources);
-  setupEvents();
+  FlightEvents.setup();
+  FlightModes.setup();
+  ShowMenu.update();
   MediaSync.setup(flightId);
   setAvailableSeries(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
-  paintEditButton(); paintMore(); loadLogInfo(); loadTranscript();
+  paintEditButton(); paintMore(); loadLogInfo(); Transcript.load();
   $('allChanges').onchange = () => { listPages.changes = 0; renderLists(); };
   $('allMsgs').onchange = $('msgLevel').onchange = () => { listPages.msgs = 0; renderLists(); };
 }).catch(err => { console.error(err); $('summary').textContent = typeof err === 'number' ? 'Flight not found (or not yours).' : 'Error: ' + err; });
