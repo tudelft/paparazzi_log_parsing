@@ -324,19 +324,15 @@ def start(connect):
             except Exception:  # noqa: BLE001 - one bad copy must not stop the thread
                 logging.getLogger(__name__).exception("local cache copy failed")
                 continue
-            con = None
             t0 = time.time()
             STATE["sweeping"] = True
             try:
-                con = connect()
-                sweep(con)
+                sweep(connect())  # this thread's own connection (db.connect keeps it): never close it
                 STATE.update(error=None)
             except Exception as exc:  # noqa: BLE001
                 STATE.update(error=str(exc)[:200])
                 logging.getLogger(__name__).exception("local cache sweep failed")
             finally:
-                if con is not None:
-                    con.close()
                 STATE.update(sweeping=False, swept_at=datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
                              sweep_seconds=round(time.time() - t0, 1))
                 next_sweep = time.time() + SWEEP_EVERY_S
