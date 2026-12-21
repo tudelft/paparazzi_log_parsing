@@ -53,7 +53,6 @@ from core import branding
 from logbook import historical
 from logbook import links
 from logbook import media
-from logbook import motor_sound
 from logbook import date_suggest
 from catalogs import operators
 from catalogs import categories, choices
@@ -465,11 +464,10 @@ def start_workers():
     for _ in range(max(1, WORKERS)):
         threading.Thread(target=worker, daemon=True).start()
     mail.start(lambda: conn(), daily=[queue_preflight_reminders, incomplete.queue_reminders], rounds=[lambda con: MODULES.call("mail_round", con)])
-    MODULES.call("start", lambda: conn())  # background work of modules (a booking provider's worker)
     if configure_cache():  # STORAGE_DIR exists now
         local_cache.start(lambda: conn())
     threading.Thread(target=compress_old_messages, daemon=True, name="compress-messages").start()
-    motor_sound.start(lambda: conn(), STORAGE_DIR, app.config["ATTACHMENT_FFMPEG"], motor_log, now)
+    MODULES.call("start", lambda: conn())  # background work of modules (a booking provider's worker)
     threading.Thread(target=repair_attachments, daemon=True, name="repair-attachments").start()
     for _ in range(max(1, INGEST_WORKERS)):
         threading.Thread(target=ingest_worker, daemon=True).start()
@@ -3721,11 +3719,11 @@ def flight_track(con, flight_id):
     return sorted(points, key=lambda q: q[0])
 
 
-def motor_log(con, flight_id):
-    """Where the motor power of a flight is found, for motor_sound.py: its stored log (`log` None when it is not a
-    Paparazzi log with its .log file; `blackbox` the decoder for a Blackbox log), the UTC epoch of log time 0 (`base`, as the replay uses it), the flight's start
-    and end (UTC), its `track` [(log time, lat, lon, GPS altitude)] and the battery power on its path [(log time, W)].
-    None for a flight without a clock."""
+def flight_log(con, flight_id):
+    """Where the log of a flight is and how its clock runs, for modules (Core.flight_log): its stored files (`data`; `log`
+    None when it is not a Paparazzi log with its .log file; `blackbox`: the decoder for a Blackbox log), the UTC epoch
+    of log time 0 (`base`, as the replay uses it), the flight's start and end (UTC), its `track` [(log time, lat, lon,
+    GPS altitude)] and the battery power on its path [(log time, W)]. None for a flight without a clock."""
     row = con.execute(
         "SELECT f.path_idx, a.ac_id, l.data_path, l.log_path, l.paths_file, l.start_utc, l.date_override, l.log_type"
         + (", f.path_gz" if HAVE_PATH_GZ else "") +
@@ -3787,7 +3785,8 @@ modules.add_path(env("MODULES_PATH"))
 MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLIC_ENDPOINTS, conn=lambda: conn(),
                                   write_lock=db.write_lock, now=now, require_session=session_required,
                                   require_admin=admin_required, logbook_rows=lambda: logbook_rows(),
-                                  logbook_unrelated=db.logbook_unrelated)
+                                  logbook_unrelated=db.logbook_unrelated, storage_dir=STORAGE_DIR,
+                                  ffmpeg=lambda: app.config["ATTACHMENT_FFMPEG"], flight_log=flight_log)
 web.MODULES = MODULES
 audit.MODULE_AREAS.update(MODULES.audit_areas)  # their own areas of the Audit log (Core.audit_area)
 if MODULES.scopes:  # Module admins: the person whose role changes is told (always, at once)

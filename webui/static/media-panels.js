@@ -82,8 +82,8 @@ window.MediaPanels = (() => {
       const name = this.find('.mp-name');
       name.textContent = file.filename;
       name.title = `${file.filename}\n${MediaFiles.describe(file)}`;
-      const bySound = file.offset_s && file.by_sound ? '♪ ' : '';
-      this.find('.mp-time').textContent = bySound + MediaFiles.offsetText(file.offset_s);
+      const mark = file.offset_s ? Modules.html('media.offset_mark', file) : '';  // e.g. who set it
+      this.find('.mp-time').textContent = mark + MediaFiles.offsetText(file.offset_s);
     }
     resized() { this.view360?.resize(); }
 

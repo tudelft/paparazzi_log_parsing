@@ -140,8 +140,8 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    "upload_drone_model", "delete_drone_model",
                    # a location's 3D model (Edit location), as an aircraft's
                    "upload_place_model", "delete_place_model",
-                   # syncing a video with the flight, by hand or by its motor sound: browser session
-                   "sync_attachment", "attachment_motor_sound"}
+                   # syncing a video with the flight: browser session
+                   "sync_attachment"}
         agenda = {"add_booking", "delete_booking", "edit_booking", "review_booking", "new_calendar_link",
                   "remove_calendar_link", "add_booking_thing", "edit_booking_thing", "delete_booking_thing",
                   "order_booking_things", "operation_prepare", "plan_flight", "join_slot", "edit_team", "leave_slot",

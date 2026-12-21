@@ -159,6 +159,26 @@ class MediaSyncTests(test_historical.AppTests):
         audit = self.con.execute("SELECT path, area FROM admin_audit").fetchall()
         self.assertEqual([(r["path"], r["area"]) for r in audit], [(f"/api/attachments/{aid}/sync", "logs")] * 2)
 
+    def test_modules_add_to_the_media_and_to_a_change_of_its_time(self):
+        """The hooks media, media_flight, media_sync and media_changed (modules/__init__.py)."""
+        changed = []
+
+        def saving(con, m, changes):
+            if "offset_s" in changes:
+                changes["offset_s"] += 1
+        hooks = {"media": [("demo", lambda m: {"note": m["attachment_id"]})],
+                 "media_flight": [("demo", lambda con, m, origin, start: {"fit": [origin, start]})],
+                 "media_sync": [("demo", saving)], "media_changed": [("demo", lambda: changed.append(1))]}
+        aid = self.upload_file([self.flight], b"\0" * 5000, "clip.mp4").json["id"]
+        with patch.object(media, "probe_video", return_value=probed()):
+            self.assertNotIn("note", self.media()["clip.mp4"])  # without a module
+        with patch.dict(self.ns["MODULES"].hooks, hooks):
+            clip = self.media()["clip.mp4"]
+            self.assertEqual((clip["note"], clip["fit"]), (aid, ["ground", TAKEOFF + 65]))
+            changed.clear()
+            answer = self.sync(aid, offset_s=2).json
+            self.assertEqual((answer["offset_s"], answer["note"], changed), (3, aid, [1]))
+
     def test_end_of_recording_times_corrected(self):
         self.upload_file([self.flight], b"\0" * 5000, "20261210_135905.mp4")
         with patch.object(media, "probe_video", return_value=probed()):  # 13:01:05Z, 120 s: the end

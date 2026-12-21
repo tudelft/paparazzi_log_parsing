@@ -58,6 +58,12 @@ HOOKS = {
     "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
     "approval_queue": "list",    # (con, user): waiting items for the People approval queue that this administrator may
                                  #   see, each a dict (qualifications.module_queue_item); read-only unless can_approve
+    "media": "dict",          # (m): added to what is shown of a video or photo (m: its attachment_media row)
+    "media_flight": "dict",   # (con, m, origin, start): added to a video or photo on the flight page (/api/flights/<id>/
+                              #   media); origin: onboard or ground; start: its effective start, or None
+    "media_sync": "call",     # (con, m, changes): before a change of its time, origin, ... is saved; the hook may change
+                              #   `changes`, the columns of attachment_media to save
+    "media_changed": "call",  # (): videos or photos are new, or their time or origin changed (wake background work)
     "booking_provider": "list",  # (desk): where locations of Outdoor operations are booked, each a desk.Provider
                                  #   (agenda/providers.py); only called while the agenda is loaded
     "audit": "list",          # (con, since, person): the module's own rows of the Audit log (Core.audit_area first),
@@ -129,6 +135,20 @@ class Core:
     def logbook_rows(self):
         """The logbook entries the signed-in user may see (the logbook's read model: flights and paper records)."""
         return self._base["logbook_rows"]()
+
+    @property
+    def storage_dir(self):
+        """The folder of the stored logs and attachments (their `path` in the database is relative to it)."""
+        return self._base["storage_dir"]
+
+    @property
+    def ffmpeg(self):
+        """The ffmpeg command for reading videos; None when the server has none."""
+        return self._base["ffmpeg"]()
+
+    def flight_log(self, con, flight_id):
+        """Where the log of a flight is and how its clock runs, for background work (app.flight_log). No access check."""
+        return self._base["flight_log"](con, flight_id)
 
     # --- who is asking (the person, also while an administrator views as them)
     @staticmethod
