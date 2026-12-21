@@ -1472,7 +1472,7 @@ std::string ins_json(const InsState &n)
 
 // Bump when the content or meaning of the JSON output changes so stored results can be recognised as outdated
 constexpr const char *PARSER_NAME = "fastreader";
-constexpr const char *PARSER_VERSION = "1.24.0";
+constexpr const char *PARSER_VERSION = "1.25.0";
 
 // UTC instants at which GPS-UTC increased, from July 1981 through January 2017.
 constexpr double LEAPS[] = {362793600, 394329600, 425865600, 489024000, 567993600,
@@ -3001,13 +3001,29 @@ int main(int argc, char *argv[])
           }
           break;
         }
-        if (name == "INFO_MSG") {
+        // INFO_MSG from the aircraft, or INFO_MSG_UP: a message the server sent up and logged, such as the
+        // GCS checklist ([PFC]) in a ground log; its text follows its ac_id and fd fields
+        if (name == "INFO_MSG" || name == "INFO_MSG_UP") {
+          if (name == "INFO_MSG_UP") {
+            if (!to_num(next_token(q, eol), ac)) { break; }
+            next_token(q, eol);
+          }
           std::string text(q, eol);
           text = trim(text);
           if (text.size() >= 2 && text.front() == '"' && text.back() == '"') {
             text = text.substr(1, text.size() - 2);
           }
-          touch(ac, t).infos.push_back({t, std::move(text)});
+          auto &infos = touch(ac, t).infos;
+          // A checklist answer logged again (sent again by the GCS, or both sent up and logged on board): once.
+          // Only against the latest answer of the same item, so an answer changed back is kept
+          if (text.rfind("[PFC]", 0) == 0) {
+            const std::string key = text.substr(0, text.find(": "));
+            const auto last = std::find_if(infos.rbegin(), infos.rend(), [&](const InfoMsg &m) {
+              return m.text.compare(0, m.text.find(": "), key) == 0;
+            });
+            if (last != infos.rend() && last->text == text) { break; }
+          }
+          infos.push_back({t, std::move(text)});
         }
         break;
       case 'A':
