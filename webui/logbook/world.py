@@ -45,7 +45,7 @@ _busy = {"lock": threading.Lock(), "paths": {}}  # one fetch per cached file at 
 FAILED_WAIT = 86400  # seconds before buildings that could not be fetched are asked again
 
 
-BROWSER_CACHE = "private, max-age=2592000"  # browsers keep tiles and buildings 30 days (they rarely change)
+BROWSER_CACHE = "private, max-age=31536000"  # browsers keep tiles and buildings a year (they hardly ever change)
 
 
 def _answer(data, mimetype):
