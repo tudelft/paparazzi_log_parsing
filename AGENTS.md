@@ -55,6 +55,20 @@
 - Do not touch real databases, logs, evidence, credentials or running services for development checks.
   Use isolated temporary fixtures; never add local data or environments to commits.
 
+## Script style (`webui/static/`, modules)
+
+Example: the `media-*.js` files of the flight page. For new code and for what you change; restyle other code in its
+own pull request, without changing what it does.
+
+- One file per feature, up to about 300 lines, starting with a comment: what it does and which globals of the page it
+  uses. It gives one global (`window.MediaLane = (() => { ... return {render}; })()`); page HTML holds little script.
+- Names that say what it is (`file`, `flightTime`, `isRunning`; not `m`, `ft`, `on`), also for numbers with a meaning
+  (`const HOLD_S = 10`), with the unit when it has one.
+- Functions do one thing and fit on a screen. One statement per line; no nested `?:`; early returns over nesting.
+- Longer HTML in its own function or constant (`rowHtml(file)`), one element per line; user text through `esc()`.
+- Lines up to 120 characters. Comments give the why, or what a name cannot say.
+- Helpers for every page are in `theme.js` (`esc`, `Times`, `fmtBytes`); do not copy them.
+
 ## Links in the Operations Manual (strict rule)
 
 The MAVLab Operations Manual (OM) links to exactly six pages of the production web UI. The OM is sent to the
