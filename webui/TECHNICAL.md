@@ -950,7 +950,7 @@ so range requests (seeking) work; streaming is the normal `/view`.
 <a id="motor-sound"></a>**Motor sound** (`logbook/motor_sound.py`). The sound of a video tells when it was taken:
 trimmed exports of some (360°) cameras keep the start time of the whole recording, and the clock of a phone is a
 second or two off. One background thread compares the sound with the logs of the linked flights; videos synced by hand
-(`synced_by`; *Reset to metadata* clears it) come last. No time is changed by itself.
+(`synced_by`; *Reset to metadata* clears it) come last. Only a clear match by pitch changes a time by itself (*Set by itself* below).
 
 *Pitch*, when the log has the speed of the motors (`ESC_TELEMETRY` with its `age`, `ESC`, `BEBOP_ACTUATORS`,
 `ACTUATORS_T4_IN`; in a Blackbox log INDIFlight's `omega` in rad/s or Betaflight's `eRPM` with `motor_poles`, of the
