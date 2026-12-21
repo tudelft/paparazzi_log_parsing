@@ -175,7 +175,7 @@ grants the linked qualification, at once or after approval. A training can also 
 
 **Qualifications:** submit your own evidence (one PDF, JPEG or PNG) under **My account**; admins approve it on
 **People**. The licence number and dates are read from the file where possible; **Also covers** adds several
-qualifications on one certificate. Evidence is private to you and admins
+qualifications on one certificate. Admins take an approval back with **⋯ → Revoke…**; the record stays. Evidence is private to you and admins
 ([details](TECHNICAL.md#private-licences-and-qualifications)).
 
 **Additional files:** attach photos, videos and documents to a flight, paper record or log with **Upload files** or

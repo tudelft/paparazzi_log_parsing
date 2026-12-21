@@ -114,8 +114,9 @@ def qualifications_payloads(con, viewer, user_ids):
     for row in con.execute(
             "SELECT q.*,t.name AS category,t.grp,t.requires_evidence,t.requires_start,t.requires_expiry,t.internal,"
             " t.requires_number,t.description AS type_description,"
-            " COALESCE(u.display_name,u.username) AS reviewer FROM qualification_submissions q"
-            " JOIN qualification_types t ON t.id=q.type_id LEFT JOIN users u ON u.id=q.reviewed_by"
+            " COALESCE(u.display_name,u.username) AS reviewer,COALESCE(v.display_name,v.username) AS revoker"
+            " FROM qualification_submissions q JOIN qualification_types t ON t.id=q.type_id"
+            " LEFT JOIN users u ON u.id=q.reviewed_by LEFT JOIN users v ON v.id=q.revoked_by"
             + (f" WHERE q.user_id IN ({','.join('?' * len(wanted))})" if few else "")
             + " ORDER BY t.sort_order, t.name, q.id DESC", tuple(wanted) if few else ()):
         if row["user_id"] not in wanted:
@@ -123,7 +124,8 @@ def qualifications_payloads(con, viewer, user_ids):
         item = {key: row[key] for key in (
             "id", "type_id", "category", "grp", "status", "valid_from", "valid_until", "submitted_at",
             "reviewed_at", "reviewer", "evidence_deleted_at", "filename", "note", "requires_evidence",
-            "requires_start", "requires_expiry", "requires_number", "number", "review_note")}
+            "requires_start", "requires_expiry", "requires_number", "number", "review_note",
+            "revoked_at", "revoker", "revoke_reason")}
         item["internal"] = bool(row["internal"])
         item["has_evidence"] = bool(row["evidence_path"])
         item["viewable"] = item["has_evidence"] and storage.view_type(row["filename"] or "") is not None
@@ -1421,6 +1423,34 @@ def register(app, connection, root, require_session, history_items=None, queue_i
             audit(con, row["user_id"], g.user["id"], state,
                   dict(id=sid, category=row["category"], valid_from=row["valid_from"], valid_until=row["valid_until"],
                        **({"reason": reason} if reason else {})))
+        return jsonify(ok=True)
+
+    @app.post("/api/qualification-submissions/<int:sid>/revoke")
+    def revoke_qualification(sid):
+        """Admins take back an approval, with a reason. The record, its approval and its evidence stay."""
+        admin()
+        reason = json_body(("reason",)).get("reason")
+        if not isinstance(reason, str) or not reason.strip() or len(reason.strip()) > 500:
+            raise QualificationError("Give a reason of at most 500 characters.")
+        reason = reason.strip()
+        con = connection()
+        with db.write_lock, con:
+            con.execute("BEGIN IMMEDIATE")
+            row = visible_submission(con, g.user, sid)
+            if row["status"] != "approved":
+                raise QualificationError("Only approved qualifications can be revoked.", 409)
+            stamp = utc_now()
+            con.execute("UPDATE qualification_submissions SET status='revoked',revoked_by=?,revoked_at=?,revoke_reason=?"
+                        " WHERE id=?", (g.user["id"], stamp, reason, sid))
+            from training.training import withdraw_open_extensions
+            withdraw_open_extensions(con, sid, g.user["id"])
+            if row["user_id"] != g.user["id"]:
+                mail.notify(con, row["user_id"], "reviews", f"Revoked: {row['category']}",
+                            f"An administrator revoked your {row['category']}. It is no longer valid."
+                            f"\n\nReason: {reason}", "/account")
+            audit(con, row["user_id"], g.user["id"], "revoked",
+                  dict(id=sid, category=row["category"], valid_from=row["valid_from"], valid_until=row["valid_until"],
+                       reason=reason))
         return jsonify(ok=True)
 
     @app.put("/api/qualification-submissions/<int:sid>")

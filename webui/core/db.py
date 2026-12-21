@@ -529,7 +529,7 @@ CREATE TABLE IF NOT EXISTS qualification_submissions (
     valid_until TEXT,
     valid_from TEXT,
     number TEXT,                       -- licence or certificate number, e.g. NLD-RP-xxxxxxxxxxxx
-    status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','superseded','withdrawn')),
+    status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','superseded','withdrawn','revoked')),
     submitted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     submitted_at TEXT NOT NULL,
     reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -542,7 +542,10 @@ CREATE TABLE IF NOT EXISTS qualification_submissions (
     size_bytes INTEGER NOT NULL DEFAULT 0,
     evidence_deleted_at TEXT,
     qr_json TEXT,                      -- QR codes read from the evidence (licence_qr.py); NULL = not read yet
-    review_note TEXT                   -- the administrator's reason when rejecting
+    review_note TEXT,                  -- the administrator's reason when rejecting
+    revoked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- status revoked: who took the approval back,
+    revoked_at TEXT,                   -- when,
+    revoke_reason TEXT                 -- and why; reviewed_by/reviewed_at keep the approval itself
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ix_qualification_pending ON qualification_submissions(user_id,type_id) WHERE status='pending';
 CREATE UNIQUE INDEX IF NOT EXISTS ix_qualification_approved ON qualification_submissions(user_id,type_id) WHERE status='approved';
@@ -1361,6 +1364,14 @@ def init(path):
         con.execute("ALTER TABLE qualification_submissions ADD COLUMN note TEXT")
     if qcols and "review_note" not in qcols:
         con.execute("ALTER TABLE qualification_submissions ADD COLUMN review_note TEXT")
+    for column, ddl in (("revoked_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL"), ("revoked_at", "TEXT"),
+                        ("revoke_reason", "TEXT")):
+        if qcols and column not in qcols:
+            con.execute(f"ALTER TABLE qualification_submissions ADD COLUMN {column} {ddl}")
+    # Approvals can be revoked: older databases do not allow that status
+    widen_check(con, "qualification_submissions",
+                "CHECK(status IN ('pending','approved','rejected','superseded','withdrawn'))",
+                "CHECK(status IN ('pending','approved','rejected','superseded','withdrawn','revoked'))")
     if "bookable" not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
         con.execute("ALTER TABLE places ADD COLUMN bookable INTEGER NOT NULL DEFAULT 0 CHECK(bookable IN (0,1))")
     for column, ddl in (("max_height_m", "INTEGER"), ("flight_area", "TEXT")):

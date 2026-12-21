@@ -294,6 +294,14 @@ class PicQualificationTests(LinkFixtures):
         self.con.execute("UPDATE qualification_submissions SET status='pending'")
         self.assertIsNotNone(self.check())
 
+    def test_a_revoked_one_counts_until_the_day_it_was_revoked(self):
+        self.hold(901, "2018-01-01", None, "revoked")
+        self.con.execute("UPDATE qualification_submissions SET revoked_at='2023-03-01T09:00:00Z'")
+        self.con.commit()
+        self.assertIsNone(self.check())
+        self.on(1, "2023-03-02")
+        self.assertEqual(self.check(), "PIC had no valid T-A1/A3 or T-A2 on 2023-03-02 (T-A1/A3 ended 2023-03-01)")
+
     def test_a_missing_date_is_no_limit(self):
         self.hold(902, None, None)
         self.assertIsNone(self.check())

@@ -456,6 +456,15 @@ def clear_progress_for_submission(con, submission_id):
         " access_answer=NULL WHERE submission_id=?", (submission_id,))
 
 
+def withdraw_open_extensions(con, submission_id, actor_id):
+    """The qualification of a training pass was revoked: withdraw the extension requests that still wait on that
+    pass. The pass itself needs no change: it no longer counts, so the person can take the training again."""
+    con.execute("UPDATE training_extensions SET status='withdrawn', decided_by=?, decided_at=?"
+                " WHERE status IN ('pending','retake') AND EXISTS (SELECT 1 FROM training_progress p"
+                " WHERE p.submission_id=? AND p.user_id=training_extensions.user_id"
+                " AND p.training_id=training_extensions.training_id)", (actor_id, utc_now(), submission_id))
+
+
 def submission_status(con, progress):
     if not progress or not progress["submission_id"]:
         return None

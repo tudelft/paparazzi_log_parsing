@@ -119,6 +119,7 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    "document_import_commit", "add_booking_thing", "edit_booking_thing", "delete_booking_thing",
                    "order_booking_things", "save_profile_options", "import_profile_csv", "save_qualification_type",
                    "save_qualification_types", "edit_qualification_dates", "delete_qualification",
+                   "revoke_qualification",
                    "check_qualification_qr", "fill_qualification_numbers", "qualification_import_preview",
                    "qualification_import_commit", "add_training", "edit_training", "delete_training",
                    "import_training", "reset_progress", "add_question", "edit_question", "delete_question",
