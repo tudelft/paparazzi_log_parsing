@@ -63,7 +63,7 @@ class WorldCacheTests(unittest.TestCase):
             r = client.get("/api/world/tile/map/16/33572/21581")
             self.assertNotIn("Set-Cookie", r.headers)
             self.assertNotIn("Cookie", r.headers.get("Vary", ""))
-            self.assertEqual(r.headers["Cache-Control"], "private, max-age=2592000")
+            self.assertEqual(r.headers["Cache-Control"], "private, max-age=31536000")
             again = client.get("/api/world/tile/map/16/33572/21581", headers={"If-None-Match": r.headers["ETag"]})
             self.assertEqual(again.status_code, 304)
         self.assertIn("Set-Cookie", client.get("/page").headers)
