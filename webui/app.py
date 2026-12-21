@@ -7,6 +7,7 @@ the parser that produced the stored result is recorded so outdated results can b
 """
 import bisect
 import collections
+import contextlib
 import copy
 import csv
 import errno
@@ -2930,6 +2931,29 @@ def logbook_store(key, value):
         _LOGBOOK_CACHE[key] = value
 
 
+_LOGBOOK_BUILDING = {}  # key -> [lock, users]: one build per key at a time
+
+
+@contextlib.contextmanager
+def _building(key):
+    """Hold the build lock of `key`. A page asks for the logbook and its notices at once (Logbook, the incomplete and
+    pre-flight notices); after a change each built the same read model in parallel, three times as slow."""
+    if key is None:
+        yield
+        return
+    with _LOGBOOK_LOCK:
+        entry = _LOGBOOK_BUILDING.setdefault(key, [threading.RLock(), 0])
+        entry[1] += 1
+    try:
+        with entry[0]:
+            yield
+    finally:
+        with _LOGBOOK_LOCK:
+            entry[1] -= 1
+            if not entry[1]:
+                _LOGBOOK_BUILDING.pop(key, None)
+
+
 def logbook_rows(hidden=False, hide_unlinked=False, copy=True):
     """The logbook read model for this user (see build_logbook_rows), reused until anything in the database
     changes. Rows are shared between requests: each is copied for the caller, unless it only reads them (copy=False,
@@ -2939,8 +2963,12 @@ def logbook_rows(hidden=False, hide_unlinked=False, copy=True):
     rows = logbook_cached(key)
     hit = rows is not None
     if not hit:
-        rows = build_logbook_rows(hidden, hide_unlinked)
-        logbook_store(key, rows)
+        with _building(key):  # requests that need the same read model at once wait for one build
+            rows = logbook_cached(key)
+            hit = rows is not None
+            if not hit:
+                rows = build_logbook_rows(hidden, hide_unlinked)
+                logbook_store(key, rows)
     g.setdefault("server_timing", []).append(
         ("logbook", "cached" if hit else "built", (time.perf_counter() - started) * 1000))
     return [dict(r) for r in rows] if copy else rows

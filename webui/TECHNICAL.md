@@ -439,7 +439,9 @@ read model (`logbook_rows`). Building it takes about a second per few thousand f
 per user and request options and rebuilt only after a committed write it may show, or at the start of a new UTC
 day. Triggers raise a counter (`logbook_version`, recreated at every start) on writes to every table except those
 in `db.LOGBOOK_UNRELATED` (API keys, sign-in and upload bookkeeping, caches, training, bookings, documents, profiles) and
-`users.last_login`, so those no longer empty the cache; a table missing from that list only costs a refresh. The finished
+`users.last_login`, so those no longer empty the cache; a table missing from that list only costs a refresh. Requests
+that need the same read model at once (the Logbook and its incomplete and pre-flight notices) wait for one build
+instead of each building it. The finished
 logbook and statistics responses (`logbook_response`) are kept the same way, and callers that only read the rows use
 them without copying (`logbook_rows(copy=False)`). At most 32 of each are kept (`LOGBOOK_CACHE_SIZE`; administrators
 share one); each read model takes roughly 25 MB per 5000 flights. These responses carry a
