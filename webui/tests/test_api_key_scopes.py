@@ -123,6 +123,7 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    "qualification_import_commit", "add_training", "edit_training", "delete_training",
                    "import_training", "reset_progress", "add_question", "edit_question", "delete_question",
                    "order_questions", "upload_question_image", "upload_reading_file", "remove_reading_file",
+                   "delete_question_image", "upload_reading_pictures", "delete_reading_picture",
                    # training access extensions (training.py) and outdoor operations (operations.py): browser session
                    "request_extension", "withdraw_extension", "review_extension", "test_access_mail",
                    "operation_prepare", "plan_flight", "join_slot", "edit_team", "leave_slot", "move_slot", "cancel_slot", "project_track_origin", "review_team",
@@ -137,7 +138,11 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    # SuperSaaS of the agenda: retrying a slot's booking and testing a location's settings
                    "retry_supersaas", "admin_test_supersaas",
                    # an aircraft's 3D model (Edit aircraft; browser session only)
-                   "upload_drone_model", "delete_drone_model", "sync_attachment"}
+                   "upload_drone_model", "delete_drone_model",
+                   # a location's 3D model (Edit location), as an aircraft's
+                   "upload_place_model", "delete_place_model",
+                   # syncing a video with the flight, by hand or by its motor sound: browser session
+                   "sync_attachment", "attachment_motor_sound"}
         agenda = {"add_booking", "delete_booking", "edit_booking", "review_booking", "new_calendar_link",
                   "remove_calendar_link", "add_booking_thing", "edit_booking_thing", "delete_booking_thing",
                   "order_booking_things", "operation_prepare", "plan_flight", "join_slot", "edit_team", "leave_slot",
