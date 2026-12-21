@@ -41,10 +41,10 @@ window.MediaMenu = (() => {
   }
   function syncButtonHtml(file) {  // only for a video whose time is missing or probably wrong
     if (!file.can_sync) return '';
-    if (file.motor_sound?.mark) {
-      const why = `${MediaSyncDialog.soundFitText(file)}: its time is probably off. Check it in Sync…`;
-      return `<button type="button" class="ms-fix ms-sound" data-sync="${file.id}"
-        title="${esc(why)}">♪ Sync…</button>`;
+    const mark = Modules.first('media.sync_mark', file);  // {text, why}: a module knows that its time is probably off
+    if (mark) {
+      return `<button type="button" class="ms-fix" data-sync="${file.id}"
+        title="${esc(mark.why)}">${esc(mark.text)}</button>`;
     }
     if (isDuringFlight(file)) return '';
     let why = 'Not during this flight';

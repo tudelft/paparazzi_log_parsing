@@ -70,28 +70,12 @@ CREATE TABLE IF NOT EXISTS attachment_media (  -- media sync (logbook/media.py):
     lon REAL,
     alt REAL,
     position_source TEXT CHECK(position_source IN ('exif','manual')),
-    offset_s REAL NOT NULL DEFAULT 0,  -- correction, by hand or motor sound: effective start = meta_start_utc + offset_s
-    by_sound INTEGER,                  -- 1: offset_s is the motor sound's and follows it; 0: not wanted (reset); NULL: not yet
+    offset_s REAL NOT NULL DEFAULT 0,  -- correction in seconds: effective start = meta_start_utc + offset_s
     projection TEXT CHECK(projection IN ('flat','equirect')),  -- NULL: from the file (spherical metadata or 2:1)
     probed_at TEXT,
     probe_error TEXT,                  -- kept, so a failed read is not retried on every page load
     synced_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     synced_at TEXT
-);
-CREATE TABLE IF NOT EXISTS attachment_sound (  -- motor sound of a video against the log (logbook/motor_sound.py)
-    attachment_id INTEGER PRIMARY KEY REFERENCES attachments(id) ON DELETE CASCADE,
-    levels BLOB,                       -- loudness per 0.1 s, a byte each; read once from the video
-    tones BLOB,                        -- the strongest tones per 0.1 s, compressed; read with the loudness
-    flights TEXT NOT NULL,             -- JSON: what it was compared with; compared again when this changes
-    result TEXT NOT NULL CHECK(result IN ('match','unclear','no-audio','no-motor','error')),
-    method TEXT,                       -- 'pitch' (motor speed) or 'loudness' (motor power)
-    start_utc TEXT,                    -- the video's start that fits best; only suggested when result is 'match'
-    error_s REAL,                      -- how far parts of the video are from it
-    score REAL,                        -- how well it fits there, and at the best start further away
-    next_score REAL,
-    source TEXT,                       -- message the motor power came from
-    error TEXT,
-    checked_at TEXT NOT NULL
 );
 CREATE TABLE IF NOT EXISTS camera_origin (  -- onboard/ground chosen for a (non-360) camera: later files of it follow
     camera TEXT PRIMARY KEY,
@@ -1031,18 +1015,6 @@ def widen_check(con, table, old, new):
         raise RuntimeError(f"The database is not consistent after widening a check of {table}.")
 
 
-def sound_columns(con):
-    """Came later: times set by the motor sound (attachment_media.by_sound), and the pitch of the motors
-    (attachment_sound.tones): videos compared before are read again."""
-    if "by_sound" not in {r["name"] for r in con.execute("PRAGMA table_info(attachment_media)")}:
-        con.execute("ALTER TABLE attachment_media ADD COLUMN by_sound INTEGER")
-    if "tones" in {r["name"] for r in con.execute("PRAGMA table_info(attachment_sound)")}:
-        return
-    for column in ("tones BLOB", "method TEXT", "error_s REAL"):
-        con.execute(f"ALTER TABLE attachment_sound ADD COLUMN {column}")
-    con.execute("DELETE FROM attachment_sound WHERE result<>'no-audio'")
-
-
 def init(path):
     con = connect(path)
     new_profile_lists = con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='profile_roles'").fetchone() is None
@@ -1123,7 +1095,6 @@ def init(path):
             con.execute("UPDATE qualification_types SET sort_order=? WHERE id=?", (i, row["id"]))
     if "is_external" not in {r["name"] for r in con.execute("PRAGMA table_info(users)")}:
         con.execute("ALTER TABLE users ADD COLUMN is_external INTEGER NOT NULL DEFAULT 0 CHECK(is_external IN (0,1))")
-    sound_columns(con)
     cols = {r["name"] for r in con.execute("PRAGMA table_info(logs)")}
     if "timing" not in cols:
         con.execute("ALTER TABLE logs ADD COLUMN timing TEXT")
@@ -1408,7 +1379,7 @@ LOGBOOK_UNRELATED = {
     "mail_outbox", "mail_prefs", "mail_sent_keys",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
     # files and bookkeeping: shown on their own pages, not in the logbook read model
-    "attachments", "attachment_links", "attachment_media", "attachment_sound", "camera_origin", "setting_changes",
+    "attachments", "attachment_links", "attachment_media", "camera_origin", "setting_changes",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the

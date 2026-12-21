@@ -75,7 +75,7 @@ window.MediaFiles = (() => {
     let time = 'no time in the file: Sync…';
     if (file.start_utc) {
       const offset = file.offset_s
-        ? ` (offset ${offsetText(file.offset_s)}${file.by_sound ? ', by motor sound' : ''})` : '';
+        ? ` (offset ${offsetText(file.offset_s)}${Modules.html('media.offset_note', file)})` : '';
       time = `starts ${utcText(utcSeconds(file.start_utc))}${offset}`;
     }
     return [originText(file), is360(file) && '360°', time].filter(Boolean).join(' · ');
