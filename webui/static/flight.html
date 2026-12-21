@@ -147,6 +147,10 @@
   #showMenu, #videoMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; gap:10px; font-size:13px; }
   #showMenu[hidden], #videoMenu[hidden] { display:none; }
   #showMenu .group, #videoMenu .group { display:grid; gap:3px; }
+  /* Two columns on a wide screen (speech, events, flight mode | flight plan, path, setpoint, 3D); one when narrow or one is empty. */
+  #showMenu .col { display:grid; gap:10px; align-content:start; }
+  #showMenu .col:not(:has(> .group:not([hidden]))) { display:none; }
+  @media (min-width: 760px) { #showMenu { grid-template-columns:auto auto; column-gap:22px; } }
   #showMenu .group[hidden], #videoMenu .group[hidden] { display:none; }
   #showMenu label, #videoMenu label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
   #showMenu .key, #videoMenu .key { display:inline-flex; gap:2px; }
@@ -425,6 +429,7 @@
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
         title="What the map or 3D view shows: speech, events, flight plan, path, model, light, ground and buildings">View ▾</button>
         <div class="menu-pop" id="showMenu" hidden>
+          <div class="col">
           <div class="group" id="subtitlesBox" hidden><b>Speech</b>
             <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
             <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label></div>
@@ -440,6 +445,7 @@
                 <option value="all">all</option><option value="warning">warnings and errors</option><option value="error">errors only</option></select></span></div>
           <div class="group" id="modesBox" hidden><b>Flight mode</b>
             <label title="The colour of the flight mode behind the charts, as in the band under the time slider"><input type="checkbox" id="modeColors" data-show> Colours in the charts</label></div>
+          </div><div class="col">
           <div class="group"><b>Flight plan</b>
             <label><input type="checkbox" id="showPlan" checked> Waypoints and sectors</label>
             <label id="hiddenWaypointsBox"><input type="checkbox" id="showHiddenWaypoints"> Hidden waypoints</label>
@@ -463,6 +469,7 @@
             <button type="button" class="sec" id="placeModelBtn" hidden title="Line the location's 3D model up with the flight path: drag it over the ground, turn it with the ring, raise it with the arrow (administrators)">Place 3D model…</button>
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
 </div>
+          </div>
         </div></span>
       <button type="button" class="sec" id="fsBtn" aria-pressed="false" title="Fullscreen: the view, the play bar and the charts fill the screen (F; Esc leaves)">⛶ <span class="btn-text">Fullscreen</span></button>
       <span class="show-wrap" id="twoWrap" hidden><button type="button" class="sec" id="twoBtn" aria-haspopup="true" aria-expanded="false" aria-pressed="false"
