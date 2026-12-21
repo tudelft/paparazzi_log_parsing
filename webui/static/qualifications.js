@@ -63,8 +63,12 @@ window.QualificationManager = class {
     const lines = [`Submitted ${this.when(item.submitted_at)}`];
     if (item.reviewed_at) {
       const verb = item.status === 'withdrawn' ? 'Withdrawn'
-        : (['approved','superseded'].includes(item.status) ? 'Approved' : 'Reviewed');
+        : (['approved','superseded','revoked'].includes(item.status) ? 'Approved' : 'Reviewed');
       lines.push(`${verb} by ${item.reviewer || 'former user'} ${this.when(item.reviewed_at)}`);
+    }
+    if (item.revoked_at) {
+      lines.push(`Revoked by ${item.revoker || 'former user'} ${this.when(item.revoked_at)}`);
+      lines.push(`Reason: ${item.revoke_reason}`);
     }
     return lines;
   }
@@ -85,8 +89,9 @@ window.QualificationManager = class {
     const q = this.data;
     const statusChip = item => {
       const label = item.status === 'superseded' ? 'archived' : item.status === 'approved' && item.expired ? 'expired' : item.status;
-      const tone = {approved: 'ok', pending: 'warn', rejected: 'bad', expired: 'bad'}[label] || '';
-      return `<span class="qual-chip ${tone}"${item.review_note ? ` title="${esc(item.review_note)}"` : ''}>${esc(label)}</span>`;
+      const tone = {approved: 'ok', pending: 'warn', rejected: 'bad', expired: 'bad', revoked: 'bad'}[label] || '';
+      const reason = item.revoke_reason || item.review_note;
+      return `<span class="qual-chip ${tone}"${reason ? ` title="${esc(reason)}"` : ''}>${esc(label)}</span>`;
     };
     const claim = item => {
       const dates = this.dateBits(item);
@@ -104,6 +109,9 @@ window.QualificationManager = class {
       if (pending) more.push(`<button type="button" data-review="withdraw" data-id="${item.id}">Withdraw</button>`);
       if (this.admin && this.editing) {
         more.push(`<button type="button" data-dates="${item.id}">Edit number and dates</button>`);
+        if (item.status === 'approved') {
+          more.push(`<button type="button" class="danger" data-revoke="${item.id}">Revoke…</button>`);
+        }
         if (item.has_evidence) more.push(`<button type="button" class="danger" data-delete="evidence" data-id="${item.id}">Delete evidence</button>`);
         more.push(`<button type="button" class="danger" data-delete="record" data-id="${item.id}">Delete record</button>`);
       }
@@ -121,7 +129,7 @@ window.QualificationManager = class {
         <span class="qual-actions">${actions}</span>
         ${item.qr ? `<div class="qual-qr" data-qr-detail="${item.id}" hidden>${this.qrLine(item)}</div>` : ''}</div>`;
     };
-    const old = i => i.status === 'superseded' || (i.status === 'approved' && i.expired) || ['rejected','withdrawn'].includes(i.status);
+    const old = i => i.status === 'superseded' || (i.status === 'approved' && i.expired) || ['rejected','withdrawn','revoked'].includes(i.status);
     const current = q.items.filter(i => !old(i));
     const older = q.items.filter(old)
       .sort((a, b) => String(b.valid_until || b.submitted_at || '').localeCompare(String(a.valid_until || a.submitted_at || '')));
@@ -136,7 +144,7 @@ window.QualificationManager = class {
         <span class="qual-head-fill"></span>
         ${canAdd ? `<button type="button" data-open-upload>Add qualification</button>` : ''}
         <details class="qual-help"><summary>Help</summary><p>Current approvals and pending submissions come first;
-        expired, earlier, rejected and withdrawn ones are under Show older, newest first, so past flights can be checked.
+        expired, earlier, rejected, withdrawn and revoked ones are under Show older, newest first, so past flights can be checked.
         Only the linked person and administrators can see these records and files.
         Hover over a qualification for its dates, file and review; click its name to open the evidence.</p></details></div>
       <div class="qual-list" data-list>${window.inTypeGroups(current,
@@ -182,7 +190,8 @@ window.QualificationManager = class {
           <button type="submit">Save</button>
         </form>
       </dialog>` : ''}
-      ${this.admin ? `<p class="mute">Qualification history (submissions, reviews, date corrections, deletions): <a href="/audit?area=qualifications&amp;period=all&amp;person=${this.userId}">Audit log</a>.</p>` : ''}`;
+      ${this.admin && this.editing ? this.revokeDialogHtml() : ''}
+      ${this.admin ? `<p class="mute">Qualification history (submissions, reviews, revocations, date corrections, deletions): <a href="/audit?area=qualifications&amp;period=all&amp;person=${this.userId}">Audit log</a>.</p>` : ''}`;
     const olderButton = this.element.querySelector('[data-older]');
     if (olderButton) olderButton.onclick = () => { this.showOlder(!this.showOlder()); this.render(); };
     this.element.querySelectorAll('[data-qr]').forEach(button => {
@@ -220,6 +229,9 @@ window.QualificationManager = class {
           headers:{'Content-Type':'application/json'}, body:JSON.stringify({valid_from: f.valid_from.value, valid_until: f.valid_until.value, number: f.number.value})});
       };
     }
+    this.element.querySelectorAll('[data-revoke]').forEach(button => {
+      button.onclick = () => this.openRevoke(q.items.find(i => i.id === +button.dataset.revoke));
+    });
     this.element.querySelectorAll('[data-delete]').forEach(button => {
       button.onclick = () => this.remove(+button.dataset.id, button.dataset.delete === 'evidence');
     });
@@ -455,9 +467,41 @@ window.QualificationManager = class {
     this.error('');
     dialog.showModal();
   }
+  revokeDialogHtml() {
+    return `<dialog class="entry-dialog" data-revoke-dialog aria-labelledby="revokeTitle-${this.userId}">
+      <div class="dialog-header"><h2 id="revokeTitle-${this.userId}">Revoke</h2>
+        <button type="button" data-close-revoke aria-label="Close">Close</button></div>
+      <p class="dialog-error" data-dialog-error hidden role="alert"></p>
+      <p class="mute">The qualification is no longer valid from now on. The record and its evidence are kept,
+        and the person gets the reason by email.</p>
+      <form data-revoke-form>
+        <label class="field">Reason <input name="reason" maxlength="500" required></label>
+        <button type="submit" class="danger">Revoke</button>
+      </form>
+    </dialog>`;
+  }
+  openRevoke(item) {
+    const dialog = this.element.querySelector('[data-revoke-dialog]');
+    if (!dialog || !item) return;
+    const form = dialog.querySelector('[data-revoke-form]');
+    dialog.querySelector('h2').textContent = `Revoke · ${item.category}`;
+    dialog.querySelector('[data-close-revoke]').onclick = () => dialog.close();
+    form.reset();
+    form.onsubmit = event => {
+      event.preventDefault();
+      this.mutate(`/api/qualification-submissions/${item.id}/revoke`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({reason: form.elements.reason.value}),
+      });
+    };
+    this.error('');
+    dialog.showModal();
+    form.elements.reason.focus();
+  }
   remove(id, evidenceOnly) {
     if (!confirm(evidenceOnly ? 'Permanently delete this evidence file? The record and any approval remain.'
-      : 'Permanently delete this record and its evidence? A minimal audit event remains.')) return;
+      : 'Permanently delete this record and its evidence? A minimal audit event remains.\nTo take back an approval and keep its record, use Revoke instead.')) return;
     return this.mutate(`/api/qualification-submissions/${id}${evidenceOnly ? '/evidence' : ''}`, {method:'DELETE'});
   }
 };

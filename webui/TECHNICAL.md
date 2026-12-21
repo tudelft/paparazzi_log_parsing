@@ -2977,7 +2977,7 @@ type in the file has them; adjust them afterwards under Qualification types. A r
 licence, so initial setup needs no manual Add user step. Ambiguous names block the import. The qualifications panel (`qualifications.js`) has a header row (title, count, a search
 box from 7 records on, **Add qualification**) and one line per record (name opening the evidence, number and end date,
 QR and status chips, actions; dates, file and review in the tooltip). Pending and non-expired approvals come first;
-expired approvals, superseded, rejected and withdrawn records are under **Show N older** (`qual_older=1` in the URL).
+expired approvals, superseded, rejected, withdrawn and revoked records are under **Show N older** (`qual_older=1` in the URL).
 API keys cannot import. The original ZIP is not stored as a shared attachment.
 Attach one PDF, JPEG or PNG per submission, up to **20 MiB**. Required-evidence types cannot be submitted
 or approved without a file. Optional-evidence types still require approval. An expiry date is required only when configured for the type;
@@ -2993,7 +2993,13 @@ Approved claims can still be expired: approval is not a determination of current
 
 Older evidence stays available privately after renewal, rejection or withdrawal until an admin deletes it.
 Admins can delete evidence alone (keeping the record) or delete the entire submission. Deleting evidence
-does not revoke an existing approval; removing that approval requires deleting its record. Files are removed
+does not revoke an existing approval.
+To take an approval back, admins use **⋯ → Revoke…** (`POST /api/qualification-submissions/<id>/revoke` with a
+required `reason`): the record, who approved it and its evidence stay (status `revoked`), the person gets the reason
+by mail, an earlier superseded approval does not come back,
+flights up to and including that day keep counting it ([PIC check](#qualifications-of-the-pic)), and a CSV import skips the same period. A training pass
+that granted it no longer counts, so the person can take the training again; open access extensions are withdrawn.
+Delete is for records entered by mistake. Files are removed
 from application storage, while minimal submission/review/deletion events are retained in the audit table
 (latest 100 shown per person to admins only). Remove private records before deleting a user to avoid orphaned evidence.
 Admins correct the validity dates of a submission in any status with `PUT /api/qualification-submissions/<id>`

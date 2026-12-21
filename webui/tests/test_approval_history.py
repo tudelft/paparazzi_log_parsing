@@ -97,6 +97,15 @@ class ApprovalHistoryTests(AgendaAppTests):
                          (True, "Viewer", "Automatic: booked by an approver"))
         self.assertEqual(by_key[f"b{self.refused}"]["rejection"], "Room is closed")
 
+    def test_a_revoked_approval_stays_a_decision(self):
+        sid = self.submission(2, "revoked", ago(3), ago(2), 1)
+        self.con.execute("UPDATE qualification_submissions SET revoked_at=?,revoke_reason='Granted too early' WHERE id=?",
+                         (ago(1), sid))
+        self.con.commit()
+        self.sign_in(1)
+        item, = [i for i in self.history()["items"] if i["key"] == f"q{sid}"]
+        self.assertEqual((item["outcome"], item["revoke_reason"]), ("approved", "Granted too early"))
+
     def test_filters_search_period_and_pages(self):
         self.seed()
         self.assertEqual({i["kind"] for i in self.history(kind="booking")["items"]}, {"booking"})

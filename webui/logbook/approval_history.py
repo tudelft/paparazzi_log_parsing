@@ -28,12 +28,12 @@ def since(period, today=None):
 def qualification_items(con, start):
     rows = con.execute(
         "SELECT q.id,q.user_id,q.type_id,q.status,q.submitted_at,q.reviewed_by,q.reviewed_at,q.review_note,"
-        " q.valid_from,q.valid_until,q.number,q.evidence_path,q.filename,q.mime,q.note,t.name AS category,"
+        " q.revoked_at,q.revoke_reason,q.valid_from,q.valid_until,q.number,q.evidence_path,q.filename,q.mime,q.note,t.name AS category,"
         " COALESCE(u.display_name,u.username) AS person,COALESCE(r.display_name,r.username) AS reviewer,"
         " r.is_admin AS reviewer_admin FROM qualification_submissions q"
         " JOIN users u ON u.id=q.user_id JOIN qualification_types t ON t.id=q.type_id"
         " LEFT JOIN users r ON r.id=q.reviewed_by"
-        " WHERE q.reviewed_at IS NOT NULL AND q.status IN ('approved','superseded','rejected','withdrawn')"
+        " WHERE q.reviewed_at IS NOT NULL AND q.status IN ('approved','superseded','rejected','withdrawn','revoked')"
         " AND q.reviewed_at>=?", (start or "",)).fetchall()
     trainings = {r["name"]: r["id"] for r in con.execute("SELECT id,name FROM trainings")} if rows else {}
     # what the audit log says was approved without the queue: a pass of a training that needs no approval, an import
@@ -50,7 +50,7 @@ def qualification_items(con, start):
     out = []
     for r in rows:
         note = TRAINING_NOTE.match(r["note"] or "")
-        approved = r["status"] in ("approved", "superseded")
+        approved = r["status"] in ("approved", "superseded", "revoked")  # revoked: approved first, taken back later
         automatic = approved and (r["id"] in granted or r["id"] in imported)
         by, reason = r["reviewer"], r["review_note"]
         if automatic and r["id"] in granted:
@@ -67,6 +67,7 @@ def qualification_items(con, start):
             key=f"q{r['id']}", kind="training" if note else "qualification", id=r["id"], user_id=r["user_id"],
             person=r["person"], what=note[1] if note else r["category"], category=r["category"],
             outcome="approved" if approved else r["status"], replaced=r["status"] == "superseded",
+            revoked_at=r["revoked_at"], revoke_reason=r["revoke_reason"],
             automatic=automatic, decided_at=r["reviewed_at"], submitted_at=r["submitted_at"], by=by,
             by_approver=False, reason=reason, rejection=r["review_note"] if r["status"] == "rejected" else None,
             number=r["number"], valid_from=r["valid_from"], valid_until=r["valid_until"],
