@@ -761,6 +761,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                                origin_set=m["origin_set"] if m["origin_set"] == "manual" else "guessed",
                                meta_start_utc=m["meta_start_utc"], source=m["time_source"], duration_s=m["duration_s"],
                                width=m["width"], height=m["height"], alt=m["alt"], probe_error=m["probe_error"],
+                               size_bytes=row["size_bytes"],
                                suggest_offset_s=suggest, motor_sound=sound, can_sync=can_change(con, g.user, row, links)))
         if guesses:  # the latest guess, so the Files tab's tooltip shows it too
             with db.write_lock, con:

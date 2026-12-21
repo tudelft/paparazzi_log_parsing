@@ -61,7 +61,8 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   [aircraft model](TECHNICAL.md#aircraft-3d-model), [setpoint](TECHNICAL.md#setpoint).
 - **Videos and photos** attached to the flight play along with the replay; **🎬 Video ▾** sets the layout and
   **⛶ Fullscreen** (F) or **🖥 Two screens ▾** give more room. When a video's time is off, use **⋯ → Sync…** on it;
-  with motor speeds in the log the time is usually set by itself. 360° Insta360 clips: export them as an
+  with motor speeds in the log the time is usually set by itself. On a slow link (eduVPN, 4G), **Video ▾ → Keep
+  offline** first downloads the videos into your browser, so the replay plays them without the network. 360° Insta360 clips: export them as an
   equirectangular MP4 first ([media sync](TECHNICAL.md#media-sync)).
 - **Transcript** (when the GCS uploaded one) lists what was said; it also plays as subtitles in Path & charts.
 - **Checklist** shows the recorded checklist answers; **Pre-flight** (under Operation) whether the pre-flight
