@@ -108,15 +108,19 @@ def check(con, chooser, pic_id, operator_id=None, category=None, authorisation_i
 def pic_checks(con, viewer):
     """A function (pic id, category, authorisation id, day) -> why the PIC did not meet the lists of the category and
     the authorisation on that day (YYYY-MM-DD), or None. One of each list is enough; an empty list asks nothing.
-    Approved qualifications count from valid_from until valid_until, both inclusive (empty: no limit); revoked ones
-    until the day they were revoked.
+    Approved qualifications count from valid_from until valid_until, both inclusive (empty: no limit), also those
+    replaced by a renewal since; revoked ones, and those they had replaced, until the day of the revocation.
     Qualifications are private: the viewer (a users row) gets it for their own flights, an administrator for all."""
     listed = {key: types for key, types in rules(con).items() if key[0] in ("category", "authorisation")}
     names = {r["id"]: r["name"] for r in con.execute("SELECT id, name FROM qualification_types")} if listed else {}
     held = {}
     if listed:
-        for r in con.execute("SELECT user_id, type_id, valid_from, valid_until, revoked_at FROM qualification_submissions"
-                             " WHERE status IN ('approved','revoked')"):
+        for r in con.execute(
+                "SELECT q.user_id, q.type_id, q.valid_from, q.valid_until, CASE q.status WHEN 'revoked' THEN q.revoked_at"
+                " WHEN 'superseded' THEN (SELECT MIN(n.revoked_at) FROM qualification_submissions n"
+                " WHERE n.user_id=q.user_id AND n.type_id=q.type_id AND n.status='revoked'"
+                " AND n.revoked_at>=COALESCE(q.reviewed_at,'')) END AS revoked_at"
+                " FROM qualification_submissions q WHERE q.status IN ('approved','superseded','revoked')"):
             until = min(r["valid_until"] or "9999", (r["revoked_at"] or "9999")[:10])
             held.setdefault((r["user_id"], r["type_id"]), []).append((r["valid_from"] or "", until))
 

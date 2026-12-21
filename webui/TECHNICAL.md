@@ -3839,7 +3839,8 @@ Admins set the rules on Directory → Projects: **Categories** (a table of the c
 
 The same lists check flown flights (`choices.pic_checks`): the PIC needs an approved qualification of one of the types
 listed for the category, and one of those listed for the authorisation, valid on the day of the flight (`valid_from` to
-`valid_until`, inclusive; an empty date is no limit), whatever its state is today. Otherwise `category_check` says so.
+`valid_until`, inclusive; an empty date is no limit), whatever its state is today: one replaced by a renewal still
+counts for its own dates, and a revoked one (with those it had replaced) until the day of the revocation. Otherwise `category_check` says so.
 `open` has a list only for this (**PIC needs** under Categories); an empty list checks nothing. Checked are logged
 flights and paper records of our own operator in `open`, `specific` or `luc`, from 31 Dec 2020, with a PIC linked to a
 person (a log without a PIC counts for its uploader, as everywhere, and the text says so); not indoor flights, simulations, ground tests or uncertain ones. Qualifications are private, so only
