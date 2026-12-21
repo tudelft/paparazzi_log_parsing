@@ -1,6 +1,6 @@
 // View ▾ of the play bar: whether speech and events show in the view and as ticks on the time slider, kept in this
 // browser. Also opens and closes View ▾, Video ▾ and Two screens ▾.
-// From flight-*.js: D, shownAt, redraw(), showCaptions(), FlightEvents.
+// From flight-*.js: D, shownAt, Charts, showCaptions(), FlightEvents.
 window.ShowMenu = (() => {
   const STORAGE_KEY = 'logbook.flight.show';
   const MENUS = ['show', 'video', 'two'];  // with the elements <name>Wrap, <name>Btn and <name>Menu
@@ -39,7 +39,7 @@ window.ShowMenu = (() => {
     FlightEvents.drawTicks();
     if (!D?.path?.length) return;
     showCaptions(D.path[shownAt]?.time_s);
-    redraw();
+    Charts.redraw();
   };
 
   function setOpen(name, open) {

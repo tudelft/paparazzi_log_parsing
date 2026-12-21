@@ -23,9 +23,9 @@ function batteryButton() {
 }
 function batteryChanged() {
   runBattery();
-  charts.forEach(renderChartHead);
+  Charts.renderHeads();
   renderSummary();
-  redraw();
+  Charts.redraw();
 }
 function openBatteryDialog() {
   const s = BAT?.settings, a = D.battery || {};

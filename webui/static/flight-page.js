@@ -16,7 +16,7 @@ fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.rej
   FlightModes.setup();
   ShowMenu.update();
   MediaSync.setup(flightId);
-  setAvailableSeries(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
+  Charts.setup(); applySharedCharts(); renderSummary(); renderLists(); renderMisc(); loadWeather(); selectTab(activeTab); paintFlightNav();
   paintEditButton(); paintMore(); loadLogInfo(); Transcript.load(); openAskedEdit();
   $('allChanges').onchange = () => { listPages.changes = 0; renderLists(); };
   $('allMsgs').onchange = $('msgLevel').onchange = () => { listPages.msgs = 0; renderLists(); };

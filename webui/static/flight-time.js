@@ -1,41 +1,97 @@
-// The moment shown and the time axis of the slider and the charts.
-
-let viewT0 = null, viewT1 = null;
+// The moment shown, on every part of the page, and the time axis of the time slider and the charts.
+// Plain names, as most flight-*.js and media-*.js files use them. From flight-*.js: D, rel(), pt(), Charts,
+// FlightEvents, MapMarkers, Overlap, Readout, Speech. From media-sync.js: MediaSync.
+const MIN_ZOOM_S = .4;  // the charts zoom in no further than this
 let shownAt = 0;  // index of the path point shown; the time slider itself is in seconds, as the charts
+let viewT0 = null, viewT1 = null;  // the part of the flight the charts are zoomed to (null: all of it)
+
+// Shows path point i, or time t near it (while playing, between two points)
+function show(i, t) {
+  const point = pt(i);
+  if (!point) {
+    Readout.clear();
+    return;
+  }
+  const time = t ?? point.time_s;
+  Overlap.moveMarkers(i, t);
+  MapMarkers.place(i, t);
+  shownAt = i;
+  $('scrub').value = time;
+  $('playNow').textContent = rel(time).replace(/\.\d$/, '');
+  $('scrub').setAttribute('aria-valuetext', $('playNow').textContent);
+  showCaptions(time);
+  MediaSync.at(time);
+  Readout.show(point);
+  Charts.draw(i);
+}
+
+// The events and the speech at time t, in the view
+function showCaptions(t) {
+  FlightEvents.showAt(t);
+  Speech.showAt(t);
+}
+
+$('follow').onchange = () => {
+  if (D?.path?.length) show(shownAt);
+};
+
+// ---- Time axis
+
+// The whole flight: [first, last] time
 function fullT() {
   return [D.path[0].time_s, D.path[D.path.length - 1].time_s];
 }
+
+// What the charts show: [from, to]
 function spanT() {
   return viewT0 != null ? [viewT0, viewT1] : fullT();
 }
-function setView(a, b) {
-  const [f0, f1] = fullT();
-  let t0 = Math.max(f0, Math.min(a, b)), t1 = Math.min(f1, Math.max(a, b));
-  if (t1 - t0 < 0.4) {
-    const m = (t0 + t1) / 2;
-    t0 = Math.max(f0, m - 0.2);
-    t1 = Math.min(f1, m + 0.2);
-  }
-  if (t1 - t0 >= f1 - f0 - 1e-6) { viewT0 = viewT1 = null; }
-  else { viewT0 = t0; viewT1 = t1; }
-  $('resetZoom').disabled = viewT0 == null;
-  drawChart(shownAt);
+
+// Where time t is on the time slider, in % (speech and event ticks, and the media lane)
+function sliderAt(t) {
+  const [first, last] = fullT();
+  return Math.min(Math.max((t - first) / (last - first || 1), 0), 1) * 100;
 }
+
+// Index of the point of a path (sorted by time) nearest to time t
+function nearestSample(path, t) {
+  let low = 0;
+  let high = path.length - 1;
+  while (high - low > 1) {
+    const middle = (low + high) >> 1;
+    if (path[middle].time_s < t) low = middle;
+    else high = middle;
+  }
+  return Math.abs(path[high].time_s - t) < Math.abs(path[low].time_s - t) ? high : low;
+}
+
+// The same in this flight's path
+function nearestIndex(t) {
+  return nearestSample(D.path, t);
+}
+
+// ---- Zoom of the charts
+
+// Zooms the charts to the time between a and b (in any order)
+function zoomCharts(a, b) {
+  const [first, last] = fullT();
+  let from = Math.max(first, Math.min(a, b));
+  let to = Math.min(last, Math.max(a, b));
+  if (to - from < MIN_ZOOM_S) {
+    const middle = (from + to) / 2;
+    from = Math.max(first, middle - MIN_ZOOM_S / 2);
+    to = Math.min(last, middle + MIN_ZOOM_S / 2);
+  }
+  const isWholeFlight = to - from >= last - first - 1e-6;
+  viewT0 = isWholeFlight ? null : from;
+  viewT1 = isWholeFlight ? null : to;
+  $('resetZoom').disabled = isWholeFlight;
+  Charts.draw(shownAt);
+}
+
 function resetZoom() {
   viewT0 = viewT1 = null;
   $('resetZoom').disabled = true;
-  if (D) drawChart(shownAt);
-}
-// Index of the path point nearest to time t (the path is sorted by time).
-function nearestIndex(t) { return nearestSample(D.path, t); }
-// Where time t is on the time slider, in % (speech and event ticks, and the media lane)
-function sliderAt(t) {
-  const [a, b] = fullT();
-  return Math.min(Math.max((t - a) / (b - a || 1), 0), 1) * 100;
-}
-function nearestSample(path, t) {
-  let lo = 0, hi = path.length - 1;
-  while (hi - lo > 1) { const mid = (lo + hi) >> 1; path[mid].time_s < t ? lo = mid : hi = mid; }
-  return Math.abs(path[hi].time_s - t) < Math.abs(path[lo].time_s - t) ? hi : lo;
+  if (D) Charts.draw(shownAt);
 }
 $('resetZoom').onclick = resetZoom;

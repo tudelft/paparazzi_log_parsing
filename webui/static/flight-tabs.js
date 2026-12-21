@@ -31,11 +31,11 @@ function selectTab(name) {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   }
-  if (name !== 'path' && playing) stopPlay();
+  if (name !== 'path' && playing) Replay.stop();
   window.Full?.tab(name);
   if (name === 'path' && D) {
-    if (!map) initMap();
-    else { map.invalidateSize(); drawChart(shownAt); }
+    if (!map) FlightMap.build();
+    else { map.invalidateSize(); Charts.draw(shownAt); }
   }
 }
 for (const tab of document.querySelectorAll('[data-tab]')) {
