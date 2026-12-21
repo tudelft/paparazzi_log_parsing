@@ -378,6 +378,30 @@ class HistoricalTests(AppTests):
             self.assertEqual(response.json["logs"], [])
         self.assertEqual(self.client.get("/api/logbook?project=2").json, [])
 
+    def test_logbook_requests_at_once_share_one_build(self):
+        import threading
+        import time
+        builds, sizes = [], []
+
+        def build(*args):
+            builds.append(1)
+            time.sleep(0.2)  # long enough for the other requests to arrive during the build
+            return [{"flight_id": 1}]
+
+        def request():
+            with self.app.test_request_context("/"):
+                sizes.append(len(self.ns["logbook_rows"](copy=False)))
+
+        self.addCleanup(self.ns["_LOGBOOK_CACHE"].clear)
+        with patch.dict(self.ns, build_logbook_rows=build, logbook_key=lambda *a: ("v", "day", "admin")):
+            threads = [threading.Thread(target=request) for _ in range(3)]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join()
+        self.assertEqual((len(builds), sizes), (1, [1, 1, 1]))
+        self.assertEqual(self.ns["_LOGBOOK_BUILDING"], {})  # no lock left behind
+
     def test_logbook_cache_follows_database_changes(self):
         # The cache watches the database file, so this test copies the fixture into one.
         tmp = tempfile.TemporaryDirectory()
