@@ -1,7 +1,7 @@
 // The video windows of the flight page, over the map/3D view or next to it. A chosen video has a window only while it
 // runs at the shown time, at most MAX_SHOWN at once, and its picture is kept in step with the replay.
 // Every window is a VideoPanel; ⧉ moves its picture to a browser window of its own (media-windows.js).
-// From flight.html: D, map, playing, togglePlay(). From two-screens.js: TwoScreens.
+// From flight-*.js: D, map, playing, togglePlay(). From two-screens.js: TwoScreens.
 window.MediaPanels = (() => {
   const MAX_SHOWN = 2;  // more videos running at the same time: the first two (onboard first)
   const WARM_S = 4;     // a video starting within this many seconds gets its (hidden) window ready

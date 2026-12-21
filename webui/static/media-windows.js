@@ -1,6 +1,6 @@
 // A video of the flight page in a browser window of its own, on any screen (media-panels.js: ⧉, or dragged out of the
 // view). The live <video> or 360° canvas moves into the window, so the page keeps driving it.
-// From flight.html: playerKey(), notTabbed().
+// From flight-*.js: playerKey(), notTabbed().
 window.MediaWindows = (() => {
   const MIN_WIDTH = 480;
 

@@ -1,6 +1,6 @@
 // Camera markers of the photos on the map and in the 3D view: hovering shows the thumbnail, a click opens a popup and
 // goes to the photo's time. An onboard photo is on the path at its time, a ground photo where it was taken.
-// From flight.html: D, map, view3d, alt(), mapPos(), geographicPosition(), nearestIndex().
+// From flight-*.js: D, map, view3d, alt(), mapPos(), geographicPosition(), nearestIndex().
 window.MediaMarkers = (() => {
   const MAX_PATH_GAP_S = 5;     // an onboard photo further than this from any path point gets no marker
   const ICON_PX = 64;

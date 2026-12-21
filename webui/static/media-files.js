@@ -8,7 +8,7 @@
 // The choices are in the address, so "Link to this view" and Back keep them: ?video=12,34 (none: video=none; all:
 // without it), ?vlayout=side, ?look=aircraft|north|free (360°), ?photos=0.
 //
-// From flight.html: D (the flight), rel() (flight time as text).
+// From flight-*.js: D (the flight), rel() (flight time as text).
 window.MediaFiles = (() => {
   const COLORS = ['#e36209', '#8250df', '#1a7f37', '#bf3989', '#0969da', '#9a6700'];  // per video (band, window edge)
   const LOOKS = {aircraft: 'With the aircraft', north: 'Fixed north', free: 'Free'};

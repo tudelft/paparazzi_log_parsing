@@ -1111,6 +1111,9 @@ charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ →
 kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
 
+**Scripts.** The page's own scripts are the `static/flight-*.js` files, one per part of the page; `flight.html` lists them in
+load order, and `flight-page.js`, the last one, loads the flight and starts them.
+
 **Two screens** (`static/two-screens.js`, next to Fullscreen). The page fills this screen and a second window takes part of
 it: the play bar and charts (**View and charts**, videos under the view, a single one beside it), the videos and charts (**Drone big**) or the videos
 (**Videos big**). As with ⧉, the page's own elements move into that window with its styles, so play, zoom and hover work
@@ -1121,7 +1124,7 @@ when the browser reports one screen. **⇄ Swap the screens** (with that permiss
 both windows. Closing the window or **Back to one screen** puts everything back and leaves this screen fullscreen; Esc (in
 either window; in a fullscreen second window it first leaves that) or another tab leaves that too; it is not kept in the address.
 
-**Keys** (`playerKey()` in `flight.html`, in every window of the page; list on ⌨ in the play bar). On Path & charts ← and →
+**Keys** (`playerKey()` in `flight-replay.js`, in every window of the page; list on ⌨ in the play bar). On Path & charts ← and →
 move 5 s in time, so previous/next flight is Shift+←/→ there; Home and End only in fullscreen or on the slider, as they scroll the page.
 
 **ZIP downloads with attachments.** `GET /api/downloads/zip?logs=..&flights=..&records=..` (comma-separated IDs,
@@ -3421,7 +3424,7 @@ seen from above; 0: the model's +X to the east), **East m**, **North m**, **Up m
 The flight page draws the model of the location the flight landed at (else took off from, else whose centre its track
 without GPS is drawn around) with **Buildings**, stretched with the heights. Administrators can also place it by eye,
 both saving through `POST /api/admin/places/<id>/model` (`placement` only): on the flight page, View ▾ → 3D → **Place
-3D model…** (`startPlacing` in `static/flight.html`) shows the values in a bar over the 3D view, the flight path still
+3D model…** (`startPlacing` in `static/flight-3d-place.js`) shows the values in a bar over the 3D view, the flight path still
 visible; dragging the model moves it over the ground (a level plane at the point grabbed), the orange ring turns it and
 the arrow raises it (three.js r147 `TransformControls`), and typed values move it too; **Save** stores, **Cancel** or
 Escape puts it back. In Edit location, **Place on map…** (`openModelPlacer` in `static/area_editor.js`) draws the

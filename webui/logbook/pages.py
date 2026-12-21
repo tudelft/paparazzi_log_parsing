@@ -72,6 +72,12 @@ def world3d_js():
     return send_from_directory(web.PAGES_DIR, "world3d.js")
 
 
+@routes.get("/flight-<part>.js")
+def flight_js(part):
+    """The parts of the flight page's own script; flight.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"flight-{part}.js")
+
+
 @routes.get("/media-<part>.js")
 def media_js(part):
     """Videos and photos of the flight page in step with the replay; media-sync.js names the parts."""

@@ -12,7 +12,7 @@ from core import db
 from . import test_historical
 from .test_waypoint_moves import LOG, PARSER
 
-FLIGHT = Path(__file__).resolve().parents[1] / "static" / "flight.html"
+STATIC = Path(__file__).resolve().parents[1] / "static"
 NODE = shutil.which("node")
 INS_REF = """<message name="INS_REF">
 <field name="ecef_x0"/>
@@ -55,10 +55,11 @@ class WaypointHeightTests(unittest.TestCase):
     ORIGINS = [{"time_s": 1, "alt_m": 5.7}, {"time_s": 50, "alt_m": 3.92}, {"time_s": 150, "alt_m": 9}]
 
     def heights(self, waypoints, **detail):
-        source = FLIGHT.read_text()
+        source = (STATIC / "flight-3d-scene.js").read_text()
+        track = (STATIC / "flight-track.js").read_text()
         start = source.index("function waypointHeights() {")
         function = source[start:source.index("\n}\n", start) + 3]
-        alt = source[source.index("const alt = p =>"):]
+        alt = track[track.index("const alt = p =>"):]
         data = {"path": self.PATH, "nav_origins": self.ORIGINS, "flight_plan": {"ground_alt_m": 0}, **detail}
         script = (f"const D = {json.dumps(data)}, mapPos = p => p.ins || p.position, geographicPosition = p => p?.lat != null;\n"
                   f"{alt[:alt.index(';') + 1]}\n{function}\n"
