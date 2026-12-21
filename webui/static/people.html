@@ -1227,7 +1227,7 @@ async function renderHistory() {
     ${items.map(h => {
       const open = ahOpen === h.key, exact = t => Times.dateTime(t, {seconds: true, label: true});
       const by = h.by ? h.by + (h.by_approver ? ' (approver)' : '') : 'Automatic';
-      const note = h.rejection || h.reason || (h.replaced ? 'Replaced later by a newer one' : '');
+      const note = h.rejection || (h.revoked_at ? `Revoked later: ${h.revoke_reason}` : '') || h.reason || (h.replaced ? 'Replaced later by a newer one' : '');
       return `<div class="ah-row" role="listitem" tabindex="0" data-key="${h.key}" aria-expanded="${open}" onclick="ahToggle('${h.key}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ahToggle('${h.key}')}">
         <span class="aq-caret" aria-hidden="true">${open ? '▾' : '▸'}</span>
         <span class="aq-small aq-ell" title="Decided ${esc(exact(h.decided_at))} · ${aqRequested(h.kind) ? 'requested' : 'submitted'} ${esc(exact(h.submitted_at))}">${esc(aqWhen(h.decided_at))}</span>
@@ -1279,6 +1279,7 @@ function ahPanel(h) {
   dd(aqRequested(h.kind) ? 'Requested' : 'Submitted', exact(h.submitted_at));
   dd('Decided', exact(h.decided_at) + ' · ' + esc(h.by ? h.by + (h.by_approver ? ' (approver)' : '') : 'automatically'));
   dd('Outcome', esc(h.outcome === 'approved' ? 'Approved' + (h.automatic ? ' (automatic)' : '') + (h.replaced ? ', replaced later by a newer one' : '')
+    + (h.revoked_at ? `, revoked ${Times.date(h.revoked_at)}: ${h.revoke_reason}` : '')
     : h.outcome === 'rejected' ? 'Rejected' : 'Withdrawn'));
   dd(h.rejection ? 'Reason' : 'Note', esc(h.rejection || h.reason));
   return `<div class="aq-open${preview ? '' : ' no-preview'}">${preview ? `<div class="aq-preview">${preview}</div>` : ''}<dl class="aq-kv">${rows.join('')}</dl></div>`;

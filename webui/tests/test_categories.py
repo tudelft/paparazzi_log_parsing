@@ -278,7 +278,9 @@ class PicQualificationTests(LinkFixtures):
         self.con.commit()
 
     def check(self):
-        return self.entry(flight_id=1)["category_check"]
+        entry = self.entry(flight_id=1)
+        self.assertEqual(entry["pic_check"], entry["category_check"])  # OPEN: only the PIC is checked
+        return entry["category_check"]
 
     def test_the_validity_on_the_day_of_the_flight_counts(self):
         self.assertEqual(self.check(), "PIC had no valid T-A1/A3 or T-A2 on 2023-03-01")
@@ -293,6 +295,31 @@ class PicQualificationTests(LinkFixtures):
         self.assertIsNone(self.check())
         self.con.execute("UPDATE qualification_submissions SET status='pending'")
         self.assertIsNotNone(self.check())
+
+    def test_a_revoked_one_counts_until_the_day_it_was_revoked(self):
+        self.hold(901, "2018-01-01", None, "revoked")
+        self.con.execute("UPDATE qualification_submissions SET revoked_at='2023-03-01T09:00:00Z'")
+        self.con.commit()
+        self.assertIsNone(self.check())
+        self.on(1, "2023-03-02")
+        self.assertEqual(self.check(), "PIC had no valid T-A1/A3 or T-A2 on 2023-03-02 (T-A1/A3 ended 2023-03-01)")
+
+    def test_one_replaced_by_a_renewal_counts_for_its_own_dates(self):
+        self.hold(901, "2021-01-01", "2026-01-01", "superseded")
+        self.hold(901, "2026-01-02", "2031-01-01")
+        self.assertIsNone(self.check())
+        self.on(1, "2020-12-31")
+        self.assertIn("T-A1/A3 only from 2021-01-01", self.check())
+
+    def test_revoking_a_renewal_also_ends_the_one_it_replaced(self):
+        self.hold(901, "2021-01-01", None, "superseded")
+        self.hold(901, "2022-01-01", None, "revoked")
+        self.con.execute("UPDATE qualification_submissions SET reviewed_at='2021-01-01T09:00:00Z'")
+        self.con.execute("UPDATE qualification_submissions SET revoked_at='2023-02-01T09:00:00Z' WHERE status='revoked'")
+        self.con.commit()
+        self.assertIn("ended 2023-02-01", self.check())
+        self.on(1, "2023-02-01")
+        self.assertIsNone(self.check())
 
     def test_a_missing_date_is_no_limit(self):
         self.hold(902, None, None)
@@ -326,6 +353,13 @@ class PicQualificationTests(LinkFixtures):
         self.con.execute("UPDATE flights SET pic_user_id=NULL WHERE id=1")
         self.assertTrue(self.check().endswith("(no PIC in the log: the uploader is assumed)"))
 
+    def test_the_pic_is_marked_only_for_their_own_part_of_the_check(self):
+        self.con.execute("UPDATE flights SET category='specific' WHERE id=1")  # and no authorisation
+        self.con.execute("DELETE FROM choice_qualifications")
+        self.con.commit()
+        entry = self.entry(flight_id=1)
+        self.assertEqual((entry["category_check"], entry["pic_check"]), ("SPECIFIC without an authorisation", None))
+
     def test_paper_records_are_checked(self):
         self.assertEqual(self.create(date="2023-05-01").status_code, 201)
         paper = self.entry(source_type="paper")
@@ -351,4 +385,4 @@ class PicQualificationTests(LinkFixtures):
         self.con.commit()
         self.assertIsNotNone(self.check())
         rows = self.app.test_client().get("/api/logbook", headers={"Authorization": "Bearer logdb_test"}).json
-        self.assertEqual([r["category_check"] for r in rows if r.get("flight_id") == 1], [None])
+        self.assertEqual([(r["category_check"], r["pic_check"]) for r in rows if r.get("flight_id") == 1], [(None, None)])

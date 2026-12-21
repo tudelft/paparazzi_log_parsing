@@ -466,24 +466,11 @@ CREATE TABLE IF NOT EXISTS places (
     bookable INTEGER NOT NULL DEFAULT 0 CHECK(bookable IN (0,1)),  -- can be planned in Outdoor operations
     max_height_m INTEGER,               -- Outdoor operations: the highest a flight here may go (m)
     flight_area TEXT,                   -- Outdoor operations: default flight area, JSON [[lat,lon],...]
-    booking_mode TEXT NOT NULL DEFAULT 'none' CHECK(booking_mode IN ('none','mail','supersaas')),  -- external booking of a slot
-    booking_provider TEXT NOT NULL DEFAULT '',  -- who it is booked at, e.g. Unmanned Valley
+    booking_mode TEXT NOT NULL DEFAULT 'none',  -- external booking of a slot: none, mail or a booking provider's mode
+    booking_provider TEXT NOT NULL DEFAULT '',  -- who it is booked at, e.g. a test centre
     booking_lead_hours INTEGER,         -- book at least this many hours before the slot
     booking_mail_to TEXT NOT NULL DEFAULT '',   -- by mail: the mailbox that books it
     booking_mail_text TEXT NOT NULL DEFAULT '', -- by mail: the request's text, with tags
-    -- SuperSaaS (supersaas.py; kept when another mode is chosen): the schedule, the shared login and what it books with
-    supersaas_account TEXT NOT NULL DEFAULT '',   -- account name in the schedule page's address, e.g. Unmanned_Valley
-    supersaas_schedule TEXT NOT NULL DEFAULT '',  -- schedule name in that address, e.g. Testvelden
-    supersaas_schedule_id INTEGER,
-    supersaas_login TEXT NOT NULL DEFAULT '',     -- the shared login the checksum belongs to
-    supersaas_checksum TEXT NOT NULL DEFAULT '',  -- secret: never sent to a browser
-    supersaas_block_minutes INTEGER NOT NULL DEFAULT 120,
-    supersaas_fields TEXT NOT NULL DEFAULT '[]',  -- JSON [{name, min_m, max_m, use, note}]: what SuperSaaS does not know
-    supersaas_name TEXT NOT NULL DEFAULT '',      -- name and mobile on the bookings the server makes
-    supersaas_mobile TEXT NOT NULL DEFAULT '',
-    supersaas_form TEXT NOT NULL DEFAULT '[]',    -- JSON [{number, label, value, shown}]: their booking form's fixed answers
-    supersaas_map BLOB,                           -- an image of the fields, uploaded by an administrator
-    supersaas_map_type TEXT,
     shape TEXT NOT NULL,                -- JSON: {"type":"polygon","points":[[lat,lon],...]} or {"type":"circle","center":[lat,lon],"radius_m":r}
     model_file TEXT,                    -- its 3D model (fleet/places.py): models/<sha256>.<ext> under LOG_DIR, as aircraft
     model_file_name TEXT,
@@ -529,7 +516,7 @@ CREATE TABLE IF NOT EXISTS qualification_submissions (
     valid_until TEXT,
     valid_from TEXT,
     number TEXT,                       -- licence or certificate number, e.g. NLD-RP-xxxxxxxxxxxx
-    status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','superseded','withdrawn')),
+    status TEXT NOT NULL CHECK(status IN ('pending','approved','rejected','superseded','withdrawn','revoked')),
     submitted_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     submitted_at TEXT NOT NULL,
     reviewed_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -542,7 +529,10 @@ CREATE TABLE IF NOT EXISTS qualification_submissions (
     size_bytes INTEGER NOT NULL DEFAULT 0,
     evidence_deleted_at TEXT,
     qr_json TEXT,                      -- QR codes read from the evidence (licence_qr.py); NULL = not read yet
-    review_note TEXT                   -- the administrator's reason when rejecting
+    review_note TEXT,                  -- the administrator's reason when rejecting
+    revoked_by INTEGER REFERENCES users(id) ON DELETE SET NULL,  -- status revoked: who took the approval back,
+    revoked_at TEXT,                   -- when,
+    revoke_reason TEXT                 -- and why; reviewed_by/reviewed_at keep the approval itself
 );
 CREATE UNIQUE INDEX IF NOT EXISTS ix_qualification_pending ON qualification_submissions(user_id,type_id) WHERE status='pending';
 CREATE UNIQUE INDEX IF NOT EXISTS ix_qualification_approved ON qualification_submissions(user_id,type_id) WHERE status='approved';
@@ -1361,6 +1351,14 @@ def init(path):
         con.execute("ALTER TABLE qualification_submissions ADD COLUMN note TEXT")
     if qcols and "review_note" not in qcols:
         con.execute("ALTER TABLE qualification_submissions ADD COLUMN review_note TEXT")
+    for column, ddl in (("revoked_by", "INTEGER REFERENCES users(id) ON DELETE SET NULL"), ("revoked_at", "TEXT"),
+                        ("revoke_reason", "TEXT")):
+        if qcols and column not in qcols:
+            con.execute(f"ALTER TABLE qualification_submissions ADD COLUMN {column} {ddl}")
+    # Approvals can be revoked: older databases do not allow that status
+    widen_check(con, "qualification_submissions",
+                "CHECK(status IN ('pending','approved','rejected','superseded','withdrawn'))",
+                "CHECK(status IN ('pending','approved','rejected','superseded','withdrawn','revoked'))")
     if "bookable" not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
         con.execute("ALTER TABLE places ADD COLUMN bookable INTEGER NOT NULL DEFAULT 0 CHECK(bookable IN (0,1))")
     for column, ddl in (("max_height_m", "INTEGER"), ("flight_area", "TEXT")):
@@ -1370,20 +1368,11 @@ def init(path):
         if column not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
             con.execute(f"ALTER TABLE places ADD COLUMN {column} TEXT")
     pcols = {r[1] for r in con.execute("PRAGMA table_info(places)")}
-    for column, ddl in (("booking_mode", "TEXT NOT NULL DEFAULT 'none' CHECK(booking_mode IN ('none','mail','supersaas'))"),
+    for column, ddl in (("booking_mode", "TEXT NOT NULL DEFAULT 'none'"),
                         ("booking_provider", "TEXT NOT NULL DEFAULT ''"), ("booking_lead_hours", "INTEGER"),
-                        ("booking_mail_to", "TEXT NOT NULL DEFAULT ''"), ("booking_mail_text", "TEXT NOT NULL DEFAULT ''"),
-                        ("supersaas_account", "TEXT NOT NULL DEFAULT ''"), ("supersaas_schedule", "TEXT NOT NULL DEFAULT ''"),
-                        ("supersaas_schedule_id", "INTEGER"), ("supersaas_login", "TEXT NOT NULL DEFAULT ''"),
-                        ("supersaas_checksum", "TEXT NOT NULL DEFAULT ''"),
-                        ("supersaas_block_minutes", "INTEGER NOT NULL DEFAULT 120"),
-                        ("supersaas_fields", "TEXT NOT NULL DEFAULT '[]'"), ("supersaas_name", "TEXT NOT NULL DEFAULT ''"),
-                        ("supersaas_mobile", "TEXT NOT NULL DEFAULT ''"), ("supersaas_form", "TEXT NOT NULL DEFAULT '[]'"),
-                        ("supersaas_map", "BLOB"), ("supersaas_map_type", "TEXT")):
+                        ("booking_mail_to", "TEXT NOT NULL DEFAULT ''"), ("booking_mail_text", "TEXT NOT NULL DEFAULT ''")):
         if column not in pcols:
             con.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
-    # SuperSaaS became a booking mode: older databases only allow mail (widening a CHECK, see widen_check)
-    widen_check(con, "places", "CHECK(booking_mode IN ('none','mail'))", "CHECK(booking_mode IN ('none','mail','supersaas'))")
     # Deleted aircraft are recorded too (admin_delete_drone): older databases only allow logs and paper records
     widen_check(con, "deleted_records", "CHECK(kind IN ('log','paper'))", "CHECK(kind IN ('log','paper','aircraft'))")
     upcols = {r["name"] for r in con.execute("PRAGMA table_info(user_profiles)")}
@@ -1422,12 +1411,19 @@ LOGBOOK_UNRELATED = {
     "attachments", "attachment_links", "attachment_media", "attachment_sound", "camera_origin", "setting_changes",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
 }
-# Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) or the agenda's SuperSaaS
-# check, every few minutes, would otherwise empty the logbook cache each time.
+# Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the
+# logbook cache each time. Modules add theirs (core.logbook_unrelated).
 LOGBOOK_UNRELATED_COLUMNS = {
     "users": {"last_login", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
-    "operation_slots": {"supersaas_found", "supersaas_checked_at"},
 }
+
+
+
+def logbook_unrelated(tables, columns):
+    """Add a module's own (core.logbook_unrelated): tables, and {table: columns} of tables the logbook does read."""
+    LOGBOOK_UNRELATED.update(tables)
+    for table, names in columns.items():
+        LOGBOOK_UNRELATED_COLUMNS.setdefault(table, set()).update(names)
 
 
 def logbook_version_triggers(con):

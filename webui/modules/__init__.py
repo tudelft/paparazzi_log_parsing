@@ -38,6 +38,7 @@ PLACES = ("main", "directory")  # a tab in the menu, or an entry in Directory â–
 # added to it, "call" hooks return nothing.
 HOOKS = {
     "start": "call",          # (connect): at the start of the server, after the database is ready (background work)
+    "check": "call",          # (con): before the server starts, after the schema steps; an exception stops the start
     "mail_round": "call",     # (con): every round of the mail thread (about a minute), e.g. reminders to queue
     "me": "dict",             # (): switches for the pages, added to /api/me (and read by the base, e.g. Locations)
     "home": "dict",           # (con, user): added to /api/home
@@ -50,12 +51,15 @@ HOOKS = {
                               #   ValueError refuses the change (400) and undoes what the hook wrote
     "logbook": "dict",        # (con, rows): flight id of an entry -> (operator id, category, authorisation id) its
                               #   planned slot chose (operators.apply, categories.apply)
+    "logbook_pics": "dict",   # (con, rows): flight id of an entry -> user id of the PIC of its planned slot
     "flight": "dict",         # (con, entry): added to a flight's page data (/api/flights/<id>)
     "server": "dict",         # (con): added to the Server tab of Statistics (/api/admin/server)
     "activity": "dict",       # (con, since): added to the Server tab's activity counts (its "waiting" dict merges)
     "approval_history": "list",  # (con, start): decided items for the People approval history (approval_history.py)
     "approval_queue": "list",    # (con, user): waiting items for the People approval queue that this administrator may
                                  #   see, each a dict (qualifications.module_queue_item); read-only unless can_approve
+    "booking_provider": "list",  # (desk): where locations of Outdoor operations are booked, each a desk.Provider
+                                 #   (agenda/providers.py); only called while the agenda is loaded
     "audit": "list",          # (con, since, person): the module's own rows of the Audit log (Core.audit_area first),
                               #   each a dict: at, who, who_id, action and where known seq, target, detail, result
                               #   (ok, refused or failed); since is a UTC time or None, person a user id or None
@@ -243,16 +247,25 @@ class Core:
             raise ModuleError(f"module {self.name}: migration {step!r} added twice")
         self._module.migrations.append((str(step), change))
 
-    def logbook_unrelated(self, *tables):
+    def logbook_unrelated(self, *tables, columns=None):
         """Tables of the module the logbook never reads: writes to them leave the logbook cache alone (any other table
-        empties it, which is only slower)."""
-        self._base["logbook_unrelated"](tables)
+        empties it, which is only slower). columns: {table: names} of its columns in tables the logbook does read."""
+        self._base["logbook_unrelated"](tables, columns or {})
+
+    def requires(self, name):
+        """This module works with another module (e.g. the agenda), which must come before it in LOGDB_MODULES."""
+        if not self._registry.loaded(name):
+            raise ModuleError(f"module {self.name} needs the module {name}: put {name} before it in LOGDB_MODULES")
 
     def on(self, hook, fn):
         """Add to the base Web UI at one of the HOOKS (see there for the arguments and what to return)."""
         if hook not in HOOKS:
             raise ModuleError(f"module {self.name}: unknown hook {hook!r} (one of: {', '.join(HOOKS)})")
         self._registry.hooks.setdefault(hook, []).append((self.name, fn))
+
+    def collect(self, hook, *args):
+        """The joined lists the loaded modules add at a "list" hook, for a module that offers one to others."""
+        return self._registry.collect(hook, *args)
 
     def audit_area(self, label):
         """An area of the Audit log for this module (its filter button, e.g. "GitHub"): the rows of its "audit" hook

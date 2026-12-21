@@ -175,7 +175,7 @@ def _pic_checked(r, day):
 
 
 def apply(con, rows, flight_categories, booked=None, pic_check=None):
-    """Add category, category_label, authorisation_id, authorisation_name, category_source and category_check to
+    """Add category, category_label, authorisation_id, authorisation_name, category_source, category_check and pic_check to
     logbook rows (after operators.apply). flight_categories maps flight ids to (category, authorisation_id) set on
     that flight; paper rows and the paper records folded into an entry carry their own. booked maps the flight id of
     an entry to what its planned slot chose (operations.chosen): (operator id, category, authorisation id).
@@ -218,7 +218,7 @@ def apply(con, rows, flight_categories, booked=None, pic_check=None):
         r["category_source"] = source
         r["authorisation_id"] = auth["id"] if auth else None
         r["authorisation_name"] = auth["name"] if auth else None
-        check = None
+        check = missing = None
         if r.get("operator_own", True):
             if category == "specific" and not auth:
                 check = "SPECIFIC without an authorisation"
@@ -226,8 +226,10 @@ def apply(con, rows, flight_categories, booked=None, pic_check=None):
                 check = f"Flown outside the validity of {auth['name']}"
             if pic_check and _pic_checked(r, day):
                 missing = pic_check(r["pic_user"]["id"], category, r["authorisation_id"], day)
-                if missing and r["pic_user"].get("source") == "uploader":
-                    missing += " (no PIC in the log: the uploader is assumed)"
+                assumed = {"uploader": "the uploader", "booking": "the PIC of the booking"}.get(r["pic_user"].get("source"))
+                if missing and assumed:
+                    missing += f" (no PIC in the log: {assumed} is assumed)"
                 check = "; ".join(filter(None, (check, missing)))
         r["category_check"] = check or None
+        r["pic_check"] = missing or None  # the part about the PIC, for the mark at their name
     return rows

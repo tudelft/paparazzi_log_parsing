@@ -91,7 +91,8 @@ Each flight has an **operator** and a **category** (national rules before 2021, 
 The default is OPEN under our own operator; set another on the project or location, in Plan flight, or for one flight
 in Edit flight. Grey values are inferred (hover for where from). Admins manage operators, categories and who may choose
 them under Projects ([order and rules](TECHNICAL.md#operator-per-flight)).
-A red **(check)** marks a flight that needs a look, such as a PIC without a valid qualification on that day
+A red **(check)** marks a flight that needs a look, such as a PIC without a valid qualification on that day, who is
+also marked **(not qualified)**
 ([which flights](TECHNICAL.md#qualifications-of-the-pic)).
 
 ### Statistics and audit log
@@ -138,7 +139,7 @@ or an approval (the booking stays **Pending** until approved). Admins add, edit 
 **Outdoor operations** (when enabled) plans outdoor flights: **Plan flight** books a slot at a bookable location for
 your team, with projects, PIC, crew, aircraft, operator and category. It shows the flight area and ground risk buffer,
 the weather forecast and checks of qualifications, aircraft, daylight and NOTAMs. Other teams **Join** a slot; flights
-uploaded there later appear in it. Locations booked by mail or on SuperSaaS are requested or booked for you. Rules:
+uploaded there later appear in it. Locations booked elsewhere are requested or booked for you. Rules:
 [outdoor operations](TECHNICAL.md#outdoor-operations).
 
 ## Documents
@@ -175,7 +176,7 @@ grants the linked qualification, at once or after approval. A training can also 
 
 **Qualifications:** submit your own evidence (one PDF, JPEG or PNG) under **My account**; admins approve it on
 **People**. The licence number and dates are read from the file where possible; **Also covers** adds several
-qualifications on one certificate. Evidence is private to you and admins
+qualifications on one certificate. Admins take an approval back with **⋯ → Revoke…**; the record stays. Evidence is private to you and admins
 ([details](TECHNICAL.md#private-licences-and-qualifications)).
 
 **Additional files:** attach photos, videos and documents to a flight, paper record or log with **Upload files** or

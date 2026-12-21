@@ -402,6 +402,14 @@ const person = (f, role) => {
   if (u) return entityLink('people', u.id, u.display_name);
   return raw ? esc(raw) : '';
 };
+// The PIC, marked when they had no valid qualification for one of these flights (a day row has several); why is in the
+// tooltip. The sign goes before the name: a narrow column cuts off the text after it.
+function picCell(flights) {
+  const name = person(flights[0], 'pic');
+  const reasons = [...new Set(flights.map(flight => flight.pic_check).filter(Boolean))];
+  if (!reasons.length) return name;
+  return `<span title="${esc(reasons.join('\n'))}"><span class="warn">⚠</span> ${name} <span class="warn">(not qualified)</span></span>`;
+}
 const crewIds = f => f.manual_id ? [`paper:${f.manual_id}`] : [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)].filter(id => id != null))].map(id => `log:${id}`);
 function fillBulkMenus() {
   const opts = '<option value="__keep__">Keep</option><option value="">From log / none</option>'
@@ -1103,7 +1111,7 @@ const cells = (f, o, landingPlaceId) => `<td class="exp">${o.group ? (o.open ? '
     <td>${o.count}</td><td>${fmtDur(o.duration_s)}</td><td>${fmtDist(o.distance_m)}</td><td>${o.sources}</td><td><span${f.aircraft_uid ? ` title="${esc(f.aircraft_uid)}"` : ''}>${entityLink('aircraft', f.drone_id, f.aircraft)}</span>${verdictMark(f)}</td>
     <td>${o.project}</td><td>${o.tags}</td><td>${operatorCell(f)}</td><td>${categoryCell(f)}</td><td>${o.preflight}</td>
     <td>${chosenPlace(f, place(f.takeoff_lat, f.takeoff_lon, f.takeoff_place, f.takeoff_place_id))}</td><td>${chosenPlace(f, place(o.landing_lat, o.landing_lon, o.landing_place, landingPlaceId))}</td>
-    <td>${person(f, 'pic')}</td><td>${person(f, 'pac')}</td><td>${person(f, 'gcs')}</td><td>${esc(o.goal)}</td><td>${esc(o.comment)}</td>`;
+    <td>${picCell(o.flights || [f])}</td><td>${person(f, 'pac')}</td><td>${person(f, 'gcs')}</td><td>${esc(o.goal)}</td><td>${esc(o.comment)}</td>`;
 
 function flightRows(f, cls = '') {
   const ids = crewIds(f);
@@ -1194,7 +1202,7 @@ function groupRows(g) {
   const times = g.flights.map(f => `${fmtHm(f.takeoff_utc)}–${fmtHm(f.landing_utc) || '?'}`).join(', ');
   const ids = [...new Set(g.flights.flatMap(crewIds))];
   const flightIds = g.flights.map(f => f.flight_id).filter(id => id != null);
-  return `<tr class="group${ticked(ids) ? ' ticked' : ''}" data-gid="${g.id}">${cells(first, {group: true, open: isOpen, flightIds, times: 'Flights: ' + times, landing_utc: g.landing_utc, count: g.flights.length, sources: srcLabel(g.flights), duration_s: g.duration_s, distance_m: g.distance_m, max_from_takeoff_m: g.max_from_takeoff_m, landing_lat: g.landing_lat, landing_lon: g.landing_lon, landing_place: g.landing_place, goal: g.goals.join(', '), comment: g.comments.join(' · '), project: groupProject(g, first),
+  return `<tr class="group${ticked(ids) ? ' ticked' : ''}" data-gid="${g.id}">${cells(first, {group: true, flights: g.flights, open: isOpen, flightIds, times: 'Flights: ' + times, landing_utc: g.landing_utc, count: g.flights.length, sources: srcLabel(g.flights), duration_s: g.duration_s, distance_m: g.distance_m, max_from_takeoff_m: g.max_from_takeoff_m, landing_lat: g.landing_lat, landing_lon: g.landing_lon, landing_place: g.landing_place, goal: g.goals.join(', '), comment: g.comments.join(' · '), project: groupProject(g, first),
     tags: tagChips([...new Set(g.flights.flatMap(f => f.tags || []))], g.flights.flatMap(f => f.tags_hidden || [])), preflight: preflightCell(g.flights), ids, canEdit: g.flights.some(selectable)}, g.landing_place_id)}</tr>`
     + (isOpen ? g.flights.map(f => flightRows(f, 'sub')).join('') : '');
 }
@@ -1336,10 +1344,12 @@ function render() {
   const latest = f => f.takeoff_utc || f.log_start_utc || '';
   let entries = $('combine').checked ? combine(shown)
     : [...shown].sort((a, b) => latest(b).localeCompare(latest(a)) || byName(b, a)).map(f => ({flights: [f], id: f.record_key}));
-  // logs without flights: same period and search, not with a Files filter or among hidden records; by date with the rest
+  // logs without flights: same period and search, not with a Files filter or among hidden records, nor in the lists of
+  // flights that need something (no pre-flight inspection, a category to check); by date with the rest
   const logText = l => [l.name, l.aircraft_names, l.project_name, TYPE_LABEL[l.log_type] || l.log_type, 'no flight',
     l.date_ok ? fmtDate(l.start_utc) : 'date unknown', l.date_override].join(' ').toLowerCase();
-  const shownLogs = window.flightFilters.state.nologs && !$('filesFilter').value && !$('hiddenRecords').checked
+  const flightsOnly = overdueOnly || window.flightFilters.state.category === 'check';
+  const shownLogs = window.flightFilters.state.nologs && !flightsOnly && !$('filesFilter').value && !$('hiddenRecords').checked
     ? noFlightLogs.filter(l => window.flightFilters.includesDate(l) && window.flightFilters.includesTags(l) && (!q || q.split(/\s+/).every(w => logText(l).includes(w)))) : [];
   if (shownLogs.length) {
     const logEntries = $('combine').checked ? combineLogs(shownLogs) : shownLogs.map(l => ({logs: [l], id: l.record_key}));

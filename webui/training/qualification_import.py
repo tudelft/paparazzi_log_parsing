@@ -310,7 +310,7 @@ def plan(con, rows):
             pair = (0, 0)
         known = {(r["valid_from"], r["valid_until"]) for r in con.execute(
             "SELECT valid_from,valid_until FROM qualification_submissions"
-            " WHERE user_id=? AND type_id=? AND status IN ('approved','superseded')", pair)}
+            " WHERE user_id=? AND type_id=? AND status IN ('approved','superseded','revoked')", pair)}
         current = con.execute("SELECT valid_from,valid_until FROM qualification_submissions"
                               " WHERE user_id=? AND type_id=? AND status='approved'", pair).fetchone()
         fresh = []

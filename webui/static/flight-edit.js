@@ -57,6 +57,14 @@ async function reloadEntry() {
 const options = (list, selected) => list.map(([value, label]) =>
   `<option value="${esc(value)}"${String(value) === String(selected ?? '') ? ' selected' : ''}>${esc(label)}</option>`).join('');
 let operators = null, authorisations = null, mayCategory = {}, aircraftChoices = null, editStart = {}, editTags = null;
+// ?edit=pic (the link in the reminder email) opens Edit flight at that field, once the flight and the people are there.
+function openAskedEdit() {
+  const url = new URL(location.href), field = url.searchParams.get('edit');
+  if (!field || !D || !people.length) return;
+  url.searchParams.delete('edit');
+  history.replaceState(history.state, '', url);
+  if (mayEdit(field)) openEdit(field);
+}
 
 // The Edit flight dialog: only the fields the user may change, in a compact grid; Save sends what changed.
 async function openEdit(focus) {
@@ -67,7 +75,7 @@ async function openEdit(focus) {
   const set = logInfo[D.log_id]?.date_override || '';
   const crewNow = role => { const u = e[role + '_user']; return u && (u.source === 'edit' || u.source === 'alias') ? u.id : ''; };
   const crewLogged = role => { const u = e[role + '_user'];
-    return e[role] ? `From the log: ${e[role]}` : u && !crewNow(role) ? `From the log: ${u.display_name} (uploader)` : 'From the log: none'; };
+    return e[role] ? `From the log: ${e[role]}` : u && !crewNow(role) ? `${u.source === 'booking' ? 'From the booking' : 'From the log'}: ${u.display_name}${u.source === 'uploader' ? ' (uploader)' : ''}` : 'From the log: none'; };
   // the default (empty) says what the flight gets without an exception; choices that need a qualification the editor
   // lacks are disabled (the server also checks the PIC)
   const operatorDefault = e.operator_source !== 'flight' && e.operator_name

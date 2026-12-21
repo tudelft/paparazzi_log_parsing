@@ -465,6 +465,52 @@ class QualificationTests(AppTests):
                                           json={"action": "approve", "reason": "fine"}).status_code, 200)
         self.assertIsNone(self.row(approved)["review_note"])
 
+    def test_revoke_keeps_the_record_and_evidence_and_mails_the_reason(self):
+        import os
+        sid = self.submit().json["id"]
+        url = f"/api/qualification-submissions/{sid}/revoke"
+        reason = {"reason": "  Not finished yet.  "}
+        self.assertEqual(self.client.post(url, json=reason).status_code, 409)  # still pending
+        self.review(sid)
+        for bad in ({}, {"reason": " "}, {"reason": 5}, {"reason": "x" * 501}):
+            self.assertEqual(self.client.post(url, json=bad).status_code, 400)
+        self.sign_in(2)
+        self.assertEqual(self.client.post(url, json=reason).status_code, 403)
+        self.sign_in(1)
+        self.con.execute("UPDATE users SET email='pilot@example.org' WHERE id=2")
+        self.con.commit()
+        with patch.dict(os.environ, {"LOGDB_SMTP_HOST": "relay.example.org", "LOGDB_MAIL_FROM": "logbook@example.org",
+                                     "LOGDB_PUBLIC_URL": "https://logs.example.org"}):
+            self.assertEqual(self.client.post(url, json=reason).status_code, 200)
+        self.assertEqual(self.client.post(url, json=reason).status_code, 409)
+        row = self.row(sid)
+        self.assertEqual((row["status"], row["reviewed_by"], row["revoked_by"], row["revoke_reason"]),
+                         ("revoked", 1, 1, "Not finished yet."))
+        self.assertEqual(self.client.get(f"/api/qualification-submissions/{sid}/evidence").data, PDF)
+        item = next(i for i in self.listing().json["items"] if i["id"] == sid)
+        self.assertEqual((item["status"], item["revoke_reason"]), ("revoked", "Not finished yet."))
+        mail_row = self.con.execute("SELECT * FROM mail_outbox WHERE kind='reviews'").fetchone()
+        self.assertIn("Revoked: A1/A3", mail_row["subject"])
+        self.assertIn("Reason: Not finished yet.", mail_row["body"])
+        event = self.con.execute("SELECT * FROM qualification_audit ORDER BY id DESC LIMIT 1").fetchone()
+        self.assertEqual(event["action"], "revoked")
+        self.assertEqual(json.loads(event["details_json"])["reason"], "Not finished yet.")
+        self.assertEqual(self.review(self.submit().json["id"]).status_code, 200)  # it can be granted again
+
+    def test_older_databases_accept_revoked(self):
+        con = sqlite3.connect(":memory:")
+        new = "'superseded','withdrawn','revoked'))"
+        self.assertIn(new, db.SCHEMA)
+        con.executescript(db.SCHEMA.replace(new, "'superseded','withdrawn'))"))
+        insert = ("INSERT INTO qualification_submissions(user_id,type_id,status,submitted_at)"
+                  " VALUES (1,1,'revoked','now')")
+        with self.assertRaises(sqlite3.IntegrityError):
+            con.execute(insert)
+        db.widen_check(con, "qualification_submissions",
+                       "CHECK(status IN ('pending','approved','rejected','superseded','withdrawn'))",
+                       "CHECK(status IN ('pending','approved','rejected','superseded','withdrawn','revoked'))")
+        con.execute(insert)
+
     def test_qualification_history_is_admin_only_even_for_record_owner(self):
         self.submit()
         for uid in (2, 3, 4, 5):

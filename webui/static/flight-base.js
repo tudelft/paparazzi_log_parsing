@@ -21,7 +21,9 @@ fetch('/api/me').then(r => r.json()).then(async d => {
     fetch('/api/projects').then(r => r.json()),
     fetch('/api/people').then(r => r.json()),
   ]);
-  if (D) renderSummary();
+  if (!D) return;  // flight-page.js does both once the flight is there
+  renderSummary();
+  openAskedEdit();
 });
 
 let D, map, planLayer, marker, trail, chartGeom, playing = null;

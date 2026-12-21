@@ -154,7 +154,8 @@ function renderSummary() {
         ${kv('Distance flown', fmtDist(e.distance_m))}${kv('Max from takeoff', fmtDist(e.max_from_takeoff_m))}${kv('At landing', fmtDist(e.from_takeoff_m))}
         ${kv('Battery', [pair(e, volts), batteryOverview()].filter(Boolean).join(' · '))}${kv('Wind (logged)', pair(e, wind))}${kv('Datalink', linkShort(e))}
       </div></div>
-      <div><h3>Crew</h3><div class="kv">${ekv('pic', 'PIC', person(e, 'pic'))}${ekv('pac', 'PAC', person(e, 'pac'))}${ekv('gcs', 'GCS operator', person(e, 'gcs'))}</div></div>
+      <div><h3>Crew</h3><div class="kv">${ekv('pic', 'PIC', person(e, 'pic')
+        + (e.pic_check ? ` <span style="color:var(--err)" title="${esc(e.pic_check)}">⚠ (not qualified)</span>` : ''))}${ekv('pac', 'PAC', person(e, 'pac'))}${ekv('gcs', 'GCS operator', person(e, 'gcs'))}</div></div>
       <div><h3>Operation</h3><div class="kv">
         ${ekv('project', 'Project', projectLink(e))}
         ${ekv('operator', 'Operator', e.operator_name ? esc(operatorLabel({name: e.operator_name, registration: e.operator_registration}))

@@ -184,6 +184,7 @@ function qualificationText(d) {
   if (d.number) parts.push(`number ${d.number}`);
   if ('old_valid_until' in d) parts.push(`was ${d.old_valid_from || '…'} to ${d.old_valid_until || '…'}`);
   if (d.status) parts.push(`previously ${d.status}`);
+  if (d.reason) parts.push(`reason: ${d.reason}`);
   if (typeof d.has_evidence === 'boolean') parts.push(d.has_evidence ? 'evidence attached' : 'no evidence attached');
   if (d.differs) parts.push('differs from the evidence: ' + d.differs.join('; '));
   return parts.filter(Boolean).join(' · ');

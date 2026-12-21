@@ -745,6 +745,6 @@ def register(app, connection, require_session, page):
         body = ics_feed(cid, user, None if feed == "all" else int(feed), request.host.split(":")[0])
         return Response(body, mimetype="text/calendar", headers={"Cache-Control": "private, max-age=300"})
 
-    @app.errorhandler(BookingError)
+    @app.app_errorhandler(BookingError)  # also on the routes of a booking provider (desk.BookingError)
     def booking_error(exc):
         return jsonify(error=str(exc), **exc.extra), exc.status

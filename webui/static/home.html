@@ -336,13 +336,13 @@ async function paintTodo() {
   if (data.logs.failed) add('', data.logs.failed, plural(data.logs.failed, 'log') + ' could not be read', 'Your uploads · see the error', '/logs?status=errors');
   const open = data.incomplete;
   if (open?.flights) add('', open.flights, plural(open.flights, 'flight') + ' to complete',
-    [open.date && `${open.date} without a date`, open.location && `${open.location} without a known location`].filter(Boolean).join(' · '), '/?incomplete=all');
+    [open.date && `${open.date} without date`, open.location && `${open.location} without location`].filter(Boolean).join(' · '), '/?incomplete=all');
   if (data.preflight) add('', data.preflight, plural(data.preflight, 'flight') + ' to confirm pre-flight',
     'As PIC or uploader · with the LMRA', '/?preflight=all');
   const late = data.preflight_overdue;  // administrators: still no pre-flight inspection 14 days after the flight
-  if (late?.flights) add('err', late.flights, plural(late.flights, 'flight') + ' still without pre-flight',
+  if (late?.flights) add('err', late.flights, plural(late.flights, 'flight') + ' without pre-flight',
     `Over ${late.days} days · ${late.names.join(', ')}`, '/?preflight_overdue=1');
-  if (data.category_check) add('err', data.category_check, plural(data.category_check, 'flight') + ' with a category to check',
+  if (data.category_check) add('err', data.category_check, plural(data.category_check, 'flight') + ' to check',
     'Last 30 days · PIC or authorisation', '/?period=30d&nonflights=0&category=check');
   if (data.review) add('info', data.review, plural(data.review, 'case') + ' to review', 'Paper records next to logs', '/review');
   if (me.is_admin) {
@@ -356,10 +356,15 @@ async function paintTodo() {
     if (extensions) add('info', extensions, plural(extensions, 'access extension') + ' to approve', 'Admin · approval queue', '/people?tab=approvals&kind=extension');
   }
   await Promise.all(Modules.call('home.attention', {data, me, flags, add, api, plural}));  // e.g. the agenda's approvals
+  // The count is already shown in front: leave it out of the title (the hover text keeps it)
+  const cardTitle = ({n, title}) => {
+    const text = title.startsWith(`${n} `) ? title.slice(`${n} `.length) : title;
+    return text.charAt(0).toUpperCase() + text.slice(1);
+  };
   $('todoCard').hidden = !items.length;
   $('todoCount').textContent = items.length || '';
   $('todo').innerHTML = items.map(i => `<a class="${i.kind}" href="${esc(i.href)}" title="${esc(i.title + ' · ' + i.detail)}">
-    <span class="n">${i.n}</span><span class="tx"><div class="t ellipsis">${esc(i.title)}</div><div class="d ellipsis">${esc(i.detail)}</div></span></a>`).join('');
+    <span class="n">${i.n}</span><span class="tx"><div class="t ellipsis">${esc(cardTitle(i))}</div><div class="d ellipsis">${esc(i.detail)}</div></span></a>`).join('');
 }
 
 // Your flying (as PIC) and All flying (every flight you may see, your projects): the same tiles and chart.

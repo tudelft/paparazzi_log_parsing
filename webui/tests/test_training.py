@@ -927,6 +927,22 @@ class TrainingTests(AppTests):
         items = self.client.get("/api/admin/approval-history?kind=extension").json["items"]
         self.assertEqual(sorted((i["outcome"], i["automatic"]) for i in items), [("approved", False), ("rejected", False)])
 
+    def test_revoking_the_qualification_withdraws_the_extension_and_allows_a_retake(self):
+        tid, _ = self.extension_setup("approval")
+        url = f"/api/trainings/{tid}"
+        self.assertEqual(self.client.post(url + "/extension", json={"end_date": self.later}).json["status"], "pending")
+        self.assertIsNotNone(self.client.get(url).json["passed_at"])
+        sid = self.con.execute("SELECT submission_id FROM training_progress WHERE user_id=2 AND training_id=?",
+                               (tid,)).fetchone()[0]
+        self.sign_in(1)
+        r = self.client.post(f"/api/qualification-submissions/{sid}/revoke", json={"reason": "Practical part missing"})
+        self.assertEqual(r.status_code, 200, r.json)
+        self.assertEqual(self.client.get("/api/admin/extension-pending").json["extensions"], [])
+        self.sign_in(2)
+        training = self.client.get(url).json
+        self.assertIsNone(training["passed_at"])
+        self.assertTrue(training["questions"])
+
     def test_extension_after_retaking_the_test(self):
         tid, answers = self.extension_setup("retake", access_question="Do you already have access?")
         before = self.client.get(f"/api/trainings/{tid}").json
