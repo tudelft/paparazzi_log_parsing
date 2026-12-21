@@ -2519,7 +2519,7 @@ name, a button for the link, the footer with a link to the email settings) with 
 |---|---|---|---|
 | Account | everyone | immediately (fixed) | the one-time link to set a password, when an admin ticks **Email the sign-in link** (Add user, New setup link) |
 | Expiry reminders | everyone | immediately | 30 and 7 days before an approved qualification ends (not when a newer approved or pending one of the type runs longer) and before the profile's expected end date (with person profiles on; it links to Request extension… of the trainings that offer one) |
-| Pre-flight reminders | everyone | daily summary | flights of the last 30 days without a pre-flight inspection, or whose PIC had no valid qualification, where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
+| Pre-flight reminders | everyone | daily summary (no Off) | flights of the last 30 days without a pre-flight inspection, or whose PIC had no valid qualification, where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
 | Bookings | everyone | immediately | own new booking; someone else changed or removed yours; a new or moved booking overlaps yours |
 | Aircraft requests | everyone | immediately | your aircraft request was approved or rejected (with the reason); project managers: a new request for their project |
 | Others' expiry reminders | admins | off | a copy of everyone's expiry reminders |
@@ -2528,7 +2528,7 @@ name, a button for the link, the footer with a link to the email settings) with 
 | Training access requests | admins | off | a copy of each training access request mail (see [Training questionnaires](#training-questionnaires)) |
 
 Each person chooses **Immediately**, **Daily summary** or **Off** per kind under **My account**, tab **Email** (`GET/PUT
-/api/account/email`, table `mail_prefs`); admins can send themselves a test mail there. When `LOGDB_MAIL_ADMIN_TO`
+/api/account/email`, table `mail_prefs`; a saved choice the kind does not offer counts as its default); admins can send themselves a test mail there. When `LOGDB_MAIL_ADMIN_TO`
 is set, administrator notices go only to that shared mailbox (no greeting, no per-person choice) instead of each
 admin.
 

@@ -3315,8 +3315,6 @@ def queue_preflight_reminders(con, today=None):
     is_due = lambda e: oldest <= (e["takeoff_utc"] or "")[:10] < today.isoformat()  # noqa: E731
     sent = lambda key: con.execute("SELECT 1 FROM mail_sent_keys WHERE key=?", (key,)).fetchone()  # noqa: E731
     for uid in sorted(u for u in concerned if u in users):
-        if mail.mode_for(con, uid, "preflight") == "off":
-            continue
         missing, pics = seen_by(users[uid], lambda: (preflight_missing(con), pic_to_check(con, flagged)))
         missing, pics = list(filter(is_due, missing)), list(filter(is_due, pics))
         if not missing and not pics:

@@ -182,14 +182,14 @@ class PreflightReminderTests(test_historical.AppTests):
             self.assertIn("[Confirm…](/?preflight=1)", sent()[0]["body"])
             queue(self.con, self.today)  # same day: nothing more
             self.assertEqual(len(sent()), 2)
-            self.con.execute("INSERT INTO mail_prefs(user_id, kind, mode) VALUES (5, 'preflight', 'off')")
+            self.con.execute("INSERT INTO mail_prefs(user_id, kind, mode) VALUES (5, 'preflight', 'off')")  # from before
             for k in range(1, 12):
                 before = len(sent())
                 queue(self.con, self.today + datetime.timedelta(days=k))
                 if len(sent()) > before:
                     days.append(k)
             self.assertEqual(days, [1, 4, 7, 10])  # the next morning, then every 3 days
-            self.assertEqual({r["user_id"] for r in sent()[2:]}, {2})  # the uploader turned them off
+            self.assertEqual({r["user_id"] for r in sent()[2:]}, {2, 5})  # this mail has no Off any more
             before = len(sent())
             queue(self.con, self.today + datetime.timedelta(days=31))  # every flight older than 30 days: no more
             self.assertEqual(len(sent()), before)
