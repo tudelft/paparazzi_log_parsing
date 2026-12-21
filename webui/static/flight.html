@@ -232,7 +232,15 @@
     text-shadow:-1px -1px 1px var(--card), 1px -1px 1px var(--card), -1px 1px 1px var(--card), 1px 1px 1px var(--card);
   }
   .leaflet-tooltip.wp::before { display:none; }
-  .leaflet-tooltip.carrot-dist { color:#b86e00; }
+  .leaflet-tooltip.carrot-dist { color:var(--carrot-dist, #b86e00); }
+  #showMenu .swatches { display:grid; grid-template-columns:auto auto; gap:3px 12px; }
+  #showMenu .swatches [hidden] { display:none; }
+  #showMenu input.swatch { width:20px; height:18px; padding:0; border:1px solid var(--line); border-radius:4px; background:none; cursor:pointer; }
+  #showMenu input.swatch::-webkit-color-swatch-wrapper { padding:1px; }
+  #showMenu input.swatch::-webkit-color-swatch { border:0; border-radius:3px; }
+  #showMenu #carrotArrow + input.swatch { margin-left:4px; }
+  #showMenu button.link { justify-self:start; border:0; background:none; padding:0; color:var(--accent, #1f6feb); font:inherit; cursor:pointer; }
+  #showMenu button.link:hover { text-decoration:underline; }
   .src a.cur { font-weight:600; text-decoration:none; color:var(--txt); }
   tr.out td { color:var(--mute); }
   textarea.comment { width:100%; max-width:520px; min-height:72px; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
@@ -454,8 +462,15 @@
             <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
         <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
           <div class="group" id="carrotBox" hidden><b>Setpoint</b>
-            <label title="With Setpoint on: an arrow from the aircraft to the position target (the carrot), to scale"><input type="checkbox" id="carrotArrow" checked> Arrow to the target</label>
+            <label title="With Setpoint on: an arrow from the aircraft to the position target (the carrot), to scale"><input type="checkbox" id="carrotArrow" checked> Arrow to the target<input type="color" class="swatch" data-color="arrow" aria-label="Arrow colour" title="Colour of the arrow"></label>
             <label title="The distance to the position target in metres, on the arrow (3D: in space; map: over the ground)"><input type="checkbox" id="carrotDist" checked> Distance on the arrow</label></div>
+          <div class="group" id="colorsBox"><b>Colours</b>
+            <span class="swatches">
+              <label title="Colour of this flight's path"><input type="color" class="swatch" data-color="path"> Path</label>
+              <label title="Colour of the aircraft (on the map; in 3D the built-in models, and an uploaded one tinted)"><input type="color" class="swatch" data-color="aircraft"> Aircraft</label>
+              <label title="Colour of the flight plan's waypoints"><input type="color" class="swatch" data-color="waypoints"> Waypoints</label>
+              <label id="setpointColorBox" title="Colour of the setpoint: the position target and, in 3D, the requested attitude"><input type="color" class="swatch" data-color="setpoint"> Setpoint</label></span>
+            <button type="button" class="link" id="defaultColors" hidden>Default colours</button></div>
           <div class="group" id="view3dBox"><b>3D</b>
             <span class="pair"><select id="model3d" aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
               <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
@@ -1033,7 +1048,7 @@ function addGapLines(group, weight) {
     const [a, b] = [idx[k - 1], idx[k]];
     if (!isBreak(a, b)) continue;
     const p = mapPos(D.path[a]), q = mapPos(D.path[b]);
-    L.polyline([[p.lat, p.lon], [q.lat, q.lon]], {color: '#1f6feb', weight, opacity: .6, dashArray: '4 8'})
+    L.polyline([[p.lat, p.lon], [q.lat, q.lon]], {color: layerColor('path'), weight, opacity: .6, dashArray: '4 8'})
       .bindTooltip(`No position for ${(D.path[b].time_s - D.path[a].time_s).toFixed(1)} s: dashed is a straight-line estimate`,
         {sticky: true}).addTo(group);
   }
@@ -1049,8 +1064,8 @@ function drawOverviewMap() {
   L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxNativeZoom: 19, maxZoom: 22}).addTo(overviewMap);
   const group = L.featureGroup().addTo(overviewMap);
   for (const points of segments) {
-    if (points.length > 1) L.polyline(points, {color: '#1f6feb', weight: 3}).addTo(group);
-    else L.circleMarker(points[0], {radius: 3, color: '#1f6feb', fillOpacity: 1}).addTo(group);
+    if (points.length > 1) L.polyline(points, {color: layerColor('path'), weight: 3}).addTo(group);
+    else L.circleMarker(points[0], {radius: 3, color: layerColor('path'), fillOpacity: 1}).addTo(group);
   }
   addGapLines(group, 2);
   overviewMap.fitBounds(group.getBounds().pad(0.15), {maxZoom: pathSource() === 'ins' ? 21 : 18});
@@ -1618,6 +1633,7 @@ function setView3d(on) {
     : D?.aircraft_model_3d && D.aircraft_model_3d !== 'custom' ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
   $('carrotBox').hidden = !(D?.path || []).some(p => p.setpoint?.offset_m);
+  $('setpointColorBox').hidden = $('ghostBox').hidden;
   $('carrotArrow').checked = carrotMode() !== 'off';
   $('carrotDist').checked = carrotMode() === 'dist';
   $('carrotDist').disabled = !$('carrotArrow').checked;
@@ -1680,6 +1696,44 @@ $('ghost').onchange = () => {
   history.replaceState(history.state, '', url);
   if (D?.path?.length) show(shownAt);
 };
+// Colours of the view's layers (View ▾ → Colours; ?colors=path-ff0000.arrow-00aa00 keeps the changed ones).
+const COLORS = {path: '#1f6feb', aircraft: '#ffd33d', waypoints: '#8250df', setpoint: '#f0a020', arrow: '#f0a020'};
+function chosenColors() {
+  const out = {};
+  for (const pair of (new URLSearchParams(location.search).get('colors') || '').split('.')) {
+    const [k, v] = pair.split('-');
+    if (k in COLORS && /^[0-9a-f]{6}$/i.test(v || '')) out[k] = '#' + v.toLowerCase();
+  }
+  return out;
+}
+const layerColor = key => chosenColors()[key] || COLORS[key];
+const darker = (c, f = .75) => '#' + [1, 3, 5].map(i => Math.round(parseInt(c.slice(i, i + 2), 16) * f).toString(16).padStart(2, '0')).join('');
+function paintSwatches() {
+  for (const box of document.querySelectorAll('#showMenu [data-color]')) box.value = layerColor(box.dataset.color);
+  $('defaultColors').hidden = !Object.keys(chosenColors()).length;
+  document.documentElement.style.setProperty('--carrot-dist', darker(layerColor('arrow')));
+}
+// Draw the map and the 3D view again in the new colours, keeping where they look.
+function setColors(chosen) {
+  const url = new URL(location.href), keys = Object.keys(chosen).filter(k => chosen[k] !== COLORS[k]);
+  keys.length ? url.searchParams.set('colors', keys.map(k => k + '-' + chosen[k].slice(1)).join('.')) : url.searchParams.delete('colors');
+  history.replaceState(history.state, '', url);
+  paintSwatches();
+  if (!D?.path?.length) return;
+  if (map) {
+    const at = shownAt, center = map.getCenter(), zoom = map.getZoom();
+    map.remove(); map = null; marker = null;
+    initMap(); drawOverviewMap();
+    map.setView(center, zoom, {animate: false});
+    show(at);
+  }
+  if (view3d) build3d();
+}
+for (const box of document.querySelectorAll('#showMenu [data-color]')) {
+  box.onchange = () => setColors({...chosenColors(), [box.dataset.color]: box.value.toLowerCase()});
+}
+$('defaultColors').onclick = () => setColors({});
+paintSwatches();
 // The arrow to the position target (?carrot=0: none) and its distance (?carrotdist=0: none): only with Setpoint on.
 const carrotMode = () => {
   const q = new URLSearchParams(location.search);
@@ -1699,7 +1753,7 @@ $('carrotArrow').onchange = $('carrotDist').onchange = () => {
 // It mirrors the model's parts, so moving parts (rotors, tilting wings, flaps) move on the ghost as on the aircraft:
 // only the attitude differs. sync() copies the parts' poses (before each frame while it is shown).
 function ghostOf(model) {
-  const g = new THREE.Group(), color = '#f0a020', pairs = [];
+  const g = new THREE.Group(), color = layerColor('setpoint'), pairs = [];
   const edge = new THREE.LineBasicMaterial({color, depthTest: false, transparent: true, opacity: .5});
   const face = new THREE.MeshBasicMaterial({color, transparent: true, opacity: .08, depthWrite: false});
   const copy = o => {
@@ -1829,7 +1883,7 @@ function waypointHeights() {
 // Waypoints moved during the log get their own objects, returned for moveWaypoints3d to move with the time.
 function addWaypoints(scene, at, size) {
   const height = waypointHeights(), place = w => at(w.lat, w.lon, Math.max(0, height(w) ?? 0) * heightScale());
-  const color = '#8250df', lines = [], movers = [], dots = scene.userData.dots = [];
+  const color = layerColor('waypoints'), lines = [], movers = [], dots = scene.userData.dots = [];
   const dashed = (points, opacity) => new THREE.Line(new THREE.BufferGeometry().setFromPoints(points),
     new THREE.LineDashedMaterial({color, dashSize: size * .01, gapSize: size * .008, transparent: true, opacity})).computeLineDistances();
   const plan = (D.flight_plan?.waypoints || []).filter(geographicPosition);
@@ -1954,7 +2008,7 @@ async function build3d() {
   };
   controls.addEventListener('change', render);
   const main = localTrack(D.path, mapPos, at);
-  addTrack(scene, main, '#1f6feb');
+  addTrack(scene, main, layerColor('path'));
   const others = items.filter(item => item.samples.length).map(item => {
     const track = localTrack(item.samples, p => geographicPosition(p.ins) ? p.ins : p.position, at);
     addTrack(scene, track, item.color, .9);
@@ -1970,7 +2024,7 @@ async function build3d() {
   const bridges = main.pieces.slice(1).flatMap((piece, k) => [main.pieces[k][main.pieces[k].length - 1], piece[0]]);
   if (bridges.length) {  // the estimate across each break of this flight's path, dashed
     scene.add(new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(bridges),
-      new THREE.LineDashedMaterial({color: '#1f6feb', dashSize: size * .008, gapSize: size * .01, transparent: true, opacity: .7}))
+      new THREE.LineDashedMaterial({color: layerColor('path'), dashSize: size * .008, gapSize: size * .01, transparent: true, opacity: .7}))
       .computeLineDistances());
   }
   main.byIndex = new Map(main.samples.map(s => [s.i, s]));
@@ -1983,10 +2037,10 @@ async function build3d() {
     if (!s) continue;  // takeoff and landing: small dots on the ground
     const m = ball3d(color, Math.max(r * .2, .2)); m.position.set(s.v.x, 0, s.v.z); scene.add(m);
   }
-  const carrot = waypointDot('#f0a020', Math.max(size * .003, .2));  // the position target
+  const carrot = waypointDot(layerColor('setpoint'), Math.max(size * .003, .2));  // the position target
   carrot.visible = false;
   scene.add(carrot);
-  const carrotArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, 0xf0a020);
+  const carrotArrow = new THREE.ArrowHelper(new THREE.Vector3(1, 0, 0), new THREE.Vector3(), 1, layerColor('arrow'));
   for (const part of [carrotArrow.line, carrotArrow.cone]) {  // seen through the aircraft, as the ghost
     Object.assign(part.material, {depthTest: false, transparent: true, opacity: .9});
     part.renderOrder = 2;
@@ -2243,7 +2297,8 @@ async function setModels3d() {
   if (view3d !== v) return;
   for (const o of [v.marker, v.ghost, ...v.others.map(o => o.marker)]) if (o) { v.scene.remove(o); disposeTree(o); }
   cancelAnimationFrame(v.spinFrame);
-  v.marker = kind === 'dot' ? ball3d('#ffd33d', v.r * .9) : aircraftModel(kind, v.r, null, D.aircraft_model_file);
+  const tint = chosenColors().aircraft || null;  // an uploaded model keeps its own colours unless one is chosen
+  v.marker = kind === 'dot' ? ball3d(layerColor('aircraft'), v.r * .9) : aircraftModel(kind, v.r, tint, D.aircraft_model_file);
   v.marker.userData.attitude = kind !== 'dot';
   v.scene.add(v.marker);
   v.ghost = ghostOf(v.marker);
@@ -2405,7 +2460,7 @@ function setCarrotLabel(label, text, k) {
     const canvas = document.createElement('canvas'), g = canvas.getContext('2d');
     g.font = '600 36px system-ui';
     canvas.width = Math.ceil(g.measureText(text).width) + 16; canvas.height = 48;
-    g.font = '600 36px system-ui'; g.lineWidth = 8; g.strokeStyle = '#fff'; g.fillStyle = '#b86e00'; g.textBaseline = 'middle';
+    g.font = '600 36px system-ui'; g.lineWidth = 8; g.strokeStyle = '#fff'; g.fillStyle = darker(layerColor('arrow')); g.textBaseline = 'middle';
     g.strokeText(text, 8, 24); g.fillText(text, 8, 24);
     label.material.map?.dispose();
     label.material.map = new THREE.CanvasTexture(canvas);
@@ -2548,14 +2603,14 @@ function initMap() {
   const group = L.featureGroup();
   const segments = pathSegments();
   for (const points of segments) {
-    if (points.length > 1) L.polyline(points, {color: '#1f6feb', weight: 4}).addTo(group);
-    else L.circleMarker(points[0], {radius: 3, color: '#1f6feb', fillOpacity: 1}).addTo(group);
+    if (points.length > 1) L.polyline(points, {color: layerColor('path'), weight: 4}).addTo(group);
+    else L.circleMarker(points[0], {radius: 3, color: layerColor('path'), fillOpacity: 1}).addTo(group);
   }
   addGapLines(group, 3);
   if (ll.length) {
-    L.circleMarker(ll[0], {radius: 4, color: '#1f6feb', fillOpacity: .9}).bindTooltip('First recorded position').addTo(group);
-    L.circleMarker(ll[ll.length - 1], {radius: 4, color: '#1f6feb', fillOpacity: .9}).bindTooltip('Last recorded position').addTo(group);
-    marker = L.circleMarker(ll[0], {radius: 8, color: '#000', weight: 2, fillColor: '#ffd33d', fillOpacity: 1});
+    L.circleMarker(ll[0], {radius: 4, color: layerColor('path'), fillOpacity: .9}).bindTooltip('First recorded position').addTo(group);
+    L.circleMarker(ll[ll.length - 1], {radius: 4, color: layerColor('path'), fillOpacity: .9}).bindTooltip('Last recorded position').addTo(group);
+    marker = L.circleMarker(ll[0], {radius: 8, color: '#000', weight: 2, fillColor: layerColor('aircraft'), fillOpacity: 1});
     $('mapMsg').textContent = path.length < D.path.length || segments.length > 1
       ? 'Partial path: samples without valid geographic coordinates and gaps over 5 seconds are bridged by a dashed straight line, an estimate.' : '';
     const borrowed = D.path_points_from_other_log || 0;
@@ -2606,7 +2661,7 @@ function initMap() {
   $('showSectors').onchange = toggleSectors;
   toggleSectors();
   const wpLabel = (name, alt) => `<span${alt != null ? ' title="Altitude: ' + esc(alt) + ' m"' : ''}>${esc(name)}</span>`;
-  const wpMarker = (w, group) => L.circleMarker([w.lat ?? 0, w.lon ?? 0], {radius: 4, color: '#8250df', weight: 2, fillColor: '#fff', fillOpacity: 1})
+  const wpMarker = (w, group) => L.circleMarker([w.lat ?? 0, w.lon ?? 0], {radius: 4, color: layerColor('waypoints'), weight: 2, fillColor: '#fff', fillOpacity: 1})
     .bindTooltip(wpLabel(w.name, w.alt_m), {permanent: true, interactive: true, direction: 'top', offset: [0, -5], opacity: 1, className: 'wp'})
     .addTo(group);
   const wpGroup = name => typeof name === 'string' && name.startsWith('_') ? hiddenWaypoints : visibleWaypoints;
@@ -2617,7 +2672,7 @@ function initMap() {
   }
   // Moved waypoints: where they are at the play time (moveWaypoints2d), the flight-plan position faint and dashed.
   for (const m of movedWaypoints.values()) {
-    const group = wpGroup(m.name), style = {color: '#8250df', weight: 1.5, dashArray: '3 4', opacity: .6};
+    const group = wpGroup(m.name), style = {color: layerColor('waypoints'), weight: 1.5, dashArray: '3 4', opacity: .6};
     m.map = {group, shown: undefined, label: wpLabel,
       marker: m.map?.marker || wpMarker({name: m.name}, group).remove(),
       plan: m.plan && L.circleMarker([m.plan.lat, m.plan.lon], {...style, radius: 4, fill: false})
@@ -2691,8 +2746,8 @@ function setpointOffsetAt(t) {
 }
 function placeCarrot2d(t) {
   if (carrot2d?.map !== map) {
-    const style = {color: '#f0a020', weight: 3, opacity: .95, interactive: false};
-    carrot2d = {map, arrow: L.polyline([], style), dot: L.circleMarker([0, 0], {...style, weight: 2, radius: 5, fillOpacity: .5}),
+    const style = {color: layerColor('arrow'), weight: 3, opacity: .95, interactive: false};
+    carrot2d = {map, arrow: L.polyline([], style), dot: L.circleMarker([0, 0], {...style, color: layerColor('setpoint'), weight: 2, radius: 5, fillOpacity: .5}),
       label: L.tooltip({permanent: true, direction: 'right', offset: [6, 0], className: 'wp carrot-dist', interactive: false})};
     map.on('zoomend', () => { if (carrot2d?.map === map && carrot2d.t != null) placeCarrot2d(carrot2d.t); });
   }
