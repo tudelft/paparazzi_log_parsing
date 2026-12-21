@@ -304,7 +304,7 @@ window.MediaSync = (() => {
       <button type="button" class="mp-btn mp-pop" hidden aria-label="Own window" title="Open in a window of its own, also on another screen; it stays in step. Or drag the video out of the view">⧉</button>
       <button type="button" class="mp-btn mp-more" aria-haspopup="menu" aria-label="More for this video" title="Sync…, onboard or ground, open">⋯</button>
       <button type="button" class="mp-btn mp-close" aria-label="Hide this video" title="Hide (Video ▾ shows it again)">×</button></div>
-      <div class="mp-body"><video muted playsinline preload="auto"></video></div>`;
+      <div class="mp-body"><video muted playsinline preload="metadata"></video></div>`;
     el('mediaPanels').append(box);
     const video = box.querySelector('video');
     video.src = `/api/attachments/${m.id}/view`;
@@ -526,7 +526,7 @@ window.MediaSync = (() => {
     document.body.insertAdjacentHTML('beforeend', `<dialog class="entry-dialog ms-sync" id="msSync" aria-labelledby="msSyncTitle">
   <div class="dialog-header"><h2 id="msSyncTitle">Sync</h2><button type="button" id="msSyncClose">Close</button></div>
   <p class="mute ms-file" id="msSyncFile"></p>
-  <video id="msSyncVideo" muted playsinline preload="auto" controls></video>
+  <video id="msSyncVideo" muted playsinline preload="metadata" controls></video>
   <div class="ms-steps"><button type="button" data-step="-1">−1 s</button><button type="button" data-step="-0.0333">−1 frame</button>
     <button type="button" data-step="0.0333">+1 frame</button><button type="button" data-step="1">+1 s</button>
     <span class="mono" id="msSyncVideoAt"></span></div>

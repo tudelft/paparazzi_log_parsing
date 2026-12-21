@@ -469,8 +469,10 @@ class AttachmentTests(test_historical.AppTests):
             self.assertEqual(response.headers["Content-Type"], mimetype)
             self.assertTrue(response.headers["Content-Disposition"].startswith("inline;"))
             self.assertEqual(response.headers["X-Content-Type-Options"], "nosniff")
-            self.assertEqual(response.headers["Cache-Control"], "private, no-store")
+            self.assertEqual(response.headers["Cache-Control"], "private, max-age=2592000" if aid in (video, sound)
+                             else "private, no-store")  # media is kept for replay; other files are not
             download = self.client.get(f"/api/attachments/{aid}/download")
+            self.assertEqual(download.headers["Cache-Control"], "private, no-store")
             self.assertEqual(response.data, download.data)
             response.close()
             download.close()
