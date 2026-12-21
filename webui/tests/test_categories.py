@@ -302,6 +302,23 @@ class PicQualificationTests(LinkFixtures):
         self.on(1, "2023-03-02")
         self.assertEqual(self.check(), "PIC had no valid T-A1/A3 or T-A2 on 2023-03-02 (T-A1/A3 ended 2023-03-01)")
 
+    def test_one_replaced_by_a_renewal_counts_for_its_own_dates(self):
+        self.hold(901, "2021-01-01", "2026-01-01", "superseded")
+        self.hold(901, "2026-01-02", "2031-01-01")
+        self.assertIsNone(self.check())
+        self.on(1, "2020-12-31")
+        self.assertIn("T-A1/A3 only from 2021-01-01", self.check())
+
+    def test_revoking_a_renewal_also_ends_the_one_it_replaced(self):
+        self.hold(901, "2021-01-01", None, "superseded")
+        self.hold(901, "2022-01-01", None, "revoked")
+        self.con.execute("UPDATE qualification_submissions SET reviewed_at='2021-01-01T09:00:00Z'")
+        self.con.execute("UPDATE qualification_submissions SET revoked_at='2023-02-01T09:00:00Z' WHERE status='revoked'")
+        self.con.commit()
+        self.assertIn("ended 2023-02-01", self.check())
+        self.on(1, "2023-02-01")
+        self.assertIsNone(self.check())
+
     def test_a_missing_date_is_no_limit(self):
         self.hold(902, None, None)
         self.assertIsNone(self.check())
