@@ -3915,7 +3915,8 @@ again as before.
   may change every ticked one), and **Hide** or **Restore** for admins.
 - <a id="logs-without-flights"></a>**Logs without flights** have their own flight filter: shown unless *Hide logs
   without flights* is ticked (state `nologs`; in the URL only as `nologs=0` when hidden, so older links keep showing
-  them; a browser selection saved before the option existed takes its value from `nonflights`). The Logbook loads
+  them; a browser selection saved before the option existed takes its value from `nonflights`). They are left out of the
+  lists of flights that need something (`preflight_overdue=1`, `category=check`). The Logbook loads
   `GET /api/logbook/logs-without-flights` and shows parsed logs (status `done`) without any flight as rows of their own
   with a *no flight* chip: the log number (as on the Logs page; outlined with a *log* label so it is not taken for a
   flight number, with ⧉ to copy it), date (set date, else the log start; *date unknown* chip otherwise), start and end, duration,
