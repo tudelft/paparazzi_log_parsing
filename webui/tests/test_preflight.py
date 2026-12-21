@@ -48,6 +48,21 @@ class ParserPreflightTests(unittest.TestCase):
         self.assertNotIn("checklist_label", checks[7])
         self.assertEqual([m["text"] for m in ac["info_messages"]], ["Ordinary message"])
 
+    def test_ground_log_answers_and_repeats(self):
+        ac = parse_simulation_fixture({5: ("Aircraft", "")}, [
+            '1 0 INFO_MSG_UP 5 0 "[PFC] pic: Pilot A"\n',
+            '2 5 INFO_MSG "[PFC] pic: Pilot A"\n',  # the same answer, logged on board as well
+            '3 0 INFO_MSG_UP 5 0 "[PFC] goal: Test flight"\n',
+            '4 0 INFO_MSG_UP 5 0 "[PFC] pic: Pilot B"\n',
+            '5 0 INFO_MSG_UP 5 0 "[PFC] pic: Pilot A"\n',  # changed back: a separate event
+            '6 0 INFO_MSG_UP 5 0 "Ordinary message"\n',
+        ])["aircraft"][0]
+        self.assertEqual([(m["time_s"], m["text"]) for m in ac["preflight_checks"]], [
+            (1, "pic: Pilot A"), (3, "goal: Test flight"), (4, "pic: Pilot B"), (5, "pic: Pilot A"),
+        ])
+        self.assertEqual((ac["mission"]["pic"], ac["mission"]["goal"]), ("Pilot A", "Test flight"))
+        self.assertEqual([m["text"] for m in ac["info_messages"]], ["Ordinary message"])
+
     def test_labels_are_aircraft_scoped_and_missing_definitions_remain_raw(self):
         doc = parse_simulation_fixture(
             {5: ("First", '<airframe>\n<checklist><item name="check">First label</item></checklist>\n</airframe>'),

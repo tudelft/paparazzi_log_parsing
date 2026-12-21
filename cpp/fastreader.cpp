@@ -3014,10 +3014,14 @@ int main(int argc, char *argv[])
             text = text.substr(1, text.size() - 2);
           }
           auto &infos = touch(ac, t).infos;
-          // A checklist answer logged again (sent again by the GCS, or both sent up and logged on board): once
-          if (text.rfind("[PFC]", 0) == 0 &&
-              std::any_of(infos.begin(), infos.end(), [&](const InfoMsg &m) { return m.text == text; })) {
-            break;
+          // A checklist answer logged again (sent again by the GCS, or both sent up and logged on board): once.
+          // Only against the latest answer of the same item, so an answer changed back is kept
+          if (text.rfind("[PFC]", 0) == 0) {
+            const std::string key = text.substr(0, text.find(": "));
+            const auto last = std::find_if(infos.rbegin(), infos.rend(), [&](const InfoMsg &m) {
+              return m.text.compare(0, m.text.find(": "), key) == 0;
+            });
+            if (last != infos.rend() && last->text == text) { break; }
           }
           infos.push_back({t, std::move(text)});
         }

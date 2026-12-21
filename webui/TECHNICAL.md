@@ -680,7 +680,8 @@ decoded; comments are ignored and multiline descriptions have normalized whitesp
 The Web UI shows the description and recorded answer, with the original message in a
 focusable tooltip. Unknown keys and logs without definitions retain their original text.
 Ground logs have the answers as the server's `INFO_MSG_UP` (parser 1.25.0). An answer logged again with the same
-text (sent again, or both sent up and logged on board) is kept once; a changed answer remains a separate event.
+text (sent again, or both sent up and logged on board) is kept once; a changed answer, also one
+changed back, remains a separate event.
 Unlogged definitions are not presented as completed checks.
 Since parser 1.10.0 an item's `help` attribute is added as `checklist_help` and shown in the item's tooltip
 (a dotted underline marks items with help), and `optional="true"` as `checklist_optional` (an *optional* label).
