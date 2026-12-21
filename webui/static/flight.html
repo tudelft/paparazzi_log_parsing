@@ -448,8 +448,8 @@
             <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
         <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
           <div class="group" id="carrotBox" hidden><b>Setpoint</b>
-            <select id="carrotArrow" aria-label="Arrow to the position target" title="With Setpoint on: an arrow from the aircraft to the position target (the carrot), to scale, with or without its distance">
-              <option value="dist">Arrow with distance</option><option value="arrow">Arrow</option><option value="off">No arrow</option></select></div>
+            <label title="With Setpoint on: an arrow from the aircraft to the position target (the carrot), to scale"><input type="checkbox" id="carrotArrow" checked> Arrow to the target</label>
+            <label title="The distance to the position target in metres, on the arrow (3D: in space; map: over the ground)"><input type="checkbox" id="carrotDist" checked> Distance on the arrow</label></div>
           <div class="group" id="view3dBox"><b>3D</b>
             <span class="pair"><select id="model3d" aria-label="Aircraft model in 3D" title="Aircraft shown in the 3D view">
               <option value="">Model: auto</option><option value="quad">Model: quad</option><option value="plane">Model: plane</option><option value="dot">Model: dot</option></select>
@@ -1611,7 +1611,9 @@ function setView3d(on) {
     : D?.aircraft_model_3d && D.aircraft_model_3d !== 'custom' ? `Model: ${D.aircraft_model_3d} (aircraft)` : 'Model: auto';
   $('heightLines').checked = new URLSearchParams(location.search).get('lines') === '1';
   $('carrotBox').hidden = !(D?.path || []).some(p => p.setpoint?.offset_m);
-  $('carrotArrow').value = carrotMode();
+  $('carrotArrow').checked = carrotMode() !== 'off';
+  $('carrotDist').checked = carrotMode() === 'dist';
+  $('carrotDist').disabled = !$('carrotArrow').checked;
   $('ghostBox').hidden = !(D?.path || []).some(p => on ? p.setpoint : p.setpoint?.offset_m);  // the map: the position target only
   const ref = (D?.path || []).map(mapPos).find(geographicPosition);
   $('ground3d').hidden = !(ref && World3d.inNL(ref.lat, ref.lon));  // the aerial photo: the Netherlands only
@@ -1671,13 +1673,19 @@ $('ghost').onchange = () => {
   history.replaceState(history.state, '', url);
   if (D?.path?.length) show(shownAt);
 };
-// The arrow to the position target (?carrot=arrow: without its distance, ?carrot=off: none): only with Setpoint on.
-const carrotMode = () => ({arrow: 'arrow', off: 'off'})[new URLSearchParams(location.search).get('carrot')] || 'dist';
+// The arrow to the position target (?carrot=0: none) and its distance (?carrotdist=0: none): only with Setpoint on.
+const carrotMode = () => {
+  const q = new URLSearchParams(location.search);
+  return q.get('carrot') === '0' ? 'off' : q.get('carrotdist') === '0' ? 'arrow' : 'dist';
+};
 const carrotDistance = m => m < 10 ? m.toFixed(1) + ' m' : Math.round(m) + ' m';
-$('carrotArrow').onchange = () => {
+$('carrotArrow').onchange = $('carrotDist').onchange = () => {
   const url = new URL(location.href);
-  $('carrotArrow').value === 'dist' ? url.searchParams.delete('carrot') : url.searchParams.set('carrot', $('carrotArrow').value);
+  for (const [box, key] of [['carrotArrow', 'carrot'], ['carrotDist', 'carrotdist']]) {
+    $(box).checked ? url.searchParams.delete(key) : url.searchParams.set(key, '0');
+  }
   history.replaceState(history.state, '', url);
+  $('carrotDist').disabled = !$('carrotArrow').checked;
   if (D?.path?.length) show(shownAt);
 };
 // The ghost: the same model as a see-through orange outline over faint faces (as the PprzGCS attitude panel draws its setpoint).
