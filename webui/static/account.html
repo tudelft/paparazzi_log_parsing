@@ -146,7 +146,6 @@ const scopeBoxes = (checked, allowed) => SCOPES.filter(([, , admin]) => isAdmin 
 const scopeText = k => k.scopes ? k.scopes.join(' ') : 'full (old)';
 // what a key from before scopes may do: everything you may, except managing documents (scopes.old_full)
 const oldFull = () => SCOPES.filter(([name, , admin]) => !name.startsWith('documents:') && (isAdmin || !admin)).map(s => s[0]);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 // the date; date and time on hover (local, or UTC when picked)
 const fmt = t => {
   const d = new Date(t || '');

@@ -1,3 +1,7 @@
+// Text for use in HTML, also inside an attribute; null and undefined give ''. For every page, script and module.
+window.esc = value => String(value ?? '').replace(/[&<>"']/g,
+  c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
+
 // Page data at once. Pages ask for /api/me first and for their own data only after it came back; that chain made them
 // slow to show. Here the first data requests of each page start as theme.js loads (admin or not as last seen in this
 // browser), and the page's own request later gets that answer. /api/me is asked for once per page (theme.js and the
@@ -294,12 +298,10 @@ window.estimatedDateBadge = function (record) {
 // left empty as a dash and a required one as a warning (optional is undefined when the airframe does not define the
 // item); older GCS versions logged a confirmed item without any value.
 window.checklistAnswerHTML = function (answer, logged, optional) {
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
-    ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const value = String(answer ?? '').trim();
   if (/^true$/i.test(value)) return '<span style="color:var(--ok);font-weight:600" title="Checked">✓</span>';
   if (/^false$/i.test(value)) return '<span style="color:var(--err);font-weight:600" title="Not checked">✗</span>';
-  if (value) return escape(value);
+  if (value) return esc(value);
   if (!/:\s*$/.test(logged || ''))
     return '<span style="color:var(--ok);font-weight:600" title="Confirmed without an answer">✓</span>';
   if (optional === undefined) return '<span class="mute" title="Left empty">–</span>';  // no airframe definition
@@ -308,11 +310,9 @@ window.checklistAnswerHTML = function (answer, logged, optional) {
 };
 
 window.preflightCheckHTML = function (message) {
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c =>
-    ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
-  if (!message.checklist_label) return escape(message.text);
+  if (!message.checklist_label) return esc(message.text);
   const help = message.checklist_help ? message.checklist_help + '\n\n' : '';
-  return `<span tabindex="0" title="${escape(help)}Logged: ${escape(message.text)}">${escape(message.checklist_label)}: ${
+  return `<span tabindex="0" title="${esc(help)}Logged: ${esc(message.text)}">${esc(message.checklist_label)}: ${
     window.checklistAnswerHTML(message.checklist_value, message.text, !!message.checklist_optional)}</span>`;
 };
 
@@ -354,7 +354,6 @@ window.authorisationLabel = a => a.name + (a.valid_from || a.valid_until ? ` (${
 // may_choose false is shown disabled too, unless it is the current value.
 window.categoryOptions = function (authorisations, selected, mayCategory = {}) {
   const opt = (value, label, may = true) => `<option value="${value}"${value === selected ? ' selected' : ''}${may || value === selected ? '' : ' disabled'}>${label}${may ? '' : ' (qualification needed)'}</option>`;
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   return Object.entries(window.CATEGORY_LABELS).map(([key, label]) => opt('cat:' + key, label, mayCategory[key] !== false)
     + authorisations.filter(a => a.category === key).map(a => opt('auth:' + a.id, '&nbsp;&nbsp;' + esc(label + ' · ' + window.authorisationLabel(a)),
       a.may_choose !== false && mayCategory[key] !== false)).join('')).join('');
@@ -380,7 +379,6 @@ window.typeGroups = types => {
 window.inTypeGroups = (items, head, body) => !items.some(i => (i.grp || '').trim()) ? body(items)
   : window.typeGroups(items).map(g => head(g.name, g.types) + body(g.types)).join('');
 window.typeOptions = (types, option) => {
-  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   if (!types.some(t => (t.grp || '').trim())) return types.map(option).join('');
   return window.typeGroups(types).map(g => `<optgroup label="${esc(g.name)}">${g.types.map(option).join('')}</optgroup>`).join('');
 };
@@ -393,7 +391,6 @@ window.logLabel = t => ({onboard_sd: 'SD log', gcs: 'GCS log', px4_ulog: 'PX4 lo
 // Download buttons for the logs of a flight that the MATLAB export does not cover (PX4, ArduPilot, MAVLink,
 // Betaflight/INDIFlight): one per log, next to the MATLAB menu on the flight page and in the logbook.
 window.logDownloadButtons = function (sources, extraClass = '') {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const seen = new Set();
   return (sources || []).filter(s => s.log_id && !['onboard_sd', 'gcs'].includes(s.log_type) && !seen.has(s.log_id)
       && seen.add(s.log_id))
@@ -408,7 +405,6 @@ window.logDownloadButtons = function (sources, extraClass = '') {
 window.fmtBytes = n => n >= 1e9 ? (n / 1e9).toFixed(1) + ' GB' : n >= 1e6 ? (n / 1e6).toFixed(1) + ' MB'
   : Math.max(1, Math.ceil(n / 1e3)) + ' kB';
 window.zipDownload = (() => {
-  const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const query = sel => ['logs', 'flights', 'records'].filter(k => sel[k]?.length).map(k => `${k}=${sel[k].join(',')}`).join('&');
   const cache = new Map();  // query -> [time, promise]: pages re-render often; sizes are fetched again after a minute
   const sizes = sel => {
@@ -553,7 +549,6 @@ window.zipDownload = (() => {
 // small download button beside a viewable one. `attrs` adds attributes such as a class or title to the name.
 // Photos, videos and sound (by `filename`) open in the media viewer on the page instead of a new tab.
 window.fileLink = function ({name, view, download, viewable, attrs = '', filename = ''}) {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   if (!viewable) return `<a ${attrs} href="${esc(download)}" title="Download">${name}</a>`;
   const media = viewable && window.mediaKind(filename);
   return (media
@@ -566,7 +561,6 @@ window.fileLink = function ({name, view, download, viewable, attrs = '', filenam
 // ---- A <datalist> option whose value is completed into the input, with an optional hint (username) next to it. Phone
 // browsers show only an option's label, never its value, so the label repeats the value: "Name · hint".
 window.datalistOption = (value, hint) => {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const label = hint && hint !== value ? `${value} · ${hint}` : value;
   return `<option value="${esc(value)}" label="${esc(label)}"></option>`;
 };
@@ -577,13 +571,11 @@ const MEDIA_KINDS = {jpg: 'image', jpeg: 'image', png: 'image', gif: 'image', we
   mov: 'video', webm: 'video', mp3: 'audio', m4a: 'audio', wav: 'audio', ogg: 'audio', opus: 'audio'};
 window.mediaKind = name => MEDIA_KINDS[String(name || '').split('.').pop().toLowerCase()] || '';
 window.mediaAttrs = function ({filename, download = '', open = '', openLabel = ''}) {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   return `data-media="${window.mediaKind(filename)}" data-name="${esc(filename)}"`
     + (download ? ` data-download="${esc(download)}"` : '') + (open ? ` data-open="${esc(open)}" data-open-label="${esc(openLabel)}"` : '');
 };
 (function () {
   let dialog, items = [], index = 0;
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   function make() {
     dialog = document.createElement('dialog');
     dialog.className = 'media-viewer';
@@ -699,25 +691,24 @@ window.pickNewOperator = async function (select, operators, refill, fallback = '
 };
 
 window.timingEvidenceHTML = function (timing) {
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   if (!timing.status) return '';
   const gps = (timing.gps_evidence || []).map(e =>
-    `<div>AC ${escape(e.ac_id)}: ${escape(e.samples)} GPS samples, ${escape(e.accepted_samples)} absolute-clock samples;
-    weeks ${escape(e.weeks.map(w => w.value + ' (' + w.samples + ')').join(', ') || 'missing')};
-    fixes ${escape(e.fixes.map(f => f.value + ' (' + f.samples + ')').join(', ') || 'missing')};
-    accepted span ${escape(e.accepted_span_s ?? 'unknown')} s, offset spread ${escape(e.offset_spread_s ?? 'unknown')} s;
-    week-zero span ${escape(e.week_zero_span_s ?? 'unknown')} s, spread ${escape(e.week_zero_offset_spread_s ?? 'unknown')} s.</div>`).join('');
+    `<div>AC ${esc(e.ac_id)}: ${esc(e.samples)} GPS samples, ${esc(e.accepted_samples)} absolute-clock samples;
+    weeks ${esc(e.weeks.map(w => w.value + ' (' + w.samples + ')').join(', ') || 'missing')};
+    fixes ${esc(e.fixes.map(f => f.value + ' (' + f.samples + ')').join(', ') || 'missing')};
+    accepted span ${esc(e.accepted_span_s ?? 'unknown')} s, offset spread ${esc(e.offset_spread_s ?? 'unknown')} s;
+    week-zero span ${esc(e.week_zero_span_s ?? 'unknown')} s, spread ${esc(e.week_zero_offset_spread_s ?? 'unknown')} s.</div>`).join('');
   const versions = (timing.firmware || []).map(v =>
-    `<div>AC ${escape(v.ac_id)}: <code>${escape(v.raw)}</code>${v.dirty ? ' (local changes)' : ''}<br>
-    ${escape(v.resolution)}${v.commit ? ' · ' + escape(v.commit) : ''}
-    ${v.repository ? ' · ' + escape(v.repository) : ''}
-    ${v.committed_at ? ' · firmware committed ' + escape(v.committed_at) : ''}
-    ${v.lookup_warning ? '<div>' + escape(v.lookup_warning) + ' Re-parse this log to retry after resolving the issue/cache expiry.</div>' : ''}</div>`).join('');
-  return `<br><strong>Date status: ${escape(timing.status)}</strong>
-    ${timing.estimated && timing.estimate ? '<div>' + escape(timing.estimate.warning) + '</div>' : ''}
-    ${timing.firmware_warning ? '<div>' + escape(timing.firmware_warning) + '</div>' : ''}
+    `<div>AC ${esc(v.ac_id)}: <code>${esc(v.raw)}</code>${v.dirty ? ' (local changes)' : ''}<br>
+    ${esc(v.resolution)}${v.commit ? ' · ' + esc(v.commit) : ''}
+    ${v.repository ? ' · ' + esc(v.repository) : ''}
+    ${v.committed_at ? ' · firmware committed ' + esc(v.committed_at) : ''}
+    ${v.lookup_warning ? '<div>' + esc(v.lookup_warning) + ' Re-parse this log to retry after resolving the issue/cache expiry.</div>' : ''}</div>`).join('');
+  return `<br><strong>Date status: ${esc(timing.status)}</strong>
+    ${timing.estimated && timing.estimate ? '<div>' + esc(timing.estimate.warning) + '</div>' : ''}
+    ${timing.firmware_warning ? '<div>' + esc(timing.firmware_warning) + '</div>' : ''}
     <details><summary>Clock and firmware evidence</summary>
-    <div>${escape((timing.reasons || []).join(', '))}</div>${gps}${versions}</details>`;
+    <div>${esc((timing.reasons || []).join(', '))}</div>${gps}${versions}</details>`;
 };
 
 // Tags (#368): one list for all projects (GET /api/tags, loaded once per page). tagInput turns a box into chips and a
@@ -730,13 +721,11 @@ window.tagCatalog = function (refresh) {
   return window._tagCatalog;
 };
 window.tagChips = function (names, hidden = []) {
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const hid = new Set(hidden.map(t => t.toLowerCase()));
   return (names || []).map(t => hid.has(t.toLowerCase())
-    ? `<span class="tag-chip hid" title="Hidden by default">${escape(t)}</span>` : `<span class="tag-chip">${escape(t)}</span>`).join('');
+    ? `<span class="tag-chip hid" title="Hidden by default">${esc(t)}</span>` : `<span class="tag-chip">${esc(t)}</span>`).join('');
 };
 window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add a tag', onchange} = {}) {
-  const escape = value => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
   const lower = s => s.toLowerCase();
   let items = values.map(v => typeof v === 'string' ? {name: v, out: false} : {...v}), catalog = [], active = -1;
   box.classList.add('tag-input');
@@ -750,14 +739,14 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   function paint() {
     chips.innerHTML = items.map((it, i) => `<span class="tag-chip${hidden(it.name) ? ' hid' : ''}${it.out ? ' out' : ''}" data-i="${i}"`
       + (mode === 'filter' ? ` role="button" tabindex="0" title="${it.out ? 'Leave out; click for only with' : 'Only with; click to leave out'}">${it.out ? '⊘' : '✓'} ` : '>')
-      + `${escape(it.name)}<button type="button" data-x="${i}" aria-label="Remove ${escape(it.name)}">✕</button></span>`).join('');
+      + `${esc(it.name)}<button type="button" data-x="${i}" aria-label="Remove ${esc(it.name)}">✕</button></span>`).join('');
   }
   function suggest() {
     const typed = input.value.trim(), q = lower(typed);
     const rows = catalog.filter(t => !has(t.name) && (!q || lower(t.name).includes(q))).slice(0, 8)
-      .map(t => `<div role="option" data-name="${escape(t.name)}">${escape(t.name)} <span class="mute">· ${t.entries}${t.hidden ? ' · hidden by default' : ''}</span></div>`);
+      .map(t => `<div role="option" data-name="${esc(t.name)}">${esc(t.name)} <span class="mute">· ${t.entries}${t.hidden ? ' · hidden by default' : ''}</span></div>`);
     if (mode !== 'filter' && q && !q.includes(',') && !catalog.some(t => lower(t.name) === q) && !has(typed))
-      rows.push(`<div role="option" data-name="${escape(typed)}">New tag “${escape(typed)}”</div>`);
+      rows.push(`<div role="option" data-name="${esc(typed)}">New tag “${esc(typed)}”</div>`);
     sugg.innerHTML = rows.join('');
     sugg.hidden = !rows.length || document.activeElement !== input;
     active = -1;
@@ -1344,13 +1333,12 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
     const here = currentTab();
     const tab = (href, label) => `<a href="${href}"${href === here ? ' class="cur" aria-current="page"' : ''}>${label}</a>`;
     const modules = cachedModuleNav();
-    const escape = text => String(text).replace(/[&<>"']/g, c => ({'&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;'}[c]));
     // module entries: tabs after Safety; Directory entries after the built-in reference lists (before Logs)
     const logbook = cachedLogbook();
     const directory = DIRECTORY.filter(item => !item || (item[0] !== '/documents' || cachedDocuments()) && (item[2] !== 'admin' || cachedAdmin())
       && (item[0] !== '/projects' || logbook));
     if (!logbook) directory.splice(directory.indexOf(null) + 1, 0, ['/', 'Logbook']);
-    const extra = modules.filter(m => m.place === 'directory').map(m => [escape(m.href), escape(m.label)]);
+    const extra = modules.filter(m => m.place === 'directory').map(m => [esc(m.href), esc(m.label)]);
     directory.splice(directory.indexOf(null), 0, ...extra);
     const inDirectory = directory.some(item => item && item[0] === here);
     // what people use daily first; the reference lists, Documents, Logs and Statistics under Directory. Module tabs
@@ -1359,7 +1347,7 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
       ...(cachedSafety() ? [['/safety', 'Safety']] : [])];
     for (const m of modules.filter(m => m.place === 'main')) {
       const at = m.after ? tabs.findIndex(t => t[0] === m.after) : -1;
-      tabs.splice(at < 0 ? tabs.length : at + 1, 0, [escape(m.href), escape(m.label)]);
+      tabs.splice(at < 0 ? tabs.length : at + 1, 0, [esc(m.href), esc(m.label)]);
     }
     nav.innerHTML = tabs.map(([href, label]) => tab(href, label)).join('')
       + `<button type="button" class="nav-drop${inDirectory ? ' cur' : ''}" id="directoryBtn">Directory ▾</button>`;
@@ -1468,9 +1456,8 @@ window.tagInput = function (box, {values = [], mode = 'edit', placeholder = 'Add
   };
   // A small copy button: copyButton('1234', 'flight number 1234'). Its click is handled here, before row handlers
   // (a click on it does not expand a row or follow a link); it shows ✓ for a moment.
-  const attr = v => String(v).replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   window.copyButton = (text, what) => {
-    const value = attr(text), label = attr(what || text);
+    const value = esc(text), label = esc(what || text);
     return `<button type="button" class="copy-btn" data-copy="${value}" title="Copy ${label}" aria-label="Copy ${label}">⧉</button>`;
   };
   document.addEventListener('click', async e => {
@@ -1706,7 +1693,6 @@ window.tabsHead = function (el, card) { if (card && el.parentElement !== card) c
 
 // A person profile (profiles.py) as label/value pairs of a .kv grid; the number only when the viewer may see it.
 window.profileHTML = function (p) {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   if (!p) return '<span class="mute">Not filled in yet.</span><span></span>';
   const sups = (p.supervisors || []).map(s => s.id ? `<a href="/people/${s.id}">${esc(s.name)}</a>`
     : `${esc(s.name)} <span class="mute">(external)</span>`).join(' · ') || '<span class="mute">none</span>';

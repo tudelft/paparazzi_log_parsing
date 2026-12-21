@@ -15,9 +15,6 @@ window.QualificationManager = class {
     history.replaceState(history.state, '', location.pathname + (p.toString() ? '?' + p : '') + location.hash);
     return on;
   }
-  esc(value) {
-    return String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-  }
   async request(url, options) {
     const r = await fetch(url, options);
     if (r.status === 401) { location.href = '/login'; throw new Error('Please sign in again.'); }
@@ -36,7 +33,6 @@ window.QualificationManager = class {
   qrLine(item) {
     const q = item.qr;
     if (!q) return '';
-    const esc = s => this.esc(s);
     const who = q.authority;
     const label = {pending: 'QR code not read yet (Check QR codes… under Qualification types)',
       match: 'QR code matches', differs: 'QR code differs', none: 'No QR code found',
@@ -83,10 +79,10 @@ window.QualificationManager = class {
     const tone = q.status === 'differs' ? 'bad' : ['match', 'link'].includes(q.status) ? 'ok'
       : ['none', 'generic'].includes(q.status) ? 'warn' : '';
     const tip = [text, ...(q.issues || [])].join(' · ') + ' (click for details)';
-    return `<button type="button" class="qual-chip qr ${tone}" data-qr="${item.id}" title="${this.esc(tip)}">${this.esc(text)}</button>`;
+    return `<button type="button" class="qual-chip qr ${tone}" data-qr="${item.id}" title="${esc(tip)}">${esc(text)}</button>`;
   }
   render() {
-    const q = this.data, esc = v => this.esc(v);
+    const q = this.data;
     const statusChip = item => {
       const label = item.status === 'superseded' ? 'archived' : item.status === 'approved' && item.expired ? 'expired' : item.status;
       const tone = {approved: 'ok', pending: 'warn', rejected: 'bad', expired: 'bad'}[label] || '';
@@ -310,10 +306,10 @@ window.QualificationManager = class {
     const needs = t => [t.requires_evidence ? 'needs evidence' : '', t.requires_number ? 'needs a number' : '']
       .filter(Boolean).join(', ');
     const chips = [...form.alsoTypes].filter(id => byId.has(id)).map(id =>
-      `<span class="covers-chip">${this.esc(byId.get(id).name)}<button type="button" data-covers-remove="${id}" aria-label="Remove ${this.esc(byId.get(id).name)}">✕</button></span>`);
+      `<span class="covers-chip">${esc(byId.get(id).name)}<button type="button" data-covers-remove="${id}" aria-label="Remove ${esc(byId.get(id).name)}">✕</button></span>`);
     const suggested = (form.suggested || []).filter(s => byId.has(s.type_id) && s.type_id !== main && !form.alsoTypes.has(s.type_id));
     const sugs = suggested.map(s => `<button type="button" class="covers-sug" data-covers-add="${s.type_id}"
-      title="${s.reason === 'number' ? 'Records of this type carry the same certificate number' : 'Mentioned in the certificate'}">+ ${this.esc(byId.get(s.type_id).name)}</button>`);
+      title="${s.reason === 'number' ? 'Records of this type carry the same certificate number' : 'Mentioned in the certificate'}">+ ${esc(byId.get(s.type_id).name)}</button>`);
     form.querySelector('[data-covers-chips]').innerHTML = chips.join('') + sugs.join('');
     form.querySelector('[data-covers-note]').hidden = !suggested.length;
     const search = form.querySelector('[data-covers-search]'), pop = form.querySelector('[data-covers-pop]');
@@ -321,10 +317,10 @@ window.QualificationManager = class {
     // a word matches the type's name or its group ("drone" lists the whole Drone group)
     const shown = types.filter(t => t.id !== main && words.every(w => `${t.name} ${t.grp || ''}`.toLowerCase().includes(w)));
     const option = t => `<label class="covers-opt"><input type="checkbox" data-covers-toggle="${t.id}"${form.alsoTypes.has(t.id) ? ' checked' : ''}>
-      <span>${this.esc(t.name)}</span><small>${form.alsoTypes.has(t.id) ? 'added' : this.esc(needs(t))}</small></label>`;
+      <span>${esc(t.name)}</span><small>${form.alsoTypes.has(t.id) ? 'added' : esc(needs(t))}</small></label>`;
     // in the type groups (alphabetical inside each) once types have groups; otherwise one alphabetical list
     const grouped = shown.some(t => (t.grp || '').trim());
-    pop.innerHTML = (grouped ? window.typeGroups(shown).map(g => `<div class="type-group-head">${this.esc(g.name)}</div>`
+    pop.innerHTML = (grouped ? window.typeGroups(shown).map(g => `<div class="type-group-head">${esc(g.name)}</div>`
       + [...g.types].sort((a, b) => a.name.localeCompare(b.name)).map(option).join('')).join('')
       : [...shown].sort((a, b) => a.name.localeCompare(b.name)).map(option).join(''))
       || '<p class="mute" style="margin:6px 10px">No other qualification matches.</p>';
@@ -376,7 +372,7 @@ window.QualificationManager = class {
     } catch (error) {
       if (token === this.reading) {
         this.clearFilled(form);  // values read from the previous file do not belong to this one
-        box.innerHTML = `<span class="mute">Could not read the evidence: ${this.esc(error.message)}</span>`;
+        box.innerHTML = `<span class="mute">Could not read the evidence: ${esc(error.message)}</span>`;
       }
       return;
     } finally {
@@ -400,7 +396,7 @@ window.QualificationManager = class {
         input.value = hit.value;
         form.readFilled[name] = {value: hit.value, source: hit.source};
       }
-      if (shown) bits.push(`${label} ${this.esc(hit.value)} <span class="mute">(${sources[hit.source] || hit.source})</span>`);
+      if (shown) bits.push(`${label} ${esc(hit.value)} <span class="mute">(${sources[hit.source] || hit.source})</span>`);
     }
     for (const name of ['valid_from', 'valid_until']) {  // keep the date pickers' min/max in step with the values
       if (form.elements[name].onchange) form.elements[name].onchange();
@@ -408,10 +404,10 @@ window.QualificationManager = class {
     form.suggested = r.suggestions || [];
     this.paintCovers(form);
     const q = r.qr;
-    const who = q && q.authority ? ` · QR code of ${this.esc(q.authority.name)}` : q && q.status === 'none' ? ' · no QR code found' : '';
+    const who = q && q.authority ? ` · QR code of ${esc(q.authority.name)}` : q && q.status === 'none' ? ' · no QR code found' : '';
     box.innerHTML = (bits.length ? 'Read: ' + bits.join(' · ') : '<span class="mute">Nothing recognised in the evidence; fill in the fields.</span>')
-      + who + (r.notes || []).map(n => `<div class="mute">${this.esc(n)}</div>`).join('')
-      + (r.issues || []).map(i => `<div style="color:var(--err)">${this.esc(i)}</div>`).join('')
+      + who + (r.notes || []).map(n => `<div class="mute">${esc(n)}</div>`).join('')
+      + (r.issues || []).map(i => `<div style="color:var(--err)">${esc(i)}</div>`).join('')
       + '<div class="mute">Check the values: an admin confirms them on approval.</div>';
   }
   error(message) {

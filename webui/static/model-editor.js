@@ -9,7 +9,6 @@
 window.ModelEditor = (() => {
   const BASE = 'https://unpkg.com/three@0.147.0/';
   const $ = id => document.getElementById(id);
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const AXES = ['+x', '-x', '+y', '-y', '+z', '-z'];
   const axisLabel = a => a.replace('local', 'part ').replace('-', '−').toUpperCase().replace('PART ', 'part ');
   const num = v => v === '' || v == null || !Number.isFinite(+v) ? null : +v;

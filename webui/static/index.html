@@ -149,7 +149,6 @@
 
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const downloadLabel = window.logLabel;  // theme.js
 // Files of a whole log (they also show on each of its flights): the file manager of attachments.js in a dialog.
 function openLogFiles(id) {

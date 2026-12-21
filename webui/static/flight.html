@@ -598,7 +598,6 @@
 <script src="/uas_zones.js"></script>
 <script>
 const $ = id => document.getElementById(id) || window.TwoScreens?.doc()?.getElementById(id);  // also in the second window
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const kv = (k, v) => v == null || v === '' ? '' : `<span class="mute">${k}</span><span>${v}</span>`;
 // Touch screens (phones, tablets): gesture hints that do not mention a mouse
 const TOUCH = matchMedia('(pointer: coarse)').matches;

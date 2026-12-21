@@ -2,7 +2,6 @@
 // mavlab-logbook-client and the MATLAB tools, with this server filled in. Python is the default tab; the last
 // chosen tab is remembered in this browser.
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const TAB_KEY = 'logdbDownloadTab';
   const REPO = 'https://github.com/tudelft/paparazzi_log_parsing';
   // connect() adds https:// to a bare host name; a plain-http server (local testing) needs its full origin

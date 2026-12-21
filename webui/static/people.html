@@ -457,7 +457,6 @@
 <script src="/edit-dialogs.js"></script>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const realFetch = window.fetch;
 window.fetch = async (...args) => {
   const r = await realFetch(...args);

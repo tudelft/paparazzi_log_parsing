@@ -3,7 +3,6 @@
 // after every save or delete, so the page can show the messages again. The rules and the text markup are in
 // accounts/welcome.py; the server checks administrator access.
 window.MessagesEdit = (() => {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
   const json = (method, body) => ({method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
   async function call(url, opts) {
     const r = await fetch(url, opts);

@@ -2,7 +2,6 @@
 // belongs to (D.operation: its slot and team, with the planned height and 1:1 buffer, or that a flight at a bookable
 // location was not planned), and its location boundary, flight area and ground risk buffer under the path.
 (function () {
-  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}[c]));
 
   // Rows of the Operation box: kv(label, html) is the page's row helper.
   Modules.on('flight.operation', (D, kv) => {

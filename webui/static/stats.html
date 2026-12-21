@@ -195,7 +195,6 @@
 </main>
 <script>
 const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 const fmtHours = s => {
   const t = Math.max(0, Math.round(s || 0));
   const h = Math.floor(t / 3600), m = Math.floor((t % 3600) / 60);
