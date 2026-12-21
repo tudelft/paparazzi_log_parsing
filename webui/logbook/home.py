@@ -21,6 +21,15 @@ def real_flight(r):
             and not r.get("tags_hidden"))
 
 
+CATEGORY_CHECK_DAYS = 30  # as the period of the Logbook link on Home
+
+
+def category_checks(rows, today):
+    """Administrators' Home: flights of the last CATEGORY_CHECK_DAYS days whose category is marked (check)."""
+    since = (today - datetime.timedelta(days=CATEGORY_CHECK_DAYS - 1)).isoformat()
+    return sum(1 for r in rows if r.get("category_check") and real_flight(r) and row_day(r) >= since)
+
+
 def row_day(r):
     """YYYY-MM-DD of a logbook row, '' when unknown (as the browser's flight filters read it)."""
     return ((r.get("takeoff_utc") or r.get("date_override") or "") if r.get("date_ok")

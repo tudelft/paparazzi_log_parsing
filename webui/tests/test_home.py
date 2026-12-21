@@ -48,6 +48,17 @@ class HomeTests(AppTests):
         self.con.commit()
         return fid
 
+    def test_administrators_see_how_many_recent_flights_have_a_category_to_check(self):
+        self.con.execute("INSERT INTO operators(name,own,created_at) VALUES ('Our lab',1,'now')")
+        self.con.execute("INSERT INTO qualification_types(id,name,requires_evidence) VALUES (901,'T-A1/A3',0)")
+        self.con.execute("INSERT INTO choice_qualifications(kind,ref,type_id) VALUES ('category','open',901)")
+        self.flight(1, days_ago(3))
+        self.flight(1, days_ago(40))  # too long ago for Home
+        self.sign_in(1)
+        self.assertEqual(self.client.get("/api/home").json["category_check"], 1)
+        self.sign_in(2)
+        self.assertIsNone(self.client.get("/api/home").json["category_check"])
+
     def test_only_what_the_user_can_see(self):
         mine = self.flight(1, days_ago(3), goal="Visible")
         private = self.flight(2, days_ago(1), goal="Private")

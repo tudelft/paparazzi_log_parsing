@@ -111,8 +111,8 @@
 
   <section class="card" id="categoriesCard">
     <div class="toolbar"><h2 class="tab-title">Categories</h2>
-      <span class="toolbar-end"><details><summary>Help</summary><p>Which value a flight gets, the first that applies: set on the flight (Edit flight), indoor, the planned slot (Plan flight in the Agenda), the project, the takeoff location, national rules for flights before 2021, else OPEN. When the project says OPEN and the location something else, the location's applies; an authorisation set on a slot, project or location only counts on the days it is valid. Who may choose: OPEN is for everyone; for the others (and for each authorisation and operator) administrators can list qualification types. Then only holders of a current qualification of one of them choose it, in Plan flight and in Edit flight, and the flight's PIC must hold it too. Nothing listed: everyone. Administrators click a row to change it.</p></details></span></div>
-    <div class="scroll"><table><colgroup><col style="width:34%"><col></colgroup><thead><tr><th>Category</th><th>Who may choose</th></tr></thead><tbody id="categoryRows"></tbody></table></div>
+      <span class="toolbar-end"><details><summary>Help</summary><p>Which value a flight gets, the first that applies: set on the flight (Edit flight), indoor, the planned slot (Plan flight in the Agenda), the project, the takeoff location, national rules for flights before 2021, else OPEN. When the project says OPEN and the location something else, the location's applies; an authorisation set on a slot, project or location only counts on the days it is valid. Who may choose: OPEN is for everyone; for the others (and for each authorisation and operator) administrators can list qualification types. Then only holders of a current qualification of one of them choose it, in Plan flight and in Edit flight, and the flight's PIC must hold it too. Nothing listed: everyone. PIC needs: outdoor flights of our own operator (not simulations or flights before 2021) whose PIC had none of the listed qualifications valid on the day of the flight, or none of those of the authorisation, are marked (check) in the logbook, for administrators and that PIC. Administrators click a row to change it.</p></details></span></div>
+    <div class="scroll"><table><colgroup><col style="width:34%"><col><col></colgroup><thead><tr><th>Category</th><th>Who may choose</th><th title="Flights whose PIC had none of these on the day of the flight are marked (check)">PIC needs</th></tr></thead><tbody id="categoryRows"></tbody></table></div>
   </section>
 
   <section class="card" id="authorisationsCard">
@@ -120,7 +120,7 @@
       <label id="showExpiredLabel"><input type="checkbox" id="showExpired"> Show expired</label>
       <span class="toolbar-end">
         <button type="button" id="addAuthorisationButton" hidden onclick="openAuthorisation(null)">Add authorisation</button>
-        <details><summary>Help</summary><p>The rules each flight was flown under (its category): national rules (ROC / ROC-light) before EU 2019/947, then OPEN, or SPECIFIC under an operational authorisation. A flight's category is, in this order: set on the flight (Edit flight), indoor, the planned slot, its project, its takeoff location, national rules by date, else OPEN. By date, flights before 31 Dec 2020 are under national rules, and for our own operations a national authorisation listed here that was valid that day gives national rules with it. Set SPECIFIC on the project, the location or the planned slot; an authorisation there only counts on the days it is valid. An exemption (such as a one-off BVLOS exemption) is left out of this date rule: it only applies where it is set. Leave the holder empty for our own authorisations. Who may choose: the qualification types needed to choose it (and those of its category); nothing listed: everyone. The logbook marks SPECIFIC flights without an authorisation, or outside its validity, with (check). Administrators click a row to change or delete it.</p></details></span></div>
+        <details><summary>Help</summary><p>The rules each flight was flown under (its category): national rules (ROC / ROC-light) before EU 2019/947, then OPEN, or SPECIFIC under an operational authorisation. A flight's category is, in this order: set on the flight (Edit flight), indoor, the planned slot, its project, its takeoff location, national rules by date, else OPEN. By date, flights before 31 Dec 2020 are under national rules, and for our own operations a national authorisation listed here that was valid that day gives national rules with it. Set SPECIFIC on the project, the location or the planned slot; an authorisation there only counts on the days it is valid. An exemption (such as a one-off BVLOS exemption) is left out of this date rule: it only applies where it is set. Leave the holder empty for our own authorisations. Who may choose: the qualification types needed to choose it (and those of its category); nothing listed: everyone. The logbook marks SPECIFIC flights without an authorisation, or outside its validity, with (check), and for administrators and the PIC also flights whose PIC had no listed qualification that day. Administrators click a row to change or delete it.</p></details></span></div>
     <div class="scroll"><table><colgroup id="authorisationCols"></colgroup><thead id="authorisationHead"></thead><tbody id="authorisationRows"></tbody></table></div>
   </section>
 
@@ -398,24 +398,31 @@ function openRows(body, open) {
 const typeName = id => (qualificationTypes.find(t => t.id === id) || {name: '?'}).name;
 const whoText = ids => ids && ids.length ? esc(ids.map(typeName).join(' or ')) : '<span class="mute">Everyone</span>';
 const sameTypes = (a, b) => [...(a || [])].sort().join() === [...(b || [])].sort().join();
-function typeChecks(selected = []) {
+function typeChecks(selected = [], label = 'Who may choose it', hint = 'a current qualification of one of these; none ticked: everyone') {
   const box = c => `<label><input type="checkbox" name="qt" value="${c.id}"${selected.includes(c.id) ? ' checked' : ''}> ${esc(c.name)}</label>`;
   const body = !qualificationTypes.some(t => (t.grp || '').trim()) ? qualificationTypes.map(box).join('')
     : window.typeGroups(qualificationTypes).map(g => `<span class="grp">${esc(g.name)}</span>${g.types.map(box).join('')}`).join('');
-  return `<div class="field wide"><span>Who may choose it <span class="mute">(a current qualification of one of these; none ticked: everyone)</span></span>
+  return `<div class="field wide"><span>${label} <span class="mute">(${hint})</span></span>
     <div class="type-checks">${body || '<span class="mute">No qualification types yet (People → Qualifications).</span>'}</div><span class="field-error" data-error="qualification_types"></span></div>`;
 }
 const checkedTypes = () => [...$('editFields').querySelectorAll('[name=qt]:checked')].map(x => +x.value);
+const PIC_CHECKED = ['open', 'specific', 'luc'];  // as categories.PIC_CHECKED
 function renderCategories() {
   const admin = isAdmin();
-  $('categoryRows').innerHTML = Object.entries(CATEGORY_LABELS).map(([key, label]) => key === 'open'
-    ? `<tr><td><span class="cat">${esc(label)}</span> <span class="mute">default</span></td><td class="mute">Everyone</td></tr>`
-    : `<tr${admin ? ` data-key="${key}" title="Click to change who may choose it"` : ''} style="${admin ? 'cursor:pointer' : ''}"><td><span class="cat">${esc(label)}</span></td><td>${whoText(categoryRules[key])}</td></tr>`).join('');
+  const picText = ids => ids?.length ? esc(ids.map(typeName).join(' or ')) : '<span class="mute">Not checked</span>';
+  $('categoryRows').innerHTML = Object.entries(CATEGORY_LABELS).map(([key, label]) =>
+    `<tr${admin ? ` data-key="${key}" title="${key === 'open' ? 'Click to change what the PIC needs' : 'Click to change who may choose it'}"` : ''} style="${admin ? 'cursor:pointer' : ''}"><td><span class="cat">${esc(label)}</span>${key === 'open' ? ' <span class="mute">default</span>' : ''}</td>
+      <td>${key === 'open' ? whoText() : whoText(categoryRules[key])}</td><td>${PIC_CHECKED.includes(key) ? picText(categoryRules[key]) : '<span class="mute">—</span>'}</td></tr>`).join('');
   $('categoryRows').onclick = e => { const tr = e.target.closest('tr[data-key]'); if (tr && admin) openCategory(tr.dataset.key); };
 }
 function openCategory(key) {
-  editDialog(`Who may choose ${CATEGORY_LABELS[key]}`, 'In Plan flight and Edit flight (administrators always may). Each authorisation of this category also needs this.',
-    typeChecks(categoryRules[key] || []), async out => {
+  const open = key === 'open';
+  editDialog(open ? 'PIC qualification for OPEN' : `Who may choose ${CATEGORY_LABELS[key]}`,
+    open ? 'Everyone may choose OPEN. Flights whose PIC had none of these on the day of the flight are marked (check).'
+      : 'In Plan flight and Edit flight (administrators always may). Each authorisation of this category also needs this.'
+        + (PIC_CHECKED.includes(key) ? ' Flights whose PIC had none of these on the day of the flight are marked (check).' : ''),
+    open ? typeChecks(categoryRules[key] || [], 'PIC needs one of', 'valid on the day of the flight; none ticked: not checked')
+      : typeChecks(categoryRules[key] || []), async out => {
       const types = checkedTypes();
       if (sameTypes(types, categoryRules[key])) return 0;
       return await call('PUT', `/api/admin/categories/${key}`, {qualification_types: types}, out('qualification_types')) ? 0 : 1;

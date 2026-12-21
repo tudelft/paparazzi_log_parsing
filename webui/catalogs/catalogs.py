@@ -111,10 +111,11 @@ def list_authorisations():
 
 @routes.put("/api/admin/categories/<key>")
 def admin_category_rule(key):
-    """Who may choose a category (choices.py): {"qualification_types": [ids]}; [] = everyone. OPEN is always free."""
+    """Who may choose a category (choices.py): {"qualification_types": [ids]}; [] = everyone. OPEN is
+    always free to choose: its list is only for the check of flown flights (choices.pic_checks)."""
     web.admin_required()
-    if key not in categories.CATEGORIES or key in choices.FREE_CATEGORIES:
-        return jsonify(error="No such category, or one everyone may choose."), 404
+    if key not in categories.CATEGORIES:
+        return jsonify(error="No such category."), 404
     con = web.conn()
     try:
         choices.set_types(con, "category", key, choices.parse_types(con, (request.get_json(silent=True) or {})

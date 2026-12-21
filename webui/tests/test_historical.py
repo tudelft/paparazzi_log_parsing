@@ -434,6 +434,13 @@ class HistoricalTests(AppTests):
             file_con.execute("UPDATE users SET display_name='Pilot Two' WHERE id=2")
             file_con.commit()
             self.assertEqual(logbook(), (2, "built"))  # another column of the same table still counts
+            file_con.execute("INSERT INTO qualification_types (id, name, requires_evidence) VALUES (901, 'T', 0)")
+            file_con.commit()
+            logbook()
+            file_con.execute("INSERT INTO qualification_submissions (user_id, type_id, status, submitted_at)"
+                             " VALUES (2, 901, 'approved', 'now')")
+            file_con.commit()
+            self.assertEqual(logbook(), (2, "built"))  # the PIC's qualifications give category_check
             self.sign_in(1)
             self.assertEqual(logbook(), (2, "built"))  # per user
             self.sign_in(2)

@@ -458,7 +458,7 @@ class OperationsTests(AgendaAppTests):
         r = self.client.put(f"/api/admin/authorisations/{oa}", json={"qualification_types": [pilot]})
         self.assertEqual(r.status_code, 200, r.json)
         self.assertEqual(self.client.put("/api/admin/categories/luc", json={"qualification_types": [pilot]}).status_code, 200)
-        self.assertEqual(self.client.put("/api/admin/categories/open", json={"qualification_types": [pilot]}).status_code, 404)
+        self.assertEqual(self.client.put("/api/admin/categories/open", json={"qualification_types": [pilot]}).status_code, 200)
         listed = self.client.get("/api/authorisations").json
         self.assertEqual((listed["category_rules"]["luc"], [a["qualification_types"] for a in listed["authorisations"]
                                                             if a["id"] == oa][0]), ([pilot], [pilot]))

@@ -17,8 +17,9 @@ The category of a logbook entry is, in this order:
 An authorisation from 3-5 only counts on the days it is valid; outside them the next rule applies. Exemptions (such as
 a one-off BVLOS exemption) only apply where they are set (1-5) and are left out of the date rule.
 Only 1 is stored per flight, so defaults follow when a slot, project, place or the catalog changes. Our own entries
-that need a look are marked with a check: SPECIFIC without an authorisation, or a date outside the authorisation's
-validity."""
+that need a look are marked with a check: SPECIFIC without an authorisation, a date outside the authorisation's
+validity, or a PIC without a listed qualification valid that day (choices.pic_checks; only administrators and that PIC
+see this one, as qualifications are private)."""
 
 import sqlite3
 from datetime import date
@@ -27,6 +28,7 @@ from catalogs import operators
 
 CATEGORIES = {"national": "National rules (ROC / ROC-light)", "open": "OPEN", "specific": "SPECIFIC",
               "luc": "LUC", "indoor": "Indoor"}
+PIC_CHECKED = ("open", "specific", "luc")  # outdoor, under EU rules: the PIC needs a listed qualification
 AUTHORISED = ("national", "specific", "luc")  # categories an authorisation can have
 SOURCES = ("flight", "indoor", "booking", "project", "place", "date", "default")
 EU_RULES_FROM = "2020-12-31"  # Regulation (EU) 2019/947 applies; before it only national rules existed
@@ -165,11 +167,19 @@ def preferred(project, place):
     return project, place
 
 
-def apply(con, rows, flight_categories, booked=None):
+def _pic_checked(r, day):
+    """Whether the PIC's qualification is checked: a real outdoor flight under EU rules with a known date and PIC."""
+    return (day and day >= EU_RULES_FROM and r["category"] in PIC_CHECKED and not r.get("indoor")
+            and (r.get("pic_user") or {}).get("id") and not (r.get("simulation") or {}).get("detected")
+            and r.get("verdict") not in ("ground", "uncertain"))
+
+
+def apply(con, rows, flight_categories, booked=None, pic_check=None):
     """Add category, category_label, authorisation_id, authorisation_name, category_source and category_check to
     logbook rows (after operators.apply). flight_categories maps flight ids to (category, authorisation_id) set on
     that flight; paper rows and the paper records folded into an entry carry their own. booked maps the flight id of
-    an entry to what its planned slot chose (operations.chosen): (operator id, category, authorisation id)."""
+    an entry to what its planned slot chose (operations.chosen): (operator id, category, authorisation id).
+    pic_check (choices.pic_checks) says why a PIC lacked the qualifications for a flight; without it that is not checked."""
     booked = booked or {}
     auths = {a["id"]: a for a in catalog(con)}
     own = {r[0] for r in con.execute("SELECT id FROM operators WHERE own=1")}
@@ -214,5 +224,10 @@ def apply(con, rows, flight_categories, booked=None):
                 check = "SPECIFIC without an authorisation"
             elif auth and day and not valid(auth, day):
                 check = f"Flown outside the validity of {auth['name']}"
-        r["category_check"] = check
+            if pic_check and _pic_checked(r, day):
+                missing = pic_check(r["pic_user"]["id"], category, r["authorisation_id"], day)
+                if missing and r["pic_user"].get("source") == "uploader":
+                    missing += " (no PIC in the log: the uploader is assumed)"
+                check = "; ".join(filter(None, (check, missing)))
+        r["category_check"] = check or None
     return rows
