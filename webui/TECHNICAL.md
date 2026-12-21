@@ -923,8 +923,8 @@ On Path & charts the same lines give the subtitles (a line stays until 1.5 s aft
 above the time slider and the chart markers; the audio chosen in the Transcript tab plays along only at 1× (🔊/🔇 **Speech** in the play bar) and is
 moved back in step when it drifts more than 0.5 s from the flight's time.
 
-<a id="media-sync"></a>**Media sync** (`logbook/media.py`, routes in `logbook/attachments.py`, `static/media-sync.js`). The
-videos and photos that show in a flight's Files tab play and show in step with the replay. **One time per file**, in
+<a id="media-sync"></a>**Media sync** (`logbook/media.py`, routes in `logbook/attachments.py`; on the page
+`static/media-sync.js`, which lists the other `media-*.js` scripts). The videos and photos that show in a flight's Files tab play and show in step with the replay. **One time per file**, in
 UTC: `attachment_media` keeps per attachment its start from its own metadata (`meta_start_utc`) and a manual
 `offset_s`; effective start = metadata + offset (a file without a time in its metadata gets its whole start from the
 offset). The time belongs to the file, so every flight/log it is linked to (overlapping flights too) uses it. Each file
