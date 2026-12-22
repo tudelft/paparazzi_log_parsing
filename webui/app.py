@@ -872,8 +872,8 @@ def no_cache_pages(resp):
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
                           "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/incomplete.js", "/download.js", "/area_editor.js", "/uas_zones.js",
-                          "/edit-dialogs.js", "/model3d.js", "/world3d.js", "/two-screens.js", "/messages-edit.js",
-                          "/model-editor.js") or request.path.startswith(("/media-", "/flight-", "/person-")):
+                          "/model3d.js", "/world3d.js", "/two-screens.js", "/messages-edit.js",
+                          "/model-editor.js") or request.path.startswith(("/media-", "/flight-", "/person-", "/edit-")):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp
