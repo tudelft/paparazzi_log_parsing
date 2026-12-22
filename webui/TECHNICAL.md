@@ -1764,6 +1764,8 @@ Set/Reset password…, Remove password…, Move TU Delft sign-in…, Remove TU D
 codes…), and always the tabs Unlinked crew names (when any; tick names, then **Link to
 person…** or **Add as external…**), Approval queue, Qualification types (a click on a type edits it, the handle
 reorders) and Profile options.
+The scripts are `static/people-*.js`, one per feature, in the order `people.html` lists them: `people-state.js` (what
+the others share) first, `people-page.js` (loading, drawing and the tabs) last; `people-queue*.js` is the Approval queue.
 
 The Aircraft overview has one line per aircraft: a Serial column first, the current project
 (full history and "+N" earlier periods on hover), total flights (uploaded logs and paper records on hover), the first

@@ -1,6 +1,7 @@
 import hashlib
 import io
 import json
+import re
 import sqlite3
 import tempfile
 import time
@@ -13,6 +14,7 @@ from training import licence_qr
 from training import qualifications
 from core import db
 from core import storage
+import web
 from .test_historical import AppTests
 
 PDF = b"%PDF-1.4\nTest evidence\n%%EOF\n"
@@ -691,6 +693,15 @@ class QualificationTests(AppTests):
         person = next(u for u in self.client.get("/api/people-directory").json["users"] if u["id"] == 2)
         self.assertIsNone(person["qualifications"])
 
+    def test_people_page_loads_every_people_script(self):
+        with self.client.get("/people") as response:
+            loaded = re.findall(r'src="/(people-[\w-]+\.js)"', response.get_data(as_text=True))
+        on_disk = sorted(path.name for path in web.PAGES_DIR.glob("people-*.js"))
+        self.assertEqual(sorted(loaded), on_disk)
+        for name in loaded:
+            with self.client.get("/" + name) as response:
+                self.assertEqual(response.status_code, 200, name)
+
     def test_management_page_assets_and_read_only_pilot_page(self):
         with self.client.get("/qualifications.js") as response:
             self.assertEqual(response.status_code, 200)
@@ -718,8 +729,11 @@ class QualificationTests(AppTests):
         self.assertIn("EditDialogs.personPage", pilot)  # the person page: the dialog's tabs as page tabs (admins)
         self.assertIn('id="typeSettings"', people)
         self.assertIn('id="typeDialog"', people)  # one type is edited in a dialog; the order is saved after a drag
-        self.assertIn('saveTypeOrder', people)
         self.assertIn('Internal', people)
+        self.assertIn('src="/people-page.js"', people)
+        with self.client.get("/people-type-order.js") as response:  # one of the people-*.js
+            self.assertEqual(response.headers["Cache-Control"], "no-cache")
+            self.assertIn("/api/admin/qualification-types", response.get_data(as_text=True))
         self.assertIn('id="approvalQueue"', people)
         self.assertNotIn("1. Choose a person", people)
         self.assertNotIn("2. Selected person", people)
@@ -731,7 +745,7 @@ class QualificationTests(AppTests):
         self.assertNotIn('qualificationHistory', pilot)
         self.assertNotIn('saveQualificationType', pilot)
         self.assertIn("Import qualifications (ZIP)", people)  # People, Manage ▾
-        self.assertIn("previewQualImport", people)
+        self.assertIn("PeopleQualImport.preview()", people)
         self.assertIn("qual_older", script)  # Show older is kept in the URL
         self.assertIn("/api/admin/qualifications/import", people)
 

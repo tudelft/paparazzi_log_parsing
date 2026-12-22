@@ -134,6 +134,12 @@ def person_js(part):
     return send_from_directory(web.PAGES_DIR, f"person-{part}.js")
 
 
+@routes.get("/people-<part>.js")
+def people_js(part):
+    """The parts of the People page; people.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"people-{part}.js")
+
+
 @routes.get("/upload.js")
 def upload_js():
     return send_from_directory(web.PAGES_DIR, "upload.js")
