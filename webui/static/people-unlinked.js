@@ -49,13 +49,11 @@ window.PeopleUnlinked = (() => {
 
   // ---- The dialogs
 
-  // One request per name; the first that fails stops it, and its error stays in the dialog
+  // One request per name; the first that fails stops it, and its error stays in the dialog. The names that are done
+  // leave `names`, so pressing the button again sends only the others.
   async function sendEach(names, sendName) {
-    let isDone = true;
-    for (const name of names) {
-      isDone = await sendName(name);
-      if (!isDone) break;
-    }
+    while (names.length && await sendName(names[0])) names.shift();
+    const isDone = !names.length;
     if (isDone) ticked.clear();
     await PeoplePage.load();
     return isDone;
