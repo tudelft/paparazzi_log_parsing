@@ -711,6 +711,10 @@ class QualificationTests(AppTests):
         with self.client.get("/person-panel.js") as response:
             self.assertEqual(response.headers["Cache-Control"], "no-cache")
             self.assertIn('id="personTabs"', response.get_data(as_text=True))
+        self.assertIn('src="/edit-dialogs.js"', pilot)
+        with self.client.get("/edit-dialogs.js") as response:  # one of the edit-*.js
+            self.assertEqual(response.headers["Cache-Control"], "no-cache")
+            self.assertIn("personPage", response.get_data(as_text=True))
         self.assertIn("EditDialogs.personPage", pilot)  # the person page: the dialog's tabs as page tabs (admins)
         self.assertIn('id="typeSettings"', people)
         self.assertIn('id="typeDialog"', people)  # one type is edited in a dialog; the order is saved after a drag

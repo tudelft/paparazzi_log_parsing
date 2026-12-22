@@ -3071,7 +3071,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   hook is logged and skipped). The page hooks are named `<page>.<what>` and described where the page calls them:
   `home.attention`, `home.cards`, `home.today`; `stats.tabs`, `stats.activity`, `stats.waiting`, `stats.background`,
   `stats.background_help`; `locations.fields`, `.open`, `.values`, `.save`, `.sync`, `.save_error`, `.area`,
-  `.more(place, ctx)` (the Edit location dialog of `edit-dialogs.js`: its fields, and ⋯ items, also in the ⋯ of a Locations row
+  `.more(place, ctx)` (the Edit location dialog, `edit-location.js`: its fields, and ⋯ items, also in the ⋯ of a Locations row
   `[[label, run, danger]]` with `ctx = {confirm, reload, place}`), `.details(place, row, admin)`, `.map(place, layer)`
   (the location page); `agenda.booking_provider`, `locations.booking_provider` (a booking provider's part of the agenda and of
   Edit location, see [Booking providers](#outdoor-operations)); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
@@ -3374,7 +3374,7 @@ visible; dragging the model moves it over the ground (a level plane at the point
 the arrow raises it (three.js r147 `TransformControls`), and typed values move it too; **Save** stores, **Cancel** or
 Escape puts it back. In Edit location, **Place on map…** (`openModelPlacer` in `static/area_editor.js`) draws the
 model's outline seen from above (the convex hull of its shapes' corners, with the Up axis and Scale of the dialog,
-`modelFootprint` in `static/edit-dialogs.js`) over the aerial photo (in the Netherlands) or the map, with the
+`static/edit-location-outline.js`) over the aerial photo (in the Netherlands) or the map, with the
 location's boundary dashed: drag the outline or its centre dot to move it, the round handle to turn it; **Done** puts
 East, North and Heading into the dialog's fields, saved with it. Gazebo models (COLLADA with textures) are
 converted to one GLB first, e.g. in Blender or with three.js's ColladaLoader and GLTFExporter.
@@ -3809,8 +3809,8 @@ aircraft, PIC).
 6. On Projects, People, Aircraft and Locations a row opens the item's page (`/projects/<id>`, `/people/<id>`,
    `/aircraft/<id>`, `/locations/<id>`; the whole row except its Edit button, with hover and a pointer cursor, no ›
    marker); nothing opens beside the list. Editing happens where the user is: the row's **Edit** opens the dialog
-   over the list, and **Edit <item>** on the item's page opens the same dialog there (`static/edit-dialogs.js`, with
-   its ⋯ and Delete…; Save reloads the list or the page, Delete on the page goes to the list; a person:
+   over the list, and **Edit <item>** on the item's page opens the same dialog there (`static/edit-dialogs.js`, which
+   names the other `edit-*.js` a page loads, with its ⋯ and Delete…; Save reloads the list or the page, Delete on the page goes to the list; a person:
    `static/person-*.js`, with tabs, which on the person page are page tabs with an Edit button each and ⋯ in the
    header). An item's page (`detail.html`) has one header
    card: the list link (**Projects ›**), the name, its chips, Edit and Help, with the page tabs along the bottom of

@@ -1,142 +1,195 @@
-// The Edit project dialog and its rare actions. From edit-*.js: EditServer, EditFrame.
+// The Edit project dialog. Administrators: name, description, operator, category, default location and members,
+// Delete… and (⋯) Archive or Unarchive; managers: the default location and the members (only administrators appoint
+// managers).
+// The flight defaults (operator, category, default location) fold away, open when one is set: many projects have no
+// flights (GitHub teams, courses, operations).
+// From edit-*.js: EditServer, EditFrame, EditProjectMembers.
 window.EditProject = (() => {
-  const $ = id => document.getElementById(id);
-  const {read, call, me} = EditServer;
-  const {editDialog, actDialog, field, val, done} = EditFrame;
-  // ---- Edit project: admins: name, description, operator, category, default location and members, Delete… and
-  // (⋯) Archive/Unarchive; managers: the default location and the members (only administrators appoint managers).
-  // The flight defaults (operator, category, default location) fold away under Flight defaults ▸, open when one is set
-  // (many projects have no flights: GitHub teams, courses, operations) ----
-  const ACCESS = [['view', 'See'], ['add', 'See, upload'], ['edit', 'See, upload, edit'], ['full', 'See, upload, edit, delete'],
-    ['manager', 'Manager']];
-  const ACCESS_HELP = 'Edit: change comments, crew and other details of the flights, logs and paper records of this project. Delete: also delete them. Manager: also manages the members and decides on aircraft requests of this project, and edits the details of its aircraft (only administrators appoint managers).';
-  const ORIGIN_HELP = 'Flights of this project without GPS take off and land here in the logbook, and their local position (motion capture, simulation) is drawn on the map from the centre of this location, without rotation. A flight can choose another location (Edit flight).';
-  // Archive project… / Unarchive project (administrators): the ⋯ of Edit project and of a row on Projects
-  function projectMore(p, opts) {
-    if (p.archived) return [['Unarchive project', async () => {
-      if (await call('PUT', `/api/admin/projects/${p.id}`, {archived: false})) done(opts, 'saved');
-    }]];
-    return [['Archive project…', () => actDialog('Archive project', `<p style="margin:0">Archive <b>${esc(p.name)}</b>? It keeps its flights, logs and members, and stays on its page and under Archived on Projects, but is no longer offered when choosing a project. Unarchive it there at any time.</p>`,
-      'Archive project', async out => {
-        if (!await call('PUT', `/api/admin/projects/${p.id}`, {archived: true}, out)) return false;
-        done(opts, 'saved');
-        return true;
-      })]];
+  const {control, fieldHtml} = EditFrame;
+  const ORIGIN_HELP = 'Flights of this project without GPS take off and land here in the logbook, and their local '
+    + 'position (motion capture, simulation) is drawn on the map from the centre of this location, without rotation. '
+    + 'A flight can choose another location (Edit flight).';
+  const MANAGER_NOTE = 'You manage this project: you change its default location and members (only administrators '
+    + 'appoint managers).';
+
+  // ---- Rare actions
+
+  const adminUrl = project => `/api/admin/projects/${project.id}`;
+
+  function askArchive(project, options) {
+    EditFrame.act('Archive project', `<p style="margin:0">Archive <b>${esc(project.name)}</b>? It keeps its flights,
+      logs and members, and stays on its page and under Archived on Projects, but is no longer offered when choosing a
+      project. Unarchive it there at any time.</p>`,
+      'Archive project',
+      out => EditFrame.sendAndNotify(options, 'saved', 'PUT', adminUrl(project), {archived: true}, out));
   }
-  async function openProject(id, opts) {
-    const user = await me(), admin = !!user.is_admin;
-    let projects, places = [], users, operators, authorisations, origin = null;
-    if (admin) {
-      const [p, people] = await Promise.all([read('/api/admin/projects'), read('/api/admin/people')]);
-      ({projects, places = []} = p);
-      users = people.users;
-    } else {
-      projects = await read('/api/projects');
-      users = (await read('/api/people')).map(u => ({...u, is_active: true}));
+
+  function askDelete(project, options) {
+    EditFrame.act('Delete project', `<p style="margin:0">Delete <b>${esc(project.name)}</b>? Its logs stay, but they no
+      longer belong to a project. Its members lose this access.</p>`,
+      'Delete project',
+      out => EditFrame.sendAndNotify(options, 'deleted', 'DELETE', adminUrl(project), null, out),
+      true);
+  }
+
+  const unarchive = (project, options) =>
+    EditFrame.sendAndNotify(options, 'saved', 'PUT', adminUrl(project), {archived: false});
+
+  function actionsOf(project, options) {
+    if (project.archived) return [['Unarchive project', () => unarchive(project, options)]];
+    return [['Archive project…', () => askArchive(project, options)]];
+  }
+
+  async function actions(id, options) {
+    const user = await EditServer.user();
+    if (!user.is_admin) return [];
+    const {projects} = await EditServer.read('/api/admin/projects');
+    const project = projects.find(other => other.id === id);
+    if (!project) throw new Error('No such project.');
+    return actionsOf(project, options);
+  }
+
+  // ---- What the dialog shows
+
+  // Every project, the locations and who can be a member, for an administrator
+  async function readAsAdmin() {
+    const [{projects, places = []}, {users}] = await Promise.all([
+      EditServer.read('/api/admin/projects'),
+      EditServer.read('/api/admin/people'),
+    ]);
+    return {projects, places, users};
+  }
+
+  async function readAsManager() {
+    const projects = await EditServer.read('/api/projects');
+    const people = await EditServer.read('/api/people');
+    return {projects, users: people.map(user => ({...user, is_active: true}))};
+  }
+
+  async function readAll(id) {
+    const user = await EditServer.user();
+    const isAdmin = !!user.is_admin;
+    const {projects, places, users} = isAdmin ? await readAsAdmin() : await readAsManager();
+    const {operators} = await EditServer.read('/api/operators');
+    const {authorisations} = await EditServer.read('/api/authorisations');
+    const project = projects.find(other => other.id === id && (isAdmin || other.can_manage));
+    if (!project) throw new Error('You cannot edit this project.');
+    // a manager chooses from the locations they may see, an administrator from all
+    const origin = isAdmin ? {places, place_id: project.track_origin_place_id}
+      : await EditServer.read(`/api/projects/${project.id}/track-origin`);
+    return {project, isAdmin, users, operators, authorisations, origin};
+  }
+
+  // ---- The fields
+
+  const optionHtml = (value, label, isSelected) =>
+    `<option value="${value}"${isSelected ? ' selected' : ''}>${label}</option>`;
+
+  function originField({origin}) {
+    const options = origin.places.map(place =>
+      optionHtml(place.id, esc(place.name) + (place.indoor ? ' (indoor)' : ''), place.id === origin.place_id));
+    return fieldHtml('origin', 'Default location (no GPS)', `<select name="origin" title="${esc(ORIGIN_HELP)}">
+      <option value="">None</option>${options.join('')}</select>`);
+  }
+
+  function operatorOptions({operators, project}) {
+    const options = operators.map(operator =>
+      optionHtml(operator.id, esc(operatorLabel(operator)), operator.id === project.operator_id));
+    return `<option value="">No preference: the location's, else our own</option>${options.join('')}`
+      + NEW_OPERATOR_OPTION;
+  }
+
+  const operatorField = data =>
+    fieldHtml('operator', 'Operator of its flights', `<select name="operator">${operatorOptions(data)}</select>`);
+
+  const categoryField = ({authorisations, project}) =>
+    fieldHtml('category', 'Category of its flights', `<select name="category">
+      <option value="">No preference: the location's, else OPEN</option>
+      ${categoryOptions(authorisations, categoryValue(project))}</select>`);
+
+  function hasDefaults({project, isAdmin, origin}) {
+    if (!isAdmin) return origin.place_id != null;
+    return !!(project.operator_id || categoryValue(project) || project.track_origin_place_id);
+  }
+
+  const defaultsHtml = data => `<details class="flight-defaults"${hasDefaults(data) ? ' open' : ''}>
+    <summary>Flight defaults</summary>
+    <div class="edit-grid two">
+      ${data.isAdmin ? operatorField(data) + categoryField(data) : ''}
+      ${originField(data)}
+    </div></details>`;
+
+  const nameFields = project => `<div class="edit-grid two">
+    ${fieldHtml('name', 'Name', `<input name="name" required maxlength="80" value="${esc(project.name)}">`, true)}
+    ${fieldHtml('description', 'Description', `<input name="description" maxlength="300"
+      value="${esc(project.description || '')}"
+      placeholder="What the project is, e.g. course, operations, GitHub access">`, true)}
+    </div>`;
+
+  // ---- Save
+
+  const idOrNull = value => value ? Number(value) : null;
+
+  // Only what changed
+  function changedFields(project) {
+    const body = {};
+    const name = control('name').value.trim();
+    const description = control('description').value.trim();
+    const operator = control('operator').value;
+    const category = control('category').value;
+    const origin = control('origin').value;
+    if (name !== project.name) body.name = name;
+    if (description !== (project.description || '')) body.description = description;
+    if (operator !== String(project.operator_id ?? '')) body.operator_id = idOrNull(operator);
+    if (category !== categoryValue(project)) Object.assign(body, categoryChoice(category));
+    if (origin !== String(project.track_origin_place_id ?? '')) body.track_origin_place_id = idOrNull(origin);
+    return body;
+  }
+
+  // True unless a change failed
+  async function saveFields({project, isAdmin, origin}, errorAt) {
+    if (isAdmin) {
+      const body = changedFields(project);
+      return !Object.keys(body).length || EditServer.send('PUT', adminUrl(project), body, errorAt('name'));
     }
-    ({operators} = await read('/api/operators'));
-    ({authorisations} = await read('/api/authorisations'));
-    const p = projects.find(x => x.id === id && (admin || x.can_manage));
-    if (!p) throw new Error('You cannot edit this project.');
-    // a manager sets the project's default location from the locations they may see (admins: every location)
-    if (!admin) origin = await read(`/api/projects/${p.id}/track-origin`);
-    const originField = (choices, value) => field('origin', 'Default location (no GPS)', `<select name="origin" title="${esc(ORIGIN_HELP)}"><option value="">None</option>${choices.map(l =>
-      `<option value="${l.id}"${l.id === value ? ' selected' : ''}>${esc(l.name)}${l.indoor ? ' (indoor)' : ''}</option>`).join('')}</select>`);
-    const rows = (p.members || []).map(m => ({user_id: m.user_id, name: m.display_name || m.username, role: m.role, was: m.role}));
-    const operatorOptions = () => `<option value="">No preference: the location's, else our own</option>${operators.map(o =>
-      `<option value="${o.id}"${o.id === p.operator_id ? ' selected' : ''}>${esc(operatorLabel(o))}</option>`).join('')}${NEW_OPERATOR_OPTION}`;
-    function paintRows() {
-      $('memberRows').innerHTML = rows.map((r, i) => {
-        const locked = !admin && r.was === 'manager';  // only admins change a manager
-        const options = ACCESS.filter(([k]) => admin || k !== 'manager' || r.was === 'manager')
-          .map(([k, label]) => `<option value="${k}"${k === r.role ? ' selected' : ''}>${label}</option>`).join('');
-        return `<div class="member-row${r.role ? '' : ' removed'}"><span title="${esc(r.name)}">${esc(r.name)}${r.was ? '' : ' <span class="mute">(new)</span>'}</span>
-          ${r.role ? `<select data-i="${i}" aria-label="Access of ${esc(r.name)}"${locked ? ' disabled title="Only administrators change a manager"' : ''}>${options}</select>` : '<span class="mute">removed</span>'}
-          ${locked ? '<span></span>' : `<button type="button" class="sec" data-x="${i}" aria-label="${r.role ? 'Remove' : 'Keep'} ${esc(r.name)}" title="${r.role ? 'Remove from the project' : 'Undo'}">${r.role ? '×' : '↺'}</button>`}</div>`;
-      }).join('') || '<p class="mute" style="margin:6px 8px">No members yet.</p>';
-    }
-    function paintMatches() {
-      const q = $('memberSearch').value.trim().toLocaleLowerCase();
-      const have = new Set(rows.map(r => r.user_id));
-      const matches = q ? users.filter(u => !u.is_external && u.is_active && !have.has(u.id)
-        && [u.display_name, u.username, ...(u.aliases || [])].filter(Boolean).some(v => v.toLocaleLowerCase().includes(q))).slice(0, 12) : [];
-      $('memberMatches').innerHTML = matches.map(u => `<button type="button" class="sec" data-add="${u.id}">+ ${esc(u.display_name || u.username)}</button>`).join('')
-        || (q ? '<span class="mute">No eligible people match.</span>' : '');
-    }
-    const defaultsSet = admin ? !!(p.operator_id || categoryValue(p) || p.track_origin_place_id) : origin.place_id != null;
-    const defaults = inner => `<details class="flight-defaults"${defaultsSet ? ' open' : ''}><summary>Flight defaults</summary>
-      <div class="edit-grid two">${inner}</div></details>`;
-    editDialog({
-      title: `Edit project ${p.name}`,
-      what: admin ? '' : 'You manage this project: you change its default location and members (only administrators appoint managers).',
-      fields: `${admin ? `<div class="edit-grid two">
-        ${field('name', 'Name', `<input name="name" required maxlength="80" value="${esc(p.name)}">`, true)}
-        ${field('description', 'Description', `<input name="description" maxlength="300" value="${esc(p.description || '')}" placeholder="What the project is, e.g. course, operations, GitHub access">`, true)}
-      </div>
-      ${defaults(`${field('operator', 'Operator of its flights', `<select name="operator">${operatorOptions()}</select>`)}
-        ${field('category', 'Category of its flights', `<select name="category"><option value="">No preference: the location's, else OPEN</option>${categoryOptions(authorisations, categoryValue(p))}</select>`)}
-        ${originField(places, p.track_origin_place_id)}`)}` : defaults(originField(origin.places, origin.place_id))}
-      <h4>Members</h4>
-      <div class="member-rows" id="memberRows"></div>
-      <div class="member-add"><input type="search" id="memberSearch" placeholder="Add a member: search name, username or alias" autocomplete="off"></div>
-      <div class="member-matches" id="memberMatches"></div>
-      <p class="mute" style="font-size:12px;margin:4px 0 0">${esc(ACCESS_HELP)}</p>
-      <span class="field-error" data-error="members"></span>`,
-      focus: opts.focus === 'members' ? 'memberSearch' : opts.focus,
-      more: admin ? projectMore(p, opts) : [],
-      remove: admin && (() => actDialog('Delete project', `<p style="margin:0">Delete <b>${esc(p.name)}</b>? Its logs stay, but they no longer belong to a project. Its members lose this access.</p>`,
-        'Delete project', async out => {
-          if (!await call('DELETE', `/api/admin/projects/${p.id}`, null, out)) return false;
-          done(opts, 'deleted');
-          return true;
-        }, true)),
-      async save(out) {
-        let failed = 0;
-        if (admin) {
-          const body = {};
-          if (val('name').value.trim() !== p.name) body.name = val('name').value.trim();
-          if (val('description').value.trim() !== (p.description || '')) body.description = val('description').value.trim();
-          if (String(p.operator_id ?? '') !== val('operator').value) body.operator_id = val('operator').value ? +val('operator').value : null;
-          if (categoryValue(p) !== val('category').value) Object.assign(body, categoryChoice(val('category').value));
-          if (String(p.track_origin_place_id ?? '') !== val('origin').value) body.track_origin_place_id = val('origin').value ? +val('origin').value : null;
-          if (Object.keys(body).length && !await call('PUT', `/api/admin/projects/${p.id}`, body, out('name'))) failed++;
-        } else if (String(origin.place_id ?? '') !== val('origin').value
-                   && !await call('PUT', `/api/projects/${p.id}/track-origin`, {place_id: val('origin').value ? +val('origin').value : null}, out('origin'))) failed++;
-        for (const r of rows.filter(r => r.role !== r.was)) {
-          if (await call('PUT', `/api/projects/${p.id}/members`, {user_id: r.user_id, role: r.role || ''}, out('members'))) r.was = r.role;
-          else failed++;
-        }
-        for (let i = rows.length - 1; i >= 0; i--) if (!rows[i].role && !rows[i].was) rows.splice(i, 1);
-        if (failed) paintRows();
-        done(opts, 'saved');
-        return failed;
+    const place = control('origin').value;
+    if (place === String(origin.place_id ?? '')) return true;
+    const url = `/api/projects/${project.id}/track-origin`;
+    return EditServer.send('PUT', url, {place_id: idOrNull(place)}, errorAt('origin'));
+  }
+
+  // New operator… in the list opens a dialog of its own (theme.js)
+  function attachOperator(data) {
+    const select = control('operator');
+    const refill = () => { select.innerHTML = operatorOptions(data); };
+    const saved = String(data.project.operator_id ?? '');
+    select.onchange = () => pickNewOperator(select, data.operators, refill, saved);
+  }
+
+  async function open(id, options) {
+    const data = await readAll(id);
+    const {project, isAdmin} = data;
+    const members = EditProjectMembers.create(data);
+    EditFrame.open({
+      title: `Edit project ${project.name}`,
+      what: isAdmin ? '' : MANAGER_NOTE,
+      fields: (isAdmin ? nameFields(project) : '') + defaultsHtml(data) + EditProjectMembers.FIELDS,
+      focus: options.focus === 'members' ? 'memberSearch' : options.focus,
+      actions: isAdmin ? actionsOf(project, options) : [],
+      remove: isAdmin && (() => askDelete(project, options)),
+      attach() {
+        members.attach();
+        if (isAdmin) attachOperator(data);
       },
-      after() {
-        paintRows();
-        $('memberRows').onchange = e => { const s = e.target.closest('[data-i]'); if (s) rows[+s.dataset.i].role = s.value; };
-        $('memberRows').onclick = e => {
-          const b = e.target.closest('[data-x]');
-          if (!b) return;
-          const r = rows[+b.dataset.x];
-          if (!r.was) rows.splice(+b.dataset.x, 1); else r.role = r.role ? '' : r.was;
-          paintRows();
-        };
-        $('memberSearch').oninput = paintMatches;
-        $('memberMatches').onclick = e => {
-          const b = e.target.closest('[data-add]');
-          if (!b) return;
-          const u = users.find(x => x.id === +b.dataset.add);
-          rows.push({user_id: u.id, name: u.display_name || u.username, role: 'view', was: ''});
-          $('memberSearch').value = '';
-          paintRows(); paintMatches();
-          $('memberSearch').focus();
-        };
-        if (admin) {
-          const operator = val('operator');
-          operator.onchange = () => pickNewOperator(operator, operators, () => { operator.innerHTML = operatorOptions(); }, String(p.operator_id ?? ''));
-        }
+      async save(errorAt) {
+        const areFieldsSaved = await saveFields(data, errorAt);
+        const failed = (areFieldsSaved ? 0 : 1) + await members.save(errorAt('members'));
+        if (failed) members.paint();
+        EditFrame.notify(options, 'saved');
+        return failed;
       },
     });
   }
-  return {openProject, projectMore};
+
+  return {actions, open};
 })();

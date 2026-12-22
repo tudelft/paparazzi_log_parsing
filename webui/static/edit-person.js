@@ -1,42 +1,71 @@
-// Edit person for the pages without People: loads person-*.js. From edit-*.js: EditServer.
+// Edit person (administrators): the tabbed dialog of person-*.js, loaded when first needed (People loads it itself).
+// On the person page: Save reloads the page, Remove user goes to People, Merge to the account kept.
+// From edit-server.js: EditServer.
 window.EditPerson = (() => {
-  const {read, script} = EditServer;
-  // Edit person (administrators): the tabbed dialog of person-*.js, loaded when first needed (People loads it
-  // itself). On the person page: Save reloads the page, Remove user goes to People, Merge to the account kept.
-  // Its files in order (as in people.html): the browser fetches them together and runs them one after the other.
-  const PERSON_FILES = ['style', 'state', 'autofill', 'forms', 'account', 'account-edit', 'profile', 'profile-edit',
+  // The person-*.js files in order, as in people.html: the browser fetches them together and runs them one by one.
+  const PARTS = ['style', 'state', 'autofill', 'forms', 'account', 'account-edit', 'profile', 'profile-edit',
     'aliases', 'keys', 'panel', 'more-menu', 'sign-in', 'merge', 'sso-move', 'dialog'];
-  let personLoading = null;
+  let loading = null;
+
+  const capitalised = word => word[0].toUpperCase() + word.slice(1);
   // The global that person-<part>.js gives: sso-move is PersonSsoMove
-  const personGlobal = part => 'Person' + part.split('-').map(word => word[0].toUpperCase() + word.slice(1)).join('');
+  const globalOf = part => 'Person' + part.split('-').map(capitalised).join('');
+
   // Only the missing ones, so that another try after a failure does not add a dialog twice
-  async function loadPersonFiles() {
-    if (!window.QualificationManager) await script('/qualifications.js');
-    const missing = PERSON_FILES.filter(part => !window[personGlobal(part)]);
-    await Promise.all(missing.map(part => script(`/person-${part}.js`)));
+  async function loadMissing() {
+    if (!window.QualificationManager) await EditServer.loadScript('/qualifications.js');
+    const missing = PARTS.filter(part => !window[globalOf(part)]);
+    await Promise.all(missing.map(part => EditServer.loadScript(`/person-${part}.js`)));
   }
-  function loadPersonDialog() {
-    personLoading ||= loadPersonFiles().finally(() => { personLoading = null; });
-    return personLoading;
+
+  function load() {
+    loading ||= loadMissing().finally(() => { loading = null; });
+    return loading;
   }
-  async function openPerson(id, opts) {
-    await loadPersonDialog();
-    const [meData, list] = await Promise.all([read('/api/me'), read('/api/admin/people')]);
+
+  // What PersonDialog needs on the person page; readAgain() renews its people
+  async function pageOptions() {
+    await load();
+    const [meData, list] = await Promise.all([EditServer.read('/api/me'), EditServer.read('/api/admin/people')]);
     let people = list;
-    PersonDialog.open(id, {people: () => people, me: () => meData.user, profileOn: !!meData.person_profile, mailOn: !!meData.email,
-      page: true, reload: async () => { people = await read('/api/admin/people'); await opts.saved?.(); }, closed: opts.closed});
+    const options = {
+      people: () => people,
+      me: () => meData.user,
+      profileOn: !!meData.person_profile,
+      mailOn: !!meData.email,
+      page: true,
+    };
+    const readAgain = async () => { people = await EditServer.read('/api/admin/people'); };
+    return {options, readAgain};
   }
-  // The person page's admin tabs (Account, Profile, Qualifications, API keys, Aliases): the tabs of the Edit person
-  // dialog shown in a card of the page (PersonDialog.attach and .show). Returns {tabs(), pending(), show(tab, target)}, or null
-  // when this user may not see them; saved() runs after a change (the page reads its data again).
-  async function personPage(id, {more, notices, saved}) {
-    await loadPersonDialog();
-    const [meData, list] = await Promise.all([read('/api/me'), read('/api/admin/people')]);
-    let people = list;
-    if (!PersonDialog.attach(id, {people: () => people, me: () => meData.user, profileOn: !!meData.person_profile,
-      mailOn: !!meData.email, page: true, more, notices,
-      reload: async () => { people = await read('/api/admin/people'); }, changed: saved})) return null;
-    return {tabs: () => PersonDialog.tabs(id), pending: () => PersonDialog.pending(id), show: PersonDialog.show};
+
+  async function open(id, {saved, closed}) {
+    const {options, readAgain} = await pageOptions();
+    const reload = async () => {
+      await readAgain();
+      await saved?.();
+    };
+    PersonDialog.open(id, {...options, reload, closed});
   }
-  return {openPerson, personPage, loadPersonDialog};
+
+  async function actions(id, options) {
+    await load();
+    return PersonDialog.more(id, options);
+  }
+
+  // The person page's admin tabs (Account, Profile, Qualifications, API keys, Aliases): the tabs of the dialog in a
+  // card of the page. Gives {tabs(), pending(), show(tab, target)}, or null when this user may not see them; saved()
+  // runs after a change (the page reads its data again).
+  async function attach(id, {more, notices, saved}) {
+    const {options, readAgain} = await pageOptions();
+    const isAttached = PersonDialog.attach(id, {...options, more, notices, reload: readAgain, changed: saved});
+    if (!isAttached) return null;
+    return {
+      tabs: () => PersonDialog.tabs(id),
+      pending: () => PersonDialog.pending(id),
+      show: PersonDialog.show,
+    };
+  }
+
+  return {actions, attach, open};
 })();

@@ -1,98 +1,68 @@
-// Edit <item> dialogs, shared by the list pages (Projects, Aircraft, Locations: the Edit button of a row) and the item
-// page (detail.html: Edit <item>). One dialog per kind with the fields this user may change and its rare actions
-// (Delete…, ⋯); the server checks every change. Usage:
-//   EditDialogs.open(kind, id, {saved(), deleted(), focus})   kind: 'project', 'aircraft', 'location' or 'person'
-// ('person': the Edit person dialog of person-dialog.js, for the person page)
-// saved() runs after a change was saved (also after a partial failure: the dialog then stays open with what was
-// typed), deleted() after the item was deleted (the list reloads; the item page goes to the list), closed() when the
-// dialog closes. EditDialogs.open('location', null, {shape, saved(id), closed()}) names a new location drawn on the map.
-// EditDialogs.may(kind, item, me) says whether the Edit button shows (the same rules as the server).
+// Edit <item> dialogs, shared by the list pages (Projects, Aircraft, Locations, People: the Edit button and ⋯ of a
+// row) and the item page (detail.html: Edit <item>). One dialog per kind with the fields this user may change and its
+// rare actions (Delete…, ⋯); the server checks every change. This file is what the pages call. Before it a page loads:
+//   style; server (requests), frame (the dialogs), row-menu (⋯ of a row)
+//   and for the kinds it edits:
+//   project: project-members, project
+//   aircraft: aircraft-people, aircraft-model, aircraft-periods, aircraft-actions, aircraft
+//   location: location-outline, location-actions, location-model, location
+//   person: person (the dialog itself is person-*.js)
+// Options of open and more:
+//   saved(): after a change was saved (also after a partial failure: the dialog then stays open with what was typed)
+//   deleted(): after the item was deleted (the list reloads; the item page goes to the list)
+//   closed(): when the dialog closes
+//   focus: the field to start at
 // Locations: modules add fields through the page hooks locations.fields/open/values/save/sync/save_error, rare
 // actions through locations.more(place, ctx) and the flight area through locations.area (TECHNICAL.md, Modules).
-(function () {
-  const $ = id => document.getElementById(id);
-  const {read, me} = EditServer;
-  const {actDialog} = EditFrame;
-  const {openProject, projectMore} = window.EditProject || {};
-  const {openAircraft, aircraftMore} = window.EditAircraft || {};
-  const {openLocation, locationMore, placeContext} = window.EditLocation || {};
-  const {openPerson, personPage, loadPersonDialog} = window.EditPerson || {};
-  const OPEN = {project: openProject, aircraft: openAircraft, location: openLocation, person: openPerson};
-  // The items of a row's ⋯ (EditDialogs.more): [[label, run, danger]]
-  const MORE = {
-    async project(id, opts) {
-      const user = await me();
-      if (!user.is_admin) return [];
-      const p = (await read('/api/admin/projects')).projects.find(x => x.id === id);
-      if (!p) throw new Error('No such project.');
-      return projectMore(p, opts);
-    },
-    async location(id, opts) {
-      const data = await read('/api/places');
-      const p = data.places.find(x => x.id === id);
-      if (!p) throw new Error('No such location.');
-      Object.assign(placeContext, {operations: !!data.operations, place: p});
-      return locationMore(p, opts, true);
-    },
-    async aircraft(id, opts) {
-      const [user, data] = await Promise.all([me(), read('/api/drones')]);
-      const d = data.drones.find(x => x.id === id);
-      if (!d) throw new Error('No such aircraft.');
-      return aircraftMore(d, !!user.is_admin, opts);
-    },
-    async person(id, opts) {
-      await loadPersonDialog();
-      return PersonDialog.more(id, opts);
-    },
+window.EditDialogs = (() => {
+  // Each has open(id, options) and actions(id, options): a promise of the items of ⋯, [[label, run, isDanger]]
+  const KINDS = {
+    project: () => window.EditProject,
+    aircraft: () => window.EditAircraft,
+    location: () => window.EditLocation,
+    person: () => window.EditPerson,
   };
-  let rowMenuButton = null;
-  function closeRowMenu() {
-    $('edRowMenu')?.remove();
-    rowMenuButton?.setAttribute('aria-expanded', 'false');
-    rowMenuButton = null;
+
+  const tellError = error => EditFrame.tell('Edit', error.message);
+
+  // Who sees Edit <item>, as the server checks again: administrators, a project's managers and who may edit the
+  // details of an aircraft
+  function may(kind, item, user) {
+    if (user?.is_admin) return kind in KINDS;
+    if (kind === 'project') return !!item.can_manage || item.role === 'manager';
+    return kind === 'aircraft' && !!item.can_edit;
   }
-  document.addEventListener('click', e => { if (rowMenuButton && !e.target.closest('#edRowMenu') && e.target !== rowMenuButton) closeRowMenu(); });
-  document.addEventListener('keydown', e => { if (e.key === 'Escape' && rowMenuButton) { rowMenuButton.focus(); closeRowMenu(); } });
-  window.addEventListener('scroll', closeRowMenu, true);
-  window.EditDialogs = {
-    // Who sees Edit <item> (the server checks again): projects: administrators and its managers; aircraft:
-    // administrators and who may edit its details; locations: administrators.
-    may(kind, item, user) {
-      const admin = !!user?.is_admin;
-      return kind === 'project' ? admin || !!item.can_manage || item.role === 'manager'
-        : kind === 'aircraft' ? admin || !!item.can_edit : kind === 'location' || kind === 'person' ? admin : false;
-    },
-    personPage,
-    async open(kind, id, opts = {}) {
-      try { await OPEN[kind](id, opts); } catch (e) {
-        actDialog('Edit', `<p style="margin:0">${esc(e.message)}</p>`, 'Close', async () => true);
-      }
-    },
-    place: placeContext,
-    // The ⋯ of a list row (Projects, Locations, Aircraft, People): the rare actions of the item's Edit dialog (Locations also
-    // Edit boundary…) in a small menu under the button; a second click closes it. opts as for open(); for a person
-    // also the options of PersonDialog.open (People passes them).
-    async more(kind, id, button, opts = {}) {
-      const again = rowMenuButton === button;
-      closeRowMenu();
-      if (again) return;
-      try {
-        const items = await MORE[kind](id, opts);
-        // after the click has reached the page's own handlers, which close every menu-pop (closeMenus)
-        await new Promise(resolve => setTimeout(resolve));
-        if (!items.length) return;
-        const r = button.getBoundingClientRect();
-        document.body.insertAdjacentHTML('beforeend', `<div class="menu-pop" id="edRowMenu" role="menu" style="position:fixed;top:${r.bottom + 4}px;right:${document.documentElement.clientWidth - r.right}px">
-          ${items.map(([label, , danger], i) => `<button type="button" class="ext-item${danger ? ' danger-item' : ''}" role="menuitem" data-more="${i}">${esc(label)}</button>`).join('')}</div>`);
-        button.setAttribute('aria-expanded', 'true');
-        const menu = $('edRowMenu');
-        menu.onclick = e => { const b = e.target.closest('[data-more]'); if (b) { closeRowMenu(); items[+b.dataset.more][1](); } };
-        menu.querySelector('button')?.focus();
-        rowMenuButton = button;
-      } catch (e) { actDialog('Edit', `<p style="margin:0">${esc(e.message)}</p>`, 'Close', async () => true); }
-    },
-    // The small Edit button of a list row (last column): a cell, empty without edit rights; more: also its ⋯.
-    rowButton: (may, label, more) => `<td class="row-edit">${may ? `<button type="button" class="sec small" data-row-edit title="${esc(label)}">Edit</button>` : ''}${more
-      ? ` <button type="button" class="sec small" data-row-more aria-haspopup="menu" aria-expanded="false" aria-label="More actions" title="Rare actions">⋯</button>` : ''}</td>`,
+
+  // open('location', null, {shape, saved(id), closed()}) names a new location drawn on the map
+  async function open(kind, id, options = {}) {
+    try {
+      await KINDS[kind]().open(id, options);
+    } catch (error) {
+      tellError(error);
+    }
+  }
+
+  // The ⋯ of a list row: the rare actions of the item's Edit dialog (a location also has Edit boundary…). For a
+  // person the options are also those of PersonDialog.open (People passes them).
+  async function more(kind, id, button, options = {}) {
+    try {
+      await EditRowMenu.toggle(button, () => KINDS[kind]().actions(id, options));
+    } catch (error) {
+      tellError(error);
+    }
+  }
+
+  // The last cell of a list row: Edit, and ⋯ when hasMore; empty without edit rights
+  function rowButton(mayEdit, label, hasMore) {
+    const edit = `<button type="button" class="sec small" data-row-edit title="${esc(label)}">Edit</button>`;
+    const menu = ` <button type="button" class="sec small" data-row-more aria-haspopup="menu" aria-expanded="false"
+      aria-label="More actions" title="Rare actions">⋯</button>`;
+    return `<td class="row-edit">${mayEdit ? edit : ''}${hasMore ? menu : ''}</td>`;
+  }
+
+  return {
+    may, more, open, rowButton,
+    personPage: (id, options) => EditPerson.attach(id, options),  // the person page's admin tabs
+    place: window.EditLocationActions?.context,  // for modules' location hooks
   };
 })();

@@ -1,4 +1,4 @@
-// The agenda at locations (modules/agenda, page hooks of the Edit location dialog in edit-dialogs.js and of the location
+// The agenda at locations (modules/agenda, page hooks of the Edit location dialog in edit-location.js and of the location
 // page, detail.html), with Outdoor operations (LOGDB_OPERATIONS): in Edit location Bookable for outdoor operations, the
 // maximum height and External booking (by mail or a booking provider); their rows in the location page's
 // details; the default flight area with its 1:1 ground risk buffer on its map, drawn with Edit location → Edit boundary and flight

@@ -1,27 +1,52 @@
-// What the Edit <item> dialogs (edit-*.js) ask of the server: reading, changes, the user, scripts loaded later.
+// What the Edit <item> dialogs (edit-*.js) ask of the server: the state, changes, and scripts loaded when first needed.
 window.EditServer = (() => {
   async function read(url) {
-    const r = await fetch(url);
-    const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || `Could not load (${r.status}).`);
+    const response = await fetch(url);
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(data.error || `Could not load (${response.status}).`);
     return data;
   }
-  // A change through the API: the error goes to out; true when it worked.
-  async function call(method, url, body, out) {
+
+  // The error text of a failed answer
+  const errorText = async (response, fallback) => (await response.json().catch(() => ({}))).error || fallback;
+
+  // A change through the API: true when it worked; otherwise the error is shown in errorElement (may be null).
+  async function send(method, url, body, errorElement) {
     try {
-      const r = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Request failed (${r.status}).`);
-      if (out) out.textContent = '';
+      const response = await fetch(url, {
+        method,
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(body || {}),
+      });
+      if (!response.ok) throw new Error(await errorText(response, `Request failed (${response.status}).`));
+      if (errorElement) errorElement.textContent = '';
       return true;
-    } catch (error) { if (out) out.textContent = error.message; return false; }
+    } catch (error) {
+      if (errorElement) errorElement.textContent = error.message;
+      return false;
+    }
   }
-  let mePromise = null;
-  const me = () => (mePromise = mePromise || read('/api/me').then(d => d.user || {}));
-  const script = src => new Promise((ok, fail) => {
-    const s = document.createElement('script');
-    s.src = src; s.async = false; s.onload = ok; s.onerror = () => fail(new Error('Could not load ' + src));
-    document.head.append(s);
+
+  // The signed-in user, asked once per page
+  let userRequest = null;
+  function user() {
+    userRequest ||= read('/api/me').then(data => data.user || {});
+    return userRequest;
+  }
+
+  const loadScript = src => new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = src;
+    script.async = false;  // several at once run in order
+    script.onload = resolve;
+    script.onerror = () => reject(new Error('Could not load ' + src));
+    document.head.append(script);
   });
-  const style = href => { if (!document.querySelector(`link[href="${href}"]`)) document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${href}">`); };
-  return {read, call, me, script, style};
+
+  function loadStyle(href) {
+    if (document.querySelector(`link[href="${href}"]`)) return;
+    document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${href}">`);
+  }
+
+  return {errorText, loadScript, loadStyle, read, send, user};
 })();
