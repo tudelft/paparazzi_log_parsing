@@ -1,7 +1,7 @@
 // The dialogs of saved plots: "Save plot…" of a chart (also to change one) and "Manage saved plots…" (the list).
-// From flight-*.js: flightId, SavedPlots, Series.
+// From flight-*.js: flightId, SavedPlots.
 window.SavedPlotsDialog = (() => {
-  let series = [];  // of the chart to save
+  let series = [];  // of the chart to save: its kind, if any, and its keys
   let edited = null;  // the plot that is changed; null: a new one
 
   // ---- Saving or changing one
@@ -17,11 +17,11 @@ window.SavedPlotsDialog = (() => {
     $('plotName').focus();
   }
 
-  function save(keys, name) {
-    series = keys;
+  function save(spec, name) {
+    series = spec;
     edited = null;
     setTargets(SavedPlots.allTargets());
-    openForm(name || keys.map(key => Series.all[key].label).join(', ').slice(0, $('plotName').maxLength), false, false);
+    openForm(name.slice(0, $('plotName').maxLength), false, false);
   }
 
   function edit(plot) {
@@ -44,6 +44,10 @@ window.SavedPlotsDialog = (() => {
     const hasProject = $('plotTarget').selectedOptions[0].dataset.project !== '';
     $('plotMembersOnly').disabled = !hasProject;
     if (!hasProject) $('plotMembersOnly').checked = false;
+    $('plotMembersHint').textContent = hasProject
+      ? 'On these flights, people outside the project do not see this plot, nor its message values in other charts. '
+        + 'The raw log and MATLAB export still have them.'
+      : 'Only for the flights of a project: an aircraft has no members.';
   }
 
   function send() {

@@ -27,7 +27,7 @@ from flask import abort, jsonify, request
 
 import web
 from core.config import env_int
-from logbook import flight_plots
+from logbook import flight_plots, spectrum
 
 routes = web.Routes()
 
@@ -447,30 +447,67 @@ def flight_message(flight_id, name):
     MAX_POINTS. 202 while it is read, as for the list."""
     asked = asked_part()
     row = flight_log(flight_id)
-    if web.app_py.matlab_unsupported(row):
-        abort(404)
-    found, state = find_list(row)
+    names, state = visible_fields(row, name)
     if state:
         return waiting(state)
-    message = next((m for m in visible_messages(row, found) if m["name"] == name), None)
-    if message is None:
-        abort(404)
-    names = {f["name"] for f in message["fields"]}
     aircraft = str(row["ac_id"])
     start, end = flight_times(row)
     if asked:
-        data, state = reader().get(row["sha256"], name + EVERY_VALUE,
-                                   lambda progress: read_every_value(row, name, progress))
+        groups, start, end, state = every_value(row, name, names, asked)
         if state:
             return waiting(state)
-        start, end = max(start, asked[0]), min(end, asked[1])
-        groups = data.part(aircraft, start, end, names)
         rate = MAX_POINTS / (end - start) if any(len(one["t"]) > MAX_POINTS for one in groups) else None
         return web.app_py.gzip_json(jsonify(status="ready", rate=rate, groups=[for_json(one, rate) for one in groups]))
     data, state = reader().get(row["sha256"], name, lambda progress: read_log(row, {name}, False, progress))
     if state:
         return waiting(state)
     return web.app_py.gzip_json(jsonify(status="ready", groups=during(start, end, data.get(aircraft, []), names)))
+
+
+@routes.get("/api/flights/<int:flight_id>/messages/<name>/spectrum")
+def flight_spectrum(flight_id, name):
+    """The amplitude by frequency of ?fields=<field>, or of the product of several (a,b), from every value between
+    ?from=&to=, else the flight: {status: ready, groups: [{id, step, elements: [[amplitudes]]}]}. Amplitude i is at
+    i * step Hz. A motor or sensor with too few values is left out. 202 while the log is read."""
+    asked = asked_part()
+    row = flight_log(flight_id)
+    names, state = visible_fields(row, name)
+    if state:
+        return waiting(state)
+    fields = request.args.get("fields", "").split(",")
+    if not names.issuperset(fields):
+        abort(404)
+    groups, _, _, state = every_value(row, name, set(fields), asked)
+    if state:
+        return waiting(state)
+    spectra = [dict(id=one["id"], **found) for one in groups if (found := spectrum.of_group(one, fields))]
+    return web.app_py.gzip_json(jsonify(status="ready", groups=spectra))
+
+
+def visible_fields(row, name):
+    """(names of the fields of a message that this user may see, None), or (None, state) while the log is read."""
+    if web.app_py.matlab_unsupported(row):
+        abort(404)
+    found, state = find_list(row)
+    if state:
+        return None, state
+    message = next((m for m in visible_messages(row, found) if m["name"] == name), None)
+    if message is None:
+        abort(404)
+    return {f["name"] for f in message["fields"]}, None
+
+
+def every_value(row, name, names, asked):
+    """(groups with every value of these fields, start, end, None) of the part of the flight asked for (None: all), or
+    (None, None, None, state) while the log is read."""
+    data, state = reader().get(row["sha256"], name + EVERY_VALUE,
+                               lambda progress: read_every_value(row, name, progress))
+    if state:
+        return None, None, None, state
+    start, end = flight_times(row)
+    if asked:
+        start, end = max(start, asked[0]), min(end, asked[1])
+    return data.part(str(row["ac_id"]), start, end, names), start, end, None
 
 
 def asked_part():

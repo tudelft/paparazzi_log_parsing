@@ -229,7 +229,7 @@ window.DischargeChart = (() => {
   }
 
   // tip: the element for the values under the pointer
-  function bindPointer(chart, tip) {
+  function bindPointer(chart, {tip}) {
     chart.canvas.addEventListener('pointermove', event => showTip(chart, tip, event));
     chart.canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
     chart.canvas.addEventListener('click', event => {

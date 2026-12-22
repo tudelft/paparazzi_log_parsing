@@ -1,8 +1,8 @@
 // Saves the charts as an image or a PDF, made in the browser: what the user sees now (the same charts and zoom, the
 // 3D view when it is open), so nothing they may not see. Always in the light colours.
 // The export is a column of blocks {height, draw(ctx, top)}, on one image or on A4 pages.
-// From flight-*.js: D, view3d, rel(), fmtTime(), spanT(), Charts, ChartPlot, DischargeChart, FlightBattery,
-// FlightModes, MessageSeries, Overlap, PdfPages, Series, ViewSwitch.
+// From flight-*.js: D, view3d, rel(), fmtTime(), spanT(), Charts, FlightBattery, FlightModes, MessageSeries, Overlap,
+// PdfPages, Series, SpectrumChart, ViewSwitch.
 window.ChartExport = (() => {
   const SCALE = 2;  // image pixels per pixel here
   const PAGE_WIDTH = 1000;
@@ -11,7 +11,7 @@ window.ChartExport = (() => {
   const WIDTH = PAGE_WIDTH - 2 * MARGIN;
   const GAP = 18;  // between blocks
   const CHART_HEIGHT = 190;
-  const CURVE_HEIGHT = 260;
+  const TALL_HEIGHT = 260;  // of a chart that is not over time
   const MAX_VIEW_HEIGHT = 480;
   const LINE = 18;  // height of a line of text
   const PLOT_SIDE = 58;  // left and right of the plot in a chart (flight-charts.js)
@@ -98,12 +98,14 @@ window.ChartExport = (() => {
     ctx.restore();
   }
 
-  // The names of the lines: of a message also each motor or sensor, which the page shows at the pointer
-  function legendOf(keys) {
+  // The names of the lines: of a message also each motor or sensor, which the page shows at the pointer.
+  // colors: when they are not those of the series
+  function legendOf(keys, colors) {
     return keys.flatMap(key => {
       const {label, color, note, ownLines} = Series.all[key];
       if (!ownLines?.length) return [{color, text: note ? `${label} (${note})` : label}];
-      return ownLines.map((line, i) => ({color: line.color, text: `${i ? '' : label} ${line.name}`.trim()}));
+      return ownLines.map((line, i) => (
+        {color: colors?.[i] || line.color, text: `${i ? '' : label} ${line.name}`.trim()}));
     });
   }
 
@@ -131,13 +133,19 @@ window.ChartExport = (() => {
     return {items: placed, lines: items.length ? line + 1 : 0};
   }
 
-  function chartBlock({title, keys, isDischarge}) {
-    const heading = isDischarge ? 'Battery discharge curve' : title;
-    const legend = placeLegend(isDischarge ? figureItems() : [...legendOf(keys), ...overlapLegend(keys)]);
-    const size = {width: WIDTH, height: isDischarge ? CURVE_HEIGHT : CHART_HEIGHT, scale: SCALE};
+  function legendItems({keys, kind}) {
+    if (kind === Series.DISCHARGE) return figureItems();
+    if (kind === Series.XY) return legendOf(keys.slice(1));
+    if (kind === Series.SPECTRUM) return keys.flatMap(key => legendOf([key], SpectrumChart.colorsOf(keys, key)));
+    return [...legendOf(keys), ...overlapLegend(keys)];
+  }
+
+  function chartBlock(chart) {
+    const heading = chart.kind ? chart.name : chart.title;
+    const legend = placeLegend(legendItems(chart));
+    const size = {width: WIDTH, height: chart.kind ? TALL_HEIGHT : CHART_HEIGHT, scale: SCALE};
     const canvas = document.createElement('canvas');
-    if (isDischarge) DischargeChart.draw({canvas}, null, size);
-    else ChartPlot.draw(canvas, keys, null, size);
+    Charts.drawOnPaper(canvas, chart, size);
     const legendTop = heading ? LINE + 2 : 0;
     const plotTop = legendTop + legend.lines * LINE + 2;
     return {
@@ -204,8 +212,10 @@ window.ChartExport = (() => {
 
   // The values of messages still come from the server
   async function whenRead(charts) {
-    const isBusy = key => Series.all[key].lines != null && MessageSeries.isBusy(key);
-    while (charts.some(({keys}) => keys.some(isBusy))) await new Promise(resolve => setTimeout(resolve, WAIT_MS));
+    const isKeyBusy = (key, kind) =>
+      kind === Series.SPECTRUM ? SpectrumChart.isBusy(key) : Series.all[key].lines != null && MessageSeries.isBusy(key);
+    const isBusy = ({keys, kind}) => keys.some(key => isKeyBusy(key, kind));
+    while (charts.some(isBusy)) await new Promise(resolve => setTimeout(resolve, WAIT_MS));
   }
 
   function fileName(what, extension) {
@@ -224,8 +234,7 @@ window.ChartExport = (() => {
   async function saveChart(chart) {
     try {
       await whenRead([chart]);
-      const name = chart.title || (chart.isDischarge ? 'discharge curve' : Series.all[chart.keys[0]].label);
-      download(await toPng(paint([headBlock(), chartBlock(chart)])), fileName(name, 'png'));
+      download(await toPng(paint([headBlock(), chartBlock(chart)])), fileName(chart.name, 'png'));
     } catch (error) {
       alert(`The chart could not be saved: ${error.message}`);
     }

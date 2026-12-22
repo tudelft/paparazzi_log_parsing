@@ -60,8 +60,11 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   plotted (also **Battery**); **Overlapping flights ▾** adds aircraft that flew at the same time; **🔗 Link to this
   view** copies a link to exactly this view. Details: [3D world](TECHNICAL.md#3d-world),
   [aircraft model](TECHNICAL.md#aircraft-3d-model), [setpoint](TECHNICAL.md#setpoint).
+  Under the play bar are the main values at the time shown; **All values ▾** shows the rest.
   **+ Any message…** above the charts makes a chart of any field of any message in a Paparazzi log, such as the RPM of
   each motor; **+ Add** above a chart has it too. Zoomed in, these charts get up to every logged value.
+  **+ Add chart** › **X/Y chart** draws one value against another (motor current against RPM), and **Spectrum** shows
+  the frequencies in messages (vibration in the gyro), both for the time the charts show.
   **Save plot…** above a chart (project managers, and whoever may edit the aircraft) keeps it for the project or
   aircraft: as a choice in **Saved plots ▾** or as a default that opens with every flight, for everyone or only for
   project members.

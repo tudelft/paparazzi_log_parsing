@@ -1167,8 +1167,20 @@ sources in order of preference, each a message and the fields to multiply, with 
 are applied after the stored values, so a changed plot needs no new read (a new message in it is read when it is
 asked for). In links to a view the charts have the keys `plot:<key>` and `msg:<MESSAGE>.<field>`.
 
+**X/Y charts and spectra.** Both are for the time the charts show, and of this flight only. An X/Y chart
+(`flight-xy-chart.js`) is made in the browser from the values that the charts over time have: a dot per value of Y, with
+X at that moment (between its two nearest values). A motor or sensor of Y goes with the same one of X, else with the
+first. A click on a dot moves the time slider there. A spectrum (`flight-spectrum-chart.js`) comes from the server, from
+every logged value, because thinned values show frequencies that are not there:
+`GET /api/flights/<id>/messages/<NAME>/spectrum?fields=<field>&from=&to=` (several fields: their product).
+`logbook/spectrum.py` uses Welch's method: half overlapping pieces of at most 2048 values with a Hann window, at even
+times, not across pauses. The result is an amplitude in the unit of the field: a sine of 3 deg/s gives a peak of about
+3 deg/s. The highest frequency is half the rate at which the message was logged; a faster vibration in the aircraft can
+still show below it, at a wrong frequency. In links and saved plots the kind comes before the keys:
+`xy,<X>,<Y>` and `spectrum,<key>,…`.
+
 **Saved plots.** A chart can be saved for a project, an aircraft, or that aircraft in that project
-(`logbook/flight_plots.py`, table `flight_plots`): a name and the keys of its values, as in a link. Only project
+(`logbook/flight_plots.py`, table `flight_plots`): a name, and the kind and keys of its chart, as in a link. Only project
 managers and admins save plots for a project; for an aircraft alone, whoever may edit its details. The page lists them
 in **Saved plots ▾**; those with `is_default` open with every such flight, except from a link that names its charts, and
 without the values the log does not have (at most 8 charts together). After the first parse of a log the messages of
@@ -4056,7 +4068,8 @@ Logs the MATLAB export does not cover (PX4, ArduPilot, MAVLink, Betaflight/INDIF
 button next to the MATLAB menu, on the flight page and in an expanded Logbook row (`/api/logs/<id>/download`, the
 original file).
 Charts list their series as chips (× removes); **+ Add** offers only series with data in this log, grouped by kind,
-and **+ Add chart** adds a preset (height and speed, attitude, acceleration, wind, battery) or an empty chart.
+and **+ Add chart** adds a preset (height and speed, attitude, acceleration, wind, battery), an empty chart, an X/Y
+chart or a spectrum.
 Without a recent position (no GPS fix or motion capture for 2 s) the Paparazzi parser (1.11.0+) still stores
 samples at the path rate with null latitude/longitude, so GPS-less flights have charts (barometric height,
 attitude, battery) although the map stays empty.

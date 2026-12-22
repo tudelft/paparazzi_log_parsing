@@ -1,25 +1,29 @@
-// The charts under the play bar: which ones there are, their series (× removes, "+ Add" adds) and "+ Add chart".
-// A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none), title}; a discharge chart also
-// has tiles (the figures beside it) and geom (flight-discharge-chart.js).
-// From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartExport, ChartPlot, ChartPointer, DischargeChart,
-// FlightBattery, FlightModes, MessageDialog, MessageSeries, SavedPlots, SavedPlotsDialog, Series.
+// The charts under the play bar: which ones there are, their series and "+ Add chart".
+// A chart: {canvas, head, block, keys, removable, kind (of Series.KINDS, or none: over time), title}. The keys of an
+// X/Y chart are [X, Y], '' when not chosen yet. A discharge chart also has tiles (the figures beside it).
+// From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartExport, ChartHead, ChartPlot, ChartPointer,
+// DischargeChart, FlightModes, MessageDialog, MessageSeries, SavedPlotsDialog, Series, SpectrumChart, XyChart.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
-  const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
   const FIXED_CHARTS = 2;  // the first ones cannot be removed
   const charts = [];
+  const {shownKeys} = ChartHead;
   const isDischarge = chart => chart.kind === Series.DISCHARGE;
-  const shownKeys = chart => chart.keys.filter(Series.isAvailable);
+  // Those not over time: {bindPointer(chart, {hover, tip}), draw(chart, cursor, paper)}
+  const plotOf = kind =>
+    ({[Series.DISCHARGE]: DischargeChart, [Series.XY]: XyChart, [Series.SPECTRUM]: SpectrumChart})[kind];
 
   // ---- Drawing
 
   // cursor: the path point to mark
   function draw(cursor) {
     FlightModes.draw(cursor);
-    for (const chart of charts) {
-      if (isDischarge(chart)) DischargeChart.draw(chart, cursor);
-      else ChartPlot.draw(chart.canvas, shownKeys(chart), cursor);
-    }
+    for (const chart of charts) drawChart(chart, cursor);
+  }
+
+  function drawChart(chart, cursor) {
+    if (!chart.kind) ChartPlot.draw(chart.canvas, shownKeys(chart), cursor);
+    else plotOf(chart.kind).draw(Object.assign(chart, {shown: shownKeys(chart)}), cursor);
   }
 
   function redraw() {
@@ -30,63 +34,10 @@ window.Charts = (() => {
     if (activeTab === 'path') redraw();
   }
 
-  // ---- The line above a chart: its series and the choices
-
-  const REMOVE_BUTTON = '<button type="button" class="rm" data-remove-chart aria-label="Remove this chart" '
-    + 'title="Remove this chart">Remove chart</button>';
-
-  const SAVE_BUTTON = '<button type="button" class="rm" data-save-plot '
-    + 'title="Save this chart for the project or aircraft">Save plot…</button>';
-
-  const IMAGE_BUTTON = '<button type="button" class="rm" data-save-image '
-    + 'title="Save this chart as an image (PNG)">Save image</button>';
-
-  function chipHtml(key) {
-    const {color, label, note, ownLines} = Series.all[key];
-    const colors = ownLines?.length ? ownLines.map(line => line.color) : [color];
-    const swatches = colors.map(lineColor => `<span class="sw" style="--c:${lineColor}"></span>`).join('');
-    return `<span class="chip-series">${swatches}${esc(label)}`
-      + (note ? ` <span class="mute">${esc(note)}</span>` : '')
-      + `<button type="button" data-drop="${key}" aria-label="Remove ${esc(label)}">×</button></span>`;
-  }
-
-  function optionsHtml([group, keys]) {
-    const options = keys.map(key => `<option value="${key}">${esc(Series.all[key].label)}</option>`);
-    return `<optgroup label="${group}">${options.join('')}</optgroup>`;
-  }
-
-  const anyMessageHtml = () =>
-    MessageSeries.isOffered() ? `<option value="${ANY_MESSAGE}">Any message…</option>` : '';
-
-  // "+ Add" with the available series that are not in the chart yet
-  function addSeriesHtml(shown) {
-    const canAdd = key => Series.isAvailable(key) && !shown.includes(key);
-    const groups = Series.groups.map(([group, keys]) => [group, keys.filter(canAdd)]).filter(([, keys]) => keys.length);
-    if (!groups.length && !MessageSeries.isOffered()) return '';
-    return '<select class="add-series" aria-label="Add a series to this chart"><option value="">+ Add</option>'
-      + anyMessageHtml() + groups.map(optionsHtml).join('') + '</select>';
-  }
-
-  function headHtml(chart) {
-    if (isDischarge(chart)) {
-      return '<span class="chart-title">Discharge curve</span>' + FlightBattery.buttonHtml()
-        + `<span class="chart-buttons">${IMAGE_BUTTON}${REMOVE_BUTTON}</span>`;
-    }
-    const keys = shownKeys(chart);
-    return (chart.title ? `<span class="chart-title">${esc(chart.title)}</span>` : '')
-      + keys.map(chipHtml).join('')
-      + addSeriesHtml(keys)
-      + (keys.length ? '' : '<span class="mute">Add a series to show it here</span>')
-      + (Series.usesBatterySettings(keys) ? FlightBattery.buttonHtml() : '')
-      + '<span class="chart-buttons">'
-      + (keys.length ? IMAGE_BUTTON : '')
-      + (keys.length && SavedPlots.canSave() ? SAVE_BUTTON : '')
-      + (chart.removable ? REMOVE_BUTTON : '')
-      + '</span>';
-  }
+  // ---- The line above a chart
 
   function renderHead(chart) {
-    chart.head.innerHTML = headHtml(chart);
+    chart.head.innerHTML = ChartHead.html(chart);
   }
 
   function renderHeads() {
@@ -101,17 +52,26 @@ window.Charts = (() => {
       }
       const drop = event.target.closest('[data-drop]');
       if (drop) setKeys(chart, chart.keys.filter(key => key !== drop.dataset.drop));
-      if (event.target.closest('[data-save-plot]')) SavedPlotsDialog.save(shownKeys(chart), chart.title);
+      if (event.target.closest('[data-save-plot]')) {
+        SavedPlotsDialog.save(specOf(chart, shownKeys(chart)), ChartHead.nameOf(chart));
+      }
       if (event.target.closest('[data-save-image]')) ChartExport.saveChart(toExport(chart));
       if (event.target.closest('[data-remove-chart]')) remove(chart);
     };
     chart.head.onchange = event => {
-      if (!event.target.matches('.add-series') || !event.target.value) return;
-      const key = event.target.value;
-      event.target.value = '';
-      if (key === ANY_MESSAGE) MessageDialog.open(picked => addSeries(chart, picked));
-      else addSeries(chart, key);
+      const {value: key, dataset: {axis}} = event.target;
+      const use = axis == null ? picked => addSeries(chart, picked) : picked => setAxis(chart, Number(axis), picked);
+      if (key === ChartHead.ANY_MESSAGE) {
+        renderHead(chart);  // back to the choice before, for who closes the dialog
+        MessageDialog.open(use);
+      } else use(key);
     };
+  }
+
+  function setAxis(chart, axis, key) {
+    if (key && !Series.find(key)) return;
+    MessageSeries.retry(key);
+    setKeys(chart, chart.keys.map((old, i) => i === axis ? key : old));
   }
 
   function addSeries(chart, key) {
@@ -135,7 +95,7 @@ window.Charts = (() => {
     return div;
   }
 
-  // kind: Series.DISCHARGE, or none for a chart over time; title: of a saved plot
+  // kind: of Series.KINDS, or none for a chart over time; title: of a saved plot
   function add(keys, removable, kind, title) {
     if (charts.length >= MAX_CHARTS) return;
     const canvas = document.createElement('canvas');
@@ -144,15 +104,14 @@ window.Charts = (() => {
     const tip = createDiv('chartTip');
     const head = createDiv('chartOpts');
     const plot = createDiv('chartCanvas', canvas, selection, hover, tip);
-    const chart = {canvas, head, keys: [...keys], removable, kind, title};
+    const chart = {canvas, head, keys: kind === Series.XY ? [keys[0] || '', keys[1] || ''] : [...keys]};
+    Object.assign(chart, {removable, kind, title});
     if (isDischarge(chart)) {
       chart.tiles = createDiv('battery-tiles');
       chart.block = createDiv('chartBlock discharge', head, createDiv('discharge-body', plot, chart.tiles));
-      DischargeChart.bindPointer(chart, tip);
-    } else {
-      chart.block = createDiv('chartBlock', head, plot);
-      ChartPointer.bind(canvas, {selection, hover, tip, keys: () => shownKeys(chart)});
-    }
+    } else chart.block = createDiv(`chartBlock ${kind || ''}`.trim(), head, plot);
+    if (kind) plotOf(kind).bindPointer(chart, {hover, tip});
+    else ChartPointer.bind(canvas, {selection, hover, tip, keys: () => shownKeys(chart)});
     $('charts').appendChild(chart.block);
     bindHead(chart);
     charts.push(chart);
@@ -169,7 +128,8 @@ window.Charts = (() => {
 
   function canAddPreset([, keys]) {
     if (keys === Series.DISCHARGE) return Series.isAvailable('energyUsed') && !charts.some(isDischarge);
-    return !keys.length || keys.some(Series.isAvailable);
+    if (keys === Series.SPECTRUM) return MessageSeries.isOffered();
+    return keys === Series.XY || !keys.length || keys.some(Series.isAvailable);
   }
 
   function renderAddMenu() {
@@ -185,7 +145,7 @@ window.Charts = (() => {
     const preset = choice && Series.presets[+choice];
     if (!preset) return;
     const keys = preset[1];
-    if (keys === Series.DISCHARGE) add([], true, Series.DISCHARGE);
+    if (Series.KINDS.includes(keys)) add([], true, keys);
     else add(keys.filter(Series.isAvailable), true);
     redraw();
     showNewest();
@@ -205,34 +165,39 @@ window.Charts = (() => {
   }
 
   // A saved plot (flight-saved-plots.js)
-  function addSaved(keys, title) {
+  function addSaved({kind, keys}, title) {
     keys.forEach(Series.find);
     keys.forEach(MessageSeries.retry);
-    add(keys, true, undefined, title);
+    add(keys, true, kind, title);
     redraw();
   }
 
-  // ---- For an export (flight-chart-export.js): {title, keys, isDischarge}, without the empty charts
+  // ---- For an export (flight-chart-export.js), without the empty charts
 
   function toExport(chart) {
-    return {title: chart.title, keys: shownKeys(chart), isDischarge: isDischarge(chart)};
+    return {title: chart.title, name: ChartHead.nameOf(chart), keys: shownKeys(chart), kind: chart.kind};
   }
 
-  const allToExport = () => charts.map(toExport).filter(({keys, isDischarge: isCurve}) => isCurve || keys.length);
+  const allToExport = () => charts.filter(chart => isDischarge(chart) || shownKeys(chart).length).map(toExport);
 
-  // ---- In a link to this view (flight-link.js): the series of each chart, as height,gs;roll,pitch
-
-  function toLink() {
-    return charts.map(chart => isDischarge(chart) ? Series.DISCHARGE : chart.keys.join(',')).join(';');
+  // paper: {width, height, scale}
+  function drawOnPaper(canvas, {keys, kind}, paper) {
+    if (kind) plotOf(kind).draw({canvas, shown: keys}, null, paper);
+    else ChartPlot.draw(canvas, keys, null, paper);
   }
+
+  // ---- In a link to this view (flight-link.js): the kind and series of each chart, as height,gs;xy,gs,power
+
+  const specOf = ({kind}, keys) => kind ? [kind, ...keys] : keys;
+  const toLink = () => charts.map(chart => specOf(chart, chart.keys).join(',')).join(';');
 
   function fromLink(text) {
     for (const chart of charts) chart.block.remove();
     charts.length = 0;
     text.split(';').slice(0, MAX_CHARTS).forEach((spec, i) => {
-      const removable = i >= FIXED_CHARTS;
-      if (spec === Series.DISCHARGE) add([], removable, Series.DISCHARGE);
-      else add(spec.split(',').filter(key => Series.find(key)), removable);
+      const {kind, keys} = Series.split(spec.split(','));
+      const known = kind === Series.XY ? keys.map(key => Series.find(key) ? key : '') : keys.filter(Series.find);
+      add(known, i >= FIXED_CHARTS, kind);
     });
     renderAddMenu();
   }
@@ -254,5 +219,7 @@ window.Charts = (() => {
   addEventListener('resize', redrawWhenShown);
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys, false);
-  return {addSaved, allToExport, draw, fromLink, redraw, renderHeads, renderMenus, setup, showNewest, toLink};
+  return {
+    addSaved, allToExport, draw, drawOnPaper, fromLink, redraw, renderHeads, renderMenus, setup, showNewest, toLink,
+  };
 })();

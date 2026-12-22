@@ -65,7 +65,14 @@
   .view-switch { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .view-switch button { border:0; border-radius:0; padding:3px 10px; background:var(--card); color:var(--txt); }
   .view-switch button[aria-pressed="true"] { background:var(--acc); color:#fff; }
-  #readout { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); gap:4px 16px; margin-top:8px; font-size:13px; }
+  /* the values at the time shown: one line each, so that the charts below stay in place while playing */
+  #readout { display:flex; flex-wrap:wrap; align-items:center; gap:8px 16px; margin-top:12px; font-size:13px; } #readout[hidden] { display:none; }
+  #readout .values { display:grid; grid-template-columns:repeat(auto-fill, minmax(108px, 1fr)); gap:4px 16px; min-width:0; }
+  #readout .wide { grid-column:span 2; }
+  #readout .values[hidden] { display:none; } #readout #readoutMain { flex:1; grid-template-columns:repeat(auto-fit, minmax(90px, 1fr)); } #readoutMore { flex-basis:100%; }
+  #readout .values span { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #readoutBtn { font-size:13px; }
+  @media (max-width:640px) { #readout #readoutMain { flex-basis:100%; } #readoutMain .wide { grid-column:1 / -1; } }
   #readout b { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; font-weight:600; }
   #scrub { width:100%; min-width:0; margin:0; display:block; }
   .scrubwrap { display:block; position:relative; margin:9px 50px 0; }  /* with half the slider's knob (8px): the charts' time axis (58px) */
@@ -271,7 +278,8 @@
   .plot-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
   .plot-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
   .message-fields button { font-size:12px; padding:2px 8px; }
-  #chartBar { gap:8px; margin:14px 0 0; font-size:13px; } #chartBar button.sec { font-size:13px; }
+  #chartBar { gap:8px; margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); font-size:13px; } #chartBar h2 { margin:0 4px 0 0; }
+  #chartBar button.sec { font-size:13px; }
   #addChart { width:8.5em; } .chartOpts .add-series { width:5.5em; }  /* not as wide as their longest choice */
   #exportWrap { margin-left:auto; }
   #savedPlotsMenu { left:0; right:auto; max-height:320px; overflow:auto; } #savedPlotsMenu b { display:block; padding:6px 6px 2px; }
@@ -281,6 +289,10 @@
   .chartOpts .rm { margin-left:auto; font-size:12px; padding:2px 8px; }
   .chartOpts .chart-buttons { display:flex; gap:6px; margin-left:auto; }
   .chartOpts .chart-buttons .rm { margin-left:0; }
+  .chartOpts .chart-close { background:none; color:var(--mute); font-size:18px; line-height:1; padding:2px 8px; margin-left:4px; border-radius:6px; }
+  .chartOpts .chart-close:hover, .chartOpts .chart-close:focus-visible { background:var(--err); color:#fff; }
+  .chartOpts .chart-axis { display:inline-flex; align-items:center; gap:4px; } .chart-axis select { max-width:16em; }
+  .chartBlock.xy canvas { height:260px; cursor:pointer; } .chartBlock.spectrum { --chart-h:200px; }
   .chartOpts .chart-title { font-weight:600; }
   .chartOpts .bat-config { font-size:12px; padding:1px 8px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   .discharge-body { display:grid; grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); gap:14px; align-items:start; }
@@ -383,7 +395,7 @@
   body.fs { overflow:hidden; }
   body.fs #panel-path { position:fixed; inset:0; z-index:2000; margin:0; border-radius:0; border:0; overflow:auto; padding:8px 12px; }
   body.fs .ext-pop, body.fs .ms-sync[open] { z-index:2100; }  /* menus and the Sync dialog are outside the panel: above it */
-  body.fs #map, body.fs #map3d { height:max(240px, calc(100dvh - 350px)); }
+  body.fs #map, body.fs #map3d { height:max(240px, calc(100dvh - 400px)); }
   body.fs #fsBtn { background:var(--acc); color:#fff; border-color:var(--acc); }
   @media (min-width:900px) {
     body.fs.fs-side #panel-path { display:grid; grid-template-columns:minmax(0,2fr) minmax(340px,1fr); grid-template-rows:auto minmax(0,1fr) auto;
@@ -396,6 +408,7 @@
     body.fs.fs-side #panel-path > #charts { grid-area:ch; overflow:auto; min-height:0; }
     body.fs.fs-side #panel-path > .bar:not(:first-of-type) { grid-area:cb; }
     body.fs.fs-side #panel-path > #readout { display:none; }
+    body.fs.fs-side #panel-path > #chartBar { margin-top:0; padding-top:0; border-top:0; }
   }
   @media (max-width:899px) { #fsLayout { display:none; } }
   /* a phone on its side: the view fills the screen (fullscreen without the charts) */
@@ -589,7 +602,13 @@
       <span class="scrubwrap"><template data-slot="flight.slider"></template><input type="range" id="scrub" min="0" max="0" step="any" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
       <div class="modes" id="modes" hidden></div>
     </div>
+    <div id="readout" hidden>
+      <div class="values" id="readoutMain"></div>
+      <button type="button" class="sec" id="readoutBtn" aria-controls="readoutMore" aria-expanded="false">All values ▾</button>
+      <div class="values" id="readoutMore" hidden></div>
+    </div>
     <div class="bar" id="chartBar">
+      <h2>Charts</h2>
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" class="sec" id="addMessage" hidden title="A new chart with any field of any message in this log">+ Any message…</button>
       <span class="show-wrap" id="savedPlotsWrap" hidden><button type="button" class="sec" id="savedPlotsBtn" aria-haspopup="true" aria-expanded="false"
@@ -605,7 +624,6 @@
           <button type="button" class="ext-item" data-export="png">All charts as image (PNG)</button></div></span>
     </div>
     <div id="charts"></div>
-    <div id="readout"></div>
   </section>
 
   <section class="card" id="panel-settings" role="tabpanel" aria-labelledby="tab-settings" hidden>
@@ -672,9 +690,9 @@
     <label class="field">Name <input id="plotName" maxlength="60" required></label>
     <label class="field">For the flights of <select id="plotTarget"></select></label>
     <label class="plot-choice"><input type="checkbox" id="plotDefault"> <span>Default: opens with every flight
-      <span class="mute">Without this it is only a choice in + Add chart.</span></span></label>
+      <span class="mute">Without this it is only a choice in Saved plots.</span></span></label>
     <label class="plot-choice"><input type="checkbox" id="plotMembersOnly"> <span>Only for project members
-      <span class="mute">Others do not see its message values either, except in the raw log and MATLAB export.</span></span></label>
+      <span class="mute" id="plotMembersHint"></span></span></label>
     <p class="dialog-error" id="plotError" role="alert"></p>
     <div class="row"><button type="submit" class="primary" id="plotSave">Save</button> <button type="button" class="sec" onclick="$('plotDialog').close()">Cancel</button></div>
   </form>
@@ -743,6 +761,7 @@
 <script src="/flight-map-plan.js"></script>
 <script src="/flight-map-setpoint.js"></script>
 <script src="/flight-map-markers.js"></script>
+<script src="/flight-plot-axes.js"></script>
 <script src="/flight-charts.js"></script>
 <script src="/flight-chart-pointer.js"></script>
 <script src="/flight-message-dialog.js"></script>
@@ -750,6 +769,9 @@
 <script src="/flight-saved-plots-dialog.js"></script>
 <script src="/flight-pdf-pages.js"></script>
 <script src="/flight-chart-export.js"></script>
+<script src="/flight-xy-chart.js"></script>
+<script src="/flight-spectrum-chart.js"></script>
+<script src="/flight-chart-head.js"></script>
 <script src="/flight-chart-list.js"></script>
 <script src="/flight-battery.js"></script>
 <script src="/flight-battery-dialog.js"></script>

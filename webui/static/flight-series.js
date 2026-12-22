@@ -54,8 +54,15 @@ window.Series = (() => {
     ['Acceleration', ['accN', 'accE', 'accD']],
   ];
 
-  // A chart of its own kind: cell voltage against energy used, with the battery's figures beside it.
-  const DISCHARGE = 'discharge';
+  // Charts of another kind than over time. In links and saved plots the kind comes before the keys: do not rename.
+  const DISCHARGE = 'discharge';  // cell voltage against energy used, with the battery's figures beside it
+  const XY = 'xy';  // the second key against the first
+  const SPECTRUM = 'spectrum';  // amplitude by frequency
+  const KINDS = [DISCHARGE, XY, SPECTRUM];
+
+  // {kind, keys} of a chart in a link or saved plot
+  const split = spec => KINDS.includes(spec[0]) ? {kind: spec[0], keys: spec.slice(1)} : {keys: spec};
+
   const EMPTY_PRESET = ['Empty chart', []];
   const presets = [
     ['Height and speed', ['height', 'gs', 'as', 'wind']],
@@ -67,6 +74,8 @@ window.Series = (() => {
     ['Datalink', ['ping', 'linkGap', 'uplinkLost']],
     ['Signal strength', ['rssi', 'rssiAc']],
     EMPTY_PRESET,
+    ['X/Y chart', XY],
+    ['Spectrum', SPECTRUM],
   ];
   const DEFAULTS = [presets[0][1], presets[1][1]];  // the two charts of every flight
 
@@ -119,5 +128,8 @@ window.Series = (() => {
     availableKeys = new Set(Object.keys(all).filter(hasValue));
   }
 
-  return {DEFAULTS, DISCHARGE, addToGroup, all, find, groups, isAvailable, presets, setup, usesBatterySettings};
+  return {
+    DEFAULTS, DISCHARGE, KINDS, SPECTRUM, XY,
+    addToGroup, all, find, groups, isAvailable, presets, setup, split, usesBatterySettings,
+  };
 })();
