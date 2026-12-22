@@ -84,11 +84,20 @@ window.EditAircraft = (() => {
     return now;
   }
 
+  // The typed aliases with what the server changed during the save. A rename keeps the old name as an alias and removes
+  // the new name from the aliases; without this the next Save would undo that.
+  function mergedAliases(typed, saved) {
+    const {oldAliases, values: {aliases}} = typed;
+    const kept = aliases.filter(alias => saved.aliases.includes(alias) || !oldAliases.includes(alias));
+    const added = saved.aliases.filter(alias => !oldAliases.includes(alias) && !aliases.includes(alias));
+    return [...kept, ...added];
+  }
+
   // After a partial failure: what was typed, over the saved state
-  function putBack(typed, projects) {
+  function putBack(typed, saved, projects) {
     for (const [key, value] of Object.entries(typed.values)) {
       const element = control(key);
-      if (element) element.value = key === 'aliases' ? value.join('\n') : value;
+      if (element) element.value = key === 'aliases' ? mergedAliases(typed, saved).join('\n') : value;
     }
     control('manager').dataset.pid = typed.managerId;  // the account of the typed name
     if (typed.values.periods) EditAircraftPeriods.write(JSON.parse(typed.values.periods), projects);
@@ -141,10 +150,11 @@ window.EditAircraft = (() => {
   }
 
   // Shows the dialog again with the saved state as the new starting point, and what was typed
-  function reopen(id, options, now, failed) {
+  function reopen(id, options, before, now, failed) {
     const errorElements = [...$('edFields').querySelectorAll('[data-error]')];
     const typed = {
       values: now,
+      oldAliases: before.aliases,
       managerId: control('manager').dataset.pid,
       errors: errorElements.map(element => [element.dataset.error, element.textContent]),
       message: EditFrame.failedText(failed),
@@ -179,7 +189,7 @@ window.EditAircraft = (() => {
         EditAircraftPeople.attach();
         if (isAdmin) EditAircraftPeriods.attach(projects);
         before = values();
-        if (typed) putBack(typed, projects);
+        if (typed) putBack(typed, before, projects);
         if (options.focus === 'periods') EditAircraftPeriods.focus();
       },
       async save(errorAt) {
@@ -188,7 +198,7 @@ window.EditAircraft = (() => {
           + await saveAliases(aircraft, before, now, errorAt)
           + await savePeriods(aircraft, before, now, errorAt);
         EditFrame.notify(options, 'saved');
-        if (failed) await reopen(id, options, now, failed);
+        if (failed) await reopen(id, options, before, now, failed);
         return failed;
       },
     });
