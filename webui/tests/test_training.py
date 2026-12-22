@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 from unittest.mock import patch
 
+import web
 from core import mail
 from training import training
 from .test_historical import AppTests
@@ -90,6 +91,16 @@ class TrainingTests(AppTests):
             self.assertEqual(self.client.get("/training").status_code, 404)
             self.assertEqual(self.client.get("/api/trainings").status_code, 404)
             self.assertFalse(self.client.get("/api/me").json["training"])
+
+    def test_page_loads_every_training_script(self):
+        with self.client.get("/training") as response:
+            loaded = re.findall(r'src="/(training-[\w-]+\.js)"', response.get_data(as_text=True))
+        on_disk = sorted(path.name for path in web.PAGES_DIR.glob("training-*.js"))
+        self.assertEqual(sorted(loaded), on_disk)
+        for name in loaded:
+            with self.client.get("/" + name) as response:
+                self.assertEqual(response.status_code, 200, name)
+                self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
     def test_me_flag_and_pass_grants_qualification(self):
         self.assertTrue(self.client.get("/api/me").json["training"])

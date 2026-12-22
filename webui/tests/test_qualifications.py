@@ -702,6 +702,21 @@ class QualificationTests(AppTests):
             with self.client.get("/" + name) as response:
                 self.assertEqual(response.status_code, 200, name)
 
+    def test_pages_with_the_panel_load_every_qualification_script(self):
+        on_disk = sorted(path.name for path in web.PAGES_DIR.glob("qualification-*.js"))
+        for page in ("/people", "/account"):
+            with self.client.get(page) as response:
+                loaded = re.findall(r'src="/(qualification(?:s|-[\w-]+)\.js)"', response.get_data(as_text=True))
+            self.assertEqual(loaded[-1], "qualifications.js", page)  # it joins the parts, so it comes last
+            self.assertEqual(sorted(loaded[:-1]), on_disk, page)
+        with self.client.get("/edit-person.js") as response:  # the person page loads them when needed
+            listed = re.search(r"QUALIFICATION_PARTS = \[([^\]]*)\]", response.get_data(as_text=True)).group(1)
+        self.assertEqual(sorted(f"qualification-{part}.js" for part in re.findall(r"'([\w-]+)'", listed)), on_disk)
+        for name in on_disk:
+            with self.client.get("/" + name) as response:
+                self.assertEqual(response.status_code, 200, name)
+                self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
+
     def test_management_page_assets_and_read_only_pilot_page(self):
         with self.client.get("/qualifications.js") as response:
             self.assertEqual(response.status_code, 200)

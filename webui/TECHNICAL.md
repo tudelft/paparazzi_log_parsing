@@ -1953,6 +1953,9 @@ writing; the page shows that first. Replacing a drawn polygon by a circle is fla
 
 ### Training questionnaires
 
+The scripts are `static/training-*.js`, one per feature, in the order `training.html` lists them: `training-state.js`
+(what the others share) first, `training-page.js` (loading, the URL and the start) last.
+
 Off unless `LOGDB_TRAINING=1`. The Training page is session-only (API keys get 403). Admins create
 questionnaires ([UI rule](#ui-rule)): single choice, multiple choice and ranking, each with
 optional JPEG/PNG. The list has **Add training** and **Manage ▾** (Import training…) for admins. **Add training** asks
@@ -2922,7 +2925,8 @@ alias or username is added (username = name without spaces, no password, email o
 active, external, no start date required, and evidence or Valid until required only if every row of that
 type in the file has them; adjust them afterwards under Qualification types. A row with only a person
 (no type, dates or file) adds that person without a qualification, e.g. project members without a
-licence, so initial setup needs no manual Add user step. Ambiguous names block the import. The qualifications panel (`qualifications.js`) has a header row (title, count, a search
+licence, so initial setup needs no manual Add user step. Ambiguous names block the import. The qualifications panel (`static/qualifications.js`, with a
+`qualification-*.js` file per part, loaded before it) has a header row (title, count, a search
 box from 7 records on, **Add qualification**) and one line per record (name opening the evidence, number and end date,
 QR and status chips, actions; dates, file and review in the tooltip). Pending and non-expired approvals come first;
 expired approvals, superseded, rejected, withdrawn and revoked records are under **Show N older** (`qual_older=1` in the URL).
