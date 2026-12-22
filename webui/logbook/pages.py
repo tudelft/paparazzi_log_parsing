@@ -96,10 +96,10 @@ def model_editor_js():
     return send_from_directory(web.PAGES_DIR, "model-editor.js")
 
 
-@routes.get("/edit-dialogs.js")
-def edit_dialogs_js():
-    """The Edit <item> dialogs of the list pages and the item pages."""
-    return send_from_directory(web.PAGES_DIR, "edit-dialogs.js")
+@routes.get("/edit-<part>.js")
+def edit_js(part):
+    """The parts of the Edit <item> dialogs of the list pages and the item pages; edit-dialogs.js names them."""
+    return send_from_directory(web.PAGES_DIR, f"edit-{part}.js")
 
 
 @routes.get("/messages-edit.js")
@@ -111,7 +111,7 @@ def messages_edit_js():
 @routes.get("/person-<part>.js")
 def person_js(part):
     """The parts of the Edit person dialog of People and the person page (administrators); people.html and
-    edit-dialogs.js list them in order."""
+    edit-person.js list them in order."""
     return send_from_directory(web.PAGES_DIR, f"person-{part}.js")
 
 
