@@ -261,7 +261,7 @@
   .chip-series .sw { width:10px; height:10px; border-radius:2px; background:var(--c); }
   .chip-series button { background:none; padding:0 6px; color:var(--mute); line-height:1.2; }
   .chip-series button:hover { color:var(--err); }
-  .chartOpts select, #addChart, #heightScale { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
+  .chartOpts select, #addChart, #exportCharts, #heightScale { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   #messageSearch { width:100%; box-sizing:border-box; }
   #messageList { height:50vh; overflow:auto; margin-top:8px; }
   #messageList summary { cursor:pointer; padding:3px 0; }
@@ -586,6 +586,7 @@
     <div class="bar" id="chartBar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" id="resetZoom" disabled>Show all</button>
+      <select id="exportCharts" aria-label="Export the charts" title="The charts as you see them now, with the 3D view when it is open"><option value="">Export</option><option value="pdf">All charts as PDF</option><option value="png">All charts as image (PNG)</option></select>
       <template data-slot="flight.chart_options"></template>
       <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
     </div>
@@ -731,6 +732,8 @@
 <script src="/flight-message-dialog.js"></script>
 <script src="/flight-saved-plots.js"></script>
 <script src="/flight-saved-plots-dialog.js"></script>
+<script src="/flight-pdf-pages.js"></script>
+<script src="/flight-chart-export.js"></script>
 <script src="/flight-chart-list.js"></script>
 <script src="/flight-battery.js"></script>
 <script src="/flight-battery-dialog.js"></script>

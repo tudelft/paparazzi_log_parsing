@@ -1173,6 +1173,12 @@ not in its project, such as an uploader from outside. The server then also leave
 and the values of a message. It covers only message fields: values of the flight path (height, speed, battery), the raw
 log and the MATLAB export stay as they are.
 
+**Export of the charts.** `flight-chart-export.js` draws the charts again in the browser, on white and always in the
+light colours, with a legend that names every line (on the page those names are at the pointer). Everybody who sees the
+flight may use it, and it needs no access check: it only has the charts and the zoom that are on the page. The 3D view
+is added as it is at that moment; the 2D map is not, because a page cannot save images of other sites. The PDF
+(`flight-pdf-pages.js`, without a library) has one lossless image per A4 page, so its text cannot be selected.
+
 **Bulk MATLAB export.** The Logbook always shows tick boxes; ticks survive paging and a
 "N selected · MATLAB ▾ · ✕" control in the toolbar exports them. `POST /api/matlab-bulk` takes `entries`, per
 logbook entry the flight ids of its recordings; the server keeps the ones in visible, finished logs, picks the SD
