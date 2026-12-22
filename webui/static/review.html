@@ -103,7 +103,7 @@ function matches(c) {
   if ($('kind').value && c.kind !== $('kind').value) return false;
   const q = $('filter').value.trim().toLowerCase();
   const e = c.paper || c.entry;
-  return !q || [e.aircraft, e.project_name, e.takeoff_utc, e.reference, e.takeoff_place, ...(c.linked_records || []).map(l => l.reference)]
+  return !q || [e.aircraft, e.project_name, e.takeoff_utc, e.reference, e.takeoff_place, e.takeoff_place_short, ...(c.linked_records || []).map(l => l.reference)]
     .join(' ').toLowerCase().includes(q);
 }
 function paint() {
@@ -133,7 +133,7 @@ function matchCase(c) {
       <td>${offset == null ? '' : (offset < 0 ? '−' : '+') + dur(Math.abs(offset))}</td><td>${dur(f.duration_s)}</td>
       <td title="Paper duration / logged duration">${ratio && '×' + ratio}</td><td>${esc(f.verdict || '')}</td>
       <td class="${f.drone_id !== p.drone_id ? 'warn' : ''}">${esc(f.aircraft)}</td><td>${esc([f.pic, f.pac, f.gcs].filter(Boolean).join(' / '))}</td>
-      <td>${esc(f.takeoff_place || '')}</td><td>${esc(f.log_types.map(t => TYPE[t] || t).join(' + '))}</td>
+      <td title="${esc(f.takeoff_place || '')}">${esc(f.takeoff_place_short || f.takeoff_place || '')}</td><td>${esc(f.log_types.map(t => TYPE[t] || t).join(' + '))}</td>
       <td><a href="/flight/${f.flight_ids[0]}" target="_blank" rel="noopener">open</a></td></tr>`;
   }).join('');
   const editable = p.can_edit && c.candidates.every(f => f.can_edit);

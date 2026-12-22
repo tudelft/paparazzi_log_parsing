@@ -280,7 +280,8 @@ function pager(id, key, total, redraw) {
 const link = (kind, id, text) => id != null ? `<a href="/${kind}/${id}">${esc(text)}</a>` : esc(text);
 const aircraftLink = f => link('aircraft', f.drone_id, f.aircraft || 'Unknown');
 const projectLink = f => f.project_id != null ? link('projects', f.project_id, f.project_name || '?') : '<span class="mute">No project</span>';
-const placeLink = (name, id, lat, lon) => name ? link('locations', id, name)
+const placeLink = (name, short, id, lat, lon) => name
+  ? (short ? `<span title="${esc(name)}">${link('locations', id, short)}</span>` : link('locations', id, name))
   : lat != null ? `<span class="mute">${lat.toFixed(4)}, ${lon.toFixed(4)}</span>` : '';
 const personLink = (f, role) => {
   const u = f[role + '_user'];
@@ -596,7 +597,8 @@ function renderInfo() {
       : it.category ? CATEGORY_LABELS[it.category] || it.category : '';
     const row = (k, v) => kv(k, v);
     html = `<div class="kv account-info">${
-      kv('Country', it.country ? esc(`${it.country} · ${it.country_name || it.country}`) : '')
+      kv('Short name', esc(it.short_name || ''))
+      + kv('Country', it.country ? esc(`${it.country} · ${it.country_name || it.country}`) : '')
       + kv('Operator', operator ? esc(operatorLabel(operator)) : '<span class="mute">No preference: the project\'s, else our own</span>')
       + kv('Category', category ? esc(category) : '<span class="mute">No preference: the project\'s, else OPEN</span>')
       + Modules.html('locations.details', it, row, !!D.all)
@@ -785,8 +787,8 @@ function renderFlights(list) {
       (f.verdict && f.verdict !== 'flight' ? ` <span class="tag ${esc(f.verdict)}">${esc(f.verdict)}</span>` : '');
     return `<tr><td class="nowrap"><a href="${f.manual_id ? '/historical/' + f.manual_id : '/flight/' + f.flight_id}">${esc(fmtTime(f.takeoff_utc)) || 'Unknown date'}</a>${estimatedDateBadge(f)}${f.manual_id ? ' <span class="mute">(paper)</span>' : ''}${f.date_ok ? '' : ' <span class="mute" title="The log clock was not set">?</span>'}${tag}</td>
       ${KIND !== 'aircraft' ? `<td>${aircraftLink(f)}</td>` : ''}${KIND !== 'projects' ? `<td${projectW}>${projectLink(f)}</td>` : ''}
-      <td${w}>${placeLink(f.takeoff_place, f.takeoff_place_id, f.takeoff_lat, f.takeoff_lon)}</td>
-      <td${m}>${placeLink(f.landing_place, f.landing_place_id)}</td>
+      <td${w}>${placeLink(f.takeoff_place, f.takeoff_place_short, f.takeoff_place_id, f.takeoff_lat, f.takeoff_lon)}</td>
+      <td${m}>${placeLink(f.landing_place, f.landing_place_short, f.landing_place_id)}</td>
       <td${mn}>${f.flight_count || 1}</td><td${wn}>${fmtDur(f.duration_s)}</td><td${mn}>${fmtDist(f.distance_m)}</td>
       ${roleCol ? `<td${w}>${esc(roles)}</td>` : ''}<td${w}>${personLink(f, 'pic')}</td><td${m}>${personLink(f, 'pac')}</td>
       <td${w} title="${esc(f.goal)}">${esc(f.goal)}</td><td${w}>${f.comment ? `<span class="mute" title="${esc(f.comment)}">💬</span>` : ''}</td></tr>`;

@@ -32,7 +32,7 @@ def review_entry(r):
     """What the review page shows of a logbook row."""
     crew = {role: (r.get(role + "_user") or {}).get("display_name") or r.get(role) for role in web.app_py.ROLES}
     return dict({k: r.get(k) for k in ("takeoff_utc", "landing_utc", "duration_s", "verdict", "aircraft", "drone_id",
-                                        "project_name", "takeoff_place", "goal", "comment", "flight_count",
+                                        "project_name", "takeoff_place", "takeoff_place_short", "goal", "comment", "flight_count",
                                         "record_kind", "reference")},
                 **crew, flight_ids=[s["flight_id"] for s in r.get("sources") or []],
                 log_types=sorted({s["log_type"] for s in r.get("sources") or []}),

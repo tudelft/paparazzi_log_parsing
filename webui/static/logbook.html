@@ -200,7 +200,7 @@
     </div>
     <div class="scroll">
     <table class="log">
-      <thead><tr><th class="exp" aria-label="Expand"></th><th class="chk"><input type="checkbox" id="selAll" title="Select all on this page" aria-label="Select all on this page"></th><th title="Flight number: the number in /flight/&lt;number&gt;, used by ml.fetch in Python and pprz_fetch in MATLAB (⧉ copies it)">No.</th><th id="dateHead">Date (UTC)</th><th>Takeoff</th><th>Landing</th><th>Flights</th><th>Duration</th><th title="Distance flown along the path">Flown</th><th>Source</th><th>Aircraft</th><th>Project</th><th title="Your own tags (dashed: hidden by default); Flight filters shows only some or leaves some out">Tags</th><th title="Operator registration the flight was flown under">Operator</th><th title="Operation category and authorisation the flight was flown under">Category</th><th title="Pre-flight inspection: the checklist in the log, confirmed by hand or ticked on the paper record">Pre-flight</th><th>Takeoff location</th><th>Landing location</th>
+      <thead><tr><th class="exp" aria-label="Expand"></th><th class="chk"><input type="checkbox" id="selAll" title="Select all on this page" aria-label="Select all on this page"></th><th title="Flight number: the number in /flight/&lt;number&gt;, used by ml.fetch in Python and pprz_fetch in MATLAB (⧉ copies it)">No.</th><th id="dateHead">Date (UTC)</th><th>Takeoff</th><th>Landing</th><th title="Flights: how many flights this row stands for" aria-label="Flights">Fl.</th><th>Duration</th><th title="Distance flown along the path">Flown</th><th>Source</th><th>Aircraft</th><th>Project</th><th title="Your own tags (dashed: hidden by default); Flight filters shows only some or leaves some out">Tags</th><th title="Operator registration the flight was flown under">Operator</th><th title="Operation category and authorisation the flight was flown under">Category</th><th title="Pre-flight inspection: the checklist in the log, confirmed by hand or ticked on the paper record">Pre-flight</th><th title="Takeoff location" aria-label="Takeoff location">From</th><th title="Landing location" aria-label="Landing location">To</th>
         <th>PIC</th><th>PAC</th><th>GCS</th><th>Goal</th><th>Comment</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
@@ -395,8 +395,20 @@ const place = (lat, lon, name, id) => id != null ? entityLink('locations', id, n
   `<a ${name ? '' : 'class="mono" '}target="_blank" rel="noopener" title="${lat.toFixed(5)}, ${lon.toFixed(5)}" href="https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}">${esc(name || `${lat.toFixed(5)}, ${lon.toFixed(5)}`)}</a>`;
 // A location set by hand (Edit flight, Change…) or the project's default for a flight without GPS: muted, with why.
 const LOCATION_SOURCE = {flight: 'Location set by hand', project: 'No GPS: the default location of the project'};
-const chosenPlace = (f, html) => LOCATION_SOURCE[f.location_source]
-  ? `<span class="chosen-place" title="${LOCATION_SOURCE[f.location_source]}">${html}</span>` : html;
+// end: the flight or day row with the lat, lon, name, short name and id of its takeoff or landing.
+function placeCell(f, end) {
+  const why = LOCATION_SOURCE[f.location_source];
+  const html = place(end.lat, end.lon, end.short || end.name, end.id);
+  const tip = [end.short ? end.name : '', why].filter(Boolean).join(' · ');  // the full name of a short one
+  return tip ? `<span${why ? ' class="chosen-place"' : ''} title="${esc(tip)}">${html}</span>` : html;
+}
+const placeEnd = (o, end) => ({
+  lat: o[end + '_lat'],
+  lon: o[end + '_lon'],
+  name: o[end + '_place'],
+  short: o[end + '_place_short'],
+  id: o[end + '_place_id'],
+});
 const person = (f, role) => {
   const u = f[role + '_user'], raw = f[role];
   if (u) return entityLink('people', u.id, u.display_name);
@@ -736,7 +748,7 @@ async function loadLogbookFiles() {
 // The search text of a flight, kept until the flights or their files load again (searching re-reads it per keystroke).
 let textCache = new WeakMap();
 const text = f => { let t = textCache.get(f); if (t === undefined) textCache.set(f, t = searchText(f)); return t; };
-const searchText = f => filesOf(f).map(file => file[0]).join(' ').toLowerCase() + ' ' + [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)])].filter(id => id != null).map(id => '#' + id).join(' ') + ' ' + [f.takeoff_place, f.landing_place, fmtTime(f.takeoff_utc), fmtTime(f.landing_utc), f.date_ok ? '' : 'date unknown', f.date_estimated ? 'estimated date' : '', f.date_override, f.aircraft, f.aircraft_uid, f.project_name, f.operator_name, f.operator_registration, categoryText(f), f.authorisation_name, srcLabel([f]), f.pic, f.pac, f.gcs, f.goal, f.comment, f.reference, ...(f.tags || []), f.indoor ? 'indoor' : '', f.optitrack ? 'optitrack motion capture ' + (f.external_positioning || '') : '', f.takeoff_lat == null ? 'no gps' : '', ...['pic', 'pac', 'gcs'].map(r => f[r + '_user']?.display_name)].join(' ').toLowerCase();
+const searchText = f => filesOf(f).map(file => file[0]).join(' ').toLowerCase() + ' ' + [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)])].filter(id => id != null).map(id => '#' + id).join(' ') + ' ' + [f.takeoff_place, f.takeoff_place_short, f.landing_place, f.landing_place_short, fmtTime(f.takeoff_utc), fmtTime(f.landing_utc), f.date_ok ? '' : 'date unknown', f.date_estimated ? 'estimated date' : '', f.date_override, f.aircraft, f.aircraft_uid, f.project_name, f.operator_name, f.operator_registration, categoryText(f), f.authorisation_name, srcLabel([f]), f.pic, f.pac, f.gcs, f.goal, f.comment, f.reference, ...(f.tags || []), f.indoor ? 'indoor' : '', f.optitrack ? 'optitrack motion capture ' + (f.external_positioning || '') : '', f.takeoff_lat == null ? 'no gps' : '', ...['pic', 'pac', 'gcs'].map(r => f[r + '_user']?.display_name)].join(' ').toLowerCase();
 
 // A day row shows its most common project; "+N" when its flights differ, with the split on hover.
 function groupProject(g, first) {
@@ -1053,7 +1065,7 @@ function combine(list) {
     g.max_from_takeoff_m = fl.reduce((s, f) => Math.max(s, f.max_from_takeoff_m || 0), 0);
     g.landing_utc = last.landing_utc;
     g.landing_lat = last.landing_lat; g.landing_lon = last.landing_lon; g.landing_place = last.landing_place;
-    g.landing_place_id = last.landing_place_id;
+    g.landing_place_id = last.landing_place_id; g.landing_place_short = last.landing_place_short;
     const uniq = k => [...new Set(fl.map(f => f[k]).filter(Boolean))];
     g.goals = uniq('goal');
     g.comments = uniq('comment');
@@ -1107,15 +1119,16 @@ function numberTd(f, o) {
   const tip = ids.length > 1 ? ` title="Recordings: ${esc((f.sources || []).map(s => `${s.flight_id} (${TYPE_LABEL[s.log_type] || s.log_type})`).join(', '))}"` : '';
   return `<td class="num mono"><span${tip}>${f.flight_id}</span>${window.copyButton(f.flight_id, `flight number ${f.flight_id}`)}<a class="to-path" href="/flight/${f.flight_id}#path" title="Path &amp; charts" aria-label="Path and charts of flight ${f.flight_id}">📈</a></td>`;
 }
-const cells = (f, o, landingPlaceId) => `<td class="exp">${o.group ? (o.open ? '▾' : '▸') : ''}</td>${chk(o.ids)}${numberTd(f, o)}${dateTd(f)}<td><span${timesTip(o)}>${esc(fmtHm(f.takeoff_utc))}</span></td><td><span${timesTip(o)}>${esc(fmtHm(o.landing_utc)) || '<span class="mute">–</span>'}</span></td>
+// landed: whose landing location shows, the flight itself or its day row
+const cells = (f, o, landed) => `<td class="exp">${o.group ? (o.open ? '▾' : '▸') : ''}</td>${chk(o.ids)}${numberTd(f, o)}${dateTd(f)}<td><span${timesTip(o)}>${esc(fmtHm(f.takeoff_utc))}</span></td><td><span${timesTip(o)}>${esc(fmtHm(o.landing_utc)) || '<span class="mute">–</span>'}</span></td>
     <td>${o.count}</td><td>${fmtDur(o.duration_s)}</td><td>${fmtDist(o.distance_m)}</td><td>${o.sources}</td><td><span${f.aircraft_uid ? ` title="${esc(f.aircraft_uid)}"` : ''}>${entityLink('aircraft', f.drone_id, f.aircraft)}</span>${verdictMark(f)}</td>
     <td>${o.project}</td><td>${o.tags}</td><td>${operatorCell(f)}</td><td>${categoryCell(f)}</td><td>${o.preflight}</td>
-    <td>${chosenPlace(f, place(f.takeoff_lat, f.takeoff_lon, f.takeoff_place, f.takeoff_place_id))}</td><td>${chosenPlace(f, place(o.landing_lat, o.landing_lon, o.landing_place, landingPlaceId))}</td>
+    <td>${placeCell(f, placeEnd(f, 'takeoff'))}</td><td>${placeCell(f, placeEnd(landed, 'landing'))}</td>
     <td>${picCell(o.flights || [f])}</td><td>${person(f, 'pac')}</td><td>${person(f, 'gcs')}</td><td>${esc(o.goal)}</td><td>${esc(o.comment)}</td>`;
 
 function flightRows(f, cls = '') {
   const ids = crewIds(f);
-  return `<tr class="flight ${cls}${open_.has(f.record_key) ? ' open' : ''}${ticked(ids) ? ' ticked' : ''}" data-id="${f.record_key}">${cells(f, {landing_utc: f.landing_utc, count: cls ? '' : (f.flight_count || 1), sources: srcLabel([f]), duration_s: f.duration_s, distance_m: f.distance_m, max_from_takeoff_m: f.max_from_takeoff_m, landing_lat: f.landing_lat, landing_lon: f.landing_lon, landing_place: f.landing_place, goal: f.goal, comment: f.comment, project: projectCell(f), tags: tagChips(f.tags, f.tags_hidden), preflight: preflightCell([f]), ids, canEdit: selectable(f)}, f.landing_place_id)}</tr>`
+  return `<tr class="flight ${cls}${open_.has(f.record_key) ? ' open' : ''}${ticked(ids) ? ' ticked' : ''}" data-id="${f.record_key}">${cells(f, {landing_utc: f.landing_utc, count: cls ? '' : (f.flight_count || 1), sources: srcLabel([f]), duration_s: f.duration_s, distance_m: f.distance_m, max_from_takeoff_m: f.max_from_takeoff_m, goal: f.goal, comment: f.comment, project: projectCell(f), tags: tagChips(f.tags, f.tags_hidden), preflight: preflightCell([f]), ids, canEdit: selectable(f)}, f)}</tr>`
     + (open_.has(f.record_key) ? `<tr><td colspan="23" class="detail">${detail(f)}</td></tr>` : '');
 }
 
@@ -1202,8 +1215,8 @@ function groupRows(g) {
   const times = g.flights.map(f => `${fmtHm(f.takeoff_utc)}–${fmtHm(f.landing_utc) || '?'}`).join(', ');
   const ids = [...new Set(g.flights.flatMap(crewIds))];
   const flightIds = g.flights.map(f => f.flight_id).filter(id => id != null);
-  return `<tr class="group${ticked(ids) ? ' ticked' : ''}" data-gid="${g.id}">${cells(first, {group: true, flights: g.flights, open: isOpen, flightIds, times: 'Flights: ' + times, landing_utc: g.landing_utc, count: g.flights.length, sources: srcLabel(g.flights), duration_s: g.duration_s, distance_m: g.distance_m, max_from_takeoff_m: g.max_from_takeoff_m, landing_lat: g.landing_lat, landing_lon: g.landing_lon, landing_place: g.landing_place, goal: g.goals.join(', '), comment: g.comments.join(' · '), project: groupProject(g, first),
-    tags: tagChips([...new Set(g.flights.flatMap(f => f.tags || []))], g.flights.flatMap(f => f.tags_hidden || [])), preflight: preflightCell(g.flights), ids, canEdit: g.flights.some(selectable)}, g.landing_place_id)}</tr>`
+  return `<tr class="group${ticked(ids) ? ' ticked' : ''}" data-gid="${g.id}">${cells(first, {group: true, flights: g.flights, open: isOpen, flightIds, times: 'Flights: ' + times, landing_utc: g.landing_utc, count: g.flights.length, sources: srcLabel(g.flights), duration_s: g.duration_s, distance_m: g.distance_m, max_from_takeoff_m: g.max_from_takeoff_m, goal: g.goals.join(', '), comment: g.comments.join(' · '), project: groupProject(g, first),
+    tags: tagChips([...new Set(g.flights.flatMap(f => f.tags || []))], g.flights.flatMap(f => f.tags_hidden || [])), preflight: preflightCell(g.flights), ids, canEdit: g.flights.some(selectable)}, g)}</tr>`
     + (isOpen ? g.flights.map(f => flightRows(f, 'sub')).join('') : '');
 }
 

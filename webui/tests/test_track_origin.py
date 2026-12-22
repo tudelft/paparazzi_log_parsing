@@ -41,6 +41,21 @@ class TrackOriginTests(AppTests):
         self.con.commit()
         self.ns["flight_path"] = lambda *args: self.path
 
+    def test_short_name(self):
+        self.flown_at_hall()
+        self.sign_in(1)
+        url = "/api/admin/places/12"
+        self.assertEqual(self.client.put(url, json={"short_name": "x" * 21}).status_code, 400)
+        self.assertEqual(self.client.put(url, json={"short_name": " HL "}).status_code, 200)
+        self.assertEqual(self.client.put("/api/admin/places/11", json={"short_name": "hl"}).status_code, 400)  # taken
+        self.assertEqual(self.client.put(url, json={"name": "Hall 2"}).status_code, 200)  # keeps the short name
+        rows = self.client.get("/api/logbook").json
+        row = next(r for r in rows if r.get("takeoff_place_id") == 12)
+        self.assertEqual((row["takeoff_place"], row["takeoff_place_short"]), ("Hall 2", "HL"))
+        self.assertEqual(self.client.put(url, json={"short_name": None}).status_code, 200)
+        row = next(r for r in self.client.get("/api/logbook").json if r.get("takeoff_place_id") == 12)
+        self.assertIsNone(row["takeoff_place_short"])
+
     def test_place_local_track(self):
         place, has_local = flights.place_local_track, flights.has_local_track
         origin = {"lat": 52.0, "lon": 4.0}

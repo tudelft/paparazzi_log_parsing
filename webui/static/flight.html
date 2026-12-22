@@ -32,7 +32,7 @@
   header { background:#16202c; color:#fff; padding:14px 24px; display:flex; align-items:baseline; gap:18px; flex-wrap:wrap; }
   header h1 { margin:0; font-size:18px; }
   header .meta { color:#9fb0c3; font-size:12px; }
-  main { max-width:1400px; margin:0 auto; padding:20px; }
+  main { max-width:none; width:100%; margin:0; padding:16px 12px 20px; }
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:20px; overflow:hidden; }
   .scroll { overflow-x:auto; }
   .card h2 { margin:0 0 10px; font-size:16px; }
@@ -52,7 +52,7 @@
   .cols > div { min-width:260px; }
   h4 { margin:0 0 6px; }
   .actions { display:flex; gap:8px; margin-top:12px; flex-wrap:wrap; }
-  #map, #map3d { height:520px; border-radius:6px; border:1px solid var(--line); }
+  #map, #map3d { height:max(520px, 60dvh); border-radius:6px; border:1px solid var(--line); }
   #map3d { position:relative; overflow:hidden; background:var(--bg); }
   #map3d canvas { display:block; }
   #map3d .place-bar { position:absolute; left:8px; right:8px; top:8px; display:flex; flex-wrap:wrap; align-items:center; gap:6px 10px; padding:6px 10px; background:var(--card); border:1px solid var(--line); border-radius:8px; font-size:13px; z-index:2; }
@@ -141,12 +141,15 @@
   #mediaMenu .ms-origin .ext-item { padding:2px 8px; border:1px solid var(--line); border-radius:10px; }
   #mediaMenu .ms-origin .ext-item.on { background:var(--accent, #1f6feb); color:#fff; border-color:transparent; }
   #mediaMenu .ext-item { display:block; width:100%; text-align:left; }
-  .ms-sync[open] { position:fixed; inset:auto 16px 16px auto; margin:0; z-index:1200; width:min(520px, calc(100vw - 32px)); max-height:calc(100dvh - 32px); padding:0 14px; overflow:auto; box-shadow:0 4px 20px rgba(0,0,0,.3); }
+  .ms-sync[open] { position:fixed; inset:64px 16px auto auto; margin:0; z-index:1200; width:min(520px, calc(100vw - 32px)); max-height:calc(100dvh - 80px); padding:0 14px; overflow:auto; box-shadow:0 4px 20px rgba(0,0,0,.3); }
   .ms-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:8px; margin:0 -14px 8px; padding:4px 6px 4px 14px;
     background:var(--sec); border-bottom:1px solid var(--line); cursor:move; user-select:none; touch-action:none; }
   dialog.ms-sync .ms-head h2 { font-size:13px; white-space:nowrap; }
   .ms-head > button { background:none; border:0; padding:2px 8px; font-size:14px; line-height:20px; color:var(--txt); cursor:pointer; }
-  @media (max-width:600px) { .ms-head { cursor:default; touch-action:auto; } }
+  @media (max-width:600px) {
+    .ms-sync[open] { inset:auto 16px 16px auto; max-height:calc(100dvh - 32px); }
+    .ms-head { cursor:default; touch-action:auto; }
+  }
   .ms-sync video { display:block; width:100%; max-height:240px; background:#000; border-radius:4px; }
   .ms-sync video[hidden], .ms-sync section[hidden] { display:none; }
   .ms-sync section { margin:6px -14px 0; padding:6px 14px; border-top:1px solid var(--line); font-size:13px; }

@@ -3112,6 +3112,10 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         r["can_edit_date"] = r["can_edit_project"]
         r["date_ok"] = bool(r.get("date_override")) or not clock_implausible(r.get("log_start_utc"))
     out.extend(historical.rows(con, g.user, request.args.get("project"), hidden=hidden))
+    short_names = dict(con.execute("SELECT id, short_name FROM places WHERE short_name IS NOT NULL").fetchall())
+    for r in out:  # what tables show; None: the location's name
+        for end in ("takeoff", "landing"):
+            r[end + "_place_short"] = short_names.get(r[end + "_place_id"])
     out = links.combine(con, add_people(out, person_resolver(con)))
     use_booked_pics(con, out)
     booked = MODULES.extend("logbook", con, out)  # e.g. what an agenda slot chose for its flights (Plan flight)

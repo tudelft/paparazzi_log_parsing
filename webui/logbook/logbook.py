@@ -239,8 +239,8 @@ LOGBOOK_OVERVIEW_KEYS = (
     "record_key", "source_type", "flight_id", "manual_id", "log_id", "flight_count",
     "record_kind", "reference", "takeoff_utc", "landing_utc", "duration_s",
     "distance_m", "from_takeoff_m", "max_from_takeoff_m", "aircraft", "aircraft_uid", "drone_id",
-    "project_id", "project_name", "takeoff_place", "takeoff_place_id", "takeoff_lat", "takeoff_lon",
-    "landing_place", "landing_place_id", "landing_lat", "landing_lon", "location_source",
+    "project_id", "project_name", "takeoff_place", "takeoff_place_short", "takeoff_place_id", "takeoff_lat", "takeoff_lon",
+    "landing_place", "landing_place_short", "landing_place_id", "landing_lat", "landing_lon", "location_source",
     "pic", "pac", "gcs", "goal", "comment", "verdict", "verdict_auto", "verdict_override", "indoor", "optitrack", "external_positioning", "link_warning",
     "date_ok", "date_override", "date_estimated", "hidden", "can_edit_record", "can_edit_crew",
     "source_selection_reason",
@@ -299,7 +299,8 @@ DETAIL_KINDS = ("people", "aircraft", "projects", "locations")
 DETAIL_FLIGHT_KEYS = (
     "flight_id", "takeoff_utc", "landing_utc", "duration_s", "distance_m", "max_from_takeoff_m", "landed",
     "aircraft", "aircraft_uid", "drone_id", "project_id", "project_name", "takeoff_lat", "takeoff_lon",
-    "takeoff_place", "takeoff_place_id", "landing_place", "landing_place_id", "indoor", "verdict", "date_ok", "date_override", "date_estimated",
+    "takeoff_place", "takeoff_place_short", "takeoff_place_id", "landing_place", "landing_place_short", "landing_place_id",
+    "indoor", "verdict", "date_ok", "date_override", "date_estimated",
     "pic", "pac", "gcs", "pic_user", "pac_user", "gcs_user", "goal", "comment", "simulation",
     "takeoff_voltage_v", "landing_voltage_v", "manual_id", "source_type", "flight_count", "record_kind",
     "operator_id", "operator_name", "operator_registration", "operator_own", "operator_source",
@@ -410,7 +411,7 @@ def detail_location(con, place_id, admin):
     if r is None:
         return None
     area = json.loads(r["flight_area"]) if r["flight_area"] else None
-    return dict(id=place_id, name=r["name"], indoor=bool(r["indoor"]), shape=json.loads(r["shape"]),
+    return dict(id=place_id, name=r["name"], short_name=r["short_name"], indoor=bool(r["indoor"]), shape=json.loads(r["shape"]),
                 country=r["country"], country_name=countries.COUNTRIES.get(r["country"]),
                 operator_id=r["operator_id"], category=r["category"], authorisation_id=r["authorisation_id"],
                 bookable=bool(r["bookable"]), max_height_m=r["max_height_m"], flight_area=area,
