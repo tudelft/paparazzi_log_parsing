@@ -9,6 +9,7 @@ window.AgendaSlot = (() => {
   const LOOK_AGAIN_MS = 6000;
   const STATUS_LABELS = {approved: 'Booked', pending: 'Waiting for approval', rejected: 'Not approved'};
   let slot = null;  // the slot in the dialog, or last in it
+  let lookAgainTimer = null;
   let openTeamId = null;  // the team whose preparation is shown
 
   const shown = () => slot;
@@ -29,7 +30,7 @@ window.AgendaSlot = (() => {
     $('slotActions').innerHTML = actionsHtml();
     $('slotError').textContent = '';
     if (!$('slotDialog').open) $('slotDialog').showModal();
-    if (slot.external?.trying) lookAgain(id);
+    lookAgainWhileTrying();
     paintMap();
   }
 
@@ -39,9 +40,13 @@ window.AgendaSlot = (() => {
     if (operation && external && operation.external_status !== external.status) AgendaPage.load();
   }
 
-  // The slot is being booked at the location: look again while the dialog shows it
-  function lookAgain(id) {
-    setTimeout(() => {
+  // The slot is being booked at the location: look again while the dialog shows it. One timer, however often the slot
+  // is opened.
+  function lookAgainWhileTrying() {
+    clearTimeout(lookAgainTimer);
+    const {id, external} = slot;
+    if (!external?.trying) return;
+    lookAgainTimer = setTimeout(() => {
       if ($('slotDialog').open && slot?.id === id) open(id);
     }, LOOK_AGAIN_MS);
   }

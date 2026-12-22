@@ -48,8 +48,6 @@
   input, select, textarea { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; }
   textarea { min-height:70px; resize:vertical; }
   label.field { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--mute); }
-  .legend { display:flex; gap:12px; font-size:12px; color:var(--mute); flex-wrap:wrap; }
-  .legend i { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:4px; vertical-align:-1px; background:var(--c); }
   #about { margin:0 0 10px; font-size:13px; color:var(--mute); }
   #about:empty { display:none; }
   .scroll { overflow:auto; max-height:min(560px, 70vh); border-top:1px solid var(--line); }
@@ -200,7 +198,6 @@
       <button type="button" class="today-btn" id="todayBtn" onclick="AgendaPage.move(0)" hidden>Today</button>
       <span class="view-seg" id="viewSeg" role="group" aria-label="View"><button type="button" data-view="day">Day</button><button type="button" data-view="3d">3 days</button><button type="button" data-view="work" class="wide-only">Work week</button><button type="button" data-view="week">Week</button></span>
       <span class="wk-hint" id="weekendHint" hidden></span>
-      <span class="legend" id="legend"></span>
       <button type="button" id="newBtn" onclick="AgendaBooking.openNew()"><span class="long">New booking</span><span class="short" aria-hidden="true">+</span></button>
       <span class="menu-wrap" id="moreWrap"><button type="button" class="sec" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-label="More: subscribe, add an item, help" title="Subscribe, add a bookable item, help">⋯</button>
         <div class="menu-pop" id="moreMenu" role="menu" hidden>
@@ -309,7 +306,7 @@
         <div class="two" id="planTimes"><label class="field">Start<input name="start" type="datetime-local" required onchange="AgendaPlanCheck.refresh()"></label>
           <label class="field">End<input name="end" type="datetime-local" required onchange="AgendaPlanCheck.refresh()"></label></div>
         <p class="op-info" id="planJoinHint" hidden></p>
-        <label class="field">PIC<select name="pic_id" onchange="AgendaPlanCheck.refresh()"></select></label>
+        <label class="field">PIC<select name="pic_id" onchange="AgendaPlanLists.picChanged()"></select></label>
         <div class="field"><span class="mute" style="font-size:12px">Projects</span>
           <div class="op-chips" id="planProjects"></div></div>
         <div class="two" id="planChoice"><label class="field" title="The operator registration its flights are flown under">Operator<select name="operator_id"></select></label>

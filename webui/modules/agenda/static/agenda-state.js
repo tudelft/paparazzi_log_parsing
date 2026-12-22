@@ -47,6 +47,8 @@ window.AgendaState = (() => {
 
   const timeZone = () => state.data.time_zone || browserZone;
   const inAgendaZone = when => inZone(when, timeZone());
+  // Now on the agenda's clock, as a Date to count with; the browser may already have another day.
+  const agendaNow = () => new Date(inAgendaZone(Date.now()));
 
   const jsonRequest = (method, body) => ({
     method,
@@ -70,6 +72,7 @@ window.AgendaState = (() => {
     canBookHere,
     timeZone,
     inAgendaZone,
+    agendaNow,
     jsonRequest,
   };
 })();
