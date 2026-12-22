@@ -73,6 +73,11 @@ window.AgendaPlanLists = (() => {
 
   const remove = (list, id) => change(list, chosen[list].filter(other => other !== id));
 
+  // Another PIC: that person is no longer crew, and the one before can be added
+  function picChanged() {
+    change('crew', chosen.crew);
+  }
+
   function dropPic() {
     chosen.crew = chosen.crew.filter(id => id !== picId());
   }
@@ -97,5 +102,5 @@ window.AgendaPlanLists = (() => {
 
   const firstProject = () => find('projects', chosen.projects[0]);
 
-  return {chosen, start, add, remove, firstProject};
+  return {chosen, start, add, remove, picChanged, firstProject};
 })();

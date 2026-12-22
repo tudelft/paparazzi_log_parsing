@@ -309,7 +309,7 @@
         <div class="two" id="planTimes"><label class="field">Start<input name="start" type="datetime-local" required onchange="AgendaPlanCheck.refresh()"></label>
           <label class="field">End<input name="end" type="datetime-local" required onchange="AgendaPlanCheck.refresh()"></label></div>
         <p class="op-info" id="planJoinHint" hidden></p>
-        <label class="field">PIC<select name="pic_id" onchange="AgendaPlanCheck.refresh()"></select></label>
+        <label class="field">PIC<select name="pic_id" onchange="AgendaPlanLists.picChanged()"></select></label>
         <div class="field"><span class="mute" style="font-size:12px">Projects</span>
           <div class="op-chips" id="planProjects"></div></div>
         <div class="two" id="planChoice"><label class="field" title="The operator registration its flights are flown under">Operator<select name="operator_id"></select></label>
