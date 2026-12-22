@@ -1,57 +1,92 @@
-// The Files and Manage menus.
-// Manage ▾: the rarer tools, only for those who may use them (paper records and review need edit rights in a
-// project; hidden records are an admin's).
-function syncEditUi() {
-  const editor = !!(me && (me.is_admin || projects.some(p => ['edit', 'full', 'manager'].includes(p.role))));
-  $('hiddenFilter').hidden = !me?.is_admin;
-  $('manageTags').hidden = !me?.is_admin;
-  $('addHistorical').hidden = !editor;
-  $('addHistorical').textContent = me?.is_admin ? 'Import CSV…' : 'Add paper record…';
-  $('reviewLink').hidden = !editor;
-  $('manageWrap').hidden = !editor && !me?.is_admin;
-  $('hiddenChip').hidden = !$('hiddenRecords').checked;
-}
-function setHiddenOnly(on) {
-  $('hiddenRecords').checked = on;
-  closeMenus();
-  selected.clear(); page = 0; window.viewState.save(true); syncEditUi(); loadFlights();
-}
-document.addEventListener('click', e => {
-  const dateChip = e.target.closest('[data-set-date]');
-  if (dateChip) { e.stopPropagation(); closeMenus(); setDateDialog(dateChip.dataset.setDate); return; }
-  const reparse = e.target.closest('[data-reparse-log]');
-  if (reparse) {  // a log without flights: parse it again; it leaves this list once it has flights
-    reparse.disabled = true;
-    fetch(`/api/logs/${reparse.dataset.reparseLog}/reparse`, {method: 'POST'}).then(r => {
-      reparse.textContent = r.ok ? 'Queued for re-parsing' : 'Could not re-parse';
-    });
-    return;
+// The menus Files ▾ and Manage ▾, and the clicks on a "date unknown" chip and on Re-parse of an open log. Manage ▾
+// holds the rarer tools and shows only those the account may use.
+// From logbook-state.js: LogbookState, $. From logbook-action-dialog.js: LogbookActionDialog. From
+// logbook-files-filter.js: LogbookFilesFilter. From logbook-page.js: LogbookPage. From the theme: closeMenus.
+window.LogbookMenus = (() => {
+  const state = LogbookState;
+  const EDITOR_ROLES = ['edit', 'full', 'manager'];
+
+  // ---- Manage ▾
+
+  function update() {
+    const isAdmin = !!state.me?.is_admin;
+    const isEditor = isAdmin || state.projects.some(project => EDITOR_ROLES.includes(project.role));
+    $('hiddenFilter').hidden = !isAdmin;
+    $('manageTags').hidden = !isAdmin;
+    $('addHistorical').hidden = !isEditor;
+    $('addHistorical').textContent = isAdmin ? 'Import CSV…' : 'Add paper record…';
+    $('reviewLink').hidden = !isEditor;
+    $('manageWrap').hidden = !isEditor;
+    $('hiddenChip').hidden = !state.isHiddenOnly();
   }
-  const filesOpen = e.target.closest('#filesBtn, #filesChipLabel');
-  if (filesOpen) {
-    const open = $('filesMenu').hidden;
+
+  function setHiddenOnly(isOn) {
+    $('hiddenRecords').checked = isOn;
     closeMenus();
-    $('filesMenu').hidden = !open;
-    filesOpen.setAttribute('aria-expanded', String(open));
-    if (open) $('filesMenu').querySelector('[aria-checked="true"]')?.focus();
-    return;
+    state.startOver();
+    update();
+    LogbookPage.load();
   }
-  const choice = e.target.closest('[data-files]');
-  if (choice) { setFiles(choice.dataset.files); return; }
-  if (e.target.closest('#manageBtn')) {
-    const open = $('manageMenu').hidden;
+
+  // ---- Clicks
+
+  function toggle(menu, button) {
+    const isOpening = menu.hidden;
     closeMenus();
-    $('manageMenu').hidden = !open;
-    $('manageBtn').setAttribute('aria-expanded', String(open));
-    return;
+    menu.hidden = !isOpening;
+    button.setAttribute('aria-expanded', String(isOpening));
+    return isOpening;
   }
-  if (!e.target.closest('#manageMenu, #filesMenu')) closeMenus();
-});
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape' || ($('manageMenu').hidden && $('filesMenu').hidden)) return;
-  const back = (!$('manageMenu').hidden && $('manageBtn'))
-    || (!$('filesMenu').hidden && ($('filesChip').hidden ? $('filesBtn') : $('filesChipLabel')));
-  closeMenus();
-  back?.focus();
-});
-addEventListener('resize', closeMenus);
+
+  function toggleFiles(button) {
+    const isOpening = toggle($('filesMenu'), button);
+    if (isOpening) $('filesMenu').querySelector('[aria-checked="true"]')?.focus();
+  }
+
+  // The log leaves the list once it has flights
+  async function reparse(button) {
+    button.disabled = true;
+    const response = await fetch(`/api/logs/${button.dataset.reparseLog}/reparse`, {method: 'POST'});
+    button.textContent = response.ok ? 'Queued for re-parsing' : 'Could not re-parse';
+  }
+
+  // What a click on an element that matches the selector does; the first match counts
+  const CLICKS = [
+    ['[data-set-date]', chip => {
+      closeMenus();
+      LogbookActionDialog.openDate(chip.dataset.setDate);
+    }],
+    ['[data-reparse-log]', reparse],
+    ['#filesBtn, #filesChipLabel', toggleFiles],
+    ['[data-files]', choice => LogbookFilesFilter.choose(choice.dataset.files)],
+    ['#manageBtn', button => toggle($('manageMenu'), button)],
+    ['#manageMenu, #filesMenu', () => {}],
+  ];
+
+  document.addEventListener('click', event => {
+    for (const [selector, run] of CLICKS) {
+      const element = event.target.closest(selector);
+      if (!element) continue;
+      run(element);
+      return;
+    }
+    closeMenus();
+  });
+
+  // The button of the menu that is open
+  function openMenuButton() {
+    if (!$('manageMenu').hidden) return $('manageBtn');
+    if ($('filesMenu').hidden) return null;
+    return $('filesChip').hidden ? $('filesBtn') : $('filesChipLabel');
+  }
+
+  document.addEventListener('keydown', event => {
+    const button = event.key === 'Escape' && openMenuButton();
+    if (!button) return;
+    closeMenus();
+    button.focus();
+  });
+  window.addEventListener('resize', closeMenus);
+
+  return {setHiddenOnly, update};
+})();

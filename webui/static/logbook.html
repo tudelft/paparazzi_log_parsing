@@ -183,19 +183,19 @@
       <span class="col-menu" id="filesWrap"><button type="button" id="filesBtn" aria-haspopup="menu" aria-expanded="false"
           title="Only entries with additional files (of a category)">Files ▾</button>
         <span id="filesChip" class="filter-chip" hidden><button type="button" id="filesChipLabel" aria-haspopup="menu" aria-expanded="false"
-            title="Change the files filter"></button><button type="button" aria-label="Clear the files filter" title="Show all entries" onclick="setFiles('')">✕</button></span>
+            title="Change the files filter"></button><button type="button" aria-label="Clear the files filter" title="Show all entries" onclick="LogbookFilesFilter.choose('')">✕</button></span>
         <div id="filesMenu" class="ext-pop lb-menu" role="menu" hidden style="left:0;top:calc(100% + 6px)"></div></span>
       <span class="col-menu"><button type="button" id="colButton" aria-expanded="false" aria-controls="colForm">Columns</button>
         <form id="colForm" hidden aria-label="Shown columns"></form></span>
       <span id="hiddenChip" class="filter-chip" hidden title="Only hidden entries are shown; restore them with the selection bar"><span style="padding:4px 0">Hidden records only</span>
-        <button type="button" aria-label="Show the logbook again" title="Show the logbook again" onclick="setHiddenOnly(false)">✕</button></span>
+        <button type="button" aria-label="Show the logbook again" title="Show the logbook again" onclick="LogbookMenus.setHiddenOnly(false)">✕</button></span>
       <span id="bulkMsg" class="mute"></span>
       <span class="col-menu" id="manageWrap" style="margin-left:auto" hidden><button type="button" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
         <div id="manageMenu" class="ext-pop lb-menu" role="menu" hidden style="right:0;left:auto;top:calc(100% + 6px)">
           <a class="ext-item" role="menuitem" href="/historical/new" id="addHistorical" hidden>Import CSV</a>
           <a class="ext-item" role="menuitem" href="/review" id="reviewLink" hidden title="Paper records and logs that need a person to decide">Review</a>
-          <button type="button" class="ext-item" role="menuitem" id="manageTags" hidden onclick="openTagList()" title="Rename, merge or delete tags, and choose the ones hidden by default">Tags…</button>
-          <label class="ext-item" role="menuitemcheckbox" id="hiddenFilter" hidden title="Entries hidden from the logbook and totals; tick them to restore them"><input type="checkbox" id="hiddenRecords" onchange="setHiddenOnly(this.checked)"> Hidden records only</label>
+          <button type="button" class="ext-item" role="menuitem" id="manageTags" hidden onclick="LogbookTagList.open()" title="Rename, merge or delete tags, and choose the ones hidden by default">Tags…</button>
+          <label class="ext-item" role="menuitemcheckbox" id="hiddenFilter" hidden title="Entries hidden from the logbook and totals; tick them to restore them"><input type="checkbox" id="hiddenRecords" onchange="LogbookMenus.setHiddenOnly(this.checked)"> Hidden records only</label>
         </div></span>
     </div>
     <div class="scroll">
@@ -208,7 +208,7 @@
     <div class="bar foot">
       <span id="summary"></span>
       <div class="bar" style="margin:0">
-        <button type="button" onclick="exportCsv()">Export CSV</button>
+        <button type="button" onclick="LogbookCsv.download()">Export CSV</button>
         <div id="logbookPages" style="margin:0"></div>
       </div>
     </div>
@@ -217,18 +217,18 @@
       <button type="button" id="selCopy">Copy numbers</button>
       <span id="selDownload"></span>
       <span id="selMatlab"></span>
-      <button type="button" id="bulkTags" hidden onclick="openTags()" title="Add or remove tags of the ticked entries">Tags…</button>
-      <button type="button" id="bulkChange" hidden onclick="openBulk()" title="Project, crew, location or pre-flight inspection of the ticked entries (operator and category: per flight in Edit flight, or by project)">Change…</button>
-      <button type="button" id="sameFlightBtn" hidden onclick="sameFlight()" title="The ticked entries are recordings of one flight: logged flights, optionally with one paper record">Same flight</button>
-      <button type="button" id="hideSelected" hidden onclick="setHidden(true)">Hide</button>
-      <button type="button" id="restoreSelected" hidden onclick="setHidden(false)">Restore</button>
+      <button type="button" id="bulkTags" hidden onclick="LogbookTags.open()" title="Add or remove tags of the ticked entries">Tags…</button>
+      <button type="button" id="bulkChange" hidden onclick="LogbookChange.open()" title="Project, crew, location or pre-flight inspection of the ticked entries (operator and category: per flight in Edit flight, or by project)">Change…</button>
+      <button type="button" id="sameFlightBtn" hidden onclick="LogbookRecords.joinTicked()" title="The ticked entries are recordings of one flight: logged flights, optionally with one paper record">Same flight</button>
+      <button type="button" id="hideSelected" hidden onclick="LogbookRecords.setHidden(true)">Hide</button>
+      <button type="button" id="restoreSelected" hidden onclick="LogbookRecords.setHidden(false)">Restore</button>
       <button type="button" class="x" id="selClear" title="Clear the selection">Clear</button>
     </div>
   </section>
 </main>
 <dialog class="entry-dialog" id="tagsDialog" aria-labelledby="tagsTitle" style="width:min(480px,calc(100% - 32px))">
   <div class="dialog-header"><h2 id="tagsTitle">Tags</h2><button type="button" onclick="$('tagsDialog').close()">Close</button></div>
-  <form onsubmit="event.preventDefault(); applyTags()">
+  <form onsubmit="event.preventDefault(); LogbookTags.save()">
     <p class="mute" style="margin:0 0 8px">Tags of the ticked entries: add one to all of them, or ✕ removes it from all of them. A new name makes a new tag.</p>
     <label class="field">Tags<div id="tagsField"></div></label>
     <p class="dialog-error" id="tagsError" role="alert"></p>
@@ -243,18 +243,18 @@
 </dialog>
 <dialog class="entry-dialog" id="tagActDialog" aria-labelledby="tagActTitle" style="width:min(420px,calc(100% - 32px))">
   <div class="dialog-header"><h2 id="tagActTitle">Tag</h2><button type="button" onclick="$('tagActDialog').close()">Close</button></div>
-  <form onsubmit="event.preventDefault(); tagAction('rename')">
+  <form onsubmit="event.preventDefault(); LogbookTagList.rename()">
     <label class="field">Name<input id="tagActName" maxlength="40" required></label>
     <div class="row"><button type="submit" class="primary">Rename</button></div>
   </form>
   <label class="field" style="margin-top:12px">Merge into<select id="tagActInto"></select></label>
-  <div class="row"><button type="button" class="sec" onclick="tagAction('merge')" title="Its entries get the other tag; this tag is removed">Merge</button>
-    <span style="flex:1"></span><button type="button" class="sec" style="color:var(--err)" onclick="tagAction('delete')" title="Removes the tag from every entry">Delete tag</button></div>
+  <div class="row"><button type="button" class="sec" onclick="LogbookTagList.merge()" title="Its entries get the other tag; this tag is removed">Merge</button>
+    <span style="flex:1"></span><button type="button" class="sec" style="color:var(--err)" onclick="LogbookTagList.remove()" title="Removes the tag from every entry">Delete tag</button></div>
   <p class="dialog-error" id="tagActError" role="alert"></p>
 </dialog>
 <dialog class="entry-dialog" id="bulkDialog" aria-labelledby="bulkTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="bulkTitle">Change the ticked entries</h2><button type="button" onclick="$('bulkDialog').close()">Close</button></div>
-  <form id="bulkForm" onsubmit="event.preventDefault(); applyBulk()">
+  <form id="bulkForm" onsubmit="event.preventDefault(); LogbookChange.save()">
     <p class="mute" id="bulkWhat" style="margin:0"></p>
     <label class="field">Project<select id="bulkProject"></select></label>
     <label class="field">PIC<select id="bulkPic"></select></label>
@@ -272,7 +272,7 @@
     <p class="mute" id="actWhat" style="margin:0"></p>
     <div id="actFields" class="dialog-fields"></div>
     <p class="dialog-error" id="actError" role="alert"></p>
-    <div class="row"><button type="submit" class="primary" id="actSave">Save</button> <button type="button" class="sec" id="actExtra" hidden></button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
+    <div class="row"><button type="submit" class="primary" id="actSave">Save</button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
   </form>
 </dialog>
 <script src="/logbook-state.js"></script>
@@ -280,7 +280,8 @@
 <script src="/logbook-logs.js"></script>
 <script src="/logbook-columns.js"></script>
 <script src="/logbook-records.js"></script>
-<script src="/logbook-files.js"></script>
+<script src="/logbook-files-filter.js"></script>
+<script src="/logbook-search.js"></script>
 <script src="/logbook-cells.js"></script>
 <script src="/logbook-days.js"></script>
 <script src="/logbook-entry-menu.js"></script>
@@ -289,9 +290,9 @@
 <script src="/logbook-detail.js"></script>
 <script src="/logbook-rows.js"></script>
 <script src="/logbook-log-rows.js"></script>
-<script src="/logbook-act-dialog.js"></script>
+<script src="/logbook-action-dialog.js"></script>
 <script src="/logbook-selection.js"></script>
-<script src="/logbook-bulk.js"></script>
+<script src="/logbook-change.js"></script>
 <script src="/logbook-tags.js"></script>
 <script src="/logbook-tag-list.js"></script>
 <script src="/logbook-menus.js"></script>

@@ -1,20 +1,35 @@
-// The notice about logs that are still parsed.
-// While logs wait for (re-)parsing the logbook is not final: re-parsed logs show their previous results and new
-// uploads are missing. The notice checks every 10 s and reloads the logbook once the queue is empty.
-let parseNoticeTimer = null;
-async function checkParsing() {
-  clearTimeout(parseNoticeTimer);
-  let st;
-  try { st = await fetch('/api/status').then(r => r.ok ? r.json() : null); } catch (e) { st = null; }
-  const c = st?.counts || {};
-  const pending = (c.queued || 0) + (c.parsing || 0), total = Object.values(c).reduce((a, b) => a + b, 0);
-  const wasShown = !$('parseNotice').hidden;
-  $('parseNotice').hidden = !pending;
-  if (pending) {
-    $('parseNotice').innerHTML = `<strong>Parsing logs:</strong> ${pending} of ${total} logs are still waiting or being parsed;
-      results may change and new uploads appear when they are done. <a href="/logs">Logs</a>`;
-    parseNoticeTimer = setTimeout(checkParsing, 10000);
-  } else if (wasShown) {
-    loadFlights();
+// The notice that logs still wait for parsing: until then a re-parsed log shows its previous results and new uploads
+// are missing. The Logbook loads again once the queue is empty.
+// From logbook-state.js: $. From logbook-page.js: LogbookPage.
+window.LogbookParsing = (() => {
+  const CHECK_EVERY_MS = 10000;
+  let timer = null;
+
+  async function logCounts() {
+    try {
+      const response = await fetch('/api/status');
+      return (response.ok && (await response.json())?.counts) || {};
+    } catch (error) {
+      return {};
+    }
   }
-}
+
+  async function check() {
+    clearTimeout(timer);
+    const counts = await logCounts();
+    const pending = (counts.queued || 0) + (counts.parsing || 0);
+    const total = Object.values(counts).reduce((sum, count) => sum + count, 0);
+    const notice = $('parseNotice');
+    const wasShown = !notice.hidden;
+    notice.hidden = !pending;
+    if (pending) {
+      notice.innerHTML = `<strong>Parsing logs:</strong> ${pending} of ${total} logs are still waiting or being parsed;
+        results may change and new uploads appear when they are done. <a href="/logs">Logs</a>`;
+      timer = setTimeout(check, CHECK_EVERY_MS);
+      return;
+    }
+    if (wasShown) LogbookPage.load();
+  }
+
+  return {check};
+})();

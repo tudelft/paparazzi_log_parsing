@@ -1,68 +1,146 @@
-// The list: filtering, searching and drawing.
-// The search text of a flight, kept until the flights or their files load again (searching re-reads it per keystroke).
-let textCache = new WeakMap();
-const text = f => { let t = textCache.get(f); if (t === undefined) textCache.set(f, t = searchText(f)); return t; };
-const searchText = f => filesOf(f).map(file => file[0]).join(' ').toLowerCase() + ' ' + [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)])].filter(id => id != null).map(id => '#' + id).join(' ') + ' ' + [f.takeoff_place, f.takeoff_place_short, f.landing_place, f.landing_place_short, fmtTime(f.takeoff_utc), fmtTime(f.landing_utc), f.date_ok ? '' : 'date unknown', f.date_estimated ? 'estimated date' : '', f.date_override, f.aircraft, f.aircraft_uid, f.project_name, f.operator_name, f.operator_registration, categoryText(f), f.authorisation_name, srcLabel([f]), f.pic, f.pac, f.gcs, f.goal, f.comment, f.reference, ...(f.tags || []), f.indoor ? 'indoor' : '', f.optitrack ? 'optitrack motion capture ' + (f.external_positioning || '') : '', f.takeoff_lat == null ? 'no gps' : '', ...['pic', 'pac', 'gcs'].map(r => f[r + '_user']?.display_name)].join(' ').toLowerCase();
-// /?preflight_overdue=1 (Home, administrators): only flights 14 to 30 days old without a pre-flight inspection
-let overdueOnly = false;
-function overdue(f) {
-  const age = (Date.now() - Date.parse(f.takeoff_utc || '')) / 86400000;
-  return f.source_type === 'telemetry' && f.preflight == null && age >= 14 && age <= 30;
-}
-$('overdueOff').onclick = () => { overdueOnly = false; page = 0; window.viewState.save(true); render(); };
-function render() {
-  const q = $('q').value.trim().toLowerCase();
-  $('overdueNotice').hidden = !overdueOnly;
-  const shown = flights.filter(f => (!overdueOnly || overdue(f)) && window.flightFilters.includes(f) && filesMatch(f) && (!q || q.split(/\s+/).every(w => text(f).includes(w))));
-  // newest first as the server sends them (by takeoff, else the log's start); equal times by log name and number
-  const latest = f => f.takeoff_utc || f.log_start_utc || '';
-  let entries = $('combine').checked ? combine(shown)
-    : [...shown].sort((a, b) => latest(b).localeCompare(latest(a)) || byName(b, a)).map(f => ({flights: [f], id: f.record_key}));
-  // logs without flights: same period and search, not with a Files filter or among hidden records, nor in the lists of
-  // flights that need something (no pre-flight inspection, a category to check); by date with the rest
-  const logText = l => [l.name, l.aircraft_names, l.project_name, TYPE_LABEL[l.log_type] || l.log_type, 'no flight',
-    l.date_ok ? fmtDate(l.start_utc) : 'date unknown', l.date_override].join(' ').toLowerCase();
-  const flightsOnly = overdueOnly || window.flightFilters.state.category === 'check';
-  const shownLogs = window.flightFilters.state.nologs && !flightsOnly && !$('filesFilter').value && !$('hiddenRecords').checked
-    ? noFlightLogs.filter(l => window.flightFilters.includesDate(l) && window.flightFilters.includesTags(l) && (!q || q.split(/\s+/).every(w => logText(l).includes(w)))) : [];
-  if (shownLogs.length) {
-    const logEntries = $('combine').checked ? combineLogs(shownLogs) : shownLogs.map(l => ({logs: [l], id: l.record_key}));
-    const key = e => latest(e.logs ? e.logs[0] : e.flights[0]);
-    entries = [...entries, ...logEntries].sort((a, b) => key(b).localeCompare(key(a)));
-  }
-  const pages = Math.max(1, Math.ceil(entries.length / pageSize));
-  page = Math.min(page, pages - 1);
-  const visible = entries.slice(page * pageSize, (page + 1) * pageSize);
-  window.viewState.rowsPager($('logbookPages'), page, pageSize, entries.length, n => { page = n; window.viewState.save(true); render(); },
-    s => { pageSize = s; page = 0; window.viewState.save(true); render(); });
-  $('rows').innerHTML = visible.map(e => e.logs ? logGroupRows(e) : groupRows(e)).join('');
-  tableColumns.arrange(logTable);
-  const pageIds = [...new Set(visible.flatMap(e => e.logs ? e.logs.map(l => l.record_key) : (e.flights || []).filter(selectable).flatMap(crewIds)))];
-  $('selAll').checked = pageIds.length > 0 && pageIds.every(id => selected.has(id));
-  $('selAll').disabled = !pageIds.length;
-  renderSelBar();
-  $('selAll').onchange = () => { toggleSel(pageIds, $('selAll').checked); };
-  const total = shown.reduce((s, f) => s + (f.duration_s || 0), 0);
-  const dist = shown.some(f => f.distance_m != null) ? shown.reduce((s, f) => s + (f.distance_m || 0), 0) : null;
-  $('logbookCount').textContent = shown.reduce((s, f) => s + (f.flight_count || 1), 0).toLocaleString();
-  $('summary').textContent = `${shown.reduce((s, f) => s + (f.flight_count || 1), 0)} flights` + ($('combine').checked ? ` · ${entries.length} rows` : '') + ` · ${fmtDur(total)} · ${dist == null ? 'No recorded distance' : fmtDist(dist) + ' recorded distance'}`
-    + (shownLogs.length ? ` · ${shownLogs.length} ${shownLogs.length === 1 ? 'log' : 'logs'} without flights` : '');
-  initMiniMaps();
-  initFiles();
-  window.viewState.ready();
-  return shown;
-}
+// The list: which entries and logs without flights are shown, in which order and on which page, and the totals below.
+// From logbook-state.js: LogbookState, $. From logbook-format.js: LogbookFormat. From the other logbook-*.js files:
+// what a part of the page does with a new list, see render(). From the theme: viewState, flightFilters.
+window.LogbookList = (() => {
+  const state = LogbookState;
+  const DAY_MS = 24 * 3600 * 1000;
+  const OVERDUE_FROM_DAYS = 14;
+  const OVERDUE_TO_DAYS = 30;
 
-$('rows').onclick = e => {
-  if (e.target.closest('a, button, select, input, textarea')) return;
-  const gr = e.target.closest('tr.group');
-  if (gr) { const id = gr.dataset.gid; openGroups.has(id) ? openGroups.delete(id) : openGroups.add(id); render(); return; }
-  const tr = e.target.closest('tr.flight');
-  if (!tr) return;  // a flight, paper record or log without flights opens below its row
-  const id = tr.dataset.id;
-  open_.has(id) ? open_.delete(id) : open_.add(id);
-  render();
-};
-let searchTimer = 0;  // redraw once typing pauses, not per keystroke
-$('q').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { page = 0; window.viewState.save(); render(); }, 150); };
-$('combine').onchange = () => { page = 0; window.viewState.save(true); render(); };
+  const isByDay = () => $('combine').checked;
+
+  // ---- What is shown
+
+  // /?preflight_overdue=1 (Home, administrators): logged flights of 14 to 30 days ago without pre-flight inspection
+  function isOverdue(flight) {
+    const ageDays = (Date.now() - Date.parse(flight.takeoff_utc || '')) / DAY_MS;
+    const hasNone = flight.source_type === 'telemetry' && flight.preflight == null;
+    return hasNone && ageDays >= OVERDUE_FROM_DAYS && ageDays <= OVERDUE_TO_DAYS;
+  }
+
+  const shownFlights = search => state.flights.filter(flight => (!state.isOverdueOnly || isOverdue(flight))
+    && window.flightFilters.includes(flight)
+    && LogbookFilesFilter.matches(flight)
+    && search.flight(flight));
+
+  // Not among hidden records or with a files filter, nor in the lists of flights that need something (no pre-flight
+  // inspection, a category to check)
+  function shownLogs(search) {
+    const filters = window.flightFilters;
+    const isForFlights = state.isOverdueOnly || filters.state.category === 'check'
+      || LogbookFilesFilter.value() || state.isHiddenOnly();
+    if (!filters.state.nologs || isForFlights) return [];
+    return state.flightlessLogs.filter(log =>
+      filters.includesDate(log) && filters.includesTags(log) && search.log(log));
+  }
+
+  // ---- The rows: {flights} or {logs}, with one or, by day, several
+
+  // By takeoff, else by the start of the log
+  const timeOf = item => item.takeoff_utc || item.log_start_utc || '';
+  const timeOfRow = row => timeOf(row.logs ? row.logs[0] : row.flights[0]);
+
+  function flightRows(flights) {
+    if (isByDay()) return LogbookDays.group(flights);
+    const newestFirst = (a, b) => timeOf(b).localeCompare(timeOf(a)) || LogbookDays.byName(b, a);
+    return [...flights].sort(newestFirst).map(flight => ({flights: [flight], id: flight.record_key}));
+  }
+
+  function logRows(logs) {
+    if (isByDay()) return LogbookDays.groupLogs(logs);
+    return logs.map(log => ({logs: [log], id: log.record_key}));
+  }
+
+  function rowsOf(flights, logs) {
+    if (!logs.length) return flightRows(flights);
+    return [...flightRows(flights), ...logRows(logs)].sort((a, b) => timeOfRow(b).localeCompare(timeOfRow(a)));
+  }
+
+  const rowHtml = row => row.logs ? LogbookLogRows.dayHtml(row) : LogbookRows.dayHtml(row);
+
+  // The keys that ticking a row selects
+  const keysOf = row => row.logs ? row.logs.map(log => log.record_key) : row.flights.flatMap(state.entryKeys);
+
+  // ---- The pages and the totals
+
+  function paintPager(rowCount) {
+    const show = changes => {
+      Object.assign(state, changes);
+      state.saveUrl(true);
+      render();
+    };
+    window.viewState.rowsPager($('logbookPages'), state.page, state.pageSize, rowCount,
+      page => show({page}), pageSize => show({pageSize, page: 0}));
+  }
+
+  function paintTotals(flights, logs, rowCount) {
+    const sum = valueOf => flights.reduce((total, flight) => total + valueOf(flight), 0);
+    const flightCount = sum(flight => flight.flight_count || 1);
+    const hasDistance = flights.some(flight => flight.distance_m != null);
+    const distance = LogbookFormat.distance(sum(flight => flight.distance_m || 0));
+    const totals = [
+      `${flightCount} flights`,
+      isByDay() && `${rowCount} rows`,
+      LogbookFormat.duration(sum(flight => flight.duration_s || 0)),
+      hasDistance ? `${distance} recorded distance` : 'No recorded distance',
+      logs.length && `${state.counted(logs.length, 'log', 'logs')} without flights`,
+    ];
+    $('logbookCount').textContent = flightCount.toLocaleString();
+    $('summary').textContent = totals.filter(Boolean).join(' · ');
+  }
+
+  // Draws the list again; gives the flights and paper records in it, of all pages
+  function render() {
+    const search = LogbookSearch.matcher();
+    const flights = shownFlights(search);
+    const logs = shownLogs(search);
+    const rows = rowsOf(flights, logs);
+    const {pageSize} = state;
+    const lastPage = Math.max(0, Math.ceil(rows.length / pageSize) - 1);
+    state.page = Math.min(state.page, lastPage);
+    const visibleRows = rows.slice(state.page * pageSize, (state.page + 1) * pageSize);
+
+    $('overdueNotice').hidden = !state.isOverdueOnly;
+    paintPager(rows.length);
+    $('rows').innerHTML = visibleRows.map(rowHtml).join('');
+    LogbookColumns.arrange();
+    LogbookSelection.paintSelectAll(state.unique(visibleRows.flatMap(keysOf)));
+    LogbookSelection.paintBar();
+    paintTotals(flights, logs, rows.length);
+    LogbookDetail.shortenComments();
+    LogbookMiniMap.drawAll();
+    LogbookRowFiles.showAll();
+    window.viewState.ready();
+    return flights;
+  }
+
+  // ---- Clicks
+
+  function toggleOpen(open, id) {
+    if (open.has(id)) open.delete(id);
+    else open.add(id);
+    render();
+  }
+
+  $('rows').onclick = event => {
+    if (event.target.closest('a, button, select, input, textarea')) return;
+    const day = event.target.closest('tr.group');
+    const entry = event.target.closest('tr.flight');
+    if (day) toggleOpen(state.openDays, day.dataset.gid);
+    else if (entry) toggleOpen(state.openEntries, entry.dataset.id);
+  };
+
+  function renderFirstPage() {
+    state.page = 0;
+    state.saveUrl(true);
+    render();
+  }
+
+  $('combine').onchange = renderFirstPage;
+  $('overdueOff').onclick = () => {
+    state.isOverdueOnly = false;
+    renderFirstPage();
+  };
+
+  return {render};
+})();

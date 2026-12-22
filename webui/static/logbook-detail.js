@@ -1,59 +1,137 @@
-// An opened flight or paper record.
-const coord = (p, name) => p ? `${name ? esc(name) + ' · ' : ''}${p.lat.toFixed(6)}, ${p.lon.toFixed(6)} · ${p.alt_m} m` : '';
-const windTxt = w => w ? `${w.speed_ms} m/s from ${w.from_deg}°${w.temperature_c != null ? ', ' + w.temperature_c + ' °C' : ''}` : '';
-const ned = v => v ? `N ${v.north}, E ${v.east}, D ${v.down}` : '';
-const kv = (k, v) => v == null || v === '' ? '' : `<span class="mute">${k}</span><span>${v}</span>`;
+// An open flight or paper record: its map, actions, comment, recordings, linked paper records and files.
+// From logbook-state.js: LogbookState. From logbook-format.js: LogbookFormat. From logbook-entry-menu.js:
+// LogbookEntryMenu. Filled in after drawing: the map by logbook-mini-map.js, the files by logbook-row-files.js.
+// From the theme: esc, logDownloadButtons. Also IndiflightOpen (indiflight.js) and MatlabExport (matlab.js).
+window.LogbookDetail = (() => {
+  const {dateTime, duration, logType} = LogbookFormat;
+  // Whether this is a real flight: estimated by the parser, or set by hand on the flight page
+  const VERDICT_LABEL = {flight: 'flight', uncertain: 'uncertain', ground: 'not a flight'};
+  const DATE_ONLY_LENGTH = '2026-12-31'.length;
 
-function detail(f) {
-  if (f.manual_id) return `<h4>Paper ${f.record_kind === 'daily' ? 'daily summary' : 'flight record'}</h4>
-    <p>${f.flight_count} flight(s) · ${fmtDur(f.duration_s)} total. ${f.takeoff_utc.length === 10 ? 'Takeoff time not recorded.'
-      : f.record_kind === 'daily' ? 'Takeoff is the first takeoff of the session.' : ''}</p>
-    ${f.reference ? `<p>Reference: ${esc(f.reference)}</p>` : ''}
-    ${f.comment ? `<p class="note">${esc(f.comment)}</p>` : ''}
-    <div class="lb-files" data-paper="${f.manual_id}"></div>
+  // ---- Paper records
+
+  // A logged flight that may be the same as this paper record
+  function duplicateHtml(record, flight) {
+    const ids = flight.flight_ids;
+    const answer = (isSame, className, label) => `<button type="button" ${className}data-link="${record.manual_id}"
+      data-flights="${ids.join(',')}" data-same="${isSame}">${label}</button>`;
+    const answers = answer(1, '', 'Same flight') + ' ' + answer(0, 'class="sec" ', 'Not the same');
+    return `<li>${esc(dateTime(flight.takeoff_utc))} · ${duration(flight.duration_s)} · ${esc(flight.aircraft)}
+      <a href="/flight/${ids[0]}">open</a>
+      ${record.can_edit_record ? answers : ''}</li>`;
+  }
+
+  function duplicatesHtml(record) {
+    const flights = record.possible_duplicates || [];
+    if (!flights.length) return '';
+    return `<h4>Possible duplicate</h4>
+      <p class="mute">Logged flights of this aircraft near this takeoff time. If one is the same flight, link it: it
+        then counts once, as the log.</p>
+      <ul>${flights.map(flight => duplicateHtml(record, flight)).join('')}</ul>`;
+  }
+
+  function takeoffNote(record) {
+    if (record.takeoff_utc.length === DATE_ONLY_LENGTH) return 'Takeoff time not recorded.';
+    return record.record_kind === 'daily' ? 'Takeoff is the first takeoff of the session.' : '';
+  }
+
+  const paperHtml = record => `<h4>Paper ${record.record_kind === 'daily' ? 'daily summary' : 'flight record'}</h4>
+    <p>${record.flight_count} flight(s) · ${duration(record.duration_s)} total. ${takeoffNote(record)}</p>
+    ${record.reference ? `<p>Reference: ${esc(record.reference)}</p>` : ''}
+    ${record.comment ? `<p class="note">${esc(record.comment)}</p>` : ''}
+    <div class="lb-files" data-paper="${record.manual_id}"></div>
     <p class="mute">No telemetry, flight path, distance or software version recorded.</p>
-    ${(f.possible_duplicates || []).length ? `<h4>Possible duplicate</h4><p class="mute">Logged flights of this aircraft near this takeoff time. If one is the same flight, link it: it then counts once, as the log.</p><ul>
-      ${f.possible_duplicates.map(d => `<li>${esc(fmtTime(d.takeoff_utc))} · ${fmtDur(d.duration_s)} · ${esc(d.aircraft)} <a href="/flight/${d.flight_ids[0]}">open</a>
-        ${f.can_edit_record ? `<button type="button" data-link="${f.manual_id}" data-flights="${d.flight_ids.join(',')}" data-same="1">Same flight</button>
-        <button type="button" class="sec" data-link="${f.manual_id}" data-flights="${d.flight_ids.join(',')}" data-same="0">Not the same</button>` : ''}</li>`).join('')}</ul>` : ''}
-    <a class="btn" href="/historical/${f.manual_id}">${f.can_edit_record ? 'View / edit paper record' : 'View paper record'}</a>`;
-  return `<div class="flight-detail">
-    <div class="map-wrap"><div class="minimap" data-fid="${f.flight_id}" role="status" title="Click to open Path &amp; charts">Loading path...</div>
-      <a class="map-go" href="/flight/${f.flight_id}#path">Path &amp; charts ↗</a></div>
-    <div class="detail-info">
-      <div class="actions"><a class="btn" href="/flight/${f.flight_id}#path">📈 Path &amp; charts</a>
-        <a class="btn sec" href="/flight/${f.flight_id}">Flight page</a>
-        ${logDownloadButtons(f.sources)}${IndiflightOpen.button(f.sources)}${MatlabExport.button(f.sources)}${moreMenu(f)}</div>
-      ${f.comment ? `<div class="note clamp">${esc(f.comment)}</div>` : ''}
-      <div class="facts">${sourcesInfo(f)}${linkedInfo(f)}
-        <div class="lb-files" data-flights="${[...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)].filter(id => id != null))].join(',')}"></div></div>
-      ${conflictsInfo(f)}${classInfo(f)}
-    </div>
-  </div>`;
-}
+    ${duplicatesHtml(record)}
+    <a class="btn" href="/historical/${record.manual_id}">
+      ${record.can_edit_record ? 'View / edit paper record' : 'View paper record'}</a>`;
 
-// Paper records linked to this logged flight (#35): they count once, as the log; differences are listed.
-function linkedInfo(f) {
-  if (!(f.linked_records || []).length) return '';
-  return `<span class="k">Paper record</span><span class="fact-row">${f.linked_records.map(r => `<span class="fchip"><a href="/historical/${r.id}">${
-    esc(r.reference || 'Paper record ' + r.id)}</a></span><span class="mute">${r.origin === 'auto' ? 'linked automatically' : 'linked by hand'}</span>`).join('')}</span>`;
-}
-function conflictsInfo(f) {
-  return `${(f.conflicts || []).length ? `<p class="warn">The paper record differs from the log; the log value is shown:</p><ul>${f.conflicts.map(c =>
-      `<li>${esc(c.field)}: log ${esc(c.log || '-')}, ${esc(c.record)} ${esc(c.paper || '-')}${c.reviewed_by
-        ? ` <span class="mute">(log value accepted by ${esc(c.reviewed_by)})</span>` : ''}</li>`).join('')}</ul>
-    ${f.conflicts.some(c => !c.reviewed_by) ? '<p><a href="/review">Resolve on the review page</a></p>' : ''}` : ''}`;
-}
-// Whether this is a real flight: the parser's estimate, or a classification set by hand (✎ at Classification on the
-// flight page, all recordings of the entry). A hand-set one survives re-parsing and counts everywhere the estimate would.
-const VERDICT_LABEL = {flight: 'Flight', uncertain: 'Uncertain', ground: 'Not a flight'};
-function classInfo(f) {
-  const auto = VERDICT_LABEL[f.verdict_auto] || 'unknown';
-  return f.verdict_override ? `<p class="mute">Classified as ${esc(VERDICT_LABEL[f.verdict_override].toLowerCase())} by hand (parser: ${esc(auto.toLowerCase())}).</p>` : '';
-}
-// Recordings merged into this entry; who may change the entry can split one off when the automatic merge is wrong.
-function sourcesInfo(f) {
-  if ((f.sources || []).length < 2) return '';
-  return `<span class="k">Recordings</span><span class="fact-row">${f.sources.map(s => `<span class="fchip">${esc(TYPE_LABEL[s.log_type] || s.log_type)}
-    <a href="/flight/${s.flight_id}" title="Open flight ${s.flight_id}">#${s.flight_id}</a></span>`).join('')}</span>`;
-}
+  // ---- Logged flights
+
+  const factHtml = (label, content) => `<span class="k">${label}</span><span class="fact-row">${content}</span>`;
+
+  // The recordings merged into this entry; the entry's ⋯ menu splits one off
+  function recordingsHtml(flight) {
+    const sources = flight.sources || [];
+    if (sources.length < 2) return '';
+    return factHtml('Recordings', sources.map(source => `<span class="fchip">${esc(logType(source.log_type))}
+      <a href="/flight/${source.flight_id}" title="Open flight ${source.flight_id}">#${source.flight_id}</a></span>`)
+      .join(''));
+  }
+
+  // They count once, as the log
+  function paperRecordsHtml(flight) {
+    const records = flight.linked_records || [];
+    if (!records.length) return '';
+    return factHtml('Paper record', records.map(record => `<span class="fchip">
+      <a href="/historical/${record.id}">${esc(record.reference || 'Paper record ' + record.id)}</a></span>
+      <span class="mute">${record.origin === 'auto' ? 'linked automatically' : 'linked by hand'}</span>`).join(''));
+  }
+
+  function conflictHtml(conflict) {
+    const accepted = conflict.reviewed_by
+      ? ` <span class="mute">(log value accepted by ${esc(conflict.reviewed_by)})</span>` : '';
+    return `<li>${esc(conflict.field)}: log ${esc(conflict.log || '-')},
+      ${esc(conflict.record)} ${esc(conflict.paper || '-')}${accepted}</li>`;
+  }
+
+  function conflictsHtml(flight) {
+    const conflicts = flight.conflicts || [];
+    if (!conflicts.length) return '';
+    const isOpen = conflicts.some(conflict => !conflict.reviewed_by);
+    return `<p class="warn">The paper record differs from the log; the log value is shown:</p>
+      <ul>${conflicts.map(conflictHtml).join('')}</ul>
+      ${isOpen ? '<p><a href="/review">Resolve on the review page</a></p>' : ''}`;
+  }
+
+  function classificationHtml(flight) {
+    if (!flight.verdict_override) return '';
+    const byParser = VERDICT_LABEL[flight.verdict_auto] || 'unknown';
+    return `<p class="mute">Classified as ${VERDICT_LABEL[flight.verdict_override]} by hand (parser: ${byParser}).</p>`;
+  }
+
+  function flightHtml(flight) {
+    const id = flight.flight_id;
+    const chartsTitle = 'Path &amp; charts';
+    return `<div class="flight-detail">
+      <div class="map-wrap"><div class="minimap" data-fid="${id}" role="status"
+          title="Click to open ${chartsTitle}">Loading path...</div>
+        <a class="map-go" href="/flight/${id}#path">${chartsTitle} ↗</a></div>
+      <div class="detail-info">
+        <div class="actions"><a class="btn" href="/flight/${id}#path">📈 ${chartsTitle}</a>
+          <a class="btn sec" href="/flight/${id}">Flight page</a>
+          ${logDownloadButtons(flight.sources)}${IndiflightOpen.button(flight.sources)}
+          ${MatlabExport.button(flight.sources)}${LogbookEntryMenu.html(flight)}</div>
+        ${flight.comment ? `<div class="note clamp">${esc(flight.comment)}</div>` : ''}
+        <div class="facts">${recordingsHtml(flight)}${paperRecordsHtml(flight)}
+          <div class="lb-files" data-flights="${LogbookState.recordingIds(flight).join(',')}"></div></div>
+        ${conflictsHtml(flight)}${classificationHtml(flight)}
+      </div>
+    </div>`;
+  }
+
+  const html = flight => flight.manual_id ? paperHtml(flight) : flightHtml(flight);
+
+  // ---- A long comment shows its first 2 lines, with Show all / Show less
+
+  function addShowAll(note) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'note-more';
+    button.textContent = 'Show all ▾';
+    button.onclick = () => {
+      const isShort = note.classList.toggle('clamp');
+      button.textContent = isShort ? 'Show all ▾' : 'Show less ▴';
+    };
+    note.after(button);
+  }
+
+  function shortenComments() {
+    for (const note of document.querySelectorAll('.detail-info .note.clamp')) {
+      const hasButton = note.nextElementSibling?.classList.contains('note-more');
+      const isCutOff = note.scrollHeight > note.clientHeight + 2;
+      if (!hasButton && isCutOff) addShowAll(note);
+    }
+  }
+
+  return {html, shortenComments};
+})();

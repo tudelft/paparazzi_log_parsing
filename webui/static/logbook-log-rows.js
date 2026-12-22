@@ -1,59 +1,150 @@
-// The rows of logs without flights.
-// A log without flights: its log number (as on the Logs page and in ml.fetch(log=n), marked as a log), date (or the
-// date chip), start and end, duration, type with a "no flight" chip, aircraft and project; the log name links to its
-// details on the Logs page.
-const logNumber = id => `<span class="log-num" title="Log number ${id} (a log without flights, not a flight number)"><small>log</small>${id}</span>`;
-function logRow(l, cls = '') {
-  const ids = [l.record_key];
-  const date = l.date_ok ? esc(fmtDate(l.start_utc) || l.date_override || '') : l.can_edit_date
-    ? `<button type="button" class="badge date-unknown" data-set-date="${esc(l.record_key)}" title="Click to set the date (this log has no usable calendar date, often GPS week 0, shown as 1980)">date unknown</button>`
-    : '<span class="badge date-unknown" title="This log has no usable calendar date (often GPS week 0, shown as 1980)">date unknown</span>';
-  const open = open_.has(l.record_key);
-  return `<tr class="flight nolog ${cls}${open ? ' open' : ''}${ticked(ids) ? ' ticked' : ''}" data-id="${esc(l.record_key)}"><td class="exp">${open ? '▾' : '▸'}</td>${chk(ids)}<td data-col="No." class="num mono">${logNumber(l.id)}${window.copyButton(l.id, `log number ${l.id}`)}</td>
-    <td data-col="Date (UTC)">${date}</td><td data-col="Takeoff">${esc(fmtHm(l.start_utc))}</td><td data-col="Landing">${esc(fmtHm(l.end_utc)) || '<span class="mute">–</span>'}</td><td data-col="Flights">0</td>
-    <td data-col="Duration">${fmtDur(l.duration_s)}</td><td data-col="Flown"></td>
-    <td data-col="Source">${esc(TYPE_LABEL[l.log_type] || l.log_type || 'Log')}<span class="badge no-flight" title="This log was parsed but produced no flight">no flight</span></td>
-    <td data-col="Aircraft">${esc(l.aircraft_names || '')}</td><td data-col="Project">${l.project_id != null ? `<a href="/projects/${l.project_id}">${esc(l.project_name || '')}</a>` : ''}</td>
-    <td data-col="Tags"></td><td data-col="Operator"></td><td data-col="Category"></td><td data-col="Pre-flight"></td><td data-col="Takeoff location"></td><td data-col="Landing location"></td><td data-col="PIC"></td><td data-col="PAC"></td><td data-col="GCS"></td><td data-col="Goal"></td>
-    <td data-col="Comment"><a href="/logs#log${l.id}" title="Log details: ${esc(l.name)}">${esc(l.name)}</a></td></tr>`
-    + (open ? `<tr><td colspan="${COLUMN_COUNT}" class="detail">${logDetail(l)}</td></tr>` : '');
-}
-// An opened log without flights: what it is, why it has no flight, and what to do with it.
-function logDetail(l) {
-  const size = l.size_bytes == null ? '' : l.size_bytes >= 1e6 ? (l.size_bytes / 1e6).toFixed(1) + ' MB' : Math.ceil(l.size_bytes / 1e3) + ' kB';
-  const when = l.date_ok ? `${esc(fmtTime(l.start_utc) || l.date_override || '')}${l.end_utc ? ' – ' + esc(fmtHm(l.end_utc)) : ''}` : 'No usable calendar date';
-  const kv = (k, v) => v ? `<span class="mute">${k}</span><span>${v}</span>` : '';
-  return `<div class="nolog-detail">
-    <p style="margin:0 0 8px">The parser found no flight in this log (no takeoff). It may be a ground test, a bench run or a log
-      that stopped before takeoff.${l.outdated ? ' <strong>It was parsed with an older parser:</strong> re-parsing may find flights.' : ''}</p>
-    <div class="kv-grid">${kv('File', esc(l.name) + (size ? ` <span class="mute">· ${size}</span>` : '') )}
-      ${kv('Type', esc(TYPE_LABEL[l.log_type] || l.log_type || 'Log'))}${kv('Recorded', when + (l.duration_s ? ` <span class="mute">· ${fmtDur(l.duration_s)}</span>` : ''))}
-      ${kv('Aircraft', esc(l.aircraft_names || ''))}${kv('Project', l.project_id != null ? `<a href="/projects/${l.project_id}">${esc(l.project_name || '')}</a>` : '<span class="mute">None</span>')}
-      ${kv('Uploaded', esc(fmtDate(l.uploaded_at)) + (l.uploaded_by_name ? ' by ' + esc(l.uploaded_by_name) : ''))}</div>
-    <div class="actions" style="margin-top:10px"><a class="btn" href="/logs#log${l.id}">Open in Logs</a>
-      <a class="btn sec" href="/api/logs/${l.id}/download" title="Download the log (all its files)">Download</a>
-      ${!l.date_ok && l.can_edit_date ? `<button type="button" class="sec" data-set-date="${esc(l.record_key)}">Set date…</button>` : ''}
-      <button type="button" class="sec" data-reparse-log="${l.id}" title="Parse this log again with the current parser">Re-parse</button></div>
-  </div>`;
-}
-function logGroupRows(g) {
-  const ls = g.logs;
-  if (ls.length === 1) return logRow(ls[0]);
-  const isOpen = openGroups.has(g.id), first = ls[0], last = ls[ls.length - 1];
-  const ids = ls.map(l => l.record_key), numbers = ls.map(l => l.id).join(' ');
-  const uniq = values => [...new Set(values.filter(Boolean))];
-  const times = esc('Logs: ' + ls.map(l => `${fmtHm(l.start_utc)}–${fmtHm(l.end_utc) || '?'}`).join(', '));
-  const projects = uniq(ls.map(l => l.project_id)).map(id => ls.find(l => l.project_id === id))
-    .map(l => `<a href="/projects/${l.project_id}">${esc(l.project_name || '')}</a>`).join(', ');
-  const names = ls.map(l => l.name).join(', ');
-  return `<tr class="group nolog-group${ticked(ids) ? ' ticked' : ''}" data-gid="${esc(g.id)}"><td class="exp">${isOpen ? '▾' : '▸'}</td>${chk(ids)}
-    <td data-col="No." class="num"><span class="grp-count" title="${ls.length} logs without flights in this row: ${esc(numbers)}">${ls.length}×</span>${window.copyButton(numbers, `the ${ls.length} log numbers of this row`)}</td>
-    <td data-col="Date (UTC)">${esc(fmtDate(first.start_utc) || first.date_override || '')}</td><td data-col="Takeoff"><span class="times" title="${times}">${esc(fmtHm(first.start_utc))}</span></td>
-    <td data-col="Landing"><span class="times" title="${times}">${esc(fmtHm(last.end_utc)) || '<span class="mute">–</span>'}</span></td><td data-col="Flights">0</td>
-    <td data-col="Duration">${fmtDur(ls.reduce((s, l) => s + (l.duration_s || 0), 0))}</td><td data-col="Flown"></td>
-    <td data-col="Source">${esc(uniq(ls.map(l => TYPE_LABEL[l.log_type] || l.log_type || 'Log')).join(' + '))}<span class="badge no-flight" title="These logs were parsed but produced no flight">no flight</span></td>
-    <td data-col="Aircraft">${esc(first.aircraft_names || '')}</td><td data-col="Project">${projects}</td>
-    <td data-col="Tags"></td><td data-col="Operator"></td><td data-col="Category"></td><td data-col="Pre-flight"></td><td data-col="Takeoff location"></td><td data-col="Landing location"></td><td data-col="PIC"></td><td data-col="PAC"></td><td data-col="GCS"></td><td data-col="Goal"></td>
-    <td data-col="Comment"><span title="${esc(names)}">${ls.length} logs</span></td></tr>`
-    + (isOpen ? ls.map(l => logRow(l, 'sub')).join('') : '');
-}
+// The rows of logs without flights. The number is the log number, as on the Logs page and in ml.fetch(log=n), marked
+// as a log; the name links to its details on the Logs page. With Group by day there is one row per aircraft and day.
+// From logbook-state.js: LogbookState. From logbook-format.js: LogbookFormat. From logbook-columns.js:
+// LogbookColumns. From logbook-cells.js: LogbookCells. From logbook-rows.js: LogbookRows. From the theme: esc,
+// copyButton.
+window.LogbookLogRows = (() => {
+  const state = LogbookState;
+  const {clock, date, dateTime, duration} = LogbookFormat;
+  const {NO_TIME, arrow, detailRowHtml, rowHtml, timeHtml, timesOf} = LogbookRows;
+
+  const typeLabel = log => LogbookFormat.logType(log.log_type) || 'Log';
+  const dayOf = log => esc(date(log.start_utc) || log.date_override || '');
+
+  const projectHtml = log => log.project_id == null
+    ? '' : LogbookCells.link('projects', log.project_id, log.project_name || '');
+
+  const noFlightBadge = tip => `<span class="badge no-flight" title="${tip}">no flight</span>`;
+
+  // ---- An open log: what it is, why it has no flight, and what to do with it
+
+  function sizeText(bytes) {
+    if (bytes == null) return '';
+    return bytes >= 1e6 ? (bytes / 1e6).toFixed(1) + ' MB' : Math.ceil(bytes / 1e3) + ' kB';
+  }
+
+  function recordedHtml(log) {
+    const muted = log.duration_s ? ` <span class="mute">· ${duration(log.duration_s)}</span>` : '';
+    if (!log.date_ok) return 'No usable calendar date' + muted;
+    const end = log.end_utc ? ' – ' + esc(clock(log.end_utc)) : '';
+    return esc(dateTime(log.start_utc) || log.date_override || '') + end + muted;
+  }
+
+  function factsHtml(log) {
+    const size = sizeText(log.size_bytes);
+    const uploader = log.uploaded_by_name ? ' by ' + esc(log.uploaded_by_name) : '';
+    const facts = [
+      ['File', esc(log.name) + (size && ` <span class="mute">· ${size}</span>`)],
+      ['Type', esc(typeLabel(log))],
+      ['Recorded', recordedHtml(log)],
+      ['Aircraft', esc(log.aircraft_names || '')],
+      ['Project', projectHtml(log) || '<span class="mute">None</span>'],
+      ['Uploaded', esc(date(log.uploaded_at)) + uploader],
+    ];
+    return facts.filter(([, html]) => html)
+      .map(([label, html]) => `<span class="mute">${label}</span><span>${html}</span>`).join('');
+  }
+
+  function detailHtml(log) {
+    const canSetDate = !log.date_ok && log.can_edit_date;
+    const oldParser = '<strong>It was parsed with an older parser:</strong> re-parsing may find flights.';
+    return `<div class="nolog-detail">
+      <p style="margin:0 0 8px">The parser found no flight in this log (no takeoff). It may be a ground test, a bench
+        run or a log that stopped before takeoff. ${log.outdated ? oldParser : ''}</p>
+      <div class="kv-grid">${factsHtml(log)}</div>
+      <div class="actions" style="margin-top:10px"><a class="btn" href="/logs#log${log.id}">Open in Logs</a>
+        <a class="btn sec" href="/api/logs/${log.id}/download" title="Download the log (all its files)">Download</a>
+        ${canSetDate
+          ? `<button type="button" class="sec" data-set-date="${esc(log.record_key)}">Set date…</button>` : ''}
+        <button type="button" class="sec" data-reparse-log="${log.id}"
+          title="Parse this log again with the current parser">Re-parse</button></div>
+    </div>`;
+  }
+
+  // ---- Rows
+
+  function numberCell(log) {
+    const tip = `Log number ${log.id} (a log without flights, not a flight number)`;
+    return {
+      className: 'num mono',
+      html: `<span class="log-num" title="${tip}"><small>log</small>${log.id}</span>
+        ${copyButton(log.id, `log number ${log.id}`)}`,
+    };
+  }
+
+  function logHtml(log, isInDay = false) {
+    const isOpen = state.openEntries.has(log.record_key);
+    const row = rowHtml({
+      classes: ['flight', 'nolog', isInDay && 'sub', isOpen && 'open'],
+      name: 'data-id',
+      id: log.record_key,
+      keys: [log.record_key],
+      arrow: arrow(isOpen),
+      contents: {
+        'No.': numberCell(log),
+        'Date (UTC)': log.date_ok ? dayOf(log) : LogbookCells.dateUnknown(log),
+        'Takeoff': esc(clock(log.start_utc)),
+        'Landing': esc(clock(log.end_utc)) || NO_TIME,
+        'Flights': 0,
+        'Duration': duration(log.duration_s),
+        'Source': esc(typeLabel(log)) + noFlightBadge('This log was parsed but produced no flight'),
+        'Aircraft': esc(log.aircraft_names || ''),
+        'Project': projectHtml(log),
+        'Comment': `<a href="/logs#log${log.id}" title="Log details: ${esc(log.name)}">${esc(log.name)}</a>`,
+      },
+    });
+    return row + (isOpen ? detailRowHtml(detailHtml(log)) : '');
+  }
+
+  // "3×", with a button that copies the log numbers
+  function dayNumberCell(logs) {
+    const numbers = logs.map(log => log.id).join(' ');
+    const tip = `${logs.length} logs without flights in this row: ${numbers}`;
+    return {
+      className: 'num',
+      html: `<span class="grp-count" title="${esc(tip)}">${logs.length}×</span>
+        ${copyButton(numbers, `the ${logs.length} log numbers of this row`)}`,
+    };
+  }
+
+  function projectsHtml(logs) {
+    const byId = new Map();
+    for (const log of logs) {
+      if (log.project_id && !byId.has(log.project_id)) byId.set(log.project_id, log);
+    }
+    return [...byId.values()].map(projectHtml).join(', ');
+  }
+
+  function dayHtml(day) {
+    const {logs} = day;
+    if (logs.length === 1) return logHtml(logs[0]);
+    const isOpen = state.openDays.has(day.id);
+    const [first] = logs;
+    const last = logs[logs.length - 1];
+    const times = 'Logs: ' + timesOf(logs, 'start_utc', 'end_utc');
+    const types = state.unique(logs.map(typeLabel)).join(' + ');
+    const names = logs.map(log => log.name).join(', ');
+    const row = rowHtml({
+      classes: ['group', 'nolog-group'],
+      name: 'data-gid',
+      id: day.id,
+      keys: logs.map(log => log.record_key),
+      arrow: arrow(isOpen),
+      contents: {
+        'No.': dayNumberCell(logs),
+        'Date (UTC)': dayOf(first),
+        'Takeoff': timeHtml(esc(clock(first.start_utc)), times),
+        'Landing': timeHtml(esc(clock(last.end_utc)) || NO_TIME, times),
+        'Flights': 0,
+        'Duration': duration(logs.reduce((total, log) => total + (log.duration_s || 0), 0)),
+        'Source': esc(types) + noFlightBadge('These logs were parsed but produced no flight'),
+        'Aircraft': esc(first.aircraft_names || ''),
+        'Project': projectsHtml(logs),
+        'Comment': `<span title="${esc(names)}">${logs.length} logs</span>`,
+      },
+    });
+    return row + (isOpen ? logs.map(log => logHtml(log, true)).join('') : '');
+  }
+
+  return {dayHtml};
+})();

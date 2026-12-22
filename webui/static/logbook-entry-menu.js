@@ -1,51 +1,113 @@
-// The ⋯ menu of an opened entry.
-// ⋯ of the opened entry, for who may change it: split a recording off (the automatic merge was wrong) or unlink a
-// paper record. Each asks first in a small dialog.
-function moreMenu(f) {
-  if (!f.can_edit_crew) return '';
-  const items = [...((f.sources || []).length > 1 ? f.sources.map(s => [`Split ${TYPE_LABEL[s.log_type] || s.log_type} #${s.flight_id} off this entry…`,
-      `data-split="${[s.flight_id, ...f.sources.filter(o => o.flight_id !== s.flight_id).map(o => o.flight_id)].join(',')}"
-      data-what="${esc(`${TYPE_LABEL[s.log_type] || s.log_type} recording #${s.flight_id}`)}"`]) : []),
-    ...(f.linked_records || []).map(r => [`Unlink paper record ${r.reference || r.id}…`,
-      `data-link="${r.id}" data-flights="${r.flight_ids.join(',')}" data-same="0" data-what="${esc(r.reference || 'Paper record ' + r.id)}"`])];
-  if (!items.length) return '';
-  return `<span class="row-more"><button type="button" class="sec" data-more aria-haspopup="menu" aria-expanded="false" title="More actions" aria-label="More actions">⋯</button>
-    <div class="ext-pop lb-menu" role="menu" hidden style="left:0;top:calc(100% + 6px)">${items.map(([label, attrs]) =>
-      `<button type="button" class="ext-item" role="menuitem" ${attrs}>${esc(label)}</button>`).join('')}</div></span>`;
-}
-const postJson = async (url, body, out) => {
-  const r = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  if (!r.ok) out.textContent = (await r.json().catch(() => ({}))).error || 'Could not save.';
-  return r.ok;
-};
-document.addEventListener('click', async e => {
-  const more = e.target.closest('[data-more]');
-  for (const menu of document.querySelectorAll('.row-more > .lb-menu')) if (!more || menu !== more.nextElementSibling) {
-    menu.hidden = true; menu.previousElementSibling.setAttribute('aria-expanded', 'false');
+// What to do with the recordings and paper records of an open entry: its ⋯ menu, for who may change it, splits off a
+// recording that was merged by mistake or unlinks a paper record, and asks first. The buttons Same flight and Not the
+// same at a possible duplicate do it at once.
+// From logbook-state.js: LogbookState. From logbook-format.js: LogbookFormat. From logbook-action-dialog.js:
+// LogbookActionDialog. From logbook-page.js: LogbookPage. From the theme: esc.
+window.LogbookEntryMenu = (() => {
+  const post = (url, body, errorBox) => LogbookState.sendJson('POST', url, body, errorBox);
+  const numbers = text => text.split(',').map(Number);
+
+  // ---- The menu
+
+  const itemHtml = ({label, data, what}) =>
+    `<button type="button" class="ext-item" role="menuitem" ${data} data-what="${esc(what)}">${esc(label)}</button>`;
+
+  function splitItem(source, sources) {
+    const type = LogbookFormat.logType(source.log_type);
+    const others = sources.filter(other => other.flight_id !== source.flight_id);
+    const ids = [source, ...others].map(each => each.flight_id);
+    return {
+      label: `Split ${type} #${source.flight_id} off this entry…`,
+      data: `data-split="${ids.join(',')}"`,
+      what: `${type} recording #${source.flight_id}`,
+    };
   }
-  if (more) {
-    const menu = more.nextElementSibling;
+
+  const unlinkItem = record => ({
+    label: `Unlink paper record ${record.reference || record.id}…`,
+    data: `data-link="${record.id}" data-flights="${record.flight_ids.join(',')}" data-same="0"`,
+    what: record.reference || 'Paper record ' + record.id,
+  });
+
+  function html(flight) {
+    if (!flight.can_edit_crew) return '';
+    const sources = flight.sources || [];
+    const items = [
+      ...(sources.length > 1 ? sources.map(source => splitItem(source, sources)) : []),
+      ...(flight.linked_records || []).map(unlinkItem),
+    ];
+    if (!items.length) return '';
+    return `<span class="row-more"><button type="button" class="sec" data-more aria-haspopup="menu"
+        aria-expanded="false" title="More actions" aria-label="More actions">⋯</button>
+      <div class="ext-pop lb-menu" role="menu" hidden
+        style="left:0;top:calc(100% + 6px)">${items.map(itemHtml).join('')}</div></span>`;
+  }
+
+  // ---- Clicks
+
+  function closeOthers(button) {
+    for (const menu of document.querySelectorAll('.row-more > .lb-menu')) {
+      const ownButton = menu.previousElementSibling;
+      if (ownButton === button) continue;
+      menu.hidden = true;
+      ownButton.setAttribute('aria-expanded', 'false');
+    }
+  }
+
+  function toggleMenu(button) {
+    const menu = button.nextElementSibling;
     menu.hidden = !menu.hidden;
-    more.setAttribute('aria-expanded', String(!menu.hidden));
-    return;
+    button.setAttribute('aria-expanded', String(!menu.hidden));
   }
-  const split = e.target.closest('[data-split]');
-  if (split) {
-    const ids = split.dataset.split.split(',').map(Number);
-    actDialog('Not the same flight', `${split.dataset.what} becomes its own logbook entry; the other recordings stay together.`, '',
-      out => postJson('/api/sources/links', {flight_ids: ids, same: false}, out), null, 'Split off');
-    return;
+
+  function askSplit({split, what}) {
+    LogbookActionDialog.open({
+      title: 'Not the same flight',
+      text: `${what} becomes its own logbook entry; the other recordings stay together.`,
+      saveLabel: 'Split off',
+      save: errorBox => post('/api/sources/links', {flight_ids: numbers(split), same: false}, errorBox),
+    });
   }
-  const b = e.target.closest('[data-link]');
-  if (!b) return;
-  const body = {record_id: +b.dataset.link, flight_ids: b.dataset.flights.split(',').map(Number), same: b.dataset.same === '1'};
-  if (b.closest('.row-more')) {  // Unlink (⋯): ask first
-    actDialog('Unlink paper record', `${b.dataset.what} then counts as a separate entry next to this logged flight.`, '',
-      out => postJson('/api/links', body, out), null, 'Unlink');
-    return;
+
+  function askUnlink(link, what) {
+    LogbookActionDialog.open({
+      title: 'Unlink paper record',
+      text: `${what} then counts as a separate entry next to this logged flight.`,
+      saveLabel: 'Unlink',
+      save: errorBox => post('/api/links', link, errorBox),
+    });
   }
-  b.disabled = true;
-  const out = {textContent: ''};
-  if (!(await postJson('/api/links', body, out))) { alert(out.textContent); b.disabled = false; return; }
-  loadFlights();
-});
+
+  async function answerDuplicate(button, link) {
+    button.disabled = true;
+    const failure = {textContent: ''};
+    if (await post('/api/links', link, failure)) {
+      LogbookPage.load();
+      return;
+    }
+    alert(failure.textContent);
+    button.disabled = false;
+  }
+
+  document.addEventListener('click', event => {
+    const moreButton = event.target.closest('[data-more]');
+    closeOthers(moreButton);
+    if (moreButton) {
+      toggleMenu(moreButton);
+      return;
+    }
+    const split = event.target.closest('[data-split]');
+    if (split) {
+      askSplit(split.dataset);
+      return;
+    }
+    const button = event.target.closest('[data-link]');
+    if (!button) return;
+    const {link: recordId, flights, same, what} = button.dataset;
+    const link = {record_id: Number(recordId), flight_ids: numbers(flights), same: same === '1'};
+    if (button.closest('.row-more')) askUnlink(link, what);
+    else answerDuplicate(button, link);
+  });
+
+  return {html};
+})();

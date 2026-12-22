@@ -1,89 +1,149 @@
-// Loading, the state in the URL and the start.
-const realFetch = window.fetch;
-window.fetch = async (...args) => {
-  const r = await realFetch(...args);
-  if (r.status === 401) location.href = '/login';
-  return r;
-};
-// The logbook itself (the largest answer) is asked for at once, next to the lists below; the first loadFlights uses it.
-let earlyLogbook = fetch('/api/logbook?compact=1');
-earlyLogbook.catch(() => {});
-// a link in a pre-flight reminder email: /?preflight=<flight> or /?preflight=all (read before the filters rewrite the address)
-const preflightWanted = new URLSearchParams(location.search).get('preflight');
-// /?incomplete=all: the link in the incomplete flights email and on Home
-const incompleteWanted = new URLSearchParams(location.search).has('incomplete');
-fetch('/api/me').then(r => r.json()).then(async d => {
-  me = d.user;
-  $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
-  [projects, people] = await Promise.all([
-    fetch('/api/projects').then(r => r.json()),
-    fetch('/api/people').then(r => r.json()),
-  ]);
-  fillBulkMenus();
-  syncEditUi();
-  loadFlights();
-  checkParsing();
-  window.Preflight.notice($('preflightNotice'));
-  if (preflightWanted) window.Preflight.open(preflightWanted === 'all' ? {all: true} : {flight: +preflightWanted || -1});
-  window.Incomplete.notice($('incompleteNotice'));
-  if (incompleteWanted) window.Incomplete.open({all: true});
-});
-// a date set here can bring a flight under the pre-flight reminder too
-window.addEventListener('flightscompleted', () => {
-  window.Incomplete.notice($('incompleteNotice'));
-  window.Preflight.notice($('preflightNotice'));
-  loadFlights();
-});
-window.addEventListener('preflightconfirmed', () => { window.Preflight.notice($('preflightNotice')); loadFlights(); });
-async function loadFlights() {
-  const generation = ++loadGeneration;
-  pathCache.clear();
-  try {
-    loadLogbookFiles();
-    const withoutFlights = loadNoFlightLogs();
-    const early = !$('hiddenRecords').checked && earlyLogbook;
-    earlyLogbook = null;
-    const r = await (early || fetch('/api/logbook?compact=1' + ($('hiddenRecords').checked ? '&hidden=1' : '')));
-    const d = await r.json();
-    await withoutFlights;
-    if (generation !== loadGeneration) return;
-    if (!r.ok) throw new Error(d.error || 'Could not load the logbook');
-    flights = d;
-    textCache = new WeakMap();
-    const available = new Set([...flights.flatMap(crewIds), ...noFlightLogs.map(l => l.record_key)]);
-    for (const id of selected) if (!available.has(id)) selected.delete(id);
-    syncEditUi();
-    render();
-  } catch (error) { if (generation === loadGeneration) $('bulkMsg').textContent = error.message; }
-}
-document.addEventListener('attachmentsuploaded', loadLogbookFiles);  // the general Upload added files
-window.addEventListener('flightfilterschange', async () => {
-  selected.clear(); page = 0; window.viewState.save(true);
-  if (window.flightFilters.state.nologs && !noFlightLoaded) await loadNoFlightLogs();
-  render();
-});
-window.addEventListener('pageshow', event => {
-  if (event.persisted) { selected.clear(); render(); }
-});
-window.viewState.setup((p, extra) => {
-  page = window.viewState.integer(p.get('page'), 1) - 1;
-  pageSize = window.viewState.rowSize(p.get('size'));
-  $('q').value = p.get('q') || '';
-  $('combine').checked = p.get('group') !== 'none';
-  $('hiddenRecords').checked = p.get('hidden') === '1';
-  overdueOnly = p.get('preflight_overdue') === '1';
-  wantedFiles = p.get('files') || '';  // applied once the categories are loaded
-  $('filesFilter').value = filesChoices.some(([value]) => value === wantedFiles) ? wantedFiles : '';
-  syncFiles();
-  selected.clear();
-  open_.clear(); (extra.open || []).forEach(id => open_.add(id));
-  openGroups.clear(); (extra.groups || []).forEach(id => openGroups.add(id));
-}, p => {
-  const set = window.viewState.set;
-  set(p,'page',page+1,1); set(p,'size',pageSize,20); set(p,'q',$('q').value);
-  set(p,'group',$('combine').checked ? 'day' : 'none','day');
-  set(p,'hidden',$('hiddenRecords').checked ? '1' : '');
-  set(p,'preflight_overdue',overdueOnly ? '1' : '');
-  set(p,'files',$('filesFilter').value || wantedFiles);
-  return {open:[...open_], groups:[...openGroups]};
-}, loadFlights, {usesFilters: true});
+// The Logbook itself: loads the account and the entries, and keeps page, filters and what is open in the URL and the
+// history. Last of the logbook-*.js files.
+// From the theme: viewState, flightFilters. Also Preflight (preflight.js) and Incomplete (incomplete.js).
+
+(() => {
+  const plainFetch = window.fetch;
+  window.fetch = async (...args) => {
+    const response = await plainFetch(...args);
+    if (response.status === 401) location.href = '/login';
+    return response;
+  };
+})();
+
+window.LogbookPage = (() => {
+  const state = LogbookState;
+  const {viewState} = window;
+  const LOGBOOK_URL = '/api/logbook?compact=1';
+
+  // The entries are the largest answer: asked for at once, next to the account; the first load() uses it
+  let earlyAnswer = fetch(LOGBOOK_URL);
+  earlyAnswer.catch(() => {});
+  let loadCount = 0;  // an answer to an earlier load() is not shown
+
+  // ---- Loading
+
+  function fetchEntries() {
+    const early = earlyAnswer;
+    earlyAnswer = null;
+    if (state.isHiddenOnly()) return fetch(LOGBOOK_URL + '&hidden=1');
+    return early || fetch(LOGBOOK_URL);
+  }
+
+  function untickMissing() {
+    const keys = [...state.flights.flatMap(state.entryKeys), ...state.flightlessLogs.map(log => log.record_key)];
+    const available = new Set(keys);
+    for (const key of state.selected) {
+      if (!available.has(key)) state.selected.delete(key);
+    }
+  }
+
+  async function load() {
+    const ownLoad = ++loadCount;
+    LogbookMiniMap.forgetPaths();
+    try {
+      LogbookFilesFilter.load();
+      const logsLoaded = LogbookLogs.load();
+      const response = await fetchEntries();
+      const answer = await response.json();
+      await logsLoaded;
+      if (ownLoad !== loadCount) return;
+      if (!response.ok) throw new Error(answer.error || 'Could not load the logbook');
+      state.flights = answer;
+      LogbookSearch.forget();
+      untickMissing();
+      LogbookMenus.update();
+      LogbookList.render();
+    } catch (error) {
+      if (ownLoad === loadCount) state.showMessage(error.message);
+    }
+  }
+
+  // ---- The start
+
+  const showIncompleteNotice = () => window.Incomplete.notice($('incompleteNotice'));
+  const showPreflightNotice = () => window.Preflight.notice($('preflightNotice'));
+
+  // Links in emails and on Home: /?preflight=<flight> or all, and /?incomplete=all
+  function openPreflight(wanted) {
+    if (wanted) window.Preflight.open(wanted === 'all' ? {all: true} : {flight: Number(wanted) || -1});
+  }
+
+  async function start() {
+    const query = new URLSearchParams(location.search);  // read before the filters rewrite the address
+    const getJson = async url => (await fetch(url)).json();
+    const {user} = await getJson('/api/me');
+    state.me = user;
+    $('who').textContent = user.display_name + (user.is_admin ? ' (admin)' : '');
+    [state.projects, state.people] = await Promise.all([getJson('/api/projects'), getJson('/api/people')]);
+    LogbookChange.fillMenus();
+    LogbookMenus.update();
+    load();
+    LogbookParsing.check();
+    showPreflightNotice();
+    openPreflight(query.get('preflight'));
+    showIncompleteNotice();
+    if (query.has('incomplete')) window.Incomplete.open({all: true});
+  }
+
+  start();
+
+  // ---- Changes elsewhere on the page
+
+  // A date set in that dialog can bring a flight under the pre-flight reminder too
+  window.addEventListener('flightscompleted', () => {
+    showIncompleteNotice();
+    showPreflightNotice();
+    load();
+  });
+  window.addEventListener('preflightconfirmed', () => {
+    showPreflightNotice();
+    load();
+  });
+  window.addEventListener('flightfilterschange', async () => {
+    state.startOver();
+    await LogbookLogs.loadWhenShown();
+    LogbookList.render();
+  });
+  window.addEventListener('pageshow', event => {
+    if (!event.persisted) return;
+    state.selected.clear();
+    LogbookList.render();
+  });
+
+  // ---- The URL and the history
+
+  function replaceAll(set, values) {
+    set.clear();
+    (values || []).forEach(value => set.add(value));
+  }
+
+  function restore(params, extra) {
+    state.page = viewState.integer(params.get('page'), 1) - 1;
+    state.pageSize = viewState.rowSize(params.get('size'));
+    state.isOverdueOnly = params.get('preflight_overdue') === '1';
+    $('q').value = params.get('q') || '';
+    $('combine').checked = params.get('group') !== 'none';
+    $('hiddenRecords').checked = params.get('hidden') === '1';
+    LogbookFilesFilter.restore(params.get('files') || '');
+    state.selected.clear();
+    replaceAll(state.openEntries, extra.open);
+    replaceAll(state.openDays, extra.groups);
+  }
+
+  // The third value is the one that is left out of the URL
+  function save(params) {
+    viewState.set(params, 'page', state.page + 1, 1);
+    viewState.set(params, 'size', state.pageSize, 20);
+    viewState.set(params, 'q', $('q').value);
+    viewState.set(params, 'group', $('combine').checked ? 'day' : 'none', 'day');
+    viewState.set(params, 'hidden', state.isHiddenOnly() ? '1' : '');
+    viewState.set(params, 'preflight_overdue', state.isOverdueOnly ? '1' : '');
+    viewState.set(params, 'files', LogbookFilesFilter.urlValue());
+    return {open: [...state.openEntries], groups: [...state.openDays]};
+  }
+
+  viewState.setup(restore, save, load, {usesFilters: true});
+
+  return {load};
+})();

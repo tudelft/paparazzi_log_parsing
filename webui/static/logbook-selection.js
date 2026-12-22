@@ -1,73 +1,181 @@
-// The tick boxes and the selection bar.
-// per ticked logbook entry the flight ids of its recordings; the server exports the SD one, else the GCS one
-const matlabEntries = () => pickedFlights().filter(exportable).map(f => f.sources.map(s => s.flight_id)).sort((a, b) => a[0] - b[0]);
-function toggleSel(ids, on) {
-  ids.forEach(id => on ? selected.add(id) : selected.delete(id));
-  render();
-}
-const ticked = ids => ids.length > 0 && ids.every(id => selected.has(id));
-function chk(ids) {
-  return `<td class="chk" data-col="Select"><input type="checkbox" aria-label="Select" ${ticked(ids) ? 'checked' : ''} onclick="event.stopPropagation(); toggleSel(${esc(JSON.stringify(ids))}, this.checked)"></td>`;
-}
-// The selection bar: what can be done with the ticked entries. Copy and MATLAB for everyone; Change… and Same flight
-// only when the user may change every ticked entry; Hide/Restore for admins (the server checks all of it again).
-function renderSelBar() {
-  const picked = pickedFlights(), logs = pickedLogs(), count = picked.length + logs.length;
-  $('selBar').hidden = !count || !selectOn();
-  if (!count) return;
-  $('selCount').textContent = `${count} selected`;
-  const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-  // an action that does not apply to every ticked entry is disabled, with the reason in its tooltip
-  const allow = (el, why) => {
-    if (el.dataset.title === undefined) el.dataset.title = el.title;  // its own tooltip, back once it applies again
-    el.disabled = !!why;
-    el.title = why || el.dataset.title;
-  };
-  const noNumber = picked.filter(f => f.flight_id == null).length + logs.length;
-  if (!copiedTimer) $('selCopy').textContent = 'Copy numbers';
-  $('selCopy').dataset.title = `Copy the flight numbers (${selectedNumbers().join(', ')}), e.g. into ml.fetch([…]) in Python or pprz_fetch([…]) in MATLAB`;
-  allow($('selCopy'), noNumber ? `${plural(noNumber, 'ticked entry has', 'ticked entries have')} no flight number (paper records, logs without flights); untick ${noNumber === 1 ? 'it' : 'them'} to copy the numbers` : '');
-  zipDownload.menu($('selDownload'), {logs: logs.map(l => l.id), records: picked.filter(f => f.manual_id).map(f => f.manual_id),
-    flights: picked.flatMap(f => (f.sources || []).map(s => s.flight_id)).filter(id => id != null),
-    matlab: logs.length ? null : matlabEntries()});
-  const noLog = picked.filter(f => !exportable(f)).length + logs.filter(l => !MatlabExport.available([logSource(l)])).length;
-  if (logs.length && !noLog && (picked.length || logs.length > 1)) {
-    $('selMatlab').innerHTML = '<button type="button" disabled title="MATLAB of a log without flights: tick it on its own">MATLAB ▾</button>';
-  } else if (logs.length && !noLog) {
-    $('selMatlab').innerHTML = MatlabExport.button([logSource(logs[0])]);  // the whole log
-  } else if (noLog) {
-    $('selMatlab').innerHTML = `<button type="button" disabled title="${esc(`${plural(noLog, 'ticked entry has', 'ticked entries have')} no Paparazzi log to export; untick ${noLog === 1 ? 'it' : 'them'} for MATLAB`)}">MATLAB ▾</button>`;
-  } else {
-    $('selMatlab').innerHTML = MatlabExport.bulkButton(matlabEntries, () => 0);
+// The tick boxes and the selection bar: what can be done with the ticked entries. Copy numbers, Download and MATLAB
+// are for everyone; Tags…, Change… and Same flight for who may change entries; Hide and Restore for administrators.
+// An action that does not apply to every ticked entry is disabled, with the reason in its tooltip; the server checks
+// all of it again.
+// From logbook-state.js: LogbookState, $. From logbook-logs.js: LogbookLogs. From logbook-columns.js: LogbookColumns.
+// From logbook-list.js: LogbookList. From the theme: esc, copyText, zipDownload. Also MatlabExport (matlab.js).
+window.LogbookSelection = (() => {
+  const state = LogbookState;
+  const {counted, entryKeys, selected} = state;
+  const COPY_LABEL = 'Copy numbers';
+  const COPIED_LABEL_MS = 2000;
+  let copiedTimer = null;
+
+  // The ticked entries, and the ticked logs without flights
+  const flights = () => state.flights.filter(flight => entryKeys(flight).some(key => selected.has(key)));
+  const logs = () => state.flightlessLogs.filter(log => selected.has(log.record_key));
+
+  const isExportable = flight => MatlabExport.available(flight.sources);
+  const itOrThem = count => count === 1 ? 'it' : 'them';
+
+  // ---- Tick boxes; a row can stand for several keys
+
+  const isTicked = keys => keys.length > 0 && keys.every(key => selected.has(key));
+
+  function toggle(keys, isOn) {
+    for (const key of keys) {
+      if (isOn) selected.add(key);
+      else selected.delete(key);
+    }
+    LogbookList.render();
   }
-  const locked = picked.filter(f => !f.can_edit_crew).length;
-  // Change… and Same flight only for who may change entries at all; disabled when some ticked ones are not theirs
-  const changer = !!me?.is_admin || flights.some(f => f.can_edit_crew);
-  $('bulkChange').hidden = $('sameFlightBtn').hidden = $('bulkTags').hidden = !changer;
-  allow($('bulkTags'), logs.length ? 'Logs without flights have no tags: untick them'
-    : locked ? `You may not change ${locked} of the ticked entries` : '');
-  allow($('bulkChange'), logs.length && picked.length ? 'Logs without flights only change their project: tick them on their own'
-    : logs.some(l => !l.can_edit_project) ? "Only administrators change a log's project"
-    : locked ? `You may not change ${locked} of the ticked entries` : '');
-  const papers = picked.filter(f => f.manual_id).length;
-  allow($('sameFlightBtn'), logs.length ? 'Logs without flights have no flight to join'
-    : locked ? `You may not change ${locked} of the ticked entries`
-    : count < 2 ? 'Tick two or more entries of one flight'
-    : papers > 1 ? 'At most one paper record can be part of one flight'
-    : papers === count ? 'Tick at least one logged flight' : '');
-  $('hideSelected').hidden = !me?.is_admin || $('hiddenRecords').checked;
-  $('restoreSelected').hidden = !me?.is_admin || !$('hiddenRecords').checked;
-  allow($('hideSelected'), logs.length ? 'Hide applies to flights and paper records; untick the logs without flights' : '');
-}
-// The ticked flights' numbers (the one each flight page opens), sorted and comma-separated, so they paste into both
-// MATLAB and Python arrays. Paper records have no number.
-const selectedNumbers = () => [...new Set(pickedFlights().map(f => f.flight_id).filter(id => id != null))].sort((a, b) => a - b);
-let copiedTimer = null;
-$('selCopy').onclick = async () => {
-  const numbers = selectedNumbers(), text = numbers.join(', ');
-  if (!await window.copyText(text)) { prompt('Copy the flight numbers:', text); return; }
-  $('selCopy').textContent = `Copied ${numbers.length}`;
-  clearTimeout(copiedTimer);
-  copiedTimer = setTimeout(() => { copiedTimer = null; $('selCopy').textContent = 'Copy numbers'; }, 2000);
-};
-$('selClear').onclick = () => { selected.clear(); $('bulkMsg').textContent = ''; render(); };
+
+  function clear() {
+    selected.clear();
+    state.showMessage('');
+    LogbookList.render();
+  }
+
+  const tickCell = keys => `<td class="chk" data-col="Select"><input type="checkbox" aria-label="Select"
+    ${isTicked(keys) ? 'checked' : ''} onclick="event.stopPropagation();
+      LogbookSelection.toggle(${esc(JSON.stringify(keys))}, this.checked)"></td>`;
+
+  // The box in the header, for the entries on this page
+  function paintSelectAll(keys) {
+    $('selAll').checked = isTicked(keys);
+    $('selAll').disabled = !keys.length;
+    $('selAll').onchange = () => toggle(keys, $('selAll').checked);
+  }
+
+  // ---- Copy numbers
+
+  // The flight numbers (each opens that flight page), sorted. Paper records have none.
+  const flightNumbers = () => {
+    const ids = flights().map(flight => flight.flight_id).filter(id => id != null);
+    return state.unique(ids).sort((a, b) => a - b);
+  };
+
+  // With commas, so they paste into MATLAB and Python arrays
+  async function copyNumbers() {
+    const numbers = flightNumbers();
+    const text = numbers.join(', ');
+    if (!await copyText(text)) {
+      prompt('Copy the flight numbers:', text);
+      return;
+    }
+    $('selCopy').textContent = `Copied ${numbers.length}`;
+    clearTimeout(copiedTimer);
+    copiedTimer = setTimeout(() => {
+      copiedTimer = null;
+      $('selCopy').textContent = COPY_LABEL;
+    }, COPIED_LABEL_MS);
+  }
+
+  // ---- The bar
+
+  // Disables the button with the reason in its tooltip; without a reason it works and has its own tooltip again
+  function allow(button, reason) {
+    button.dataset.title ??= button.title;
+    button.disabled = !!reason;
+    button.title = reason || button.dataset.title;
+  }
+
+  function paintCopy(tickedFlights, tickedLogs) {
+    const count = tickedFlights.filter(flight => flight.flight_id == null).length + tickedLogs.length;
+    const have = counted(count, 'ticked entry has', 'ticked entries have');
+    if (!copiedTimer) $('selCopy').textContent = COPY_LABEL;
+    $('selCopy').dataset.title = `Copy the flight numbers (${flightNumbers().join(', ')}), `
+      + 'e.g. into ml.fetch([…]) in Python or pprz_fetch([…]) in MATLAB';
+    allow($('selCopy'), count
+      ? `${have} no flight number (paper records, logs without flights); untick ${itOrThem(count)} to copy the numbers`
+      : '');
+  }
+
+  // Per ticked entry the flight ids of its recordings; the server exports the SD one, else the GCS one
+  const matlabEntries = () => flights().filter(isExportable)
+    .map(flight => flight.sources.map(source => source.flight_id))
+    .sort((a, b) => a[0] - b[0]);
+
+  function paintDownload(tickedFlights, tickedLogs) {
+    zipDownload.menu($('selDownload'), {
+      logs: tickedLogs.map(log => log.id),
+      records: tickedFlights.map(flight => flight.manual_id).filter(Boolean),
+      flights: tickedFlights.flatMap(flight => flight.sources || [])
+        .map(source => source.flight_id).filter(id => id != null),
+      matlab: tickedLogs.length ? null : matlabEntries(),
+    });
+  }
+
+  const disabledMatlab = reason => `<button type="button" disabled title="${esc(reason)}">MATLAB ▾</button>`;
+
+  function matlabHtml(tickedFlights, tickedLogs) {
+    const logSources = tickedLogs.map(LogbookLogs.asSource);
+    const count = tickedFlights.filter(flight => !isExportable(flight)).length
+      + logSources.filter(source => !MatlabExport.available([source])).length;
+    if (count) {
+      const have = counted(count, 'ticked entry has', 'ticked entries have');
+      return disabledMatlab(`${have} no Paparazzi log to export; untick ${itOrThem(count)} for MATLAB`);
+    }
+    if (!tickedLogs.length) return MatlabExport.bulkButton(matlabEntries, () => 0);
+    if (tickedFlights.length || tickedLogs.length > 1) {
+      return disabledMatlab('MATLAB of a log without flights: tick it on its own');
+    }
+    return MatlabExport.button(logSources);  // the whole log
+  }
+
+  // Why the ticked entries cannot be changed: some are not this person's
+  function lockedReason(tickedFlights) {
+    const count = tickedFlights.filter(flight => !flight.can_edit_crew).length;
+    return count ? `You may not change ${count} of the ticked entries` : '';
+  }
+
+  function changeReason(tickedFlights, tickedLogs) {
+    if (tickedLogs.length && tickedFlights.length) {
+      return 'Logs without flights only change their project: tick them on their own';
+    }
+    if (tickedLogs.some(log => !log.can_edit_project)) return "Only administrators change a log's project";
+    return lockedReason(tickedFlights);
+  }
+
+  function sameFlightReason(tickedFlights, tickedLogs) {
+    const count = tickedFlights.length;
+    const paperCount = tickedFlights.filter(flight => flight.manual_id).length;
+    if (tickedLogs.length) return 'Logs without flights have no flight to join';
+    if (lockedReason(tickedFlights)) return lockedReason(tickedFlights);
+    if (count < 2) return 'Tick two or more entries of one flight';
+    if (paperCount > 1) return 'At most one paper record can be part of one flight';
+    return paperCount === count ? 'Tick at least one logged flight' : '';
+  }
+
+  function paintEditing(tickedFlights, tickedLogs) {
+    const isAdmin = !!state.me?.is_admin;
+    const canChangeAny = isAdmin || state.flights.some(flight => flight.can_edit_crew);
+    for (const id of ['bulkChange', 'sameFlightBtn', 'bulkTags']) $(id).hidden = !canChangeAny;
+    allow($('bulkTags'), tickedLogs.length
+      ? 'Logs without flights have no tags: untick them' : lockedReason(tickedFlights));
+    allow($('bulkChange'), changeReason(tickedFlights, tickedLogs));
+    allow($('sameFlightBtn'), sameFlightReason(tickedFlights, tickedLogs));
+    $('hideSelected').hidden = !isAdmin || state.isHiddenOnly();
+    $('restoreSelected').hidden = !isAdmin || !state.isHiddenOnly();
+    allow($('hideSelected'), tickedLogs.length
+      ? 'Hide applies to flights and paper records; untick the logs without flights' : '');
+  }
+
+  function paintBar() {
+    const tickedFlights = flights();
+    const tickedLogs = logs();
+    const count = tickedFlights.length + tickedLogs.length;
+    $('selBar').hidden = !count || !LogbookColumns.hasTickBoxes();
+    if (!count) return;
+    $('selCount').textContent = `${count} selected`;
+    paintCopy(tickedFlights, tickedLogs);
+    paintDownload(tickedFlights, tickedLogs);
+    $('selMatlab').innerHTML = matlabHtml(tickedFlights, tickedLogs);
+    paintEditing(tickedFlights, tickedLogs);
+  }
+
+  $('selCopy').onclick = copyNumbers;
+  $('selClear').onclick = clear;
+
+  return {flights, isTicked, logs, paintBar, paintSelectAll, tickCell, toggle};
+})();
