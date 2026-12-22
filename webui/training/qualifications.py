@@ -855,6 +855,11 @@ def register(app, connection, root, require_session, history_items=None, queue_i
     def qualifications_script():
         return send_from_directory(Path(__file__).parent.parent / "static", "qualifications.js")
 
+    @app.get("/qualification-<part>.js")
+    def qualification_script(part):
+        """The parts of the qualifications panel; the pages that show it load them before /qualifications.js."""
+        return send_from_directory(Path(__file__).parent.parent / "static", f"qualification-{part}.js")
+
     @app.get("/api/admin/qualification-types")
     def list_qualification_types():
         admin()
