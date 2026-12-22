@@ -1,7 +1,6 @@
 // The position target on the map (View ▾ → Setpoint): a dot, and an arrow to it from the aircraft with the
 // distance.
-// From flight-*.js: D, map, marker, layerColor(), carrotMode(), carrotLabelText(), nearestSample(), SMOOTH_GAP,
-// MapMarkers.
+// From flight-*.js: D, map, marker, nearestSample(), SMOOTH_GAP, LayerColors, MapMarkers, TargetArrow.
 window.MapSetpoint = (() => {
   const MAX_AGE_S = 5;  // a target logged longer before or after the time shown is not drawn
   const METRES_PER_DEGREE = 111320;
@@ -42,8 +41,8 @@ window.MapSetpoint = (() => {
   }
 
   function createLayers() {
-    const style = {color: layerColor('arrow'), weight: 3, opacity: .95, interactive: false};
-    const dotStyle = {...style, color: layerColor('setpoint'), weight: 2, radius: DOT_PX, fillOpacity: .5};
+    const style = {color: LayerColors.of('arrow'), weight: 3, opacity: .95, interactive: false};
+    const dotStyle = {...style, color: LayerColors.of('setpoint'), weight: 2, radius: DOT_PX, fillOpacity: .5};
     const layers = {
       map,
       arrow: L.polyline([], style),
@@ -81,7 +80,7 @@ window.MapSetpoint = (() => {
     }
     const target = targetFrom(marker.getLatLng(), offset);
     drawn.dot.setLatLng(target).addTo(map);
-    if (carrotMode() !== 'off') drawArrow(target, offset);
+    if (TargetArrow.isShown()) drawArrow(target, offset);
   }
 
   // In pixels: from the aircraft marker's edge to the dot's edge, with a head of two short strokes
@@ -101,10 +100,10 @@ window.MapSetpoint = (() => {
     const shaft = [start, tip];
     const head = [headBack.add(headSide), tip, headBack.subtract(headSide)];
     drawn.arrow.setLatLngs([shaft.map(latLng), head.map(latLng)]).addTo(map);
-    if (carrotMode() !== 'dist') return;
+    if (!TargetArrow.hasDistance()) return;
     const distance = Math.hypot(offset.east, offset.north);
     drawn.label.setLatLng(latLng(from.add(to).divideBy(2)))
-      .setContent(carrotLabelText(distance, offset.up))
+      .setContent(TargetArrow.labelText(distance, offset.up))
       .addTo(map);
   }
 

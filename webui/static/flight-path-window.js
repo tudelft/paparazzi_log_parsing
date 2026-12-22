@@ -1,6 +1,6 @@
 // View ▾ → Path: the whole path, or only the part around the time shown (?around=<seconds before and after>), on
-// the map and in 3D, for this flight and the overlapping ones. The lines are made once and give the time of their points
-// here (setTimes); update() then shows the part around the time.
+// the map and in 3D, for this flight and the overlapping ones. The lines are made once and give the time of their
+// points here (setTimes); update() then shows the part around the time.
 // From flight-*.js: map, view3d.
 window.PathWindow = (() => {
   const select = $('pathAround');
@@ -62,15 +62,12 @@ window.PathWindow = (() => {
   // ---- The choice
 
   function restore() {
-    const asked = new URLSearchParams(location.search).get('around');
+    const asked = getParam('around');
     if ([...select.options].some(option => option.value === asked)) select.value = asked;
   }
 
   select.onchange = () => {
-    const url = new URL(location.href);
-    if (select.value) url.searchParams.set('around', select.value);
-    else url.searchParams.delete('around');
-    history.replaceState(history.state, '', url);
+    setParam('around', select.value);
     update();
     view3d?.render();
   };

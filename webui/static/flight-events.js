@@ -2,8 +2,8 @@
 // a few seconds after they happen, and as ticks under the time slider. View ▾ → Events chooses the kinds; "Link to
 // this view" carries that choice as events=mode,setting,waypoint,message:level.
 // After flight-show-menu.js, which restores the choice kept in this browser: the one of a link goes before it.
-// From flight-*.js: D, shared, playing, rel(), sliderAt(), show(), nearestIndex(), FlightLists,
-// MessageLevel, WaypointMoves.
+// From flight-*.js: D, playing, rel(), sliderAt(), show(), nearestIndex(), FlightLists,
+// MessageLevel, ViewLink, WaypointMoves.
 window.FlightEvents = (() => {
   // Checkbox of each kind of event; a message, warning or error also needs the level chosen in #evLevel
   const BOX_OF_KIND = {
@@ -36,12 +36,12 @@ window.FlightEvents = (() => {
   }
 
   function applyLink() {
-    if (shared.events == null) return;
-    const [kinds, level] = shared.events.split(':');
+    const asked = ViewLink.take('events');
+    if (asked == null) return;
+    const [kinds, level] = asked.split(':');
     const chosen = kinds.split(',');
     for (const kind of LINK_KINDS) $(BOX_OF_KIND[kind]).checked = chosen.includes(kind);
     $('evLevel').value = MessageLevel.KINDS[level] ? level : 'all';
-    delete shared.events;
   }
 
   // Only the kinds this flight has are in the menu

@@ -1,5 +1,5 @@
 // The flight paths in the 3D view, in local metres.
-// From flight-*.js: alt(), geographicPosition(), heightLine(), heightScale(), layerColor(), Marks3d, PathWindow.
+// From flight-*.js: alt(), geographicPosition(), LayerColors, Marks3d, PathWindow, ViewOptions.
 window.Track3d = (() => {
   const METRES_PER_DEGREE = 111320;
   const LINE_GAP_S = 5;  // the path is interrupted where points are further apart
@@ -34,7 +34,7 @@ window.Track3d = (() => {
         return;
       }
       if (!piece || point.time_s - samples.at(-1).t > LINE_GAP_S) pieces.push(piece = []);
-      const height = Math.max(0, (alt(point) ?? startHeight) - startHeight) * heightScale();
+      const height = Math.max(0, (alt(point) ?? startHeight) - startHeight) * ViewOptions.heightScale();
       const position = toLocal(place.lat, place.lon, height);
       piece.push(position);
       samples.push({t: point.time_s, position, point, index});
@@ -61,8 +61,8 @@ window.Track3d = (() => {
     const drops = dropsOf(piece, times);
     const addLine = (line, lineTimes) => scene.add(PathWindow.setTimes(line, lineTimes));
     addLine(new THREE.Line(geometryOf(piece), path), times);
-    addLine(heightLine(new THREE.Line(geometryOf(shadowPoints), shadow)), times);
-    addLine(heightLine(new THREE.LineSegments(geometryOf(drops.points), curtain)), drops.times);
+    addLine(ViewOptions.heightLine(new THREE.Line(geometryOf(shadowPoints), shadow)), times);
+    addLine(ViewOptions.heightLine(new THREE.LineSegments(geometryOf(drops.points), curtain)), drops.times);
   }
 
   // Two points per line down, with their times
@@ -79,7 +79,7 @@ window.Track3d = (() => {
   function drawBreaks(scene, track, size) {
     const ends = track.pieces.slice(1).flatMap((piece, i) => [track.pieces[i].at(-1), piece[0]]);
     if (!ends.length) return;
-    const style = {color: layerColor('path'), dash: size * .008, gap: size * .01, opacity: .7};
+    const style = {color: LayerColors.of('path'), dash: size * .008, gap: size * .01, opacity: .7};
     const times = PathWindow.split(track.samples.map(sample => sample.t), track.pieces);
     const from = times.slice(0, -1).flatMap(piece => [piece.at(-1), piece.at(-1)]);
     const until = times.slice(1).flatMap(piece => [piece[0], piece[0]]);

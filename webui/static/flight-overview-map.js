@@ -1,5 +1,5 @@
 // The small read-only map on the Overview; clicking it opens Path & charts.
-// From flight-*.js: pathSegments(), pathSource(), PathBreaks. From other scripts: Leaflet, layerColor().
+// From flight-*.js: pathSegments(), pathSource(), LayerColors, PathBreaks. From Leaflet: L.
 window.OverviewMap = (() => {
   const MAX_ZOOM = 22;
   const MAX_TILE_ZOOM = 19;
@@ -18,7 +18,7 @@ window.OverviewMap = (() => {
   let map = null;
 
   function segmentLayer(points) {
-    const color = layerColor('path');
+    const color = LayerColors.of('path');
     if (points.length > 1) return L.polyline(points, {color, weight: 3});
     return L.circleMarker(points[0], {radius: 3, color, fillOpacity: 1});
   }

@@ -1,7 +1,7 @@
 // Transcript tab: what was said around the flight (transcript files uploaded by the GCS, read by the server), with the
 // audio uploaded with it. Click a line to play it; click its time to see that moment on Path & charts. The search and
 // the hidden speakers are kept in the address (?tq=, ?tsp=). flight-speech.js shows the same lines during the replay.
-// From flight-*.js: D, flightId, rel(), selectTab(), showOnPath(), FlightLists.
+// From flight-*.js: D, flightId, rel(), selectTab(), FlightLists, Speech, ViewLink.
 window.Transcript = (() => {
   const SPEAKER_HUES = [210, 280, 25, 140, 340, 50, 180];
   const EVENT_MARGIN_S = 60;  // mode changes this long before takeoff and after landing are listed too
@@ -96,7 +96,7 @@ window.Transcript = (() => {
     const row = event.target.closest('tr[data-i]');
     if (!row) return;
     const line = lines[+row.dataset.i];
-    if (event.target.closest('.t')) showOnPath(line.time_s);
+    if (event.target.closest('.t')) ViewLink.showOnPath(line.time_s);
     else if (isInRecording(line)) seek(line.start, true);
   }
 

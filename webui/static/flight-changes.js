@@ -1,6 +1,6 @@
 // Sending changes of this flight to the server, the dialog that asks to confirm one action, and reading the flight
 // again after a change. A change is saved on every recording of the flight; the server checks each change again.
-// From flight-*.js: D, flightId, paintFlightNav(), EditFlight, MoreMenu, Overview.
+// From flight-*.js: D, flightId, EditFlight, FlightNav, MoreMenu, Overview.
 window.FlightChanges = (() => {
   // The flight numbers of all recordings of this flight
   function recordings() {
@@ -50,7 +50,7 @@ window.FlightChanges = (() => {
     D.previous_flight_id = flight.previous_flight_id;
     D.next_flight_id = flight.next_flight_id;
     Overview.render();
-    paintFlightNav();
+    FlightNav.render();
     EditFlight.renderButton();
     MoreMenu.render();
   }

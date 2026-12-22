@@ -1,6 +1,6 @@
 // "Log sources and upload details" on the Overview: the recordings of this flight, their timing and the INS state at
 // takeoff and landing (engineering detail, so not in the summary).
-// From flight-*.js: D, flightId, kv(), fmtTime(), TYPE, downloadLabel(). From theme.js: timingEvidenceHTML().
+// From flight-*.js: D, flightId, kv(), fmtTime(), LOG_TYPE_NAMES. From theme.js: logLabel(), timingEvidenceHTML().
 window.LogSources = (() => {
   function selectionRowHtml() {
     const {flight_id: selectedId, source_selection_reason: reason} = D.entry;
@@ -27,8 +27,8 @@ window.LogSources = (() => {
   function sourceRowHtml(source) {
     const isShown = source.flight_id === flightId;
     const download = `<a href="/api/logs/${source.log_id}/download" `
-      + `title="Download ${downloadLabel(source.log_type)} (all its files)">download</a>`;
-    return kv(TYPE[source.log_type] || source.log_type,
+      + `title="Download ${logLabel(source.log_type)} (all its files)">download</a>`;
+    return kv(LOG_TYPE_NAMES[source.log_type] || source.log_type,
       `<a href="/flight/${source.flight_id}" class="${isShown ? 'cur' : ''}">${esc(source.log_name)}</a>`
       + (isShown ? ' <span class="mute">(shown)</span>' : '')
       + ` · ${download} · <a href="/logs#log${source.log_id}">log details</a>`);

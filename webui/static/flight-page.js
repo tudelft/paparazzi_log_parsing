@@ -1,24 +1,51 @@
 // Loads the flight and starts every part of the page; the last flight-*.js script.
 
-function showOnPath(time_s) {
-  location.hash = 'path';
-  if (map) show(nearestIndex(time_s)); else shared.t = time_s;
-  selectTab('path');
+async function loadFlight() {
+  const response = await fetch(`/api/flights/${flightId}/detail`);
+  if (!response.ok) throw response.status;
+  return response.json();
 }
 
-fetch(`/api/flights/${flightId}/detail`).then(r => r.ok ? r.json() : Promise.reject(r.status)).then(d => {
-  D = d;
+// The order matters: the first ones prepare D, and selectTab() may build the map from what the ones before it set up
+function startPage() {
   deriveGroundspeed(D.path || []);
   WaypointMoves.setup();
   FlightBattery.analyse();
-  $('matlabMenu').innerHTML = logDownloadButtons(D.entry.sources) + IndiflightOpen.button(D.entry.sources) + MatlabExport.button(D.entry.sources);
+  renderDownloads(D.entry.sources);
   FlightEvents.setup();
   FlightModes.setup();
   ShowMenu.update();
   MediaSync.setup(flightId);
-  Charts.setup(); applySharedCharts(); Overview.render(); FlightLists.render(); FlightChecklist.render(); FlightSoftware.render();
-  FlightWeather.load(); selectTab(activeTab); paintFlightNav();
-  EditFlight.renderButton(); MoreMenu.render(); LogInfo.load(); Transcript.load(); EditFlight.openAsked();
+  Charts.setup();
+  ViewLink.applyCharts();
+  Overview.render();
+  FlightLists.render();
+  FlightChecklist.render();
+  FlightSoftware.render();
+  FlightWeather.load();
+  selectTab(activeTab);
+  FlightNav.render();
+  EditFlight.renderButton();
+  MoreMenu.render();
+  LogInfo.load();
+  Transcript.load();
+  EditFlight.openAsked();
   $('allChanges').onchange = () => FlightLists.toFirstPage('changes');
   $('allMsgs').onchange = $('msgLevel').onchange = () => FlightLists.toFirstPage('msgs');
-}).catch(err => { console.error(err); $('summary').textContent = typeof err === 'number' ? 'Flight not found (or not yours).' : 'Error: ' + err; });
+}
+
+function renderDownloads(sources) {
+  $('matlabMenu').innerHTML = logDownloadButtons(sources) + IndiflightOpen.button(sources)
+    + MatlabExport.button(sources);
+}
+
+function showError(error) {
+  console.error(error);
+  const isStatus = typeof error === 'number';
+  $('summary').textContent = isStatus ? 'Flight not found (or not yours).' : 'Error: ' + error;
+}
+
+loadFlight().then(flight => {
+  D = flight;
+  startPage();
+}).catch(showError);

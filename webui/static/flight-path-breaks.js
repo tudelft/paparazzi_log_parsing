@@ -1,6 +1,6 @@
 // Breaks in the path (a gap in time or points without a position, e.g. datalink loss): bridged by an estimate, a
 // straight line at constant speed. It is drawn dashed, and the aircraft on the map is faded while it is on it.
-// From flight-*.js: D, PATH_GAP_S, geoIndexes(), mapPos(), layerColor(), PathWindow.
+// From flight-*.js: D, PATH_GAP_S, geoIndexes(), mapPos(), LayerColors, PathWindow.
 window.PathBreaks = (() => {
   // Whether there is a break between two path points with a position (indexes, one after the other in geoIndexes())
   const isBreak = (before, after) =>
@@ -44,7 +44,7 @@ window.PathBreaks = (() => {
   function breakLine(before, after, weight) {
     const from = mapPos(before);
     const to = mapPos(after);
-    const style = {color: layerColor('path'), weight, opacity: .6, dashArray: '4 8'};
+    const style = {color: LayerColors.of('path'), weight, opacity: .6, dashArray: '4 8'};
     const line = L.polyline([[from.lat, from.lon], [to.lat, to.lon]], style);
     PathWindow.setTimes(line, [before.time_s, before.time_s], [after.time_s, after.time_s]);
     const seconds = (after.time_s - before.time_s).toFixed(1);

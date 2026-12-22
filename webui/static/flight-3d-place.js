@@ -1,5 +1,5 @@
 // The location's own 3D model (D.place_model, e.g. an indoor flight arena), shown with the buildings.
-// From flight-*.js: D, me, view3d, heightScale(). From model3d.js: Model3d.
+// From flight-*.js: D, me, view3d, ViewOptions. From model3d.js: Model3d.
 window.Place3d = (() => {
   const COLOR = '#b8bcc2';  // of parts without a material of their own
   const AXES = {x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1]};
@@ -37,7 +37,7 @@ window.Place3d = (() => {
 
   // In metres around the location's centre, turned clockwise by its heading (0: the model's +x to the east)
   function pose({place, toLocal}, placement) {
-    const stretch = heightScale();
+    const stretch = ViewOptions.heightScale();
     const {scale} = placement;
     place.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -placement.heading_deg * Math.PI / 180);
     place.children[0].scale.set(scale, scale * stretch, scale);

@@ -1,5 +1,5 @@
 // The Settings and Messages tabs: the setting changes and the messages of the log, as paged tables.
-// From flight-*.js: D, rel(). From other scripts: viewState, MessageLevel.
+// From flight-*.js: D, rel(), MessageLevel. From theme.js: viewState.
 window.FlightLists = (() => {
   const NEAR_S = 30;  // messages from this long before takeoff until this long after landing are shown by default
   const pages = {changes: 0, msgs: 0};  // page shown per list; also the start of the pager's id
