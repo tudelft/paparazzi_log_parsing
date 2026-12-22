@@ -67,8 +67,8 @@ window.LogbookLogRows = (() => {
     const tip = `Log number ${log.id} (a log without flights, not a flight number)`;
     return {
       className: 'num mono',
-      html: `<span class="log-num" title="${tip}"><small>log</small>${log.id}</span>
-        ${copyButton(log.id, `log number ${log.id}`)}`,
+      html: `<span class="log-num" title="${tip}"><small>log</small>${log.id}</span>`
+        + copyButton(log.id, `log number ${log.id}`),
     };
   }
 
@@ -102,8 +102,8 @@ window.LogbookLogRows = (() => {
     const tip = `${logs.length} logs without flights in this row: ${numbers}`;
     return {
       className: 'num',
-      html: `<span class="grp-count" title="${esc(tip)}">${logs.length}×</span>
-        ${copyButton(numbers, `the ${logs.length} log numbers of this row`)}`,
+      html: `<span class="grp-count" title="${esc(tip)}">${logs.length}×</span>`
+        + copyButton(numbers, `the ${logs.length} log numbers of this row`),
     };
   }
 

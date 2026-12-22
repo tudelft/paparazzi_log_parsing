@@ -44,12 +44,10 @@ window.LogbookRows = (() => {
     if (id == null) return {className: 'num', html: ''};
     const recordings = (flight.sources || []).map(source => `${source.flight_id} (${logType(source.log_type)})`);
     const tip = state.recordingIds(flight).length > 1 ? ` title="Recordings: ${esc(recordings.join(', '))}"` : '';
-    return {
-      className: 'num mono',
-      html: `<span${tip}>${id}</span>${copyButton(id, `flight number ${id}`)}
-        <a class="to-path" href="/flight/${id}#path" title="Path &amp; charts"
-          aria-label="Path and charts of flight ${id}">📈</a>`,
-    };
+    const copy = copyButton(id, `flight number ${id}`);
+    const pathLink = `<a class="to-path" href="/flight/${id}#path" title="Path &amp; charts"
+      aria-label="Path and charts of flight ${id}">📈</a>`;
+    return {className: 'num mono', html: `<span${tip}>${id}</span>${copy}${pathLink}`};
   }
 
   // A day shows its number of flights ("4×"), with a button that copies their numbers as pprz_fetch([...]) takes them
