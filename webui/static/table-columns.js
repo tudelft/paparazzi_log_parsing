@@ -1,5 +1,6 @@
 // The Columns menu of a table: tick the columns to show, and drag them by ⋮⋮ (or use the arrow keys on it) into another
-// order. The order is kept per browser. Used by Logbook, Aircraft and People. From the theme: esc.
+// order. The order is kept per browser. Used by Logbook, Aircraft, People and the
+// item pages (detail-tables.js). From the theme: esc.
 //
 // const columns = TableColumns.create({
 //   columns,           // [{key, label, title, isFixed, isPinned}] in the default order. isFixed: always shown;

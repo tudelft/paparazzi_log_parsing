@@ -33,7 +33,7 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   Statistics, Locations and every detail page, and stay saved in this browser.
 - Search finds flights by text, tag, file name, a paper record's reference (F00090) or number (`#1234`). **Columns**
   shows more columns (Pre-flight, Tags, …) and moves them: drag **⋮⋮**, or use the arrow keys on it; **Default order**
-  undoes it. Aircraft and People have the same menu. **Export CSV** has all columns.
+  undoes it. Aircraft, People and the Flights and Log files of an item's page have the same menu. **Export CSV** has all columns.
 - **No.** is the flight number used by `ml.fetch` and `pprz_fetch` (**⧉** copies it; **Copy numbers** in the
   selection bar copies several).
 - **Group by day** (on by default) shows one row per aircraft, crew and place per day; ▸ opens its flights. The 📈
