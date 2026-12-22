@@ -1,37 +1,55 @@
-let picFlights = null, picError = '';
-async function loadPicFlights() {
-  try {
-    const r = await fetch('/api/people-pic-flights');
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error || `HTTP ${r.status}`);
-    picFlights = d.flights;
-    picError = '';
-  } catch (error) {
-    picFlights = null;
-    picError = `Could not load PIC totals: ${error.message}`;
+// The flights of the people as PIC, within the shared flight filters: the Flights, Hours and Last flight columns.
+// From people-state.js: PeopleState, $. From people-table.js: PeopleTable. From people-supervision.js:
+// PeopleSupervision. From the theme: Times, flightFilters.
+window.PeopleFlights = (() => {
+  const pic = {
+    flights: null,  // GET /api/people-pic-flights; null: not loaded
+    error: '',
+  };
+  let cache = null;  // the totals, with the flights and the filters they are of
+
+  async function load() {
+    try {
+      const response = await fetch('/api/people-pic-flights');
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || `HTTP ${response.status}`);
+      pic.flights = data.flights;
+      pic.error = '';
+    } catch (error) {
+      pic.flights = null;
+      pic.error = `Could not load PIC totals: ${error.message}`;
+    }
+    render();
   }
-  renderFlightViews();
-}
-function renderFlightViews() {
-  renderDirectory();
-  if (!$('supervisionSection').hidden) renderSupervision();
-}
-// PIC totals per person within the shared flight filters: count, seconds and the last day.
-// Kept while the PIC flights, the flight filters and today stay the same (the search redraws per keystroke).
-let picTotalsCache = null;
-function picTotals() {
-  const key = JSON.stringify(window.flightFilters.state) + Times.today();
-  if (picTotalsCache?.flights === picFlights && picTotalsCache.key === key) return picTotalsCache.totals;
-  const totals = new Map();
-  for (const f of picFlights || []) {
-    if (!window.flightFilters.includes(f)) continue;
-    const t = totals.get(f.user_id) || {count: 0, seconds: 0, last: ''};
-    t.count += f.flight_count || 1;
-    t.seconds += f.duration_s || 0;
-    const day = window.flightFilters.day(f);
-    if (day > t.last) t.last = day;
-    totals.set(f.user_id, t);
+
+  function render() {
+    PeopleTable.render();
+    if (!$('supervisionSection').hidden) PeopleSupervision.render();
   }
-  picTotalsCache = {flights: picFlights, key, totals};
-  return totals;
-}
+
+  // {count, seconds, last (day)} per person id
+  function addUp() {
+    const totals = new Map();
+    for (const flight of pic.flights || []) {
+      if (!window.flightFilters.includes(flight)) continue;
+      const total = totals.get(flight.user_id) || {count: 0, seconds: 0, last: ''};
+      total.count += flight.flight_count || 1;
+      total.seconds += flight.duration_s || 0;
+      const day = window.flightFilters.day(flight);
+      if (day > total.last) total.last = day;
+      totals.set(flight.user_id, total);
+    }
+    return totals;
+  }
+
+  // Kept while the flights, the flight filters and today stay the same (the search redraws per keystroke)
+  function totals() {
+    const key = JSON.stringify(window.flightFilters.state) + Times.today();
+    if (cache?.flights !== pic.flights || cache.key !== key) cache = {flights: pic.flights, key, totals: addUp()};
+    return cache.totals;
+  }
+
+  window.addEventListener('flightfilterschange', render);
+
+  return Object.assign(pic, {load, totals});
+})();

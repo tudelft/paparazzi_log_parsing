@@ -1,18 +1,27 @@
-// Manage ▾ and ⋯: small menus that close on a click elsewhere or Escape.
-for (const [b, p] of [['manageBtn', 'manageMenu']]) {
-  $(b).onclick = e => {
-    e.stopPropagation();
-    const open = $(p).hidden;
+// The Manage ▾ menu of the People page: closes on a choice, a click elsewhere or Escape.
+// From people-state.js: $. From the theme: closeMenus.
+(() => {
+  const button = $('manageBtn');
+  const menu = $('manageMenu');
+
+  button.onclick = event => {
+    event.stopPropagation();
+    const isOpening = menu.hidden;
     closeMenus();
-    $(p).hidden = !open;
-    $(b).setAttribute('aria-expanded', String(open));
-    if (open) $(p).querySelector('button:not([hidden]), a')?.focus();
+    menu.hidden = !isOpening;
+    button.setAttribute('aria-expanded', String(isOpening));
+    if (isOpening) menu.querySelector('button:not([hidden]), a')?.focus();
   };
-  $(p).addEventListener('click', e => { if (e.target.closest('.ext-item')) closeMenus(); });
-}
-document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  const open = !$('manageMenu').hidden ? 'manageBtn' : null;
-  if (open) { closeMenus(); $(open).focus(); }
-});
+
+  menu.addEventListener('click', event => {
+    if (event.target.closest('.ext-item')) closeMenus();
+  });
+  document.addEventListener('click', event => {
+    if (!event.target.closest('.menu-wrap')) closeMenus();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || menu.hidden) return;
+    closeMenus();
+    button.focus();
+  });
+})();

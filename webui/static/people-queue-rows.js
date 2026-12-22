@@ -1,76 +1,139 @@
-function aqWhen(t) {
-  if (!t) return '';
-  const days = Math.round((new Date(Times.today() + 'T00:00:00Z') - new Date(Times.date(t) + 'T00:00:00Z')) / 864e5);
-  return days <= 0 ? 'Today ' + Times.time(t) : days === 1 ? 'Yesterday' : days < 30 ? days + ' days ago'
-    : Times.format(t, {day: 'numeric', month: 'short', year: 'numeric'});
-}
-function aqDetails(s) {
-  if (aqModule(s)) {
-    const text = aqModule(s).details(s);
+// The rows of the approval queue, one per waiting item.
+// From people-queue-state.js: PeopleQueueState. From people-queue-kinds.js: PeopleQueueKinds.
+// From people-queue-panel.js: PeopleQueuePanel. From the theme: esc, Times.
+// The buttons call PeopleQueue, PeopleQueueDecide and PeopleDialog.
+window.PeopleQueueRows = (() => {
+  const queue = PeopleQueueState;
+  const kinds = PeopleQueueKinds;
+  const DAY_MS = 864e5;
+
+  // "Today 14:05", "Yesterday", "5 days ago", "3 Mar 2026"
+  function whenText(time) {
+    if (!time) return '';
+    const midnight = day => new Date(day + 'T00:00:00Z');
+    const days = Math.round((midnight(Times.today()) - midnight(Times.date(time))) / DAY_MS);
+    if (days <= 0) return 'Today ' + Times.time(time);
+    if (days === 1) return 'Yesterday';
+    if (days < 30) return days + ' days ago';
+    return Times.format(time, {day: 'numeric', month: 'short', year: 'numeric'});
+  }
+
+  // ---- The Details column
+
+  function trainingDetails(item) {
+    return [
+      item.score && 'Score ' + item.score,
+      item.briefed_by && 'briefed by ' + item.briefed_by,
+      item.access_answer && 'Already has access: ' + (item.access_answer === 'yes' ? 'Yes' : 'No'),
+      item.extension_end && 'access extension until ' + kinds.dayText(item.extension_end),
+    ];
+  }
+
+  function certificateDetails(item) {
+    return [
+      item.number && 'No. ' + item.number,
+      item.valid_until && 'until ' + item.valid_until,
+      !item.has_evidence && item.evidence_label,
+    ];
+  }
+
+  function detailsText(item) {
+    const module = kinds.moduleOf(item.kind);
+    if (module) return module.details(item);
+    if (kinds.isExtension(item)) return [kinds.untilText(item), item.note].filter(Boolean).join(' · ');
+    const details = kinds.isTraining(item) ? trainingDetails(item) : certificateDetails(item);
+    return details.filter(Boolean).join(' · ');
+  }
+
+  function detailsHtml(item) {
+    const error = queue.errors.get(item.id);
+    if (error) return `<span class="aq-ell aq-err" title="${esc(error)}">${esc(error)}</span>`;
+    const isSubmission = !kinds.moduleOf(item.kind) && !kinds.isExtension(item);
+    if (isSubmission && !item.can_approve) {
+      return `<span class="aq-ell aq-warn" title="${esc(item.blocked_reason)}">⚠ ${esc(item.blocked_reason)}</span>`;
+    }
+    const text = detailsText(item);
     return `<span class="aq-ell aq-small" title="${esc(text)}">${esc(text)}</span>`;
   }
-  if (aqIsExtension(s)) {
-    const text = [aqUntil(s), s.note].filter(Boolean).join(' · ');
-    return `<span class="aq-ell aq-small" title="${esc(text)}">${esc(text)}</span>`;
+
+  // ---- The other columns
+
+  // The name, then role and supervisor in small grey; research / work in the tooltip
+  function personHtml(item) {
+    const {person, role, department, supervisors, work} = item;
+    const small = [role, supervisors && 'sup. ' + supervisors].filter(Boolean).join(' · ');
+    const title = [person, role, department, supervisors && 'Supervisor: ' + supervisors, work];
+    return `<span class="aq-ell" title="${esc(title.filter(Boolean).join('\n'))}">`
+      + `<span class="aq-person">${esc(person)}</span>`
+      + (small ? ` <span class="aq-small">· ${esc(small)}</span>` : '')
+      + '</span>';
   }
-  if (!s.can_approve) return `<span class="aq-ell aq-warn" title="${esc(s.blocked_reason)}">⚠ ${esc(s.blocked_reason)}</span>`;
-  const bits = aqIsTraining(s)
-    ? [s.score ? 'Score ' + s.score : '', s.briefed_by ? 'briefed by ' + s.briefed_by : '', s.access_answer ? 'Already has access: ' + (s.access_answer === 'yes' ? 'Yes' : 'No') : '',
-      s.extension_end ? 'access extension until ' + aqDate(s.extension_end) : '']
-    : [s.number ? 'No. ' + s.number : '', s.valid_until ? 'until ' + s.valid_until : '', s.has_evidence ? '' : (s.evidence_label || '')];
-  const text = bits.filter(Boolean).join(' · ');
-  return `<span class="aq-ell aq-small" title="${esc(text)}">${esc(text)}</span>`;
-}
-function aqPersonCell(s) {  // name, then role and supervisor in small grey; research / work in the tooltip
-  const sub = [s.role, s.supervisors ? 'sup. ' + s.supervisors : ''].filter(Boolean).join(' · ');
-  const tip = [s.person, s.role, s.department, s.supervisors ? 'Supervisor: ' + s.supervisors : '', s.work].filter(Boolean).join('\n');
-  return `<span class="aq-ell" title="${esc(tip)}"><span class="aq-person">${esc(s.person)}</span>${sub ? ` <span class="aq-small">· ${esc(sub)}</span>` : ''}</span>`;
-}
-function aqPanel(s) {
-  const rows = [];
-  const dd = (k, v) => v ? rows.push(`<dt>${k}</dt><dd>${v}</dd>`) : null;
-  const view = `/api/qualification-submissions/${s.id}/evidence/view`;
-  let preview = '';
-  if (aqModule(s)) {
-    aqModule(s).panel(s, dd);
-    dd('Requested', esc(Times.dateTime(s.submitted_at, {seconds: true, label: true})));
-    return `<div class="aq-open no-preview" id="aqOpen${s.id}"><dl class="aq-kv">${rows.join('')}</dl></div>`;
+
+  function whatHtml(item) {
+    const grant = kinds.grantOf(item);
+    const title = [kinds.titleOf(item), grant && 'Grants: ' + grant, item.type_description].filter(Boolean).join('\n');
+    const kind = kinds.kindOf(item);
+    return `<span class="aq-ell aq-what" title="${esc(title)}">`
+      + `<span class="aq-kind ${kind}">${kinds.labelOf(kind)}</span>${esc(kinds.titleOf(item))}`
+      + (grant ? ` <span class="aq-small">→ grants ${esc(grant)}</span>` : '')
+      + '</span>';
   }
-  if (aqIsExtension(s)) {
-    dd('Training', `<a href="/training?id=${s.training_id}&amp;pass_user=${s.user_id}">${esc(s.training)}</a>`);
-    dd('New end date', esc(aqDate(s.end_date)));
-    dd('Current end date', esc(aqDate(s.profile_end || s.previous_end)) || '<span class="mute">None</span>');
-    dd('Note', esc(s.note));
-    dd('Person', `<a href="/people/${s.user_id}">${esc(s.person)}</a>${[s.role, s.department].filter(Boolean).map(v => ' · ' + esc(v)).join('')}`);
-    dd('Research / work', esc(s.work));
-    dd('Supervisor', esc(s.supervisors));
-    dd('Requested', esc(Times.dateTime(s.submitted_at, {seconds: true, label: true})));
-    return `<div class="aq-open no-preview" id="aqOpen${s.id}"><dl class="aq-kv">${rows.join('')}</dl></div>`;
+
+  function checkboxHtml(item) {
+    const checked = queue.selected.has(item.id) ? 'checked' : '';
+    const disabled = item.can_approve ? '' : `disabled title="${esc(item.blocked_reason)}"`;
+    return `<span><input type="checkbox" aria-label="Select ${esc(item.person)}" ${checked} ${disabled}
+      onchange="PeopleQueue.select(${item.id}, this.checked)"></span>`;
   }
-  if (aqIsTraining(s)) {
-    dd('Training', `<a href="/training?id=${s.training_id}&amp;pass_user=${s.user_id}">${esc(s.training || s.category)}</a>`);
-    dd('Grants', esc(s.category) + (s.type_description ? ` <span class="aq-small">· ${esc(s.type_description)}</span>` : ''));
-    dd('Score', esc(s.score));
-    dd('Briefed by', esc(s.briefed_by));
-    dd('Access answer', s.access_answer ? (s.access_answer === 'yes' ? 'Yes, already has access' : 'No') : '');
-    dd('Extension', s.extension_end ? `Retake for an access extension until ${esc(aqDate(s.extension_end))}; sent when approved` : '');
-  } else {
-    dd('Type', esc(s.category));
-    dd('Number', esc(s.number));
-    if (s.has_evidence) {
-      dd('Evidence', `<a href="${view}" target="_blank" rel="noopener">${esc(s.evidence_name || 'Evidence')}</a> · opens full size`);
-      preview = /^image\//.test(s.evidence_mime || '') ? `<img src="${view}" alt="Evidence of ${esc(s.person)}">`
-        : s.evidence_mime === 'application/pdf' ? `<iframe src="${view}#toolbar=0&amp;view=FitH" title="Evidence of ${esc(s.person)}"></iframe>` : '';
-    } else dd('Evidence', esc(s.evidence_label) || '<span class="mute">None</span>');
+
+  function caretHtml(item) {
+    const isOpen = queue.openId === item.id;
+    return `<button type="button" class="aq-caret" aria-expanded="${isOpen}" aria-controls="aqOpen${item.id}"
+      aria-label="${isOpen ? 'Close' : 'Open'} details"
+      onclick="PeopleQueue.toggleOpen(${item.id})">${isOpen ? '▾' : '▸'}</button>`;
   }
-  dd('Valid from', esc(s.valid_from));
-  dd('Valid until', esc(s.valid_until));
-  if (s.replaces) dd('Replaces', 'the approved one' + (s.replaces.valid_until ? ', valid until ' + esc(s.replaces.valid_until) : '') + (s.replaces.number ? ' · No. ' + esc(s.replaces.number) : ''));
-  dd('Person', `<a href="/people/${s.user_id}">${esc(s.person)}</a>${[s.role, s.department].filter(Boolean).map(v => ' · ' + esc(v)).join('')}`);
-  dd('Research / work', esc(s.work));
-  dd('Supervisor', esc(s.supervisors));
-  dd('Until', esc(s.until));
-  dd('Submitted', esc(Times.dateTime(s.submitted_at, {seconds: true, label: true})));
-  if (!s.can_approve) dd('Cannot approve', `<span class="aq-warn">${esc(s.blocked_reason)}</span>`);
-  return `<div class="aq-open${preview ? '' : ' no-preview'}" id="aqOpen${s.id}">${preview ? `<div class="aq-preview">${preview}</div>` : ''}<dl class="aq-kv">${rows.join('')}</dl></div>`;
-}
+
+  function actionsHtml(item) {
+    if (item.served && !item.can_approve) {
+      return `<a class="aq-link" href="${esc(item.href)}" title="${esc(item.blocked_reason)}">Open</a>`;
+    }
+    const edit = `PeopleDialog.select(${item.user_id}, 'qualifications')`;
+    const first = item.can_approve
+      ? `<button type="button" onclick="PeopleQueueDecide.approve([${item.id}])">Approve</button>`
+      : `<button type="button" class="sec" onclick="${edit}">Edit</button>`;
+    return first
+      + `<button type="button" class="aq-reject" onclick="PeopleQueueDecide.reject(${item.id})">Reject</button>`;
+  }
+
+  function rowHtml(item, isTabStop) {
+    const classes = (queue.selected.has(item.id) ? ' selected' : '') + (item.can_approve ? '' : ' blocked');
+    const submitted = PeopleQueuePanel.exactTime(item.submitted_at);
+    return `<div class="aq-row${classes}" role="listitem" tabindex="${isTabStop ? 0 : -1}" data-id="${item.id}">
+        ${checkboxHtml(item)}
+        ${caretHtml(item)}
+        ${personHtml(item)}
+        ${whatHtml(item)}
+        ${detailsHtml(item)}
+        <span class="aq-small" title="${esc(submitted)}">${esc(whenText(item.submitted_at))}</span>
+        <span class="aq-acts">${actionsHtml(item)}</span>
+      </div>${queue.openId === item.id ? PeopleQueuePanel.waitingHtml(item) : ''}`;
+  }
+
+  function headHtml(items) {
+    const selectable = items.filter(item => item.can_approve);
+    const isAllSelected = selectable.length && selectable.every(item => queue.selected.has(item.id));
+    return `<div class="aq-row aq-head">
+      <span><input type="checkbox" aria-label="Select all that can be approved" ${isAllSelected ? 'checked' : ''}
+        ${selectable.length ? '' : 'disabled'} onchange="PeopleQueue.selectAll(this.checked)"></span>
+      <span></span><span>Person</span><span>What</span><span>Details</span><span>Submitted</span><span></span></div>`;
+  }
+
+  function tableHtml(items) {
+    const tabStopId = queue.focusId || items[0].id;
+    return `<div class="aq" id="aqTable" role="list">
+      ${headHtml(items)}
+      ${items.map(item => rowHtml(item, item.id === tabStopId)).join('')}</div>`;
+  }
+
+  return {tableHtml, whenText};
+})();

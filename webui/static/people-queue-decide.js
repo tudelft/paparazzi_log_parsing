@@ -1,84 +1,177 @@
-// Approve: hide the rows, show Undo, send when the toast ends. A new approval sends the previous batch first.
-function aqApprove(ids) {
-  ids = ids.filter(id => pendingQualifications.some(s => s.id === id && s.can_approve));
-  if (!ids.length) return;
-  if (aqHeld.size) aqSend();
-  const items = aqVisible(), next = items.find((s, i) => i > items.findIndex(x => x.id === ids[ids.length - 1]) && !ids.includes(s.id));
-  for (const id of ids) { aqHeld.set(id, pendingQualifications.find(s => s.id === id)); aqSelection.delete(id); aqErrors.delete(id); }
-  aqFocus = next ? next.id : 0;
-  const one = aqHeld.get(ids[0]);
-  $('aqToastText').textContent = ids.length === 1 ? `Approved ${one.person} · ${aqWhat(one)}` : `Approved ${ids.length}`;
-  $('aqToast').hidden = false;
-  clearTimeout(aqTimer);
-  aqTimer = setTimeout(aqSend, 5000);
-  render();  // also the tab count
-  aqFocusRow();
-}
-function aqUndo() {
-  clearTimeout(aqTimer);
-  aqFocus = [...aqHeld.keys()][0] || aqFocus;
-  aqHeld.clear();
-  $('aqToast').hidden = true;
-  render();
-  aqFocusRow();
-}
-async function aqSend(leaving = false) {
-  clearTimeout(aqTimer);
-  $('aqToast').hidden = true;
-  const batch = [...aqHeld.keys()];
-  if (!batch.length) return;
-  const post = id => fetch(aqReviewUrl(aqHeld.get(id)), {method: 'POST', keepalive: true,
-    headers: {'Content-Type': 'application/json'}, body: JSON.stringify({action: 'approve'})});
-  if (leaving) { batch.forEach(post); aqHeld.clear(); return; }  // the page is going away: fire them all
-  let failed = 0;
-  for (const id of batch) {  // one after the other; a failure keeps that row with its error
-    try {
-      const r = await post(id);
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Approval failed.');
-      pendingQualifications = pendingQualifications.filter(s => s.id !== id);
-    } catch (e) { failed++; aqErrors.set(id, e.message || 'Approval failed.'); }
-    aqHeld.delete(id);
+// Approving and rejecting in the approval queue. Approve hides the rows, shows Undo and is sent after a few seconds
+// (at once when the page is left); Reject asks for an optional reason.
+// From people-state.js: PeopleState, $. From people-queue-state.js: PeopleQueueState. From people-queue-kinds.js:
+// PeopleQueueKinds. From people-queue.js: PeopleQueue. From people-page.js: PeoplePage.
+window.PeopleQueueDecide = (() => {
+  const queue = PeopleQueueState;
+  const kinds = PeopleQueueKinds;
+  const UNDO_MS = 5000;
+  let sendTimer = null;
+  let rejectingId = null;
+
+  // The whole page: the tab shows the number waiting as well
+  function redraw() {
+    PeoplePage.render();
+    PeopleQueue.focusRow();
   }
-  if (failed) $('err').textContent = `${failed} approval${failed === 1 ? '' : 's'} failed; see the queue.`;
-  aqRefresh();
-}
-// Re-read the people list and the queue after a decision (approvals still waiting for their Undo stay hidden).
-async function aqRefresh() {
-  try {
-    const [list, queue] = await Promise.all([adminApi('/api/admin/people'), aqLoad()]);
-    people = list;
-    pendingQualifications = queue;
-  } catch (e) { $('err').textContent = e.message; }
-  render();
-}
-window.addEventListener('pagehide', () => aqSend(true));
-document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') aqSend(true); });
-function aqReject(id) {
-  const s = pendingQualifications.find(x => x.id === id);
-  if (!s || (s.served && !s.can_approve)) return;  // decided elsewhere
-  aqRejecting = id; aqFocus = id;
-  $('aqRejectTitle').textContent = 'Reject · ' + aqWhat(s);
-  $('aqRejectWhat').textContent = aqModule(s) ? aqModule(s).reject(s)
-    : aqIsExtension(s) ? `${s.person} · access extension ${aqUntil(s)}. Their end date stays as it is; they can ask again.`
-    : `${s.person} · ${aqIsTraining(s) ? 'training pass' : s.category}. Evidence is kept; they can submit again.`;
-  $('aqRejectReason').value = '';
-  $('aqRejectError').textContent = '';
-  $('aqRejectDialog').showModal();
-  $('aqRejectReason').focus();
-}
-async function aqRejectSend() {
-  const id = aqRejecting, reason = $('aqRejectReason').value.trim();
-  const s = pendingQualifications.find(x => x.id === id);
-  try {
-    await adminApi(aqReviewUrl(s), {method: 'POST', headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify(reason ? {action: 'reject', reason} : {action: 'reject'})});
-  } catch (e) { $('aqRejectError').textContent = e.message; return; }
-  $('aqRejectDialog').close();
-  const items = aqVisible(), i = items.findIndex(s => s.id === id);
-  aqFocus = (items[i + 1] || items[i - 1] || {}).id || 0;
-  pendingQualifications = pendingQualifications.filter(s => s.id !== id);
-  aqSelection.delete(id);
-  renderQueue();
-  aqFocusRow();
-  aqRefresh();
-}
+
+  // Reads the people and the queue again after a decision (what still waits for its Undo stays hidden)
+  async function refresh() {
+    try {
+      [PeopleState.people, PeopleState.pending] = await Promise.all([
+        PeopleState.request('/api/admin/people'),
+        queue.load(),
+      ]);
+    } catch (error) {
+      $('err').textContent = error.message;
+    }
+    PeoplePage.render();
+  }
+
+  // ---- Approve
+
+  // The first visible item after the last of ids, for the focus once those are gone
+  function nextAfter(ids) {
+    const items = queue.visible();
+    const last = items.findIndex(item => item.id === ids[ids.length - 1]);
+    return items.find((item, index) => index > last && !ids.includes(item.id));
+  }
+
+  function hold(id) {
+    queue.held.set(id, queue.itemById(id));
+    queue.selected.delete(id);
+    queue.errors.delete(id);
+  }
+
+  function showToast(ids) {
+    const first = queue.held.get(ids[0]);
+    $('aqToastText').textContent = ids.length === 1
+      ? `Approved ${first.person} · ${kinds.titleOf(first)}`
+      : `Approved ${ids.length}`;
+    $('aqToast').hidden = false;
+    clearTimeout(sendTimer);
+    sendTimer = setTimeout(send, UNDO_MS);
+  }
+
+  function hideToast() {
+    clearTimeout(sendTimer);
+    $('aqToast').hidden = true;
+  }
+
+  function approve(wantedIds) {
+    const ids = wantedIds.filter(id => queue.itemById(id)?.can_approve);
+    if (!ids.length) return;
+    if (queue.held.size) send();  // the previous ones, without waiting further
+    const next = nextAfter(ids);
+    ids.forEach(hold);
+    queue.focusId = next ? next.id : 0;
+    showToast(ids);
+    redraw();
+  }
+
+  const approveSelected = () => approve([...queue.selected]);
+
+  function undo() {
+    hideToast();
+    queue.focusId = [...queue.held.keys()][0] || queue.focusId;
+    queue.held.clear();
+    redraw();
+  }
+
+  const postApproval = id => fetch(kinds.reviewUrl(queue.held.get(id)), {
+    ...PeopleState.jsonRequest('POST', {action: 'approve'}),
+    keepalive: true,  // also when the page is left
+  });
+
+  // true when it was approved; a failure keeps the row, with its error
+  async function sendOne(id) {
+    let isApproved = false;
+    try {
+      const response = await postApproval(id);
+      if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error(data.error || 'Approval failed.');
+      }
+      queue.remove(id);
+      isApproved = true;
+    } catch (error) {
+      queue.errors.set(id, error.message || 'Approval failed.');
+    }
+    queue.held.delete(id);
+    return isApproved;
+  }
+
+  async function send() {
+    hideToast();
+    const ids = [...queue.held.keys()];
+    if (!ids.length) return;
+    let failedCount = 0;
+    for (const id of ids) {
+      if (!await sendOne(id)) failedCount++;
+    }
+    if (failedCount) $('err').textContent = `${PeopleState.counted(failedCount, 'approval')} failed; see the queue.`;
+    refresh();
+  }
+
+  // The page is going away: all at once, without waiting for an answer
+  function sendLeaving() {
+    hideToast();
+    [...queue.held.keys()].forEach(postApproval);
+    queue.held.clear();
+  }
+
+  // ---- Reject
+
+  function rejectText(item) {
+    const module = kinds.moduleOf(item.kind);
+    if (module) return module.reject(item);
+    if (kinds.isExtension(item)) {
+      return `${item.person} · access extension ${kinds.untilText(item)}.`
+        + ' Their end date stays as it is; they can ask again.';
+    }
+    const what = kinds.isTraining(item) ? 'training pass' : item.category;
+    return `${item.person} · ${what}. Evidence is kept; they can submit again.`;
+  }
+
+  function reject(id) {
+    const item = queue.itemById(id);
+    if (!item || (item.served && !item.can_approve)) return;  // decided elsewhere
+    rejectingId = id;
+    queue.focusId = id;
+    $('aqRejectTitle').textContent = 'Reject · ' + kinds.titleOf(item);
+    $('aqRejectWhat').textContent = rejectText(item);
+    $('aqRejectReason').value = '';
+    $('aqRejectError').textContent = '';
+    $('aqRejectDialog').showModal();
+    $('aqRejectReason').focus();
+  }
+
+  async function sendReject() {
+    const id = rejectingId;
+    const reason = $('aqRejectReason').value.trim();
+    const body = reason ? {action: 'reject', reason} : {action: 'reject'};
+    try {
+      await PeopleState.request(kinds.reviewUrl(queue.itemById(id)), PeopleState.jsonRequest('POST', body));
+    } catch (error) {
+      $('aqRejectError').textContent = error.message;
+      return;
+    }
+    $('aqRejectDialog').close();
+    const items = queue.visible();
+    const index = items.findIndex(item => item.id === id);
+    const neighbour = items[index + 1] || items[index - 1];
+    queue.focusId = neighbour ? neighbour.id : 0;
+    queue.remove(id);
+    queue.selected.delete(id);
+    PeopleQueue.render();
+    PeopleQueue.focusRow();
+    refresh();
+  }
+
+  window.addEventListener('pagehide', sendLeaving);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') sendLeaving();
+  });
+
+  return {approve, approveSelected, reject, sendReject, undo};
+})();

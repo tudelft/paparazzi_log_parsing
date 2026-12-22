@@ -1,90 +1,261 @@
-function renderDirectory() {
-  const admin = !!me?.is_admin, cols = drawnColumns(), totals = picTotals();
-  const all = directoryUsers();
-  const rows = matchingPeople($('directorySearch').value).filter(u => {
-    if (dirFilter.qual && !currentQuals(u).some(q => q.category === dirFilter.qual)) return false;
-    if (dirFilter.access && !ACCESS_FILTERS[dirFilter.access][1](u)) return false;
-    if (!(dirFilter.role || dirFilter.dept || dirFilter.status)) return true;
-    const x = profileOf(u);
-    return (!dirFilter.role || roleOf(u) === dirFilter.role) && (!dirFilter.dept || deptOf(u) === dirFilter.dept)
-      && (!dirFilter.status || !!x && (dirFilter.status === 'missing' ? profileStatus(x) === 'missing' : endStatus(x) === dirFilter.status));
-  });
-  $('directoryCount').textContent = rows.length === all.length ? String(rows.length) : `${rows.length} of ${all.length}`;
-  $('directoryCount').classList.toggle('tab-title', rows.length === all.length);  // the tab has the total; "x of y" stays
-  $('picError').hidden = !picError;
-  $('picError').textContent = picError;
-  const name = u => u.display_name || u.username;
-  const t = u => totals.get(u.id) || {count: 0, seconds: 0, last: ''};
-  const byName = (a, b) => name(a).localeCompare(name(b), undefined, {sensitivity: 'base'});
-  const text = f => (a, b) => { const x = f(a), y = f(b); return x && y ? String(x).localeCompare(String(y)) : !x - !y; };  // empty last
-  const compare = {
-    name: byName, account: text(signInText), login: (a, b) => (a.last_login || '').localeCompare(b.last_login || ''),  // never = oldest
-    flights: (a, b) => t(a).count - t(b).count, hours: (a, b) => t(a).seconds - t(b).seconds, last: (a, b) => t(a).last.localeCompare(t(b).last),
-    role: (a, b) => { const x = profileValue('role', a), y = profileValue('role', b);
-      return x && y ? byRole(x, y) || (dirDesc ? -1 : 1) * byEndDesc(profileOf(a)?.profile, profileOf(b)?.profile) : !x - !y; },
-  }[dirSort] || text(u => profileValue(dirSort, u));
-  const q = $('directorySearch').value, named = new Set(rows.filter(u => nameMatch(u, q)));
-  const sorted = rows.sort((a, b) => named.has(b) - named.has(a) || (dirDesc ? compare(b, a) : compare(a, b)) || byName(a, b));
-  dirPage = Math.min(dirPage, Math.max(0, Math.ceil(sorted.length / dirSize) - 1));
-  const sum = cols.reduce((n, c) => n + c.w, 0);
-  $('peopleCols').innerHTML = cols.map(c => `<col class="c-${c.key}" style="width:${(100 * c.w / sum).toFixed(2)}%">`).join('')
-    + (admin ? '<col style="width:96px">' : '');
-  $('peopleHead').innerHTML = '<tr>' + cols.map(c => {
-    const on = dirSort === c.sort, cls = `c-${c.key}${c.num ? ' num' : ''}`;
-    const title = c.title ? ` title="${esc(c.title)}"` : '';
-    if (!c.sort) return `<th class="${cls}"${title}>${esc(c.label)}</th>`;
-    return `<th class="${cls}"${on ? ` aria-sort="${dirDesc ? 'descending' : 'ascending'}"` : ''}${title}><span data-sort="${c.sort}">${esc(c.label)}${on ? (dirDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
-  }).join('') + (admin ? '<th><span class="sr-only">Edit</span></th>' : '') + '</tr>';
-  window.viewState.rowsPager($('peoplePages'), dirPage, dirSize, sorted.length, n => { dirPage = n; dirUrl(true); renderDirectory(); },
-    s => { dirSize = s; dirPage = 0; dirUrl(true); renderDirectory(); });
-  const loading = picFlights === null ? `<span class="mute" title="${esc(picError || 'Loading PIC totals…')}">…</span>` : null;
-  const none = '<span class="mute">—</span>';
-  const td = (c, inner, title) => `<td class="c-${c.key}${c.num ? ' num' : ''}"${title ? ` title="${esc(title)}"` : ''}>${inner}</td>`;
-  const cell = (c, u) => {
-    const s = t(u), x = profileOf(u), p = x?.profile;
-    switch (c.key) {
-      case 'name': return td(c, `${esc(name(u))}${u.is_external ? ' <span class="mute">· external</span>' : ''}`, name(u) + (admin ? ' · @' + u.username : ''));
-      case 'licences': {
-        const items = ((u.qualifications && u.qualifications.items) || []).filter(q => q.status === 'approved' && !q.expired);
-        return td(c, qualBits(u.qualifications), items.map(q => q.category).join(', '));
-      }
-      case 'flights': return td(c, loading || (s.count || '<span class="mute">0</span>'));
-      case 'hours': return td(c, loading || (s.seconds ? (s.seconds / 3600).toFixed(1) : '<span class="mute">0</span>'));
-      case 'last': return td(c, loading || (s.last ? esc(s.last) : none));
-      case 'account': return td(c, `<span class="mute">${esc(signInText(u))}</span>`, signInText(u));
-      case 'login': return td(c, u.last_login ? `<span class="mute">${esc(Times.date(u.last_login))}</span>` : '<span class="mute">never</span>',
-        u.last_login ? Times.dateTime(u.last_login, {seconds: true, label: true}) : 'Never signed in');
-    }
-    if (c.key === 'role' && roleOf(u)) return td(c, esc(roleOf(u)), roleOf(u));
-    if (c.key === 'dept') return td(c, esc(deptOf(u)), [deptOf(u), (p || u).department_group].filter(Boolean).join(' · '));
-    // profile columns: one profile per person; none yet (not signed in since profiles were turned on, external crew)
-    if (!p) return c.key === 'role' && x ? td(c, '<span class="mute missing">not filled in</span>') : td(c, '');
-    if (c.key === 'sup') return td(c, (p.supervisors || []).map(v => v.id ? `<a href="/people/${v.id}">${esc(v.name)}</a>` : `${esc(v.name)} <span class="mute">(ext.)</span>`).join(', ') || none, supervisorText(p));
-    if (c.key === 'end') {
-      const st = profileStatus(x);
-      const chip = st === 'missing' ? ' <span class="chip pending">incomplete</span>' : st === 'ended' ? ' <span class="chip warn">ended</span>' : st === 'soon' ? ' <span class="chip pending">ends soon</span>' : '';
-      return td(c, (p.indefinite ? 'Indefinite' : esc(p.end_date || '')) + chip
-        + (p.to_confirm ? ' <span class="chip pending" title="Filled in by an administrator or an import; the person checks it at the next sign-in">to confirm</span>' : ''));
-    }
-    if (c.key === 'confirmed') return td(c, `<span class="mute">${esc(Times.date(p.updated_at))}</span>`);
-    const v = profileValue(c.key, u);
-    return td(c, esc(v), v);
+// The People table: which rows the filters leave, their order, and the cells of each column.
+// From people-state.js: PeopleState, $. From people-columns.js: PeopleColumns. From people-filters.js: PeopleFilters.
+// From people-list.js: PeopleList. From people-profiles.js: PeopleProfiles. From people-flights.js: PeopleFlights.
+// From edit-dialogs.js: EditDialogs. From the theme: esc, Times, fitColumns, viewState.
+window.PeopleTable = (() => {
+  const {nameOf} = PeopleState;
+  const {profileOf} = PeopleProfiles;
+  const filters = PeopleFilters;
+  const NO_FLIGHTS = {count: 0, seconds: 0, last: ''};
+  const NEWEST_FIRST = ['flights', 'hours', 'last'];  // columns that sort descending at the first click
+  const EDIT_WIDTH_PX = 96;
+  const NONE = '<span class="mute">—</span>';
+  let sortedRows = [];  // of all pages; Download profiles writes these
+  let totals = new Map();  // the flights per person id, of this drawing
+
+  const totalsOf = user => totals.get(user.id) || NO_FLIGHTS;
+
+  // ---- The filters
+
+  function hasStatus(user, status) {
+    const entry = profileOf(user);
+    if (!entry) return false;
+    if (status === 'missing') return PeopleProfiles.profileStatus(entry) === 'missing';
+    return PeopleProfiles.endStatus(entry) === status;
+  }
+
+  function passesFilters(user) {
+    const {access, dept, qual, role, status} = filters.choices;
+    if (qual && !PeopleList.currentQualifications(user).some(held => held.category === qual)) return false;
+    if (access && !filters.ACCESS[access].test(user)) return false;
+    if (role && PeopleProfiles.roleOf(user) !== role) return false;
+    if (dept && PeopleProfiles.deptOf(user) !== dept) return false;
+    return !status || hasStatus(user, status);
+  }
+
+  // ---- The order: each compares two people, ascending
+
+  const byName = (a, b) => nameOf(a).localeCompare(nameOf(b), undefined, {sensitivity: 'base'});
+
+  // By a text of the person, empty ones last
+  const byText = (textOf, compare = (a, b) => String(a).localeCompare(String(b))) => (a, b) => {
+    const textA = textOf(a);
+    const textB = textOf(b);
+    return textA && textB ? compare(textA, textB, a, b) : !textA - !textB;
   };
-  $('directoryPeople').innerHTML = sorted.slice(dirPage * dirSize, (dirPage + 1) * dirSize).map(u =>
-    `<tr data-id="${u.id}" title="Open the page of ${esc(name(u))}">${cols.map(c => cell(c, u)).join('')}${admin ? EditDialogs.rowButton(true, `Edit person ${name(u)}`, true) : ''}</tr>`).join('')
-    || `<tr><td colspan="${cols.length + (admin ? 1 : 0)}" class="mute">No matching people.</td></tr>`;
-  lastDirectoryRows = sorted;
-  // short columns sized to their content, Research / work and Supervisors (2:1) get the rest; the Edit buttons keep theirs
-  window.fitColumns($('peopleCols').closest('table'), {grow: Object.fromEntries(cols.flatMap((c, i) => c.grow ? [[i, c.grow]] : [])),
-    keep: admin ? [cols.length] : [], primary: cols.flatMap((c, i) => c.key === 'name' ? [i] : [])});
-}
-let lastDirectoryRows = [];
-$('peopleHead').onclick = e => {
-  const th = e.target.closest('[data-sort]');
-  if (!th) return;
-  if (dirSort === th.dataset.sort) dirDesc = !dirDesc;
-  else { dirSort = th.dataset.sort; dirDesc = ['flights', 'hours', 'last'].includes(dirSort); }
-  dirPage = 0;
-  dirUrl(true);
-  renderDirectory();
-};
+
+  // Within a role the furthest expected end first, whichever way the roles go
+  function compareRoles(roleA, roleB, a, b) {
+    const direction = filters.isDescending ? -1 : 1;
+    return PeopleProfiles.byRole(roleA, roleB)
+      || direction * PeopleProfiles.byEndDesc(profileOf(a)?.profile, profileOf(b)?.profile);
+  }
+
+  const COMPARE = {
+    name: byName,
+    role: byText(PeopleProfiles.roleOf, compareRoles),
+    flights: (a, b) => totalsOf(a).count - totalsOf(b).count,
+    hours: (a, b) => totalsOf(a).seconds - totalsOf(b).seconds,
+    last: (a, b) => totalsOf(a).last.localeCompare(totalsOf(b).last),
+    account: byText(PeopleList.signInText),
+    login: (a, b) => (a.last_login || '').localeCompare(b.last_login || ''),  // never signed in counts as the oldest
+  };
+
+  function sorted(users) {
+    const compare = COMPARE[filters.sort] || byText(user => PeopleProfiles.profileValue(filters.sort, user));
+    const query = $('directorySearch').value;
+    const named = new Set(users.filter(user => PeopleList.nameMatches(user, query)));
+    return users.sort((a, b) => named.has(b) - named.has(a)
+      || (filters.isDescending ? compare(b, a) : compare(a, b))
+      || byName(a, b));
+  }
+
+  // ---- The cells: {html, title} of a column for a person
+
+  const muted = text => `<span class="mute">${text}</span>`;
+  const textCell = text => ({html: esc(text), title: text});
+
+  // A value from the flights, or … while there are none
+  function flightCell(html) {
+    if (PeopleFlights.flights !== null) return {html};
+    return {html: `<span class="mute" title="${esc(PeopleFlights.error || 'Loading PIC totals…')}">…</span>`};
+  }
+
+  function nameCell(user) {
+    const external = user.is_external ? ' <span class="mute">· external</span>' : '';
+    const username = PeopleState.isAdmin() ? ' · @' + user.username : '';
+    return {html: esc(nameOf(user)) + external, title: nameOf(user) + username};
+  }
+
+  function licencesCell(user) {
+    const held = PeopleList.currentQualifications(user);
+    return {html: held.map(PeopleList.licenceChip).join(''), title: held.map(item => item.category).join(', ')};
+  }
+
+  function loginCell(user) {
+    if (!user.last_login) return {html: muted('never'), title: 'Never signed in'};
+    return {
+      html: muted(esc(Times.date(user.last_login))),
+      title: Times.dateTime(user.last_login, {seconds: true, label: true}),
+    };
+  }
+
+  function roleCell(user) {
+    const role = PeopleProfiles.roleOf(user);
+    if (role) return textCell(role);
+    const entry = profileOf(user);
+    return {html: entry && !entry.profile ? '<span class="mute missing">not filled in</span>' : ''};
+  }
+
+  function departmentCell(user) {
+    const department = PeopleProfiles.deptOf(user);
+    const group = (profileOf(user)?.profile || user).department_group;
+    return {html: esc(department), title: [department, group].filter(Boolean).join(' · ')};
+  }
+
+  function supervisorHtml(supervisor) {
+    if (!supervisor.id) return `${esc(supervisor.name)} <span class="mute">(ext.)</span>`;
+    return `<a href="/people/${supervisor.id}">${esc(supervisor.name)}</a>`;
+  }
+
+  function supervisorsCell(profile) {
+    return {
+      html: (profile.supervisors || []).map(supervisorHtml).join(', ') || NONE,
+      title: PeopleProfiles.supervisorsText(profile),
+    };
+  }
+
+  const STATUS_CHIPS = {
+    missing: ' <span class="chip pending">incomplete</span>',
+    ended: ' <span class="chip warn">ended</span>',
+    soon: ' <span class="chip pending">ends soon</span>',
+  };
+  const CONFIRM_CHIP = ' <span class="chip pending" title="Filled in by an administrator or an import; '
+    + 'the person checks it at the next sign-in">to confirm</span>';
+
+  function endCell(profile, user) {
+    const end = profile.indefinite ? 'Indefinite' : esc(profile.end_date || '');
+    const statusChip = STATUS_CHIPS[PeopleProfiles.profileStatus(profileOf(user))] || '';
+    return {html: end + statusChip + (profile.to_confirm ? CONFIRM_CHIP : '')};
+  }
+
+  // A profile column is empty without a profile: not signed in since profiles were turned on, or external crew
+  const ofProfile = cell => user => {
+    const profile = profileOf(user)?.profile;
+    return profile ? cell(profile, user) : {html: ''};
+  };
+
+  const CELLS = {
+    name: nameCell,
+    role: roleCell,
+    dept: departmentCell,
+    licences: licencesCell,
+    flights: user => flightCell(totalsOf(user).count || muted(0)),
+    hours: user => flightCell(totalsOf(user).seconds ? (totalsOf(user).seconds / 3600).toFixed(1) : muted(0)),
+    last: user => flightCell(esc(totalsOf(user).last) || NONE),
+    work: ofProfile(profile => textCell(profile.work || '')),
+    sup: ofProfile(supervisorsCell),
+    end: ofProfile(endCell),
+    number: ofProfile(profile => textCell(profile.number || '')),
+    confirmed: ofProfile(profile => ({html: muted(esc(Times.date(profile.updated_at)))})),
+    account: user => ({html: muted(esc(PeopleList.signInText(user))), title: PeopleList.signInText(user)}),
+    login: loginCell,
+  };
+
+  // ---- Drawing
+
+  const cellClass = column => `c-${column.key}${column.isNumber ? ' num' : ''}`;
+  const titleAttribute = title => title ? ` title="${esc(title)}"` : '';
+
+  function cellHtml(column, user) {
+    const {html, title} = CELLS[column.key](user);
+    return `<td class="${cellClass(column)}"${titleAttribute(title)}>${html}</td>`;
+  }
+
+  function rowHtml(user, columns) {
+    const name = nameOf(user);
+    const editCell = PeopleState.isAdmin() ? EditDialogs.rowButton(true, `Edit person ${name}`, true) : '';
+    return `<tr data-id="${user.id}" title="Open the page of ${esc(name)}">
+      ${columns.map(column => cellHtml(column, user)).join('')}${editCell}</tr>`;
+  }
+
+  function headCellHtml(column) {
+    const attributes = `class="${cellClass(column)}"`;
+    const title = titleAttribute(column.title);
+    if (column.unsorted) return `<th ${attributes}${title}>${esc(column.label)}</th>`;
+    if (filters.sort !== column.key) {
+      return `<th ${attributes}${title}><span data-sort="${column.key}">${esc(column.label)}</span></th>`;
+    }
+    const [direction, arrow] = filters.isDescending ? ['descending', '▼'] : ['ascending', '▲'];
+    return `<th ${attributes} aria-sort="${direction}"${title}>`
+      + `<span data-sort="${column.key}">${esc(column.label)} ${arrow}</span></th>`;
+  }
+
+  function paintHead(columns) {
+    const isAdmin = PeopleState.isAdmin();
+    const sum = columns.reduce((total, column) => total + column.width, 0);
+    const percent = column => (100 * column.width / sum).toFixed(2);
+    const colHtml = column => `<col class="c-${column.key}" style="width:${percent(column)}%">`;
+    $('peopleCols').innerHTML = columns.map(colHtml).join('')
+      + (isAdmin ? `<col style="width:${EDIT_WIDTH_PX}px">` : '');
+    $('peopleHead').innerHTML = `<tr>${columns.map(headCellHtml).join('')}`
+      + `${isAdmin ? '<th><span class="sr-only">Edit</span></th>' : ''}</tr>`;
+  }
+
+  function paintCount(count, total) {
+    $('directoryCount').textContent = count === total ? String(count) : `${count} of ${total}`;
+    $('directoryCount').classList.toggle('tab-title', count === total);  // the tab has the total; "x of y" stays
+    $('picError').hidden = !PeopleFlights.error;
+    $('picError').textContent = PeopleFlights.error;
+  }
+
+  function showPage(page) {
+    filters.page = page;
+    filters.saveUrl(true);
+    render();
+  }
+
+  function paintPager(count) {
+    const lastPage = Math.max(0, Math.ceil(count / filters.size) - 1);
+    filters.page = Math.min(filters.page, lastPage);
+    window.viewState.rowsPager($('peoplePages'), filters.page, filters.size, count, showPage, size => {
+      filters.size = size;
+      showPage(0);
+    });
+  }
+
+  // Short columns get the size of their content, Research / work and Supervisors (2:1) the rest
+  function fitWidths(columns) {
+    const growing = columns.flatMap((column, index) => column.grow ? [[index, column.grow]] : []);
+    window.fitColumns($('peopleCols').closest('table'), {
+      grow: Object.fromEntries(growing),
+      keep: PeopleState.isAdmin() ? [columns.length] : [],  // the Edit buttons
+      primary: columns.flatMap((column, index) => column.key === 'name' ? [index] : []),
+    });
+  }
+
+  function render() {
+    const columns = PeopleColumns.drawn();
+    totals = PeopleFlights.totals();
+    sortedRows = sorted(PeopleList.matching($('directorySearch').value).filter(passesFilters));
+    paintCount(sortedRows.length, PeopleList.allUsers().length);
+    paintPager(sortedRows.length);
+    paintHead(columns);
+    const first = filters.page * filters.size;
+    const cellCount = columns.length + (PeopleState.isAdmin() ? 1 : 0);
+    const shown = sortedRows.slice(first, first + filters.size);
+    $('directoryPeople').innerHTML = shown.map(user => rowHtml(user, columns)).join('')
+      || `<tr><td colspan="${cellCount}" class="mute">No matching people.</td></tr>`;
+    fitWidths(columns);
+  }
+
+  $('peopleHead').onclick = event => {
+    const column = event.target.closest('[data-sort]')?.dataset.sort;
+    if (!column) return;
+    filters.isDescending = filters.sort === column ? !filters.isDescending : NEWEST_FIRST.includes(column);
+    filters.sort = column;
+    showPage(0);
+  };
+
+  return {render, rows: () => sortedRows};
+})();

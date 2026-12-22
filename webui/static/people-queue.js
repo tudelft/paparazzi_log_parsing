@@ -1,52 +1,130 @@
-function renderQueue() {
-  const all = pendingQualifications.filter(s => !aqHeld.has(s.id)), items = aqVisible();
-  const decided = aqView === 'decided';
-  $('aqViews').innerHTML = [['', 'Waiting' + (all.length ? ' ' + all.length : '')], ['decided', 'Decided']]
-    .map(([v, label]) => `<button type="button" aria-pressed="${aqView === v}" onclick="aqSetView('${v}')">${label}</button>`).join('');
-  $('approvalQueue').hidden = decided;
-  $('approvalHistory').hidden = !decided;
-  $('ahPeriodWrap').hidden = !decided;
-  if (decided) { $('aqSelected').textContent = ''; $('aqApproveSelected').hidden = true; $('aqKeys').hidden = true; return renderHistory(); }
-  $('ahPager').innerHTML = '';
-  for (const id of [...aqSelection]) if (!items.some(s => s.id === id && s.can_approve)) aqSelection.delete(id);
-  const count = k => all.filter(s => aqKindOf(s) === k).length;
-  $('aqCount').textContent = '';
-  $('aqKinds').innerHTML = [['', 'All', ''], ['training', 'Training passes', count('training')],
-    ['qualification', 'Qualifications', count('qualification')],
-    ...Object.entries(AQ_PLURALS).filter(([k]) => count(k) || aqKind === k).map(([k, label]) => [k, label, count(k)])]
-    .map(([k, label, n]) => `<button type="button" aria-pressed="${aqKind === k}" onclick="aqSetKind('${k}')">${label}${n === '' ? '' : ' ' + n}</button>`).join('');
-  if ($('aqSearch').value !== aqQuery) $('aqSearch').value = aqQuery;
-  $('aqSelected').textContent = aqSelection.size ? aqSelection.size + ' selected' : '';
-  $('aqApproveSelected').hidden = !aqSelection.size;
-  const selectable = items.filter(s => s.can_approve);
-  const allSelected = selectable.length && selectable.every(s => aqSelection.has(s.id));
-  $('aqKeys').hidden = !items.length;
-  $('approvalQueue').innerHTML = items.length ? `<div class="aq" id="aqTable" role="list">
-    <div class="aq-row aq-head"><span><input type="checkbox" aria-label="Select all that can be approved" ${allSelected ? 'checked' : ''} ${selectable.length ? '' : 'disabled'} onchange="aqSelectAll(this.checked)"></span><span></span><span>Person</span><span>What</span><span>Details</span><span>Submitted</span><span></span></div>
-    ${items.map(s => {
-      const open = aqOpen === s.id, sel = aqSelection.has(s.id), err = aqErrors.get(s.id);
-      return `<div class="aq-row${sel ? ' selected' : ''}${s.can_approve ? '' : ' blocked'}" role="listitem" tabindex="${(aqFocus || items[0].id) === s.id ? 0 : -1}" data-id="${s.id}">
-        <span><input type="checkbox" aria-label="Select ${esc(s.person)}" ${sel ? 'checked' : ''} ${s.can_approve ? '' : `disabled title="${esc(s.blocked_reason)}"`} onchange="aqToggle(${s.id}, this.checked)"></span>
-        <button type="button" class="aq-caret" aria-expanded="${open}" aria-controls="aqOpen${s.id}" aria-label="${open ? 'Close' : 'Open'} details" onclick="aqToggleOpen(${s.id})">${open ? '▾' : '▸'}</button>
-        ${aqPersonCell(s)}
-        <span class="aq-ell aq-what" title="${esc(aqWhatTip(s))}"><span class="aq-kind ${aqKindOf(s)}">${AQ_LABELS[aqKindOf(s)]}</span>${esc(aqWhat(s))}${aqGrants(s) ? ` <span class="aq-small">→ grants ${esc(aqGrants(s))}</span>` : ''}</span>
-        ${err ? `<span class="aq-ell aq-err" title="${esc(err)}">${esc(err)}</span>` : aqDetails(s)}
-        <span class="aq-small" title="${esc(Times.dateTime(s.submitted_at, {seconds: true, label: true}))}">${esc(aqWhen(s.submitted_at))}</span>
-        <span class="aq-acts">${s.served && !s.can_approve ? `<a class="aq-link" href="${esc(s.href)}" title="${esc(s.blocked_reason)}">Open</a>`
-          : `${s.can_approve ? `<button type="button" onclick="aqApprove([${s.id}])">Approve</button>`
-          : `<button type="button" class="sec" onclick="selectPerson(${s.user_id},'qualifications')">Edit</button>`}<button type="button" class="aq-reject" onclick="aqReject(${s.id})">Reject</button>`}</span>
-      </div>${open ? aqPanel(s) : ''}`;
-    }).join('')}</div>`
-    : `<p class="mute">${all.length ? 'Nothing matches.' : 'Nothing is waiting for approval.'}</p>`;
-}
-function aqToggleOpen(id) { aqOpen = aqOpen === id ? 0 : id; aqFocus = id; aqUrl(true); renderQueue(); aqFocusRow(); }
-function aqToggle(id, on) { if (on) aqSelection.add(id); else aqSelection.delete(id); aqFocus = id; renderQueue(); }
-function aqSelectAll(on) {
-  aqSelection.clear();
-  if (on) aqVisible().filter(s => s.can_approve).forEach(s => aqSelection.add(s.id));
-  renderQueue();
-}
-function aqFocusRow() {
-  const row = document.querySelector(`#aqTable .aq-row[data-id="${aqFocus}"]`);
-  if (row) row.focus();
-}
+// The Approval queue tab (administrators): what waits is decided in place (people-queue-decide.js), Decided shows the
+// history (people-queue-history.js). This file draws the toolbar and the waiting items, and handles their controls.
+// From people-state.js: $. From people-queue-state.js: PeopleQueueState. From people-queue-kinds.js: PeopleQueueKinds.
+// From people-queue-rows.js: PeopleQueueRows. From people-queue-history.js: PeopleQueueHistory.
+window.PeopleQueue = (() => {
+  const queue = PeopleQueueState;
+  const kinds = PeopleQueueKinds;
+  // The search redraws once typing pauses; the history is searched on the server
+  const SEARCH_PAUSE_MS = 150;
+  const HISTORY_SEARCH_PAUSE_MS = 300;
+  let searchTimer = null;
+
+  // ---- The toolbar
+
+  function viewButton(isDecided, label) {
+    return `<button type="button" aria-pressed="${queue.isDecided === isDecided}"
+      onclick="PeopleQueue.setDecided(${isDecided})">${label}</button>`;
+  }
+
+  function kindButton(kind, label) {
+    return `<button type="button" aria-pressed="${queue.kind === kind}"
+      onclick="PeopleQueue.setKind('${kind}')">${label}</button>`;
+  }
+
+  // The kinds that have something waiting, with their number
+  function waitingKindButtons(waiting) {
+    const count = kind => waiting.filter(item => kinds.kindOf(item) === kind).length;
+    return kinds.all()
+      .filter(({kind, isAlwaysShown}) => isAlwaysShown || count(kind) || queue.kind === kind)
+      .map(({kind, plural}) => kindButton(kind, `${plural} ${count(kind)}`));
+  }
+
+  // The kinds the server lists have no history
+  const decidedKindButtons = () => kinds.all()
+    .filter(({isServed}) => !isServed)
+    .map(({kind, plural}) => kindButton(kind, plural));
+
+  function paintToolbar(waiting) {
+    const {isDecided} = queue;
+    $('aqViews').innerHTML = viewButton(false, 'Waiting' + (waiting.length ? ' ' + waiting.length : ''))
+      + viewButton(true, 'Decided');
+    $('approvalQueue').hidden = isDecided;
+    $('approvalHistory').hidden = !isDecided;
+    $('ahPeriodWrap').hidden = !isDecided;
+    $('aqKinds').innerHTML = kindButton('', 'All')
+      + (isDecided ? decidedKindButtons() : waitingKindButtons(waiting)).join('');
+    if ($('aqSearch').value !== queue.query) $('aqSearch').value = queue.query;
+  }
+
+  // Approve selected, and the hint with the keys
+  function paintSelection(count, hasKeys) {
+    $('aqSelected').textContent = count ? count + ' selected' : '';
+    $('aqApproveSelected').hidden = !count;
+    $('aqKeys').hidden = !hasKeys;
+  }
+
+  // ---- The waiting items
+
+  function render() {
+    const waiting = queue.waiting();
+    paintToolbar(waiting);
+    if (queue.isDecided) {
+      paintSelection(0, false);
+      PeopleQueueHistory.render();
+      return;
+    }
+    const items = queue.visible();
+    for (const id of [...queue.selected]) {
+      if (!items.some(item => item.id === id && item.can_approve)) queue.selected.delete(id);
+    }
+    $('ahPager').innerHTML = '';
+    $('aqCount').textContent = '';
+    paintSelection(queue.selected.size, items.length > 0);
+    const emptyText = waiting.length ? 'Nothing matches.' : 'Nothing is waiting for approval.';
+    $('approvalQueue').innerHTML = items.length ? PeopleQueueRows.tableHtml(items) : `<p class="mute">${emptyText}</p>`;
+  }
+
+  function focusRow() {
+    document.querySelector(`#aqTable .aq-row[data-id="${queue.focusId}"]`)?.focus();
+  }
+
+  function toggleOpen(id) {
+    queue.openId = queue.openId === id ? 0 : id;
+    queue.focusId = id;
+    queue.saveUrl(true);
+    render();
+    focusRow();
+  }
+
+  function select(id, isSelected) {
+    if (isSelected) queue.selected.add(id);
+    else queue.selected.delete(id);
+    queue.focusId = id;
+    render();
+  }
+
+  function selectAll(isSelected) {
+    queue.selected.clear();
+    if (isSelected) queue.visible().filter(item => item.can_approve).forEach(item => queue.selected.add(item.id));
+    render();
+  }
+
+  // ---- Other items: a next step in the URL, from the first page of Decided
+
+  function showOthers(change) {
+    Object.assign(queue, {page: 0, openKey: ''}, change);
+    queue.saveUrl(true);
+    render();
+  }
+
+  const setKind = kind => showOthers({kind});
+  const setPeriod = period => showOthers({period});
+
+  function setDecided(isDecided) {
+    const kind = isDecided && kinds.isServed(queue.kind) ? '' : queue.kind;
+    showOthers({isDecided, kind, openId: 0});
+  }
+
+  function search(text) {
+    queue.query = text;
+    queue.page = 0;
+    clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      queue.saveUrl(false);
+      render();
+    }, queue.isDecided ? HISTORY_SEARCH_PAUSE_MS : SEARCH_PAUSE_MS);
+  }
+
+  return {focusRow, render, search, select, selectAll, setDecided, setKind, setPeriod, toggleOpen};
+})();

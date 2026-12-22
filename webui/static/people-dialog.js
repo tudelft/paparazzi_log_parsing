@@ -1,46 +1,104 @@
-let selectedPerson = null, selectedTab = 'details';  // the person in the Edit person dialog (person-dialog.js) and its tab
-// The person in the Edit person dialog (?person=<id>&ptab=<tab> in the URL, so Back returns to the same view).
-function personUrl(push) {
-  const url = new URL(location.href);
-  if (selectedPerson) url.searchParams.set('person', selectedPerson); else url.searchParams.delete('person');
-  if (selectedPerson && selectedTab !== 'details') url.searchParams.set('ptab', selectedTab); else url.searchParams.delete('ptab');
-  if (url.href !== location.href) history[push ? 'pushState' : 'replaceState'](history.state, '', url);
-}
-function selectPerson(id, tab = 'details') {
-  selectedPerson = id;
-  selectedTab = tab;
-  if (pageTab !== 'people') {  // e.g. Edit in the Approval queue: the person opens on People; Back returns to the queue
-    pageTab = 'people';
-    const url = new URL(location.href);
-    url.searchParams.delete('tab');
-    history.pushState(history.state, '', url);
+// The Edit person dialog on the People page: which person is open (?person=<id>&ptab=<tab> in the URL, so Back returns
+// to the same view), and the clicks on the rows of the table.
+// From people-state.js: PeopleState, $. From people-page.js: PeoplePage. From people-profiles.js: PeopleProfiles.
+// From person-dialog.js: PersonDialog. From edit-dialogs.js: EditDialogs.
+window.PeopleDialog = (() => {
+  const state = PeopleState;
+  const TABS = ['profile', 'qualifications', 'api', 'aliases'];  // besides Details
+
+  function readUrl(params) {
+    const tab = params.get('ptab');
+    state.personId = Number(params.get('person')) || null;
+    state.personTab = TABS.includes(tab) ? tab : 'details';
   }
-  personUrl(true);
-  render();
-}
-// A row opens the person page for everyone (as on Projects); the Edit button of a row (administrators) opens the Edit
-// person dialog over this list, as Edit person does on the person page; its ⋯ the rare actions of Edit person's ⋯.
-$('directoryPeople').addEventListener('click', e => {
-  const tr = e.target.closest('tr[data-id]');
-  if (!tr) return;
-  if (e.target.closest('[data-row-edit]')) { selectPerson(+tr.dataset.id); return; }
-  const more = e.target.closest('[data-row-more]');
-  if (more) { EditDialogs.more('person', +tr.dataset.id, more, {...personOptions(), edit: id => selectPerson(id)}); return; }
-  if (e.target.closest('a, button, input, select')) return;
-  if (e.metaKey || e.ctrlKey) window.open(`/people/${tr.dataset.id}`, '_blank'); else location.href = `/people/${tr.dataset.id}`;
-});
-// The dialog follows selectedPerson and selectedTab (also after Back); it re-reads the list after each change.
-// Password managers fill in the administrator's own login: People's dialogs are told to leave their fields alone.
-PersonDialog.noAutofill($('addUser'));
-document.querySelectorAll('dialog form.dialog-fields').forEach(PersonDialog.noAutofill);
-const personOptions = () => ({people: () => people, me: () => me, profileOn, mailOn, reload: load});
-function syncPersonDialog() {
-  const now = PersonDialog.current();
-  if (!me?.is_admin || !selectedPerson) { if (now) PersonDialog.close(); return; }
-  if (now && now.id === selectedPerson && now.tab === selectedTab) return;
-  PersonDialog.open(selectedPerson, {tab: selectedTab, ...personOptions(),
-    tabChanged: tab => { selectedTab = tab; personUrl(false); },
-    select: id => { selectedPerson = id; selectedTab = 'details'; personUrl(false); },
-    closed: () => { if (selectedPerson) { selectedPerson = null; personUrl(true); render(); } },
-    profileSaved: loadProfileList});
-}
+
+  function saveUrl(isNewStep) {
+    const hasOtherTab = state.personId && state.personTab !== 'details';
+    state.saveInUrl({person: state.personId, ptab: hasOtherTab ? state.personTab : ''}, isNewStep);
+  }
+
+  function select(id, tab = 'details') {
+    state.personId = id;
+    state.personTab = tab;
+    // E.g. Edit in the Approval queue: the person opens on People; Back returns to the queue
+    PeoplePage.showPeopleTab();
+    saveUrl(true);
+    PeoplePage.render();
+  }
+
+  // ---- The dialog follows the person and tab chosen (also after Back); it reads the list again after each change
+
+  const pageOptions = () => ({
+    people: () => state.people,
+    me: () => state.me,
+    profileOn: state.profileOn,
+    mailOn: state.mailOn,
+    reload: PeoplePage.load,
+  });
+
+  function changeTab(tab) {
+    state.personTab = tab;
+    saveUrl(false);
+  }
+
+  function changePerson(id) {
+    state.personId = id;
+    state.personTab = 'details';
+    saveUrl(false);
+  }
+
+  function closed() {
+    if (!state.personId) return;
+    state.personId = null;
+    saveUrl(true);
+    PeoplePage.render();
+  }
+
+  function sync() {
+    const open = PersonDialog.current();
+    if (!state.isAdmin() || !state.personId) {
+      if (open) PersonDialog.close();
+      return;
+    }
+    if (open && open.id === state.personId && open.tab === state.personTab) return;
+    PersonDialog.open(state.personId, {
+      tab: state.personTab,
+      ...pageOptions(),
+      tabChanged: changeTab,
+      select: changePerson,
+      closed,
+      profileSaved: PeopleProfiles.load,
+    });
+  }
+
+  // ---- The rows: a click opens the person page for everyone (as on Projects); for administrators Edit opens the
+  // dialog over the list, and ⋯ has its rare actions
+
+  function openPage(id, isNewWindow) {
+    if (isNewWindow) window.open(`/people/${id}`, '_blank');
+    else location.href = `/people/${id}`;
+  }
+
+  $('directoryPeople').addEventListener('click', event => {
+    const row = event.target.closest('tr[data-id]');
+    if (!row) return;
+    const id = Number(row.dataset.id);
+    if (event.target.closest('[data-row-edit]')) {
+      select(id);
+      return;
+    }
+    const moreButton = event.target.closest('[data-row-more]');
+    if (moreButton) {
+      EditDialogs.more('person', id, moreButton, {...pageOptions(), edit: personId => select(personId)});
+      return;
+    }
+    if (event.target.closest('a, button, input, select')) return;
+    openPage(id, event.metaKey || event.ctrlKey);
+  });
+
+  // Password managers fill in the administrator's own login: the page's dialogs are told to leave their fields alone
+  PersonDialog.noAutofill($('addUser'));
+  document.querySelectorAll('dialog form.dialog-fields').forEach(PersonDialog.noAutofill);
+
+  return {readUrl, saveUrl, select, sync};
+})();

@@ -1,83 +1,181 @@
-// The Decided view: GET /api/admin/approval-history, a page at a time, newest decision first.
-async function renderHistory() {
-  const query = new URLSearchParams({kind: aqKind, q: aqQuery.trim(), period: ahPeriod, page: ahPage + 1, size: ahSize}).toString();
-  if ($('aqSearch').value !== aqQuery) $('aqSearch').value = aqQuery;
-  $('ahPeriod').value = ahPeriod;
-  $('aqKinds').innerHTML = [['', 'All'], ['training', 'Training passes'], ['qualification', 'Qualifications'], ...Object.entries(AQ_PLURALS).filter(([k]) => !AQ_SERVED.has(k))]
-    .map(([k, label]) => `<button type="button" aria-pressed="${aqKind === k}" onclick="aqSetKind('${k}')">${label}</button>`).join('');
-  if (!ahData || ahData.query !== query) {
-    const seq = ++ahSeq;
+// The Decided view of the approval queue: GET /api/admin/approval-history, a page at a time, newest decision first.
+// From people-state.js: PeopleState, $. From people-queue-state.js: PeopleQueueState. From people-queue-kinds.js:
+// PeopleQueueKinds. From people-queue-panel.js: PeopleQueuePanel. From people-queue-rows.js: PeopleQueueRows.
+// From people-queue.js: PeopleQueue. From the theme: esc, Times, viewState.
+window.PeopleQueueHistory = (() => {
+  const queue = PeopleQueueState;
+  const kinds = PeopleQueueKinds;
+  const {exactTime} = PeopleQueuePanel;
+  const OUTCOMES = {approved: 'Approved', rejected: 'Rejected'};
+  let loaded = null;  // the answer, with the query it is of
+  let lastRequest = 0;  // an answer that was overtaken by a later request is dropped
+
+  const outcomeText = decision => OUTCOMES[decision.outcome] || 'Withdrawn';
+
+  // Who decided it; automatic: a decision nobody took
+  function deciderText(decision, automatic) {
+    if (!decision.by) return automatic;
+    return decision.by + (decision.by_approver ? ' (approver)' : '');
+  }
+
+  function whatText(decision) {
+    const module = kinds.moduleOf(decision.kind);
+    if (module) return module.what(decision);
+    if (decision.kind === 'extension') return `${decision.what} · ${kinds.untilText(decision)}`;
+    return decision.number ? `${decision.what} · ${decision.number}` : decision.what;
+  }
+
+  // ---- The panel of an opened decision
+
+  function addExtension(decision, add) {
+    add('Training', PeopleQueuePanel.trainingLink(decision, decision.what));
+    add('New end date', esc(kinds.dayText(decision.end_date)));
+    add('Previous end', esc(kinds.dayText(decision.previous_end)));
+    add('Note', esc(decision.note));
+  }
+
+  function addTraining(decision, add) {
+    const {trainingLink, accessAnswerText} = PeopleQueuePanel;
+    add('Training', decision.training_id ? trainingLink(decision, decision.what) : esc(decision.what));
+    add('Grants', esc(decision.category));
+    add('Score', esc(decision.score));
+    add('Briefed by', esc(decision.briefed_by));
+    if (decision.access_answer) add('Access answer', accessAnswerText(decision.access_answer));
+  }
+
+  // Gives the preview of the evidence
+  function addCertificate(decision, add) {
+    add('Type', esc(decision.category));
+    add('Number', esc(decision.number));
+    const preview = PeopleQueuePanel.addEvidence(decision, add);
+    add('Valid from', esc(decision.valid_from));
+    add('Valid until', esc(decision.valid_until));
+    return preview;
+  }
+
+  function outcomeDetails(decision) {
+    if (decision.outcome !== 'approved') return outcomeText(decision);
+    return 'Approved'
+      + (decision.automatic ? ' (automatic)' : '')
+      + (decision.replaced ? ', replaced later by a newer one' : '')
+      + (decision.revoked_at ? `, revoked ${Times.date(decision.revoked_at)}: ${decision.revoke_reason}` : '');
+  }
+
+  function panelHtml(decision) {
+    const {rows, add} = PeopleQueuePanel.newRows();
+    const module = kinds.moduleOf(decision.kind);
+    let preview = '';
+    if (module) module.history(decision, add);
+    else if (decision.kind === 'extension') addExtension(decision, add);
+    else if (decision.kind === 'training') addTraining(decision, add);
+    else preview = addCertificate(decision, add);
+    add('Person', `<a href="/people/${decision.user_id}">${esc(decision.person)}</a>`);
+    add(kinds.isRequested(decision.kind) ? 'Requested' : 'Submitted', esc(exactTime(decision.submitted_at)));
+    add('Decided', `${esc(exactTime(decision.decided_at))} · ${esc(deciderText(decision, 'automatically'))}`);
+    add('Outcome', esc(outcomeDetails(decision)));
+    add(decision.rejection ? 'Reason' : 'Note', esc(decision.rejection || decision.reason));
+    return PeopleQueuePanel.panelHtml(rows, {preview});
+  }
+
+  // ---- The rows
+
+  function noteText(decision) {
+    if (decision.rejection) return decision.rejection;
+    if (decision.revoked_at) return `Revoked later: ${decision.revoke_reason}`;
+    return decision.reason || (decision.replaced ? 'Replaced later by a newer one' : '');
+  }
+
+  function rowHtml(decision) {
+    const {key, kind, outcome} = decision;
+    const isOpen = queue.openKey === key;
+    const asked = kinds.isRequested(kind) ? 'requested' : 'submitted';
+    const times = `Decided ${exactTime(decision.decided_at)} · ${asked} ${exactTime(decision.submitted_at)}`;
+    const what = whatText(decision);
+    const decider = deciderText(decision, 'Automatic');
+    const note = noteText(decision);
+    const kindChip = `<span class="aq-kind ${kind}">${kinds.labelOf(kind) || 'Certificate'}</span>`;
+    const noteClasses = decision.rejection ? 'aq-ell ' : 'aq-ell aq-small';
+    return `<div class="ah-row" role="listitem" tabindex="0" data-key="${key}" aria-expanded="${isOpen}">
+        <span class="aq-caret" aria-hidden="true">${isOpen ? '▾' : '▸'}</span>
+        <span class="aq-small aq-ell" title="${esc(times)}">${esc(PeopleQueueRows.whenText(decision.decided_at))}</span>
+        <span class="aq-ell aq-person" title="${esc(decision.person)}">${esc(decision.person)}</span>
+        <span class="aq-ell" title="${esc(what)}">${kindChip}${esc(what)}</span>
+        <span><span class="ah-out ${outcome}">${outcomeText(decision)}</span></span>
+        <span class="aq-ell aq-small" title="${esc(decider)}">${esc(decider)}</span>
+        <span class="${noteClasses}" title="${esc(note)}">${esc(note) || '<span class="mute">—</span>'}</span>
+      </div>${isOpen ? panelHtml(decision) : ''}`;
+  }
+
+  function tableHtml(decisions) {
+    return `<div class="ah" id="ahTable" role="list">
+      <div class="ah-row ah-head"><span></span><span>Decided</span><span>Person</span><span>What</span>
+        <span>Outcome</span><span>By</span><span>Reason / note</span></div>
+      ${decisions.map(rowHtml).join('')}</div>`;
+  }
+
+  // ---- Loading and drawing
+
+  // false when it failed, or when a later request took over
+  async function load(query) {
+    const request = ++lastRequest;
     try {
-      const data = await adminApi('/api/admin/approval-history?' + query);
-      if (seq !== ahSeq) return;
-      ahData = {...data, query};
-    } catch (e) {
-      $('approvalHistory').innerHTML = `<p class="dialog-error">${esc(e.message)}</p>`;
-      return;
+      const data = await PeopleState.request('/api/admin/approval-history?' + query);
+      if (request !== lastRequest) return false;
+      loaded = {...data, query};
+      return true;
+    } catch (error) {
+      $('approvalHistory').innerHTML = `<p class="dialog-error">${esc(error.message)}</p>`;
+      return false;
     }
   }
-  if (aqView !== 'decided') return;
-  const {items, total, page_size: size} = ahData;
-  $('aqCount').textContent = total === 1 ? '1 decision' : total + ' decisions';
-  $('approvalHistory').innerHTML = items.length ? `<div class="ah" id="ahTable" role="list">
-    <div class="ah-row ah-head"><span></span><span>Decided</span><span>Person</span><span>What</span><span>Outcome</span><span>By</span><span>Reason / note</span></div>
-    ${items.map(h => {
-      const open = ahOpen === h.key, exact = t => Times.dateTime(t, {seconds: true, label: true});
-      const by = h.by ? h.by + (h.by_approver ? ' (approver)' : '') : 'Automatic';
-      const note = h.rejection || (h.revoked_at ? `Revoked later: ${h.revoke_reason}` : '') || h.reason || (h.replaced ? 'Replaced later by a newer one' : '');
-      return `<div class="ah-row" role="listitem" tabindex="0" data-key="${h.key}" aria-expanded="${open}" onclick="ahToggle('${h.key}')" onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();ahToggle('${h.key}')}">
-        <span class="aq-caret" aria-hidden="true">${open ? '▾' : '▸'}</span>
-        <span class="aq-small aq-ell" title="Decided ${esc(exact(h.decided_at))} · ${aqRequested(h.kind) ? 'requested' : 'submitted'} ${esc(exact(h.submitted_at))}">${esc(aqWhen(h.decided_at))}</span>
-        <span class="aq-ell aq-person" title="${esc(h.person)}">${esc(h.person)}</span>
-        <span class="aq-ell" title="${esc(ahWhat(h))}"><span class="aq-kind ${h.kind}">${AQ_LABELS[h.kind] || 'Certificate'}</span>${esc(ahWhat(h))}</span>
-        <span><span class="ah-out ${h.outcome}">${h.outcome === 'approved' ? 'Approved' : h.outcome === 'rejected' ? 'Rejected' : 'Withdrawn'}</span></span>
-        <span class="aq-ell aq-small" title="${esc(by)}">${esc(by)}</span>
-        <span class="aq-ell ${h.rejection ? '' : 'aq-small'}" title="${esc(note)}">${esc(note) || '<span class="mute">—</span>'}</span>
-      </div>${open ? ahPanel(h) : ''}`;
-    }).join('')}</div>`
-    : `<p class="mute">${aqQuery.trim() || aqKind ? 'Nothing matches.' : 'Nothing was decided in this period.'}</p>`;
-  window.viewState.rowsPager($('ahPager'), ahPage, size, total, n => { ahPage = n; aqUrl(true); renderQueue(); },
-    s => { ahSize = s; ahPage = 0; aqUrl(true); renderQueue(); });
-}
-function ahWhat(h) {
-  if (AQ_MODULE[h.kind]) return AQ_MODULE[h.kind].what(h);
-  if (h.kind === 'extension') return `${h.what} · ${aqUntil(h)}`;
-  return h.number ? `${h.what} · ${h.number}` : h.what;
-}
-function ahPanel(h) {
-  const rows = [], dd = (k, v) => v ? rows.push(`<dt>${k}</dt><dd>${v}</dd>`) : null;
-  const exact = t => esc(Times.dateTime(t, {seconds: true, label: true}));
-  let preview = '';
-  if (AQ_MODULE[h.kind]) AQ_MODULE[h.kind].history(h, dd);
-  else if (h.kind === 'extension') {
-    dd('Training', `<a href="/training?id=${h.training_id}&amp;pass_user=${h.user_id}">${esc(h.what)}</a>`);
-    dd('New end date', esc(aqDate(h.end_date)));
-    dd('Previous end', esc(aqDate(h.previous_end)));
-    dd('Note', esc(h.note));
-  } else if (h.kind === 'training') {
-    dd('Training', h.training_id ? `<a href="/training?id=${h.training_id}&amp;pass_user=${h.user_id}">${esc(h.what)}</a>` : esc(h.what));
-    dd('Grants', esc(h.category));
-    dd('Score', esc(h.score));
-    dd('Briefed by', esc(h.briefed_by));
-    dd('Access answer', h.access_answer ? (h.access_answer === 'yes' ? 'Yes, already has access' : 'No') : '');
-  } else {
-    const view = `/api/qualification-submissions/${h.id}/evidence/view`;
-    dd('Type', esc(h.category));
-    dd('Number', esc(h.number));
-    if (h.has_evidence) {
-      dd('Evidence', `<a href="${view}" target="_blank" rel="noopener">${esc(h.evidence_name || 'Evidence')}</a> · opens full size`);
-      preview = /^image\//.test(h.evidence_mime || '') ? `<img src="${view}" alt="Evidence of ${esc(h.person)}">`
-        : h.evidence_mime === 'application/pdf' ? `<iframe src="${view}#toolbar=0&amp;view=FitH" title="Evidence of ${esc(h.person)}"></iframe>` : '';
-    } else dd('Evidence', esc(h.evidence_label) || '<span class="mute">None</span>');
-    dd('Valid from', esc(h.valid_from));
-    dd('Valid until', esc(h.valid_until));
+
+  function showPage(page) {
+    queue.page = page;
+    queue.saveUrl(true);
+    PeopleQueue.render();
   }
-  dd('Person', `<a href="/people/${h.user_id}">${esc(h.person)}</a>`);
-  dd(aqRequested(h.kind) ? 'Requested' : 'Submitted', exact(h.submitted_at));
-  dd('Decided', exact(h.decided_at) + ' · ' + esc(h.by ? h.by + (h.by_approver ? ' (approver)' : '') : 'automatically'));
-  dd('Outcome', esc(h.outcome === 'approved' ? 'Approved' + (h.automatic ? ' (automatic)' : '') + (h.replaced ? ', replaced later by a newer one' : '')
-    + (h.revoked_at ? `, revoked ${Times.date(h.revoked_at)}: ${h.revoke_reason}` : '')
-    : h.outcome === 'rejected' ? 'Rejected' : 'Withdrawn'));
-  dd(h.rejection ? 'Reason' : 'Note', esc(h.rejection || h.reason));
-  return `<div class="aq-open${preview ? '' : ' no-preview'}">${preview ? `<div class="aq-preview">${preview}</div>` : ''}<dl class="aq-kv">${rows.join('')}</dl></div>`;
-}
+
+  function paint() {
+    const {items, total, page_size: size} = loaded;
+    const isFiltered = queue.query.trim() || queue.kind;
+    const emptyText = isFiltered ? 'Nothing matches.' : 'Nothing was decided in this period.';
+    $('aqCount').textContent = PeopleState.counted(total, 'decision');
+    $('approvalHistory').innerHTML = items.length ? tableHtml(items) : `<p class="mute">${emptyText}</p>`;
+    window.viewState.rowsPager($('ahPager'), queue.page, size, total, showPage, newSize => {
+      queue.size = newSize;
+      showPage(0);
+    });
+  }
+
+  async function render() {
+    $('ahPeriod').value = queue.period;
+    const query = new URLSearchParams({
+      kind: queue.kind, q: queue.query.trim(), period: queue.period, page: queue.page + 1, size: queue.size,
+    }).toString();
+    if (loaded?.query !== query && !await load(query)) return;
+    if (queue.isDecided) paint();
+  }
+
+  // ---- A row opens and closes with a click, Enter or space
+
+  function toggle(row) {
+    const {key} = row.dataset;
+    queue.openKey = queue.openKey === key ? '' : key;
+    queue.saveUrl(true);
+    PeopleQueue.render();
+  }
+
+  $('approvalHistory').addEventListener('click', event => {
+    const row = event.target.closest('[data-key]');
+    if (row) toggle(row);
+  });
+  $('approvalHistory').addEventListener('keydown', event => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    const row = event.target.closest('[data-key]');
+    if (!row) return;
+    event.preventDefault();
+    toggle(row);
+  });
+
+  return {render};
+})();

@@ -259,40 +259,40 @@
     <div class="scroll"><table><thead><tr><th class="chk"></th><th>Name in log</th><th>Seen</th></tr></thead><tbody id="unlinked"></tbody></table></div>
     <div id="unlinkedBar" class="sel-bar" hidden role="region" aria-label="Ticked names">
       <strong id="unlinkedSelCount"></strong>
-      <button type="button" onclick="openLinkPerson()">Link to person…</button>
-      <button type="button" onclick="openAddExternal()">Add as external…</button>
-      <button type="button" class="x" onclick="unlinkedTicks.clear(); render()">Clear</button>
+      <button type="button" onclick="PeopleUnlinked.openLink()">Link to person…</button>
+      <button type="button" onclick="PeopleUnlinked.openAddExternal()">Add as external…</button>
+      <button type="button" class="x" onclick="PeopleUnlinked.clear()">Clear</button>
     </div>
   </section>
   <section class="card" id="peopleCard">
     <div class="people-title-row"><h2 class="tab-title">People</h2>
     <span class="mute" id="directoryCount" role="status"></span>
-    <label class="directory-search" id="directorySearchLabel"><input type="search" id="directorySearch" aria-label="Search people" placeholder="Search name, role, work, project…" oninput="clearTimeout(dirTimer); dirTimer = setTimeout(() => { dirPage = 0; dirUrl(false); renderDirectory(); }, 150)"></label>
+    <label class="directory-search" id="directorySearchLabel"><input type="search" id="directorySearch" aria-label="Search people" placeholder="Search name, role, work, project…" oninput="PeopleFilters.search()"></label>
     <span class="col-menu" id="filterMenu"><button type="button" class="sec" id="filterButton" aria-expanded="false" aria-controls="filterForm">Filters</button>
       <form id="filterForm" class="filter-pop" hidden aria-label="Filters" onsubmit="event.preventDefault()">
         <div id="peopleFilters" hidden>
-        <label class="field">Role<select id="dirRole" data-filter="role" onchange="setDirFilter(this)"></select></label>
-        <label class="field">Department<select id="dirDept" data-filter="dept" onchange="setDirFilter(this)"></select></label>
-        <label class="field" id="dirStatusLabel">Profile<select id="dirStatus" data-filter="status" onchange="setDirFilter(this)">
+        <label class="field">Role<select id="dirRole" data-filter="role" onchange="PeopleFilters.choose(this)"></select></label>
+        <label class="field">Department<select id="dirDept" data-filter="dept" onchange="PeopleFilters.choose(this)"></select></label>
+        <label class="field" id="dirStatusLabel">Profile<select id="dirStatus" data-filter="status" onchange="PeopleFilters.choose(this)">
           <option value="">Any status</option><option value="missing">Incomplete</option><option value="soon" title="The expected end is within 3 months">Ending soon</option><option value="ended">Ended</option></select></label></div>
-        <label class="field" id="dirAccessLabel" hidden>Sign-in<select id="dirAccess" data-filter="access" onchange="setDirFilter(this)"></select></label>
-        <label class="field" id="dirQualLabel" hidden>Qualification<select id="dirQual" data-filter="qual" onchange="setDirFilter(this)"></select></label>
-        <label id="showExternalLabel" title="External people stay hidden until this is ticked" hidden><input type="checkbox" id="showExternal" onchange="dirPage = 0; dirUrl(true); render()"> Show external</label>
-        <label title="Hide people without logs, paper records or approved qualifications"><input type="checkbox" id="onlyWithFlights" onchange="dirPage = 0; dirUrl(true); render()"> Only with flights</label>
+        <label class="field" id="dirAccessLabel" hidden>Sign-in<select id="dirAccess" data-filter="access" onchange="PeopleFilters.choose(this)"></select></label>
+        <label class="field" id="dirQualLabel" hidden>Qualification<select id="dirQual" data-filter="qual" onchange="PeopleFilters.choose(this)"></select></label>
+        <label id="showExternalLabel" title="External people stay hidden until this is ticked" hidden><input type="checkbox" id="showExternal" onchange="PeopleFilters.changed()"> Show external</label>
+        <label title="Hide people without logs, paper records or approved qualifications"><input type="checkbox" id="onlyWithFlights" onchange="PeopleFilters.changed()"> Only with flights</label>
         <div class="col-actions"><button type="button" class="sec" id="filterClear">Clear</button><button type="button" class="sec" id="filterClose">Close</button></div>
       </form></span>
     <span class="col-menu" id="colMenu"><button type="button" class="sec" id="colButton" aria-expanded="false" aria-controls="colForm">Columns</button>
       <form id="colForm" hidden aria-label="Shown columns"></form></span>
     <span class="toolbar-end">
-      <button type="button" id="addUserBtn" hidden onclick="$('addUserDialog').showModal()">Add user</button>
+      <button type="button" id="addUserBtn" hidden onclick="PeopleAddUser.open()">Add user</button>
       <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
         <div class="menu-pop" id="manageMenu" role="menu" hidden>
-          <button type="button" class="ext-item" role="menuitem" id="manageDownload" onclick="downloadProfiles()" title="The people in the table now (search and filters), with their profiles">Download profiles (CSV)</button>
-          <button type="button" class="ext-item admin-item" role="menuitem" id="manageProfileImport" onclick="openProfileImport()">Import profiles (CSV)…</button>
-          <button type="button" class="ext-item admin-item" role="menuitem" onclick="$('qualImportDialog').showModal()">Import qualifications (ZIP)…</button>
+          <button type="button" class="ext-item" role="menuitem" id="manageDownload" onclick="PeopleProfileDownload.download()" title="The people in the table now (search and filters), with their profiles">Download profiles (CSV)</button>
+          <button type="button" class="ext-item admin-item" role="menuitem" id="manageProfileImport" onclick="PeopleProfileImport.open()">Import profiles (CSV)…</button>
+          <button type="button" class="ext-item admin-item" role="menuitem" onclick="PeopleQualImport.open()">Import qualifications (ZIP)…</button>
           <a class="ext-item admin-item" role="menuitem" href="/api/admin/qualifications/import/template">Qualifications ZIP: CSV template</a>
-          <button type="button" class="ext-item admin-item" role="menuitem" onclick="openFillNumbers()">Fill numbers from PDFs…</button>
-          <button type="button" class="ext-item admin-item" role="menuitem" onclick="openCheckQr()">Check QR codes…</button>
+          <button type="button" class="ext-item admin-item" role="menuitem" onclick="PeopleFillNumbers.open()">Fill numbers from PDFs…</button>
+          <button type="button" class="ext-item admin-item" role="menuitem" onclick="PeopleCheckQr.open()">Check QR codes…</button>
         </div></span>
       <details class="people-help"><summary>Help</summary>
       <p id="peopleHint">Accounts that can sign in. Names from the logs are matched to these accounts.</p>
@@ -308,13 +308,13 @@
     <div class="aq-tools">
       <h2 class="tab-title">Approval queue</h2>
       <span class="aq-seg" id="aqViews" role="group" aria-label="Waiting or decided"></span><span class="mute" id="aqCount"></span>
-      <input type="search" id="aqSearch" aria-label="Search the approval queue" placeholder="Search" oninput="aqSearch(this.value)">
+      <input type="search" id="aqSearch" aria-label="Search the approval queue" placeholder="Search" oninput="PeopleQueue.search(this.value)">
       <span class="aq-seg" id="aqKinds" role="group" aria-label="Show"></span>
-      <span class="ah-tools" id="ahPeriodWrap" hidden><select id="ahPeriod" aria-label="Period" onchange="ahSetPeriod(this.value)">
+      <span class="ah-tools" id="ahPeriodWrap" hidden><select id="ahPeriod" aria-label="Period" onchange="PeopleQueue.setPeriod(this.value)">
         <option value="90d">Last 90 days</option><option value="year">This year</option><option value="all">All</option></select></span>
       <span class="aq-spacer"></span>
       <span class="mute" id="aqSelected"></span>
-      <button type="button" id="aqApproveSelected" hidden onclick="aqApprove([...aqSelection])">Approve selected</button>
+      <button type="button" id="aqApproveSelected" hidden onclick="PeopleQueueDecide.approveSelected()">Approve selected</button>
       <details><summary>Help</summary><p>Approve or reject each training pass, qualification or access extension (trainings whose extensions need approval; approving saves the new expected end date and sends the access mail) here, and with the agenda each booking (agendas that need approval) and flight plan (Outdoor operations teams whose qualification needs approval; ▸ shows the checks and NOTAM check); ▸ opens its evidence and details. Approve shows Undo for a few seconds before it is saved (leaving the page saves it at once). Reject asks for an optional reason, which is mailed to the person. A submission that cannot be approved yet says why; Edit opens it in that person's Qualifications tab. <strong>Decided</strong> lists what was approved, rejected or withdrawn, also what needed no approval (training passes without approval, imports, bookings by an administrator or approver); click a row for its details.</p></details>
     </div>
     <div id="approvalQueue"></div>
@@ -322,11 +322,11 @@
     <div id="ahPager"></div>
     <p class="aq-keys" id="aqKeys">Keyboard: <kbd>↑</kbd> <kbd>↓</kbd> move · <kbd>Space</kbd> select · <kbd>Enter</kbd> open · <kbd>A</kbd> approve · <kbd>R</kbd> reject</p>
   </section>
-  <div class="aq-toast" id="aqToast" role="status" hidden><span id="aqToastText"></span><button type="button" onclick="aqUndo()">Undo</button></div>
+  <div class="aq-toast" id="aqToast" role="status" hidden><span id="aqToastText"></span><button type="button" onclick="PeopleQueueDecide.undo()">Undo</button></div>
   <dialog class="entry-dialog" id="aqRejectDialog" aria-labelledby="aqRejectTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
     <div class="dialog-header"><h2 id="aqRejectTitle">Reject</h2><button type="button" onclick="$('aqRejectDialog').close()">Close</button></div>
     <p class="mute" id="aqRejectWhat"></p>
-    <form onsubmit="event.preventDefault();aqRejectSend()">
+    <form onsubmit="event.preventDefault();PeopleQueueDecide.sendReject()">
       <label class="field">Reason for the person <span class="mute">(optional, mailed to them)</span><textarea id="aqRejectReason" maxlength="500"></textarea></label>
       <p class="dialog-error" id="aqRejectError" role="alert"></p>
       <div class="panel-row"><button type="submit" class="danger">Reject</button> <button type="button" class="sec" onclick="$('aqRejectDialog').close()">Cancel</button></div>
@@ -334,14 +334,14 @@
   </dialog>
   <section class="card" id="typesSection" hidden>
     <div class="people-title-row"><h2 class="tab-title">Qualification types</h2><span class="mute" id="typeCount"></span>
-      <span class="type-tools"><button type="button" onclick="editType(null)">Add type</button></span>
-      <label id="typeInactiveLabel" title="Inactive types can no longer be added; existing ones stay"><input type="checkbox" id="typeInactive" onchange="typeInactiveUrl(); renderTypes()"> Show inactive</label>
+      <span class="type-tools"><button type="button" onclick="PeopleTypes.edit(null)">Add type</button></span>
+      <label id="typeInactiveLabel" title="Inactive types can no longer be added; existing ones stay"><input type="checkbox" id="typeInactive" onchange="PeopleTypes.showInactive(this.checked)"> Show inactive</label>
       <span class="mute" id="typeStatus" role="status"></span>
     <details><summary>Help</summary><p>The kinds of licences and qualifications people can add, in this order. The labels show what someone must fill in when adding one: Evidence (a file), Valid from, Valid until (expiry reminders are sent 30 and 7 days before) and Number (the licence or certificate number, read from a PDF certificate when left empty; <em>Fill numbers from PDFs…</em> does this for approved ones). Internal marks an in-house qualification such as FI or CTR rather than an external licence. The description is shown where people add or see the type. The group puts types under a heading wherever they are listed (adding a qualification, Also covers, Documents, agendas, trainings, the Qualification filter) and a person's qualifications (My qualifications, the person page); types are dragged within their group, and a whole group by the handle on its heading; types without a group come last under Other. Click a type to change it, also its group (an existing group in another case is joined; it then moves to the end of that group); the handle ↕ drags it to another place. An inactive type can no longer be added; existing ones stay. Inactive types are hidden unless <em>Show inactive</em> is ticked. <em>Fill numbers from PDFs…</em>, <em>Check QR codes…</em> and <em>Import qualifications (ZIP)…</em> are under People, <strong>Manage ▾</strong>. The ZIP import takes a <span class="mono">manifest.csv</span> (<a href="/api/admin/qualifications/import/template">CSV template</a>) and evidence PDFs to create and approve qualifications in bulk.</p></details></div>
     <div id="typeSettings"></div>
     <dialog class="entry-dialog" id="typeDialog" aria-labelledby="typeTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
       <div class="dialog-header"><h2 id="typeTitle">Qualification type</h2><button type="button" onclick="$('typeDialog').close()">Close</button></div>
-      <form id="typeForm" onsubmit="saveType(event)">
+      <form id="typeForm" onsubmit="PeopleTypes.save(event)">
         <label class="field">Name<input name="name" required maxlength="80" placeholder="e.g. A1/A3, A2, RT licence"></label>
         <label class="field">Description (shown where people add or see it)<textarea name="description" rows="2" maxlength="300"></textarea></label>
         <label class="field">Group (heading in the type lists; empty: Other)<input name="grp" maxlength="60" list="typeGroupList" placeholder="e.g. Drone pilot certificates"></label>
@@ -364,18 +364,18 @@
     <details><summary>Help</summary><p>The choices of the profile everyone fills in after signing in. <em>Supervises</em> offers people with that role as supervisors; <em>Needs supervisor</em> makes naming one required. <em>Max years</em> limits how far ahead the expected end date may be (empty: no limit), and only roles with <em>Indefinite</em> may tick Indefinite instead of a date; profiles outside these limits are asked again at the next sign-in. A department's group is shown next to it; people can also type a department that is not listed. The department list starts empty: add your departments or sections, or <em>Import CSV</em> with one per line as <span class="mono">name,group</span>. Drag a row by ↕ to change the order: roles are sorted in this order on this page (Role column and filter, Supervision), for example Staff first. Removing an entry leaves that field empty in the profiles that used it, so those people are asked again. One Save writes both lists and the order.</p></details></div>
     <div class="profile-options">
       <div><h3>Roles</h3><table class="compact"><thead><tr><th></th><th>Name</th><th title="Offered as a supervisor">Supervises</th><th title="Must name a supervisor">Needs supervisor</th><th title="The expected end date is at most this many years ahead (empty: no limit)">Max years</th><th title="May tick Indefinite instead of an end date">Indefinite</th><th></th></tr></thead><tbody id="roleRows"></tbody></table>
-        <button type="button" class="sec" onclick="addOptionRow('role')">Add role</button></div>
+        <button type="button" class="sec" onclick="PeopleProfileOptions.addRole()">Add role</button></div>
       <div><h3>Departments</h3><table class="compact"><thead><tr><th></th><th>Section</th><th>Department</th><th></th></tr></thead><tbody id="deptRows"></tbody></table>
-        <button type="button" class="sec" onclick="addOptionRow('dept')">Add department</button>
+        <button type="button" class="sec" onclick="PeopleProfileOptions.addDepartment()">Add department</button>
         <button type="button" class="sec" onclick="$('deptCsv').click()" title="A CSV file with one department per line: name,group (a header line is skipped). Adds the ones not yet listed; Save to keep them.">Import CSV</button>
-        <input type="file" id="deptCsv" accept=".csv,text/csv,text/plain" hidden onchange="importDepartments(this)"></div>
+        <input type="file" id="deptCsv" accept=".csv,text/csv,text/plain" hidden onchange="PeopleProfileOptions.importDepartments(this)"></div>
     </div>
-    <p><button type="button" onclick="saveProfileOptions()">Save</button> <span id="profileOptionsStatus" class="mute" role="status"></span></p>
+    <p><button type="button" onclick="PeopleProfileOptions.save()">Save</button> <span id="profileOptionsStatus" class="mute" role="status"></span></p>
   </section>
   <section class="card" id="supervisionSection" hidden>
     <div class="people-title-row"><h2 class="tab-title">Supervision</h2><span class="mute" id="supervisionCount" role="status"></span>
-      <label class="directory-search"><input type="search" id="supervisionSearch" aria-label="Search supervision" placeholder="Search supervisor, person, work or project" oninput="profileState('sq', this.value)"></label>
-      <label><input type="checkbox" id="supervisionEnded" onchange="profileState('ended', this.checked ? '1' : '')"> Include ended</label>
+      <label class="directory-search"><input type="search" id="supervisionSearch" aria-label="Search supervision" placeholder="Search supervisor, person, work or project" oninput="PeopleSupervision.search(this.value)"></label>
+      <label><input type="checkbox" id="supervisionEnded" onchange="PeopleSupervision.showEnded(this.checked)"> Include ended</label>
       <details><summary>Help</summary><p>Who supervises whom, from the profiles. One table with a row per supervisor (click it to fold) and under it the people they supervise: role, expected end (orange: within 3 months; red: ended) and every project you can open. Hover a name for their research / work. External supervisors have no account and are grouped by name.</p></details></div>
     <div class="scroll"><table class="supervision-table"><colgroup><col style="width:20%"><col style="width:12%"><col style="width:9%"><col style="width:30%"><col></colgroup>
       <thead><tr><th>Supervisor › person</th><th>Role</th><th>Ends</th><th>Research / work</th><th>Projects</th></tr></thead><tbody id="supervisionGroups"></tbody></table></div>
@@ -386,7 +386,7 @@
     <p class="mute">Reads the licence number of approved qualifications whose type requires one and that have none
       yet, from their PDF certificates; scans are read with OCR (a few seconds each). Existing numbers are never changed.</p>
     <p class="dialog-error" id="fillNumbersError" role="alert" hidden></p>
-    <div class="panel-row"><button type="button" id="fillNumbersRun" onclick="fillNumbers()">Read PDFs</button>
+    <div class="panel-row"><button type="button" id="fillNumbersRun" onclick="PeopleFillNumbers.run()">Read PDFs</button>
       <span class="mute" id="fillNumbersStatus" role="status"></span></div>
     <div class="scroll" id="fillNumbersResult"></div>
   </dialog>
@@ -399,9 +399,9 @@
       date in the code must match the entered one. New uploads are read automatically. Nothing is sent to outside
       services: the link is shown on the licence for you to open.</p>
     <p class="dialog-error" id="checkQrError" role="alert" hidden></p>
-    <div class="panel-row"><button type="button" id="checkQrRun" onclick="checkQr(false)">Read new</button>
-      <button type="button" class="sec" id="checkQrAll" onclick="checkQr(true)">Read all again</button>
-      <button type="button" class="danger" id="checkQrStopBtn" hidden onclick="checkQrStop = true; this.textContent = 'Stopping…'">Stop</button>
+    <div class="panel-row"><button type="button" id="checkQrRun" onclick="PeopleCheckQr.readNew()">Read new</button>
+      <button type="button" class="sec" id="checkQrAll" onclick="PeopleCheckQr.readAll()">Read all again</button>
+      <button type="button" class="danger" id="checkQrStopBtn" hidden onclick="PeopleCheckQr.stop()">Stop</button>
       <span class="mute" id="checkQrStatus" role="status"></span></div>
     <div class="scroll" id="checkQrResult"></div>
   </dialog>
@@ -415,8 +415,8 @@
       as qualification types. A row with only a name adds that person without a qualification.</p>
     <p id="qualImportError" class="dialog-error" role="alert"></p>
     <label class="field">ZIP or CSV<input type="file" id="qualImportFile" accept=".zip,.csv,application/zip,text/csv"></label>
-    <div class="panel-row"><button type="button" class="sec" onclick="previewQualImport()">Preview</button>
-      <button type="button" id="qualImportCommit" hidden onclick="commitQualImport()">Import and approve</button>
+    <div class="panel-row"><button type="button" class="sec" onclick="PeopleQualImport.preview()">Preview</button>
+      <button type="button" id="qualImportCommit" hidden onclick="PeopleQualImport.commit()">Import and approve</button>
       <span class="mute" id="qualImportStatus" role="status"></span></div>
     <div class="scroll" id="qualImportPreview"></div>
   </dialog>
@@ -428,17 +428,17 @@
       filled in: what people already entered stays. Supervisors are separated by semicolons (<span class="mono">;</span>). A name or
       username of someone who can supervise links to them, others become external supervisors. <span class="mono">end_date</span>
       is <span class="mono">YYYY-MM-DD</span> or <span class="mono">indefinite</span>. Fields may stay empty. Everyone whose
-      profile is filled in this way checks it at their next sign-in. <a href="#" onclick="event.preventDefault();profileTemplate()">CSV template</a></p>
+      profile is filled in this way checks it at their next sign-in. <a href="#" onclick="event.preventDefault();PeopleProfileImport.downloadTemplate()">CSV template</a></p>
     <p id="profileImportError" class="dialog-error" role="alert"></p>
-    <label class="field">CSV file<input type="file" id="profileImportFile" accept=".csv,text/csv,text/plain" onchange="previewProfileImport()"></label>
-    <div class="panel-row"><button type="button" id="profileImportCommit" hidden onclick="previewProfileImport(true)">Import</button>
+    <label class="field">CSV file<input type="file" id="profileImportFile" accept=".csv,text/csv,text/plain" onchange="PeopleProfileImport.preview()"></label>
+    <div class="panel-row"><button type="button" id="profileImportCommit" hidden onclick="PeopleProfileImport.commit()">Import</button>
       <span class="mute" id="profileImportStatus" role="status"></span></div>
     <div class="scroll" id="profileImportPreview"></div>
   </dialog>
   <!-- dialogs of People: outside the tab sections, so they open whichever tab is shown -->
     <dialog class="entry-dialog" id="addUserDialog" aria-labelledby="addUserTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
     <div class="dialog-header"><h2 id="addUserTitle">Add user</h2><button type="button" onclick="$('addUserDialog').close()" aria-label="Close Add user">Close</button></div>
-    <form id="addUser" class="dialog-fields" onsubmit="addUser(event)">
+    <form id="addUser" class="dialog-fields" onsubmit="PeopleAddUser.submit(event)">
       <div class="edit-grid">
       <label class="field" title="Used for a password login. Empty: taken from the email address (before the @), numbered when taken.">Username<input id="newHandle" maxlength="40" autocomplete="off" placeholder="optional: from the email"></label>
       <label class="field">Display name<input id="newName" maxlength="80" autocomplete="off"></label>
@@ -487,6 +487,7 @@
 <script src="/people-unlinked.js"></script>
 <script src="/people-queue-kinds.js"></script>
 <script src="/people-queue-state.js"></script>
+<script src="/people-queue-panel.js"></script>
 <script src="/people-queue-rows.js"></script>
 <script src="/people-queue.js"></script>
 <script src="/people-queue-history.js"></script>

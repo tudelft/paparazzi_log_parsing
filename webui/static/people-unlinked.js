@@ -1,37 +1,113 @@
-// Unlinked crew names: tick them, then Link to person… or Add as external… in the selection bar.
-const unlinkedTicks = new Set();
-function tickUnlinked(key, on) { on ? unlinkedTicks.add(key) : unlinkedTicks.delete(key); paintUnlinkedBar(); }
-function paintUnlinkedBar() {
-  $('unlinkedBar').hidden = !unlinkedTicks.size;
-  $('unlinkedSelCount').textContent = `${unlinkedTicks.size} selected`;
-}
-const tickedNames = () => [...unlinkedTicks].map(k => people.unlinked[+k]).filter(Boolean);
-function openLinkPerson() {
-  const names = tickedNames();
-  const options = [...people.users].sort((a, b) => (a.display_name || a.username).localeCompare(b.display_name || b.username))
-    .map(u => `<option value="${u.id}">${esc(u.display_name || u.username)} (${esc(u.username)})${u.is_external ? ' · External' : ''}</option>`).join('');
-  actDialog('Link to person', `<p style="margin:0">${names.map(e => esc(e.name)).join(', ')} ${names.length === 1 ? 'becomes an alias' : 'become aliases'} of:</p>
-    <label class="field">Person<select name="user"><option value="">Choose a person</option>${options}</select></label>`, 'Link', async out => {
-    const uid = +$('actBody').querySelector('[name=user]').value;
-    if (!uid) { out.textContent = 'Choose a person.'; return false; }
-    for (const e of names) if (!await call('POST', '/api/admin/aliases', {user_id: uid, alias: e.name}, out)) return finishTicks(false);
-    return finishTicks(true);
-  });
-}
-function openAddExternal() {
-  const names = tickedNames();
-  actDialog('Add as external', `<p style="margin:0">${names.map(e => esc(e.name)).join(', ')}: crew of another operator. Their flights are linked; they cannot sign in or join projects.</p>
-    <label class="field">Flies for<select name="operator">${operatorOptions(null)}</select></label>`, 'Add as external', async out => {
-    const value = $('actBody').querySelector('[name=operator]').value;
-    for (const e of names)
-      if (!await call('POST', '/api/admin/people/external', {name: e.name, operator_id: value ? +value : null}, out)) return finishTicks(false);
-    return finishTicks(true);
-  });
-  const select = $('actBody').querySelector('[name=operator]');
-  select.onchange = () => pickNewOperator(select, people.operators, () => { select.innerHTML = operatorOptions(null); });
-}
-async function finishTicks(ok) { if (ok) unlinkedTicks.clear(); await load(); return ok; }
-// The operator a person flies for (#63): their flights default to it.
-const operatorOptions = selected => '<option value="">Our own operator</option>' + (people.operators || []).map(o =>
-  `<option value="${o.id}"${o.id === selected ? ' selected' : ''}>${esc(operatorLabel(o))}</option>`).join('') + NEW_OPERATOR_OPTION;
-const operatorLabelById = id => { const o = (people.operators || []).find(x => x.id === id); return o ? operatorLabel(o) : 'Our own operator'; };
+// The Unlinked crew names tab (administrators): names in the logs that belong to nobody yet. Tick them, then Link to
+// person… or Add as external… in the selection bar.
+// From people-state.js: PeopleState, $. From people-page.js: PeoplePage.
+// From the theme: esc, actDialog, pickNewOperator, operatorLabel, NEW_OPERATOR_OPTION.
+window.PeopleUnlinked = (() => {
+  const state = PeopleState;
+  const ticked = new Set();  // indexes in state.people.unlinked
+
+  const tickedNames = () => [...ticked]
+    .map(index => state.people.unlinked[index])
+    .filter(Boolean)
+    .map(entry => entry.name);
+  const field = name => $('actBody').querySelector(`[name=${name}]`);
+
+  // ---- The rows and their selection
+
+  function rowHtml(entry, index) {
+    const checked = ticked.has(index) ? 'checked' : '';
+    return `<tr>
+      <td class="chk"><input type="checkbox" aria-label="Select ${esc(entry.name)}"
+        ${checked} onchange="PeopleUnlinked.tick(${index}, this.checked)"></td>
+      <td>${esc(entry.name)}</td>
+      <td>${entry.count}×</td></tr>`;
+  }
+
+  function paintBar() {
+    $('unlinkedBar').hidden = !ticked.size;
+    $('unlinkedSelCount').textContent = `${ticked.size} selected`;
+  }
+
+  function render() {
+    const {unlinked} = state.people;
+    for (const index of [...ticked]) {
+      if (!unlinked[index]) ticked.delete(index);
+    }
+    $('unlinked').innerHTML = unlinked.map(rowHtml).join('')
+      || '<tr><td colspan="3" class="mute">Everything is linked.</td></tr>';
+    paintBar();
+  }
+
+  function tick(index, isTicked) {
+    if (isTicked) ticked.add(index);
+    else ticked.delete(index);
+    paintBar();
+  }
+
+  function clear() {
+    ticked.clear();
+    PeoplePage.render();
+  }
+
+  // ---- The dialogs
+
+  // One request per name; the first that fails stops it, and its error stays in the dialog
+  async function sendEach(names, sendName) {
+    let isDone = true;
+    for (const name of names) {
+      isDone = await sendName(name);
+      if (!isDone) break;
+    }
+    if (isDone) ticked.clear();
+    await PeoplePage.load();
+    return isDone;
+  }
+
+  function personOption(user) {
+    const external = user.is_external ? ' · External' : '';
+    return `<option value="${user.id}">${esc(state.nameOf(user))} (${esc(user.username)})${external}</option>`;
+  }
+
+  function openLink() {
+    const names = tickedNames();
+    const people = [...state.people.users].sort((a, b) => state.nameOf(a).localeCompare(state.nameOf(b)));
+    const become = names.length === 1 ? 'becomes an alias' : 'become aliases';
+    const options = '<option value="">Choose a person</option>' + people.map(personOption).join('');
+    const body = `<p style="margin:0">${names.map(esc).join(', ')} ${become} of:</p>
+      <label class="field">Person<select name="user">${options}</select></label>`;
+    actDialog('Link to person', body, 'Link', async errorBox => {
+      const userId = Number(field('user').value);
+      if (!userId) {
+        errorBox.textContent = 'Choose a person.';
+        return false;
+      }
+      return sendEach(names, name =>
+        state.send('POST', '/api/admin/aliases', {user_id: userId, alias: name}, errorBox));
+    });
+  }
+
+  // The operator an external person flies for: their flights default to it
+  function operatorOptions() {
+    const operators = (state.people.operators || [])
+      .map(operator => `<option value="${operator.id}">${esc(operatorLabel(operator))}</option>`);
+    return '<option value="">Our own operator</option>' + operators.join('') + NEW_OPERATOR_OPTION;
+  }
+
+  function openAddExternal() {
+    const names = tickedNames();
+    const body = `<p style="margin:0">${names.map(esc).join(', ')}: crew of another operator. Their flights are linked;
+        they cannot sign in or join projects.</p>
+      <label class="field">Flies for<select name="operator">${operatorOptions()}</select></label>`;
+    actDialog('Add as external', body, 'Add as external', async errorBox => {
+      const operatorId = Number(field('operator').value) || null;
+      return sendEach(names, name =>
+        state.send('POST', '/api/admin/people/external', {name, operator_id: operatorId}, errorBox));
+    });
+    const select = field('operator');
+    select.onchange = () => pickNewOperator(select, state.people.operators, () => {
+      select.innerHTML = operatorOptions();
+    });
+  }
+
+  return {clear, openAddExternal, openLink, render, tick};
+})();
