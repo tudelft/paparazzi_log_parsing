@@ -60,14 +60,14 @@ window.AgendaPage = (() => {
     window.viewState.save();
   }
 
-  // A slot still being booked elsewhere (in the background): look again in a minute, or a minute later when the page
-  // is hidden or a dialog is open.
+  // A slot still being booked elsewhere (in the background): look again in a minute, or as many minutes later as the
+  // page is hidden or a dialog is open.
   function lookAgainLater() {
     clearTimeout(lookAgainTimer);
     if (!state.data.bookings.some(booking => booking.operation?.external_status === 'requested')) return;
     lookAgainTimer = setTimeout(() => {
-      if (!document.hidden && !document.querySelector('dialog[open]')) load();
-      else lookAgainTimer = setTimeout(load, LOOK_AGAIN_MS);
+      if (document.hidden || document.querySelector('dialog[open]')) lookAgainLater();
+      else load();
     }, LOOK_AGAIN_MS);
   }
 
