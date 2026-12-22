@@ -63,6 +63,8 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   **Save plot…** above a chart (project managers, and whoever may edit the aircraft) keeps it for the project or
   aircraft: as a choice in **+ Add chart** or as a default that opens with every flight, for everyone or only for
   project members.
+  **Export** under the charts saves all of them, with the 3D view when it is open, as a PDF or an image; **Save image**
+  above a chart saves that one.
 - **Instruments ▾** shows an artificial horizon and values such as airspeed, height and heading over the map or 3D view.
   Tick what to show, and drag the panel by its title.
 - **Videos and photos** attached to the flight play along with the replay; **🎬 Video ▾** sets the layout and

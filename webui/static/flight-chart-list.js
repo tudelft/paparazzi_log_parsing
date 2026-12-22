@@ -1,8 +1,8 @@
 // The charts under the play bar: which ones there are, their series (× removes, "+ Add" adds) and "+ Add chart".
-// A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none), title}; a discharge chart also has
-// tiles (the figures beside it) and geom (flight-discharge-chart.js).
-// From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartPlot, ChartPointer, DischargeChart, FlightBattery,
-// FlightModes, MessageDialog, MessageSeries, SavedPlots, SavedPlotsDialog, Series.
+// A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none), title}; a discharge chart also
+// has tiles (the figures beside it) and geom (flight-discharge-chart.js).
+// From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartExport, ChartPlot, ChartPointer, DischargeChart,
+// FlightBattery, FlightModes, MessageDialog, MessageSeries, SavedPlots, SavedPlotsDialog, Series.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
@@ -40,6 +40,9 @@ window.Charts = (() => {
   const SAVE_BUTTON = '<button type="button" class="rm" data-save-plot '
     + 'title="Save this chart for the project or aircraft">Save plot…</button>';
 
+  const IMAGE_BUTTON = '<button type="button" class="rm" data-save-image '
+    + 'title="Save this chart as an image (PNG)">Save image</button>';
+
   function chipHtml(key) {
     const {color, label, note, ownLines} = Series.all[key];
     const colors = ownLines?.length ? ownLines.map(line => line.color) : [color];
@@ -68,7 +71,8 @@ window.Charts = (() => {
 
   function headHtml(chart) {
     if (isDischarge(chart)) {
-      return '<span class="chart-title">Discharge curve</span>' + FlightBattery.buttonHtml() + REMOVE_BUTTON;
+      return '<span class="chart-title">Discharge curve</span>' + FlightBattery.buttonHtml()
+        + `<span class="chart-buttons">${IMAGE_BUTTON}${REMOVE_BUTTON}</span>`;
     }
     const keys = shownKeys(chart);
     return (chart.title ? `<span class="chart-title">${esc(chart.title)}</span>` : '')
@@ -76,8 +80,11 @@ window.Charts = (() => {
       + addSeriesHtml(keys)
       + (keys.length ? '' : '<span class="mute">Add a series to show it here</span>')
       + (Series.usesBatterySettings(keys) ? FlightBattery.buttonHtml() : '')
-      + `<span class="chart-buttons">${keys.length && SavedPlots.canSave() ? SAVE_BUTTON : ''}${
-        chart.removable ? REMOVE_BUTTON : ''}</span>`;
+      + '<span class="chart-buttons">'
+      + (keys.length ? IMAGE_BUTTON : '')
+      + (keys.length && SavedPlots.canSave() ? SAVE_BUTTON : '')
+      + (chart.removable ? REMOVE_BUTTON : '')
+      + '</span>';
   }
 
   function renderHead(chart) {
@@ -97,6 +104,7 @@ window.Charts = (() => {
       const drop = event.target.closest('[data-drop]');
       if (drop) setKeys(chart, chart.keys.filter(key => key !== drop.dataset.drop));
       if (event.target.closest('[data-save-plot]')) SavedPlotsDialog.save(shownKeys(chart), chart.title);
+      if (event.target.closest('[data-save-image]')) ChartExport.saveChart(toExport(chart));
       if (event.target.closest('[data-remove-chart]')) remove(chart);
     };
     chart.head.onchange = event => {
@@ -218,6 +226,14 @@ window.Charts = (() => {
     redraw();
   }
 
+  // ---- For an export (flight-chart-export.js): {title, keys, isDischarge}, without the empty charts
+
+  function toExport(chart) {
+    return {title: chart.title, keys: shownKeys(chart), isDischarge: isDischarge(chart)};
+  }
+
+  const allToExport = () => charts.map(toExport).filter(({keys, isDischarge: isCurve}) => isCurve || keys.length);
+
   // ---- In a link to this view (flight-link.js): the series of each chart, as height,gs;roll,pitch
 
   function toLink() {
@@ -252,5 +268,5 @@ window.Charts = (() => {
   addEventListener('resize', redrawWhenShown);
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys, false);
-  return {addSaved, draw, fromLink, redraw, renderHeads, renderMenus, setup, toLink};
+  return {addSaved, allToExport, draw, fromLink, redraw, renderHeads, renderMenus, setup, toLink};
 })();

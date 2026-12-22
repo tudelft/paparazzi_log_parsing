@@ -42,12 +42,13 @@ window.ChartPlot = (() => {
 
   // ---- Drawing
 
-  // keys: of Series.all; cursor: the path point to mark
-  function draw(canvas, keys, cursor) {
-    const plot = preparePlot(canvas);
+  // keys: of Series.all; cursor: the path point to mark; paper: {width, height, scale} for an exported chart, always
+  // in the light colours (flight-chart-export.js)
+  function draw(canvas, keys, cursor, paper) {
+    const plot = preparePlot(canvas, paper);
     if (D.path.length < 2) return;
     [plot.t0, plot.t1] = spanT();
-    area = {t0: plot.t0, t1: plot.t1, width: plot.width};
+    if (!paper) area = {t0: plot.t0, t1: plot.t1, width: plot.width};
     if ($('modeColors').checked) drawModes(plot);
     const axes = findAxes(keys, plot);
     const cellAxis = axes.find(axis => axis.unit === CELL_UNIT);
@@ -65,16 +66,17 @@ window.ChartPlot = (() => {
     if (cursor != null) drawCursor(plot, D.path[cursor].time_s);
   }
 
-  // Clears the canvas at its size on the page
-  function preparePlot(canvas) {
-    const {width, height} = canvas.getBoundingClientRect();
-    const scale = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
+  // Clears the canvas at its size on the page, or on paper
+  function preparePlot(canvas, paper) {
+    const {width, height} = paper || canvas.getBoundingClientRect();
+    const scale = paper?.scale || canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
     canvas.width = width * scale;
     canvas.height = height * scale;
     const ctx = canvas.getContext('2d');
     ctx.scale(scale, scale);
     ctx.clearRect(0, 0, width, height);
-    return {ctx, width, height, right: width - RIGHT, bottom: height - BOTTOM};
+    const colorOf = (name, fallback) => paper ? fallback : pageColor(name, fallback);
+    return {ctx, width, height, right: width - RIGHT, bottom: height - BOTTOM, colorOf};
   }
 
   // x of time t, at the edge when it is outside the plot
@@ -203,7 +205,7 @@ window.ChartPlot = (() => {
   }
 
   function drawGrid(plot) {
-    plot.ctx.strokeStyle = pageColor('--line', '#dfe3e8');
+    plot.ctx.strokeStyle = plot.colorOf('--line', '#dfe3e8');
     plot.ctx.lineWidth = 1;
     for (let k = 0; k <= TICKS; k++) drawHorizontal(plot, Math.round(tickY(plot, k)) + .5);
   }
@@ -236,7 +238,7 @@ window.ChartPlot = (() => {
     for (const level of FlightBattery.levels()) {
       if (level.v < axis.low || level.v > axis.high) continue;
       const y = Math.round(valueY(plot, axis, level.v)) + .5;
-      ctx.strokeStyle = ctx.fillStyle = level.color;
+      ctx.strokeStyle = ctx.fillStyle = level.color || plot.colorOf('--txt', '#1d2733');
       drawHorizontal(plot, y);
       if (y - lastLabelY < LABEL_HEIGHT) continue;  // no labels on top of each other
       ctx.fillText(level.name, LEFT + 4, y - 2);
@@ -291,8 +293,8 @@ window.ChartPlot = (() => {
     }
   }
 
-  function drawTimeLabels({ctx, t0, t1, width, height}) {
-    ctx.fillStyle = pageColor('--mute', '#6b7785');
+  function drawTimeLabels({ctx, t0, t1, width, height, colorOf}) {
+    ctx.fillStyle = colorOf('--mute', '#6b7785');
     ctx.textAlign = 'center';
     for (let k = 0; k <= TICKS; k++) {
       const x = LEFT + (width - LEFT - RIGHT) * k / TICKS;
@@ -319,7 +321,7 @@ window.ChartPlot = (() => {
     const {ctx, t0, t1, bottom} = plot;
     if (t < t0 || t > t1) return;
     const x = timeX(plot, t);
-    ctx.strokeStyle = pageColor('--txt', '#000');
+    ctx.strokeStyle = plot.colorOf('--txt', '#000');
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(x, TOP);

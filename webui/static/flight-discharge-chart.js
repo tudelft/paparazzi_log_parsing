@@ -23,10 +23,10 @@ window.DischargeChart = (() => {
 
   // ---- Drawing
 
-  // cursor: the path point to mark
-  function draw(chart, cursor) {
-    const plot = preparePlot(chart.canvas);
-    FlightBattery.renderTiles(chart.tiles);
+  // cursor: the path point to mark; paper: {width, height, scale} for an exported chart, always in light colours
+  function draw(chart, cursor, paper) {
+    const plot = preparePlot(chart.canvas, paper);
+    if (!paper) FlightBattery.renderTiles(chart.tiles);
     plot.ctx.font = '11px system-ui';
     const points = (D.path || []).filter(point => point.battery?.wh != null);
     if (!FlightBattery.analysis() || points.length < 2) {
@@ -47,16 +47,17 @@ window.DischargeChart = (() => {
     if (cursor != null) drawCursor(plot, D.path[cursor]);
   }
 
-  function preparePlot(canvas) {
-    const {width, height} = canvas.getBoundingClientRect();
-    const ratio = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;  // of the window the chart is in
+  function preparePlot(canvas, paper) {
+    const {width, height} = paper || canvas.getBoundingClientRect();
+    const pageRatio = canvas.ownerDocument.defaultView?.devicePixelRatio || 1;  // of the window the chart is in
+    const ratio = paper?.scale || pageRatio;
     canvas.width = width * ratio;
     canvas.height = height * ratio;
     const ctx = canvas.getContext('2d');
     ctx.scale(ratio, ratio);
     ctx.clearRect(0, 0, width, height);
     const style = getComputedStyle(document.documentElement);
-    const colorOf = (name, fallback) => style.getPropertyValue(name).trim() || fallback;
+    const colorOf = (name, fallback) => !paper && style.getPropertyValue(name).trim() || fallback;
     return {
       ctx, width, height,
       right: width - RIGHT,
@@ -158,7 +159,7 @@ window.DischargeChart = (() => {
     ctx.textBaseline = 'bottom';
     let lastLabelY = -Infinity;
     for (const {name, v: volts, color} of FlightBattery.levels()) {
-      ctx.strokeStyle = ctx.fillStyle = color;
+      ctx.strokeStyle = ctx.fillStyle = color || plot.textColor;
       if (volts < minV || volts > maxV) {  // below the plot: only its name
         ctx.textAlign = 'right';
         ctx.fillText(name + ' ▼', right - 4, bottom - 2);

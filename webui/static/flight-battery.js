@@ -27,13 +27,12 @@ window.FlightBattery = (() => {
     if (D.path?.length) Instruments.show(shownAt);
   }
 
-  // The alarm levels per cell: [{key, name, v, color}]
+  // The alarm levels per cell: [{key, name, v, color}]; without a color: the text colour of the chart
   function levels() {
     if (!analysis) return [];
     const {settings} = analysis;
-    const textColor = getComputedStyle(document.documentElement).getPropertyValue('--txt').trim() || '#1d2733';
     return LEVELS.filter(([key]) => settings[key])
-      .map(([key, name, color]) => ({key, name, v: settings[key] / settings.cells, color: color || textColor}));
+      .map(([key, name, color]) => ({key, name, v: settings[key] / settings.cells, color}));
   }
 
   // ---- The button that opens the Battery dialog (flight-chart-list.js)
@@ -167,6 +166,7 @@ window.FlightBattery = (() => {
     analysis: () => analysis,
     buttonHtml,
     change,
+    figures,
     isChanged: key => key in changes,
     levels,
     renderTiles,
