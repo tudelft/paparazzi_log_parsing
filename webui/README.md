@@ -70,6 +70,7 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   **Saved plots ▾** › **Save all charts as a set…** keeps all charts together under one name. A default set opens with
   every flight in place of the standard charts, so that everyone starts with the same view; **Standard charts** in that
   menu brings those back.
+  Drag a chart by **⠿** to change the order; links, sets and exports keep it.
   **Export** above the charts saves all of them, with the 3D view when it is open, as a PDF or an image; **Save image**
   above a chart saves that one.
 - **Instruments ▾** shows an artificial horizon and values such as airspeed, height and heading over the map or 3D view.

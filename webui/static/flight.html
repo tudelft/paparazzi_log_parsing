@@ -293,6 +293,10 @@
   .chartOpts .chart-buttons .rm { margin-left:0; }
   .chartOpts .chart-close { background:none; color:var(--mute); font-size:18px; line-height:1; padding:2px 8px; margin-left:4px; border-radius:6px; }
   .chartOpts .chart-close:hover, .chartOpts .chart-close:focus-visible { background:var(--err); color:#fff; }
+  .chartOpts .chart-move { background:none; color:var(--mute); font-size:15px; line-height:1; padding:4px 5px; margin-left:-5px; border-radius:6px; cursor:grab; touch-action:none; }
+  .chartOpts .chart-move:hover, .chartOpts .chart-move:focus-visible { background:var(--sec); color:var(--txt); }
+  .chartBlock:only-child :is(.chart-move, .chart-close) { display:none; }  /* at least one chart stays */
+  .chartBlock.dragging { opacity:.55; outline:2px solid var(--acc); outline-offset:4px; border-radius:4px; }
   .chartOpts .chart-axis { display:inline-flex; align-items:center; gap:4px; } .chart-axis select { max-width:16em; }
   .chartBlock.xy canvas { height:260px; cursor:pointer; } .chartBlock.spectrum { --chart-h:200px; }
   .chartOpts .chart-title { font-weight:600; }
@@ -775,6 +779,7 @@
 <script src="/flight-xy-chart.js"></script>
 <script src="/flight-spectrum-chart.js"></script>
 <script src="/flight-chart-head.js"></script>
+<script src="/training-drag.js"></script>
 <script src="/flight-chart-list.js"></script>
 <script src="/flight-battery.js"></script>
 <script src="/flight-battery-dialog.js"></script>
