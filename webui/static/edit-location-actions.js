@@ -29,7 +29,12 @@ window.EditLocationActions = (() => {
     EditServer.loadStyle(LEAFLET + '.css');
     EditServer.loadStyle(LEAFLET_DRAW + '.css');
     mapEditorLoading ||= loadMapScripts();
-    await mapEditorLoading;
+    try {
+      await mapEditorLoading;
+    } catch (error) {
+      mapEditorLoading = null;  // the next use tries again
+      throw error;
+    }
   }
 
   // With a module also the flight area

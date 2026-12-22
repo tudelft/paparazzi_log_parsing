@@ -27,11 +27,16 @@ window.EditServer = (() => {
     }
   }
 
-  // The signed-in user, asked once per page
+  // The signed-in user, asked once per page; again after a failure
   let userRequest = null;
-  function user() {
+  async function user() {
     userRequest ||= read('/api/me').then(data => data.user || {});
-    return userRequest;
+    try {
+      return await userRequest;
+    } catch (error) {
+      userRequest = null;
+      throw error;
+    }
   }
 
   const loadScript = src => new Promise((resolve, reject) => {

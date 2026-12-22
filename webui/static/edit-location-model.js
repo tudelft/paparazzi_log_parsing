@@ -93,7 +93,7 @@ window.EditLocationModel = (() => {
   // Gives fieldsHtml(), attach() (after the fields are on the page) and save(): null when nothing changed, otherwise a
   // promise that is true when saved; the error then shows in the dialog.
   function create(place) {
-    const savedModel = place.model;
+    let savedModel = place.model;
     let file = null;  // the chosen one, uploaded by save
     let start = savedModel ? {...savedModel} : null;  // null: no model, no placement
 
@@ -108,6 +108,7 @@ window.EditLocationModel = (() => {
         const field = $('pm_' + key);
         if (field && field.value === '') field.value = value;
       }
+      if (!savedModel) $('pm_up').value = startPlacement(file.name).up;  // a select is never empty
       $('placeModelPlace').hidden = false;
       $('placeModelMap').hidden = false;
     }
@@ -148,9 +149,13 @@ window.EditLocationModel = (() => {
       if (file) form.append('file', file);
       form.append('placement', JSON.stringify(placement));
       const response = await fetch(`/api/admin/places/${place.id}/model`, {method: 'POST', body: form});
-      if (response.ok) return true;
-      $('edError').textContent = await EditServer.errorText(response, 'Could not save the 3D model.');
-      return false;
+      if (!response.ok) {
+        $('edError').textContent = await EditServer.errorText(response, 'Could not save the 3D model.');
+        return false;
+      }
+      savedModel = (await response.json()).model;
+      file = null;  // when the other fields fail, the next Save does not upload it again
+      return true;
     }
 
     function save() {

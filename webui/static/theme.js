@@ -35,6 +35,9 @@ window.esc = value => String(value ?? '').replace(/[&<>"']/g,
       answer.catch(() => {});
       waiting.set(url, answer);
     }
+    // a failed /api/me is not shared any longer: the next request asks again
+    const forgetUser = () => waiting.delete('/api/me');
+    waiting.get('/api/me').then(response => response.ok || forgetUser(), forgetUser);
   }
   window.fetch = (input, init) => {
     if (typeof input === 'string' && waiting.has(input) && !(init && init.method && init.method !== 'GET')) {

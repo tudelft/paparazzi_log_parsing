@@ -85,11 +85,13 @@ window.EditAircraft = (() => {
   }
 
   // After a partial failure: what was typed, over the saved state
-  function putBack(typed) {
+  function putBack(typed, projects) {
     for (const [key, value] of Object.entries(typed.values)) {
       const element = control(key);
       if (element) element.value = key === 'aliases' ? value.join('\n') : value;
     }
+    control('manager').dataset.pid = typed.managerId;  // the account of the typed name
+    if (typed.values.periods) EditAircraftPeriods.write(JSON.parse(typed.values.periods), projects);
     for (const [key, text] of typed.errors) {
       const element = $('edFields').querySelector(`[data-error="${key}"]`);
       if (element) element.textContent = text;
@@ -143,6 +145,7 @@ window.EditAircraft = (() => {
     const errorElements = [...$('edFields').querySelectorAll('[data-error]')];
     const typed = {
       values: now,
+      managerId: control('manager').dataset.pid,
       errors: errorElements.map(element => [element.dataset.error, element.textContent]),
       message: EditFrame.failedText(failed),
     };
@@ -176,7 +179,7 @@ window.EditAircraft = (() => {
         EditAircraftPeople.attach();
         if (isAdmin) EditAircraftPeriods.attach(projects);
         before = values();
-        if (typed) putBack(typed);
+        if (typed) putBack(typed, projects);
         if (options.focus === 'periods') EditAircraftPeriods.focus();
       },
       async save(errorAt) {
