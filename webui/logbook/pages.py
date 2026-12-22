@@ -148,8 +148,14 @@ def people_js(part):
 
 @routes.get("/table-columns.js")
 def table_columns_js():
-    """The Columns menu (which columns, in which order) of Logbook, Aircraft and People."""
+    """The Columns menu (which columns, in which order) of Logbook, Aircraft, People and the item pages."""
     return send_from_directory(web.PAGES_DIR, "table-columns.js")
+
+
+@routes.get("/detail-tables.js")
+def detail_tables_js():
+    """The Flights and Log files tables of the pages of a person, aircraft, project and location."""
+    return send_from_directory(web.PAGES_DIR, "detail-tables.js")
 
 
 @routes.get("/upload.js")

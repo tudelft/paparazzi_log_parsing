@@ -119,7 +119,15 @@
      (`wide-only`), so the columns that say which flight or file stay readable */
   @media (max-width:1100px) { .mid-only { display:none; } }
   .phone-only { display:none; }
-  @media (max-width:600px) { .wide-only { display:none; } .phone-only { display:inline; } }
+  .card:has(.col-menu) { overflow:visible; }  /* the Columns menu may reach below a short list */
+  .col-menu { position:relative; }
+  .col-menu form { position:absolute; top:calc(100% + 6px); left:0; z-index:1000; min-width:180px; padding:10px 12px;
+    border:1px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 2px 8px #0003; display:grid;
+    gap:2px; }
+  .col-menu form[hidden] { display:none; }
+  .col-menu label { white-space:nowrap; }
+  .col-menu .col-actions { display:flex; justify-content:space-between; gap:12px; margin-top:6px; white-space:nowrap; }
+  @media (max-width:600px) { .wide-only, .col-menu { display:none; } .phone-only { display:inline; } }
   .mute { color:var(--mute); }
   .meter { height:6px; background:var(--sec); border-radius:4px; min-width:60px; width:100%; max-width:120px; overflow:hidden; }
   .meter > i { display:block; height:100%; background:var(--acc); }
@@ -195,19 +203,25 @@
     </div>
 
     <section class="card" data-pane="flights">
-      <div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Flights</h2><span class="mute" id="flightCount"></span></div>
-      <div class="scroll"><table>
-        <thead id="flightHead"></thead>
-        <tbody id="flights"></tbody>
+      <div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Flights</h2><span class="mute" id="flightCount"></span>
+        <span class="col-menu" id="flightsColumns"><button type="button" class="sec" aria-expanded="false"
+          aria-controls="flightsColumnForm">Columns</button>
+          <form id="flightsColumnForm" hidden aria-label="Shown columns"></form></span></div>
+      <div class="scroll"><table id="flightsTable">
+        <thead></thead>
+        <tbody></tbody>
       </table></div>
       <div id="flightPager"></div>
     </section>
 
     <section class="card" data-pane="logs">
-      <div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Log files</h2><span class="mute" id="logCount"></span></div>
-      <div class="scroll"><table>
-        <thead id="logHead"></thead>
-        <tbody id="logs"></tbody>
+      <div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Log files</h2><span class="mute" id="logCount"></span>
+        <span class="col-menu" id="logsColumns"><button type="button" class="sec" aria-expanded="false"
+          aria-controls="logsColumnForm">Columns</button>
+          <form id="logsColumnForm" hidden aria-label="Shown columns"></form></span></div>
+      <div class="scroll"><table id="logsTable">
+        <thead></thead>
+        <tbody></tbody>
       </table></div>
       <div id="logPager"></div>
     </section>
@@ -215,6 +229,8 @@
   </div>
 </main>
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="/table-columns.js"></script>
+<script src="/detail-tables.js"></script>
 <script src="/edit-style.js"></script>
 <script src="/edit-server.js"></script>
 <script src="/edit-frame.js"></script>
@@ -262,7 +278,6 @@ const KINDS = {
 const ROLES = [['pic', 'PIC'], ['pac', 'PAC'], ['gcs', 'GCS operator']];
 const TYPE = {onboard_sd: 'Onboard SD', gcs: 'GCS', px4_ulog: 'PX4', ardupilot: 'ArduPilot', mavlink_tlog: 'tlog',
   betaflight: 'Betaflight', indiflight: 'INDIFlight', blackbox: 'Blackbox'};
-const downloadLabel = window.logLabel;  // theme.js
 const ACCESS = {view: 'See logs', add: 'Add logs', edit: 'See, add and edit', full: 'See, add, edit and delete', manager: 'Manager'};
 let D = null, me = null, map = null, mapLayer = null;
 const pages = {flights: {page: 0, size: 20}, logs: {page: 0, size: 20}};
@@ -771,56 +786,6 @@ function renderBreakdowns(list) {
   $('breakdowns').innerHTML = parts.join('');
 }
 
-// Flights and Log files: columns sized by fitColumns (theme.js), the date and the aircraft (or project) kept readable,
-// Goal / File taking the rest; the column of the page's own item is left out, and a phone shows only the essentials
-// (`wide-only`: hidden there).
-function renderFlights(list) {
-  const roleCol = KIND === 'people', w = ' class="wide-only"', wn = ' class="num wide-only"', m = ' class="mid-only"', mn = ' class="num mid-only"';
-  const projectW = KIND !== 'aircraft' ? w : '';  // a phone keeps the aircraft, or on an aircraft page the project
-  $('flightHead').innerHTML = `<tr><th>${Times.head('Takeoff')}</th>${KIND !== 'aircraft' ? '<th>Aircraft</th>' : ''}${KIND !== 'projects' ? `<th${projectW}>Project</th>` : ''}
-    <th${w}>From</th><th${m}>To</th><th${mn}>Flights</th><th${wn}>Duration</th><th${mn}>Flown</th>
-    ${roleCol ? `<th${w}>Role</th>` : ''}<th${w}>PIC</th><th${m}>PAC</th><th${w}>Goal</th><th${w}></th></tr>`;
-  const [from, to] = pager('flightPager', 'flights', list.length, () => renderFlights(shown()));
-  const rows = list.slice(from, to).map(f => {
-    const roles = roleCol ? ROLES.filter(([r]) => f[r + '_user']?.id === ITEM_ID).map(([, l]) => l).join(', ') : '';
-    const tag = (f.simulation?.detected ? ' <span class="tag">Simulation</span>' : '') +
-      (f.verdict && f.verdict !== 'flight' ? ` <span class="tag ${esc(f.verdict)}">${esc(f.verdict)}</span>` : '');
-    return `<tr><td class="nowrap"><a href="${f.manual_id ? '/historical/' + f.manual_id : '/flight/' + f.flight_id}">${esc(fmtTime(f.takeoff_utc)) || 'Unknown date'}</a>${estimatedDateBadge(f)}${f.manual_id ? ' <span class="mute">(paper)</span>' : ''}${f.date_ok ? '' : ' <span class="mute" title="The log clock was not set">?</span>'}${tag}</td>
-      ${KIND !== 'aircraft' ? `<td>${aircraftLink(f)}</td>` : ''}${KIND !== 'projects' ? `<td${projectW}>${projectLink(f)}</td>` : ''}
-      <td${w}>${placeLink(f.takeoff_place, f.takeoff_place_short, f.takeoff_place_id, f.takeoff_lat, f.takeoff_lon)}</td>
-      <td${m}>${placeLink(f.landing_place, f.landing_place_short, f.landing_place_id)}</td>
-      <td${mn}>${f.flight_count || 1}</td><td${wn}>${fmtDur(f.duration_s)}</td><td${mn}>${fmtDist(f.distance_m)}</td>
-      ${roleCol ? `<td${w}>${esc(roles)}</td>` : ''}<td${w}>${personLink(f, 'pic')}</td><td${m}>${personLink(f, 'pac')}</td>
-      <td${w} title="${esc(f.goal)}">${esc(f.goal)}</td><td${w}>${f.comment ? `<span class="mute" title="${esc(f.comment)}">💬</span>` : ''}</td></tr>`;
-  });
-  $('flights').innerHTML = rows.join('') || `<tr><td colspan="${10 + (KIND !== 'aircraft') + (KIND !== 'projects') + roleCol}" class="mute">No flights.</td></tr>`;
-  const heads = [...$('flightHead').rows[0].cells].map(c => c.textContent.trim()), at = h => heads.indexOf(h);
-  const named = KIND === 'aircraft' ? at('Project') : at('Aircraft');
-  window.fitColumns($('flights').closest('table'), {grow: {[at('Goal')]: 2, ...(named >= 0 ? {[named]: 1} : {})},
-    primary: [0, named].filter(i => i >= 0), keep: [heads.length - 1]});
-  $('flightCount').textContent = (list.length > to - from ? `${from + 1}–${to} of ${list.length}` : `${list.length}`) + ' records';
-}
-
-function renderLogs(logs = shownLogs()) {
-  const [from, to] = pager('logPager', 'logs', logs.length, () => renderLogs());
-  const w = ' class="wide-only"', m = ' class="mid-only"', mn = ' class="num mid-only"', ac = KIND !== 'aircraft', pr = KIND !== 'projects';
-  $('logHead').innerHTML = `<tr><th>File</th><th${m}>Type</th><th>${Times.head('Date')}</th><th${mn}>Size</th><th${mn}>Flights</th>`
-    + `${ac ? `<th${w}>Aircraft</th>` : ''}${pr ? `<th${w}>Project</th>` : ''}<th${w}>Uploaded by</th><th></th></tr>`;
-  $('logs').innerHTML = logs.slice(from, to).map(l => {
-    const status = l.status !== 'done' ? ` <span class="tag">${esc(l.status)}</span>` : '';
-    return `<tr><td title="${esc(l.name)}"><a href="/logs#log${l.id}" title="Log details on the Logs page">${esc(l.name)}</a>${status}</td>
-      <td${m}>${esc(TYPE[l.log_type] || l.log_type || '')}</td>
-      <td>${esc(fmtTime(l.start_utc))}${estimatedDateBadge(l)}${l.date_ok || !l.start_utc ? '' : ' <span class="mute" title="The log clock was not set">?</span>'}</td>
-      <td${mn}>${fmtSize(l.size_bytes)}</td><td${mn}>${l.num_flights ?? ''}</td>
-      ${ac ? `<td${w} title="${esc(l.aircraft_names)}">${esc(l.aircraft_names)}</td>` : ''}
-      ${pr ? `<td${w}>${l.project_id != null ? link('projects', l.project_id, l.project_name) : '<span class="mute">No project</span>'}</td>` : ''}
-      <td${w} title="${l.uploaded_at ? 'Uploaded ' + esc(Times.dateTime(l.uploaded_at, {label: true})) : ''}">${esc(l.uploaded_by_name)}</td>
-      <td><a href="/api/logs/${l.id}/download" title="Download ${downloadLabel(l.log_type)}" aria-label="Download ${esc(l.name)}"><span class="wide-only">Download</span><span class="phone-only" aria-hidden="true">⤓</span></a></td></tr>`;
-  }).join('') || `<tr><td colspan="${7 + ac + pr}" class="mute">No log files.</td></tr>`;
-  window.fitColumns($('logs').closest('table'), {grow: {0: 2, ...(ac ? {5: 1} : {}), ...(pr ? {[5 + ac]: 1} : {})}, primary: [0, 2], keep: [6 + ac + pr]});
-  $('logCount').textContent = logs.length > to - from ? `${from + 1}–${to} of ${logs.length}` : `${logs.length}`;
-}
-
 function renderMap(list) {
   if (!map) {
     map = L.map('map', {scrollWheelZoom: false}).setView([52, 4.4], 6);
@@ -865,8 +830,8 @@ function render() {
   if (nothing) $('roleSummary').hidden = true;
   renderChart(list);
   renderBreakdowns(list);
-  renderFlights(list);
-  renderLogs();
+  DetailTables.renderFlights(list);
+  DetailTables.renderLogs();
   renderMap(list);
   renderTabs();
   window.viewState.ready();

@@ -3847,10 +3847,10 @@ by CSS gets no width: on a phone (below 600 px) these tables show only their ess
 dot before the name; the Logbook keeps its own columns and scrolls in its box, except on a phone (date, duration,
 aircraft, PIC).
 
-<a id="column-menu"></a>**Lists: Columns menu.** `TableColumns` (`static/table-columns.js`; Logbook, Aircraft, People) draws the menu that
+<a id="column-menu"></a>**Lists: Columns menu.** `TableColumns` (`static/table-columns.js`; Logbook, Aircraft, People, item pages) draws the menu that
 hides columns and moves them, by mouse, touch or keyboard. Columns are known by key, never by position: each cell has
 `data-col="<key>"`, rows are drawn in the default order and `arrange(table)` puts the cells in the chosen one (People draws
-its columns in that order itself). The keys are in the browsers' saved choices, so do not rename them. The order is in
+its columns in that order itself, as do Flights and Log files of `detail.html`, in `static/detail-tables.js`). The keys are in the browsers' saved choices, so do not rename them. The order is in
 `localStorage` (`<page>.columnOrder`, absent for the default); a column added later comes after the one it follows by
 default.
 

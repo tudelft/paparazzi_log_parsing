@@ -40,5 +40,15 @@ class LogbookColumnTests(unittest.TestCase):
         self.assertEqual(keys(between('return `<tr class="group nolog-group', "(isOpen ?")), columns)
 
 
+
+class DetailTableTests(unittest.TestCase):
+    def test_every_column_has_its_own_key(self):
+        script = (STATIC / "detail-tables.js").read_text()
+        for name, first, last in (("FLIGHT_COLUMNS", "takeoff", "comment"), ("LOG_COLUMNS", "file", "download")):
+            columns = re.search(rf"const {name} = \[(.*?)\n  \];", script, flags=re.S).group(1)
+            keys = re.findall(r"\{key: '([^']+)'", columns)
+            self.assertEqual((keys[0], keys[-1], len(set(keys))), (first, last, len(keys)))
+
+
 if __name__ == "__main__":
     unittest.main()
