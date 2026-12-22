@@ -15,9 +15,10 @@ window.PeopleTypeOrder = (() => {
     try {
       await state.request('/api/admin/qualification-types', state.jsonRequest('PUT', {types}));
       $('typeStatus').textContent = 'Order saved';
+      state.showError('order', '');
       await PeoplePage.load();
     } catch (error) {
-      $('err').textContent = error.message;
+      state.showError('order', error.message);
     }
   }
 

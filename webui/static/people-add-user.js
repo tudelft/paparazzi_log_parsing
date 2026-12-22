@@ -26,7 +26,6 @@ window.PeopleAddUser = (() => {
   }
 
   async function openNew(account, username) {
-    $('err').textContent = '';
     $('addUser').reset();
     $('addUserError').textContent = '';
     $('addUserDialog').close();

@@ -51,10 +51,8 @@ window.PeoplePage = (() => {
 
   async function load() {
     const failure = await (state.isAdmin() ? loadForAdmin() : loadDirectory());
-    if (failure) {
-      $('err').textContent = failure;
-      return;
-    }
+    state.showError('load', failure);
+    if (failure) return;
     render();
     PeopleFlights.load();
   }

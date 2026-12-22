@@ -23,6 +23,16 @@ window.PeopleState = (() => {
   // "1 person", "3 people"
   const counted = (count, one, many = one + 's') => `${count} ${count === 1 ? one : many}`;
 
+  // ---- The errors above the page: one per source, on screen until that source clears its own (an empty text)
+
+  const errors = new Map();
+
+  function showError(source, text) {
+    if (text) errors.set(source, text);
+    else errors.delete(source);
+    $('err').textContent = [...errors.values()].join(' · ');
+  }
+
   // ---- Requests
 
   // Signed out in the meantime: every request of the page leads to the login page
@@ -96,6 +106,7 @@ window.PeopleState = (() => {
   }
 
   return Object.assign(state, {
-    counted, downloadCsv, isAdmin, jsonRequest, nameOf, pushUrl, request, saveInUrl, send, urlParam, urlWith,
+    counted, downloadCsv, isAdmin, jsonRequest, nameOf, pushUrl, request, saveInUrl, send, showError,
+    urlParam, urlWith,
   });
 })();

@@ -25,9 +25,10 @@ window.PeopleQueueDecide = (() => {
       const [people, pending] = await Promise.all([PeopleState.request('/api/admin/people'), queue.load()]);
       if (refreshId !== lastRefresh) return;
       Object.assign(PeopleState, {people, pending});
+      PeopleState.showError('load', '');
     } catch (error) {
       if (refreshId !== lastRefresh) return;
-      $('err').textContent = error.message;
+      PeopleState.showError('load', error.message);
     }
     PeoplePage.render();
   }
@@ -122,8 +123,17 @@ window.PeopleQueueDecide = (() => {
     finish(failedCount);
   }
 
+  // Only once no waiting item has a failed approval any more
+  function clearSolvedError() {
+    if (!PeopleState.pending.some(item => queue.errors.has(item.id))) PeopleState.showError('approval', '');
+  }
+
   function finish(failedCount) {
-    if (failedCount) $('err').textContent = `${PeopleState.counted(failedCount, 'approval')} failed; see the queue.`;
+    if (failedCount) {
+      PeopleState.showError('approval', `${PeopleState.counted(failedCount, 'approval')} failed; see the queue.`);
+    } else {
+      clearSolvedError();
+    }
     refresh();
   }
 
@@ -179,6 +189,7 @@ window.PeopleQueueDecide = (() => {
     queue.focusId = neighbour ? neighbour.id : 0;
     queue.remove(id);
     queue.selected.delete(id);
+    clearSolvedError();
     PeopleQueue.render();
     PeopleQueue.focusRow();
     refresh();
