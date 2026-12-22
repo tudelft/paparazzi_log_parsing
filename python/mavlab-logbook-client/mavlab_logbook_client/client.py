@@ -265,28 +265,59 @@ class Client:
         """The signed-in user (display_name, username, …)."""
         return self._request("GET", "/api/me")["user"]
 
-    def logbook(self, all=False, tags=None):
-        """The logbook flights you may see, newest first, to pick numbers for fetch(); as MATLAB's pprz_logbook.
-
-        Returns one dict per flight: flight (number for fetch), date (takeoff, UTC datetime; None when unknown),
-        date_ok (False when the log's clock was not set and no date was entered), aircraft, duration_min, pic,
-        project, goal, verdict, simulation (True for a simulated flight), log and tags (list of names). Only flights
-        the parser judged real, unless all=True (also "uncertain" and "ground"). tags (a name or a list) keeps only
-        flights with any of them; a flight with a tag that is hidden by default is only listed when that tag is
-        asked for. Paper records are left out (they have no telemetry).
-        pandas.DataFrame(rows) makes a table of it."""
-        wanted = {t.casefold() for t in ([tags] if isinstance(tags, str) else tags or [])}
+    def _logbook_rows(self, retries=None):
+        """The logbook as the server sends it: one dict per entry, with its comment and its recordings (sources)."""
         def sink(response):
             raw = response.read()
             if response.getheader("Content-Encoding", "").lower() == "gzip":
                 raw = zlib.decompress(raw, 31)
             return json.loads(raw)
-        rows = self._request("GET", "/api/logbook?compact=1", headers={"Accept-Encoding": "gzip"}, sink=sink)
+        rows = self._request("GET", "/api/logbook?compact=1", headers={"Accept-Encoding": "gzip"}, sink=sink,
+                             retries=retries)
         if not isinstance(rows, list):
             raise Error("invalid JSON response from /api/logbook")
+        return [r for r in rows if isinstance(r, dict)]
+
+    def _say_comments(self, flights=(), logs=(), whole_logs=False):
+        """Print the logbook comments of downloaded flights (also when their files were cached): what a comment says
+        about a flight, e.g. other propellers, is not in its log. flights: flight numbers; logs: log numbers, for all
+        their flights; whole_logs: also the other flights in the logs of `flights`. The download itself succeeded,
+        so a logbook that cannot be read is only reported."""
+        if self.quiet:
+            return
+        try:
+            rows = self._logbook_rows(retries=0)
+        except (OSError, http.client.HTTPException, ValueError, zlib.error, Error) as exc:
+            self._say(f"Flight comments not shown, the logbook could not be read: {exc}")
+            return
+        # an entry can combine several recordings of a flight (SD card and GCS), each with its own flight number
+        entries = [(r, [s for s in r.get("sources") or [r] if type(s.get("flight_id")) is int]) for r in rows]
+        flights, logs = set(flights), set(logs)
+        if whole_logs:
+            logs |= {s.get("log_id") for _, sources in entries for s in sources if s["flight_id"] in flights}
+        found = []
+        for r, sources in entries:
+            comment = (r.get("comment") or "").strip()
+            numbers = sorted(s["flight_id"] for s in sources if s["flight_id"] in flights or s.get("log_id") in logs)
+            if comment and numbers:
+                found.append((numbers, comment))
+        for numbers, comment in sorted(found):
+            self._say(f"Flight {', '.join(map(str, numbers))}: comment: " + "\n  ".join(comment.splitlines()))
+
+    def logbook(self, all=False, tags=None):
+        """The logbook flights you may see, newest first, to pick numbers for fetch(); as MATLAB's pprz_logbook.
+
+        Returns one dict per flight: flight (number for fetch), date (takeoff, UTC datetime; None when unknown),
+        date_ok (False when the log's clock was not set and no date was entered), aircraft, duration_min, pic,
+        project, goal, comment, verdict, simulation (True for a simulated flight), log and tags (list of names). Only
+        flights the parser judged real, unless all=True (also "uncertain" and "ground"). tags (a name or a list) keeps
+        only flights with any of them; a flight with a tag that is hidden by default is only listed when that tag is
+        asked for. Paper records are left out (they have no telemetry).
+        pandas.DataFrame(rows) makes a table of it."""
+        wanted = {t.casefold() for t in ([tags] if isinstance(tags, str) else tags or [])}
         out = []
-        for r in rows:
-            if not isinstance(r, dict) or type(r.get("flight_id")) is not int:
+        for r in self._logbook_rows():
+            if type(r.get("flight_id")) is not int:
                 continue  # paper records have no flight number
             if not all and r.get("verdict") in ("uncertain", "ground"):
                 continue
@@ -310,7 +341,7 @@ class Client:
                 "duration_min": duration / 60 if isinstance(duration, (int, float)) else None,
                 "pic": (person.get("display_name") if isinstance(person, dict) else None) or r.get("pic") or "",
                 "project": r.get("project_name") or "", "goal": r.get("goal") or "",
-                "verdict": r.get("verdict") or "",
+                "comment": r.get("comment") or "", "verdict": r.get("verdict") or "",
                 "simulation": bool((r.get("simulation") or {}).get("detected")), "log": r.get("log_id"), "tags": own,
             })
         return out
@@ -359,20 +390,26 @@ class Client:
         v7.3 (HDF5, e.g. for h5py; see matlab/README.md) and exist for Paparazzi logs only: use fetch_raw() for
         the original logs of any format. Exports are cached (see cache_dir(), shared with MATLAB) and reused while
         they would be identical; force=True downloads again. Without a connection, or when the server fails
-        (HTTP 5xx), the cached copies are returned with a warning."""
+        (HTTP 5xx), the cached copies are returned with a warning. The logbook comments of the flights in the files
+        are printed."""
         if scope not in SCOPES:
             raise ValueError(f"scope must be one of {', '.join(SCOPES)}: {scope!r}")
         folder = settings.cache_dir() / "mat" / settings.server_tag(self.server)
         if (flights is None) == (log is None):
             raise ValueError("give flight numbers or log=<log number>, not both")
         if log is not None:
-            return [self._mat_log(i, folder, force) for i in dict.fromkeys(_flight_ids(log, "log"))]
+            logs = list(dict.fromkeys(_flight_ids(log, "log")))
+            paths = [self._mat_log(i, folder, force) for i in logs]
+            self._say_comments(logs=logs)
+            return paths
         ids = list(dict.fromkeys(_flight_ids(flights)))
         if scope != "flight":
-            return self._mat_logs(ids, scope, folder, force)
-        paths = []
-        for i in ids:
-            paths.append(self._mat_flight(i, folder, force))
+            paths = self._mat_logs(ids, scope, folder, force)
+        else:
+            paths = []
+            for i in ids:
+                paths.append(self._mat_flight(i, folder, force))
+        self._say_comments(ids, whole_logs=scope in ("all", "log"))
         return paths
 
     def _mat_log(self, log_id, folder, force):
@@ -491,10 +528,12 @@ class Client:
         A path is that of the log's data file (.data, .BFL, .ulg, .bin, …), with a Paparazzi .log next to it.
         Files are cached (see cache_dir()) by their SHA-256 and never go stale; force=True downloads again.
         Without a connection, or when the server fails (HTTP 5xx), the cached copies are returned with a
-        warning."""
+        warning. The logbook comments of the given flights are printed."""
         paths = []
-        for i in dict.fromkeys(_flight_ids(flights)):
+        ids = list(dict.fromkeys(_flight_ids(flights)))
+        for i in ids:
             paths.append(self._raw(i, force))
+        self._say_comments(ids)
         return list(dict.fromkeys(paths))
 
     def _raw(self, flight_id, force):

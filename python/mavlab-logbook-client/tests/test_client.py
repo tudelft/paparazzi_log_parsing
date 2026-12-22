@@ -17,6 +17,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mavlab_logbook_client as ml  # noqa: E402
 from mavlab_logbook_client import settings  # noqa: E402
+from mavlab_logbook_client.__main__ import main  # noqa: E402
 
 DATA, LOG = b"paparazzi data" * 100, b"<protocol/>"
 SHA = hashlib.sha256(DATA).hexdigest()
@@ -73,6 +74,7 @@ class Stub(BaseHTTPRequestHandler):
                 {"flight_id": 8, "takeoff_utc": "2026-11-05T09:59:46.627Z", "date_ok": True, "duration_s": 90,
                  "aircraft": "Hex 1", "pic_user": {"id": 2, "display_name": "Pilot"}, "pic": "pilot",
                  "project_name": "P", "goal": "test", "verdict": "flight", "log_id": 2,
+                 "comment": "other propellers\n\tleft\u00a0flap loose",
                  "simulation": {"detected": False}, "tags": ["Bench test"], "tags_hidden": []},
                 {"flight_id": 9, "takeoff_utc": "2026-11-04T09:00:00Z", "date_ok": True, "aircraft": "Hex 1",
                  "verdict": "flight", "log_id": 2, "tags": ["sim-study-3"], "tags_hidden": ["sim-study-3"]},
@@ -80,6 +82,10 @@ class Stub(BaseHTTPRequestHandler):
                  "pic_user": None, "pic": "Guest", "verdict": "ground", "log_id": 1,
                  "simulation": {"detected": True}},
                 {"flight_id": None, "historical_id": 3, "aircraft": "Paper", "verdict": "flight"}]
+            if s.get("no_logbook"):
+                self.reply(500, {"error": "failing"})
+                return
+            rows = s.get("logbook") or rows
             self.reply(200, gzip.compress(json.dumps(rows).encode()), {"Content-Encoding": "gzip"})
         elif self.path.startswith("/api/flights/") and self.path.endswith("/files"):
             s["files_calls"] += 1
@@ -344,8 +350,9 @@ class ClientTests(unittest.TestCase):
         row, = client.logbook()
         self.assertEqual(row, {"flight": 8, "date": datetime(2026, 11, 5, 9, 59, 46, tzinfo=timezone.utc),
                                "date_ok": True, "aircraft": "Hex 1", "duration_min": 1.5, "pic": "Pilot",
-                               "project": "P", "goal": "test", "verdict": "flight", "simulation": False, "log": 2,
-                               "tags": ["Bench test"]})
+                               "project": "P", "goal": "test",
+                               "comment": "other propellers\n\tleft\u00a0flap loose", "verdict": "flight",
+                               "simulation": False, "log": 2, "tags": ["Bench test"]})
         ground = client.logbook(all=True)[1]  # a clock that was not set (1970) is not a date
         self.assertEqual((ground["flight"], ground["date"], ground["date_ok"], ground["simulation"], ground["pic"],
                           ground["duration_min"]), (7, None, False, True, "Guest", None))
@@ -353,6 +360,48 @@ class ClientTests(unittest.TestCase):
         # tags: only flights with any of them; a tag hidden by default only when asked for
         self.assertEqual([r["flight"] for r in client.logbook(tags="bench TEST")], [8])
         self.assertEqual([r["flight"] for r in client.logbook(tags=["sim-study-3"])], [9])
+
+    def test_downloads_print_the_logbook_comments(self):
+        def printed(call, **kw):
+            with redirect_stderr(io.StringIO()) as err, patch("time.sleep"):
+                call(ml.Client(self.url, key="logdb_old", retries=0, **kw))
+            return [line for line in err.getvalue().splitlines() if "omment" in line or line.startswith("  ")]
+
+        Stub.state["logbook"] = [
+            {"flight_id": 8, "log_id": 1, "comment": "second\nof the day",
+             "sources": [{"flight_id": 8, "log_id": 1}, {"flight_id": 20, "log_id": 2}]},  # SD card and GCS log
+            {"flight_id": 7, "log_id": 1, "comment": "other propellers", "sources": [{"flight_id": 7, "log_id": 1}]},
+            {"flight_id": 9, "log_id": 3, "comment": None, "sources": [{"flight_id": 9, "log_id": 3}]},
+            {"flight_id": None, "manual_id": 4, "comment": "on paper", "sources": []}]
+        seven = ["Flight 7: comment: other propellers"]
+        self.assertEqual(printed(lambda c: c.fetch_raw(7)), seven)
+        self.assertEqual(printed(lambda c: c.fetch_raw(7)), seven)  # also when the log was cached
+        self.assertEqual(printed(lambda c: c.fetch_raw([20, 7])),
+                         seven + ["Flight 20: comment: second", "  of the day"])
+        self.assertEqual(printed(lambda c: c.fetch(7)), seven)
+        self.assertEqual(printed(lambda c: c.fetch(7, scope="flight")), seven)
+        whole = seven + ["Flight 8: comment: second", "  of the day"]  # every flight in the file
+        self.assertEqual(printed(lambda c: c.fetch(7, scope="log")), whole)
+        Stub.state["log_exports"] = []
+        self.assertEqual(printed(lambda c: c.fetch(log=1)), whole)
+        self.assertEqual(printed(lambda c: c.fetch(log=3)), [])  # no comment, and no paper record
+        self.assertEqual(printed(lambda c: c.fetch_raw(7), quiet=True), [])
+        Stub.state["no_logbook"] = True  # the download still succeeds
+        line, = printed(lambda c: self.assertEqual(c.fetch_raw(7)[0].read_bytes(), DATA))
+        self.assertRegex(line, "Flight comments not shown.*HTTP 500")
+
+    def test_command_line_lists_and_prints_comments(self):
+        def run(*args):
+            with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                self.assertEqual(main(["--server", self.url, "--key", "logdb_old", *args]), 0)
+            return out.getvalue().splitlines(), err.getvalue()
+
+        (header, row), _ = run("logbook")  # one line per flight, whatever the comment holds
+        flight = dict(zip(header.split("\t"), row.split("\t"), strict=True))
+        self.assertEqual((flight["flight"], flight["comment"]), ("8", "other propellers left flap loose"))
+        out, err = run("fetch-raw", "8")
+        self.assertEqual(out, [str(self.dir / "cache" / "logs" / SHA / "a.data")])  # stdout: only the paths
+        self.assertIn("Flight 8: comment: other propellers", err)
 
     def test_corrupt_download_is_not_kept(self):
         Stub.state["corrupt"] = True
