@@ -7,7 +7,7 @@ window.PeopleQueueHistory = (() => {
   const kinds = PeopleQueueKinds;
   const {exactTime} = PeopleQueuePanel;
   const OUTCOMES = {approved: 'Approved', rejected: 'Rejected'};
-  let loaded = null;  // the answer, with the query it is of
+  let loaded = null;  // the answer, with the query and the waiting items it is of
   let lastRequest = 0;  // an answer that was overtaken by a later request is dropped
 
   const outcomeText = decision => OUTCOMES[decision.outcome] || 'Withdrawn';
@@ -118,10 +118,11 @@ window.PeopleQueueHistory = (() => {
   // false when it failed, or when a later request took over
   async function load(query) {
     const request = ++lastRequest;
+    const {pending} = PeopleState;
     try {
       const data = await PeopleState.request('/api/admin/approval-history?' + query);
       if (request !== lastRequest) return false;
-      loaded = {...data, query};
+      loaded = {...data, query, pending};
       return true;
     } catch (error) {
       $('approvalHistory').innerHTML = `<p class="dialog-error">${esc(error.message)}</p>`;
@@ -152,7 +153,9 @@ window.PeopleQueueHistory = (() => {
     const query = new URLSearchParams({
       kind: queue.kind, q: queue.query.trim(), period: queue.period, page: queue.page + 1, size: queue.size,
     }).toString();
-    if (loaded?.query !== query && !await load(query)) return;
+    // Other waiting items: something was decided, or the page loaded its data again
+    const isCurrent = loaded?.query === query && loaded.pending === PeopleState.pending;
+    if (!isCurrent && !await load(query)) return;
     if (queue.isDecided) paint();
   }
 
