@@ -17,7 +17,7 @@ window.PeoplePage = (() => {
       + 'Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.',
     supervisor: 'Flights, hours and last flight are as PIC within the shared flight filters. '
       + 'You see the full profiles of the people you supervise '
-      + '(Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). '
+      + '(Columns adds their supervisors and expected end; Manage ▾ downloads them). '
       + 'Click a person for their pilot page.',
     other: 'Flights, hours and last flight are as PIC within the shared flight filters. '
       + 'Click a person for their pilot page.',
