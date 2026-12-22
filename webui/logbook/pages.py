@@ -108,10 +108,11 @@ def messages_edit_js():
     return send_from_directory(web.PAGES_DIR, "messages-edit.js")
 
 
-@routes.get("/person-dialog.js")
-def person_dialog_js():
-    """The Edit person dialog of People and the person page (administrators)."""
-    return send_from_directory(web.PAGES_DIR, "person-dialog.js")
+@routes.get("/person-<part>.js")
+def person_js(part):
+    """The parts of the Edit person dialog of People and the person page (administrators); people.html and
+    edit-dialogs.js list them in order."""
+    return send_from_directory(web.PAGES_DIR, f"person-{part}.js")
 
 
 @routes.get("/upload.js")
