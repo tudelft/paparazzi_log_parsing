@@ -134,6 +134,12 @@ def person_js(part):
     return send_from_directory(web.PAGES_DIR, f"person-{part}.js")
 
 
+@routes.get("/logbook-<part>.js")
+def logbook_js(part):
+    """The parts of the Logbook; logbook.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"logbook-{part}.js")
+
+
 @routes.get("/training-<part>.js")
 def training_js(part):
     """The parts of the Training page; training.html lists them in order."""

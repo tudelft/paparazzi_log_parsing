@@ -29,15 +29,16 @@ class SavedOrderTests(unittest.TestCase):
 
 class LogbookColumnTests(unittest.TestCase):
     def test_header_and_rows_have_every_column(self):
-        page = (STATIC / "logbook.html").read_text()
-        columns = re.findall(r"'([^']+)'", re.search(r"const COLUMNS = \[(.*?)\];", page, flags=re.S).group(1))
-        keys = lambda part: re.findall(r'data-col="([^"]+)"', part)
-        between = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
-        self.assertEqual(keys(between("<thead>", "</thead>")), ["Select", *columns])
-        # numberTd() and dateTd() give the first two cells of a flight
-        self.assertEqual(keys(between("const cells = ", "function flightRows")), columns[2:])
-        self.assertEqual(keys(between('return `<tr class="flight nolog', "colspan")), columns)
-        self.assertEqual(keys(between('return `<tr class="group nolog-group', "(isOpen ?")), columns)
+        read = lambda name: (STATIC / name).read_text()
+        names = re.search(r"const COLUMNS = \[(.*?)\];", read("logbook-columns.js"), flags=re.S).group(1)
+        columns = re.findall(r"'([^']+)'", names)
+        header = re.search(r"<thead>.*?</thead>", read("logbook.html"), flags=re.S).group(0)
+        self.assertEqual(re.findall(r'data-col="([^"]+)"', header), ["Select", *columns])
+        # The cells of a row are written as 'Column': html; a column without one stays empty
+        filled = lambda name: set(re.findall(r"^ +'([^']+)': ", read(name), flags=re.M))
+        self.assertEqual(filled("logbook-rows.js"), set(columns))
+        self.assertLessEqual(filled("logbook-log-rows.js"), set(columns))
+        self.assertIn("No.", filled("logbook-log-rows.js"))
 
 
 

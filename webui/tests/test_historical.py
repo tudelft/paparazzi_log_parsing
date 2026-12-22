@@ -2,12 +2,14 @@ import ast
 import io
 import json
 import os
+import re
 import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import web
 from core import db
 from logbook import historical
 
@@ -150,6 +152,17 @@ class HistoricalTests(AppTests):
         with self.client.get("/download.js") as response:
             self.assertIn("window.LogDownload", response.get_data(as_text=True))
         self.assertIn("can_upload", self.client.get("/api/me").json)
+
+    def test_page_loads_every_logbook_script(self):
+        with self.client.get("/") as response:
+            loaded = re.findall(r'src="/(logbook-[\w-]+\.js)"', response.get_data(as_text=True))
+        on_disk = sorted(path.name for path in web.PAGES_DIR.glob("logbook-*.js"))
+        self.assertEqual(sorted(loaded), on_disk)
+        self.assertEqual((loaded[0], loaded[-1]), ("logbook-state.js", "logbook-page.js"))
+        for name in loaded:
+            with self.client.get("/" + name) as response:
+                self.assertEqual(response.status_code, 200, name)
+                self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
     def test_create_read_update_delete_and_no_fake_logs(self):
         response = self.create()
