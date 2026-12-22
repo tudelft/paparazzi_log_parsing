@@ -4,6 +4,7 @@ import threading
 import time
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from .test_historical import AppTests
 from .test_simulation import PARSER
@@ -68,7 +69,6 @@ class LogTests(AppTests):
         self.addCleanup(self.reader.pool.shutdown)
         self.addCleanup(self.reader.ahead_pool.shutdown)
         import web
-        from unittest.mock import patch
         self.enterContext(patch.object(web, "STORAGE_DIR", folder))
         self.enterContext(patch.object(message_series, "reader", lambda: self.reader))
         return patch.dict(self.ns, FASTREADER=str(PARSER), TMP_DIR=folder / "tmp")
@@ -120,12 +120,46 @@ class MessageSeriesTests(LogTests):
         self.assertIsNone(group["id"])
         self.assertEqual(group["fields"], {"alt": [[1.5, 2.5]], "values": [[1, 3], [2, 4]]})
 
+    def test_every_value_of_a_part_of_the_flight(self):
+        whole = self.ready("/api/flights/10/messages/ESC?from=0&to=1000")
+        self.assertIsNone(whole["rate"])
+        self.assertEqual([(g["id"], g["t"]) for g in whole["groups"]],
+                         [(0, [90.0, 100.0, 100.05, 100.3]), (1, [100.01])])  # not outside the flight (300)
+        self.ns["FASTREADER"] = "/nonexistent"  # from the stored file now
+        group, = self.ready("/api/flights/10/messages/ESC?from=100.02&to=100.3")["groups"]
+        self.assertEqual((group["id"], group["t"], group["fields"]["rpm"]), (0, [100.05, 100.3], [[1010, 1020]]))
+        self.assertEqual(self.ready("/api/flights/10/messages/ESC?from=102&to=103")["groups"], [])
+        with patch.object(message_series, "MAX_POINTS", 2):
+            thinned = self.ready("/api/flights/10/messages/ESC?from=99.9&to=100.4")
+        self.assertAlmostEqual(thinned["rate"], 4)
+        self.assertEqual(thinned["groups"][0]["t"], [100.05, 100.3])
+
+    def test_every_value_with_elements_and_servos(self):
+        group, = self.ready("/api/flights/10/messages/GPS_INT?from=99&to=110")["groups"]
+        self.assertEqual((group["id"], group["fields"]), (None, {"alt": [[1.5, 2.5]], "values": [[1, 3], [2, 4]]}))
+        groups = self.ready("/api/flights/10/messages/SERVO_TELEMETRY?from=99&to=110")["groups"]
+        self.assertEqual([(g["id"], g["t"]) for g in groups], [(0, [100.9, 102.0]), (1, [102.0])])
+
+    def test_a_part_needs_two_times(self):
+        for part in ("from=1", "to=2", "from=2&to=1", "from=a&to=2", "from=nan&to=2", "from=1&to=inf"):
+            self.assertEqual(self.client.get("/api/flights/10/messages/ESC?" + part).status_code, 400, part)
+
+    def test_hidden_fields_are_not_in_a_part_either(self):
+        self.ready("/api/flights/10/messages")
+        with patch.object(message_series.flight_plots, "hidden_fields", lambda con, row: {("ESC", "rpm")}):
+            groups = self.ready("/api/flights/10/messages/ESC?from=99&to=110")["groups"]
+        self.assertEqual(sorted(groups[0]["fields"]), ["amps", "bat_volts"])
+
     def test_second_time_from_the_stored_file(self):
         self.ready("/api/flights/10/messages/GPS_INT")
         self.ns["FASTREADER"] = "/nonexistent"
         self.assertEqual(self.client.get("/api/flights/10/messages/GPS_INT").status_code, 200)
         self.reader.path("sha", "GPS_INT").write_bytes(b"damaged")
         self.assertEqual(self.ready("/api/flights/10/messages/GPS_INT")["status"], "failed")
+        every = self.reader.path("sha", "GPS_INT.npz")
+        every.write_bytes(b"damaged")
+        self.assertIsNone(self.reader.stored("sha", "GPS_INT.npz"))
+        self.assertFalse(every.exists())
         self.reader.drop("sha")
         self.assertIsNone(self.reader.stored("sha"))
 

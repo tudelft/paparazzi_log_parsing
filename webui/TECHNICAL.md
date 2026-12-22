@@ -1157,6 +1157,11 @@ plots. The results of whole logs are kept in `WEB_DATA/series/<sha256>/`; they c
 when it is deleted, and above `LOGDB_SERIES_MAX_BYTES` (5 GiB) the ones opened longest ago go first. Raise `REVISION`
 when the stored values change. The page asks for the list when Path & charts is first shown, and for a message when a
 chart shows it.
+**Zoomed in**, a chart asks for its part of the flight with `?from=&to=` (`flight-message-detail.js`). The first time the
+message is read from the log again and kept with every value (`<MESSAGE>.npz`, under the same limit); every part then
+comes from that file. A part has every value, or when a line would have more than 4000, the last value of every step
+(`rate` in the answer says how many a second). The page asks from 400 s of flight shown, also for some time on both
+sides, and says above the charts what they have. Values of the flight path (height, speed, attitude) stay at 5 a second.
 `logbook/plots.json` has the ready-made plots (motor RPM, current and power, servo position and current): per plot the
 sources in order of preference, each a message and the fields to multiply, with an optional `unit` and `scale`. These
 are applied after the stored values, so a changed plot needs no new read (a new message in it is read when it is

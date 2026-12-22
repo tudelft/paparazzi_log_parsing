@@ -2,7 +2,7 @@
 // 3D view when it is open), so nothing they may not see. Always in the light colours.
 // The export is a column of blocks {height, draw(ctx, top)}, on one image or on A4 pages.
 // From flight-*.js: D, view3d, rel(), fmtTime(), spanT(), Charts, ChartPlot, DischargeChart, FlightBattery,
-// FlightModes, Overlap, PdfPages, Series, ViewSwitch.
+// FlightModes, MessageSeries, Overlap, PdfPages, Series, ViewSwitch.
 window.ChartExport = (() => {
   const SCALE = 2;  // image pixels per pixel here
   const PAGE_WIDTH = 1000;
@@ -204,7 +204,7 @@ window.ChartExport = (() => {
 
   // The values of messages still come from the server
   async function whenRead(charts) {
-    const isBusy = key => ['new', 'reading'].includes(Series.all[key].state);
+    const isBusy = key => Series.all[key].lines != null && MessageSeries.isBusy(key);
     while (charts.some(({keys}) => keys.some(isBusy))) await new Promise(resolve => setTimeout(resolve, WAIT_MS));
   }
 
@@ -239,18 +239,17 @@ window.ChartExport = (() => {
     download(blob, fileName('charts', format));
   }
 
-  $('exportCharts').onchange = async event => {
-    const menu = event.target;
-    const format = menu.value;
-    menu.value = '';
+  $('exportMenu').onclick = async event => {
+    const format = event.target.closest('[data-export]')?.dataset.export;
     if (!format) return;
-    menu.disabled = true;
+    $('exportMenu').hidden = true;
+    $('exportBtn').disabled = true;
     try {
       await saveAll(format);
     } catch (error) {
       alert(`The charts could not be saved: ${error.message}`);
     } finally {
-      menu.disabled = false;
+      $('exportBtn').disabled = false;
     }
   };
 

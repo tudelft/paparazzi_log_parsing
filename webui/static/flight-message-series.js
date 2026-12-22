@@ -1,7 +1,7 @@
 // The values of messages in the raw log, as series for the charts: the ready-made plots (motor RPM, ...) and any
 // field of any message. The server reads the log for them the first time (logbook/message_series.py), so they are only
 // fetched when a chart shows them. Keys, also in links: plot:<name> and msg:<MESSAGE>.<field>.
-// From flight-*.js: flightId, Charts, Series.
+// From flight-*.js: flightId, Charts, MessageDetail, Series.
 window.MessageSeries = (() => {
   const ASK_AGAIN_MS = 1500;
   const PLOT_KEY = /^plot:(\w+)$/;
@@ -77,7 +77,9 @@ window.MessageSeries = (() => {
     };
     series.lines = () => {
       if (series.state === 'new') load(key, series);
-      return series.ownLines;
+      if (!series.ownLines.length) return series.ownLines;
+      const {source} = series;
+      return MessageDetail.linesFor(key, source.message, series.ownLines, groups => linesOf(groups, source));
     };
     Series.all[key] = series;
     return series;
@@ -105,6 +107,7 @@ window.MessageSeries = (() => {
       await start(showProgress);
       const source = sourceOf(key);
       if (!source) throw new Error('This log does not have these values.');
+      series.source = source;
       series.unit = source.unit;
       series.ownLines = linesOf(await groupsOf(source.message, showProgress), source);
       series.color = series.ownLines[0]?.color || series.color;
@@ -161,6 +164,12 @@ window.MessageSeries = (() => {
     return Math.max(MIN_GAP_S, GAP_INTERVALS * (intervals[Math.floor(intervals.length / 2)] || 0));
   }
 
+  // Whether the values for the time shown are still on their way
+  function isBusy(key) {
+    const {state, source} = Series.all[key];
+    return state === 'new' || state === 'reading' || (state === 'ready' && MessageDetail.isWaiting(source.message));
+  }
+
   const isOffered = () => list != null && list.messages.length > 0;
-  return {has, isKey, isOffered, ofKey, retry, start};
+  return {ask, has, isBusy, isKey, isOffered, ofKey, retry, start};
 })();

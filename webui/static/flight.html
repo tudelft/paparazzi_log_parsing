@@ -261,7 +261,7 @@
   .chip-series .sw { width:10px; height:10px; border-radius:2px; background:var(--c); }
   .chip-series button { background:none; padding:0 6px; color:var(--mute); line-height:1.2; }
   .chip-series button:hover { color:var(--err); }
-  .chartOpts select, #addChart, #exportCharts, #heightScale { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
+  .chartOpts select, #addChart, #heightScale { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   #messageSearch { width:100%; box-sizing:border-box; }
   #messageList { height:50vh; overflow:auto; margin-top:8px; }
   #messageList summary { cursor:pointer; padding:3px 0; }
@@ -271,6 +271,11 @@
   .plot-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
   .plot-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
   .message-fields button { font-size:12px; padding:2px 8px; }
+  #chartBar { gap:8px; margin:14px 0 0; font-size:13px; } #chartBar button.sec { font-size:13px; }
+  #addChart { width:8.5em; } .chartOpts .add-series { width:5.5em; }  /* not as wide as their longest choice */
+  #exportWrap { margin-left:auto; }
+  body.fs-side.fs #chartHint { order:1; flex-basis:100%; }  /* narrow: below the buttons */
+  @media (max-width:640px) { #chartHint { order:1; flex-basis:100%; } }
   .chartOpts .rm { margin-left:auto; font-size:12px; padding:2px 8px; }
   .chartOpts .chart-buttons { display:flex; gap:6px; margin-left:auto; }
   .chartOpts .chart-buttons .rm { margin-left:0; }
@@ -380,7 +385,7 @@
   body.fs #fsBtn { background:var(--acc); color:#fff; border-color:var(--acc); }
   @media (min-width:900px) {
     body.fs.fs-side #panel-path { display:grid; grid-template-columns:minmax(0,2fr) minmax(340px,1fr); grid-template-rows:auto minmax(0,1fr) auto;
-      grid-template-areas:"tb ch" "mp ch" "pb cb"; column-gap:16px; overflow:hidden; }
+      grid-template-areas:"tb cb" "mp ch" "pb ch"; column-gap:16px; overflow:hidden; }
     body.fs.fs-side #panel-path > .bar:first-of-type { grid-area:tb; }
     body.fs.fs-side #panel-path > #mapwrap { grid-area:mp; min-height:0; }
     body.fs.fs-side #panel-path > #mapwrap > #map, body.fs.fs-side #panel-path > #mapwrap > #map3d { height:100%; }
@@ -582,14 +587,19 @@
       <span class="scrubwrap"><template data-slot="flight.slider"></template><input type="range" id="scrub" min="0" max="0" step="any" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
       <div class="modes" id="modes" hidden></div>
     </div>
-    <div id="charts"></div>
     <div class="bar" id="chartBar">
       <select id="addChart" aria-label="Add a chart"></select>
-      <button type="button" id="resetZoom" disabled>Show all</button>
-      <select id="exportCharts" aria-label="Export the charts" title="The charts as you see them now, with the 3D view when it is open"><option value="">Export</option><option value="pdf">All charts as PDF</option><option value="png">All charts as image (PNG)</option></select>
+      <button type="button" class="sec" id="addMessage" hidden title="A new chart with any field of any message in this log">+ Any message…</button>
+      <button type="button" class="sec" id="resetZoom" disabled title="Show the whole flight in the charts">Reset zoom</button>
       <template data-slot="flight.chart_options"></template>
       <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
+      <span class="show-wrap" id="exportWrap"><button type="button" class="sec" id="exportBtn" aria-haspopup="true" aria-expanded="false"
+        title="Saves the charts as you see them now, with the 3D view when it is open">Export ▾</button>
+        <div class="menu-pop" id="exportMenu" hidden>
+          <button type="button" class="ext-item" data-export="pdf">All charts as PDF</button>
+          <button type="button" class="ext-item" data-export="png">All charts as image (PNG)</button></div></span>
     </div>
+    <div id="charts"></div>
     <div id="readout"></div>
   </section>
 
@@ -696,6 +706,7 @@
 <script src="/flight-time.js"></script>
 <script src="/flight-series.js"></script>
 <script src="/flight-message-series.js"></script>
+<script src="/flight-message-detail.js"></script>
 <script src="/flight-link.js"></script>
 <script src="/flight-overlap.js"></script>
 <script src="/flight-view-prefs.js"></script>

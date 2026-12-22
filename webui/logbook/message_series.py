@@ -2,6 +2,8 @@
 
 The raw log is the only source: a message is read from it when a chart asks for it, thinned to RATE_HZ and kept in
 WEB_DATA/series, from where it can always be removed and read again. The first read of a log also lists its messages.
+Charts that are zoomed in ask for a part of the flight: the first time, the message is read again and kept with every
+value (<message>.npz), and the part comes from there.
 plots.json has the ready-made plots: a message's field, or the product of a few, from the first source the log has.
 
 app.py adds the routes (web.Routes).
@@ -11,6 +13,7 @@ import functools
 import gzip
 import json
 import logging
+import math
 import os
 from pathlib import Path
 import shutil
@@ -18,8 +21,9 @@ import tempfile
 import threading
 import time
 import uuid
+import zipfile
 
-from flask import abort, jsonify
+from flask import abort, jsonify, request
 
 import web
 from core.config import env_int
@@ -29,12 +33,14 @@ routes = web.Routes()
 
 RATE_HZ = 5  # as the flight path
 REVISION = 1  # raise it when the stored values change: older files are then read again
+MAX_POINTS = 4000  # of a line in a part of the flight: a part with more values is thinned
 MARGIN_S = 10  # before takeoff and after landing
 FAILED_S = 60  # a failed read is not tried again for this long
 MAX_IDS = 32  # more different values than this are not the numbers of motors or sensors
 MAX_ELEMENTS = 16  # of an array field; the others are left out
 STALE_AGE = 255  # of an ESC or servo (1/100 s): it stopped reporting
 ID_FIELDS = ("motor_id", "sensor_id", "id")  # one row per motor or sensor: a line for each
+EVERY_VALUE = ".npz"  # after the name of a message: with every value instead of RATE_HZ
 PLOTS = json.loads((Path(__file__).parent / "plots.json").read_text(encoding="utf-8"))
 
 
@@ -63,18 +69,19 @@ def is_indexed(definition):
     return any(f["name"] == "idx" and f["kind"] == "array" for f in definition["fields"])
 
 
-def thin(times):
-    """The rows to keep of rising times: the last one of every step of 1 / RATE_HZ."""
+def thin(times, rate):
+    """The rows to keep of rising times: the last one of every step of 1 / rate."""
     import numpy as np
     if not len(times):
         return np.zeros(0, dtype=int)
-    steps = np.floor(times * RATE_HZ)
+    steps = np.floor(times * rate)
     return np.flatnonzero(np.append(steps[1:] != steps[:-1], True))
 
 
 def as_list(values):
     """Numbers for JSON: 8 significant digits of the largest, None for what is not a number."""
     import numpy as np
+    values = values.astype(float)
     finite = values[np.isfinite(values)]
     largest = float(np.max(np.abs(finite))) if finite.size else 0
     decimals = 7 - int(np.floor(np.log10(largest))) if largest else 0
@@ -103,17 +110,23 @@ def read_columns(folder, stream, widths, definition):
 
 
 def group(ident, times, columns, names):
-    """The values of one motor or sensor (ident None: of the whole message)."""
+    """Every value of one motor or sensor (ident None: of the whole message), in time order: {id, t, fields: {name:
+    rows × elements}}."""
     import numpy as np
     order = np.argsort(times, kind="stable")
-    keep = order[thin(times[order])]
-    fields = {name: [as_list(element) for element in columns[name][keep].T[:MAX_ELEMENTS]]
-              for name in names if name in columns}
-    return dict(id=ident, t=[round(t, 3) for t in times[keep].tolist()], fields=fields)
+    fields = {name: columns[name][order, :MAX_ELEMENTS] for name in names if name in columns}
+    return dict(id=ident, t=times[order], fields=fields)
+
+
+def for_json(one, rate):
+    """A group as lists, with at most rate values a second (None: all of them)."""
+    keep = thin(one["t"], rate) if rate else slice(None)
+    fields = {name: [as_list(element) for element in values[keep].T] for name, values in one["fields"].items()}
+    return dict(id=one["id"], t=[round(t, 4) for t in one["t"][keep].tolist()], fields=fields)
 
 
 def groups_of(definition, times, columns):
-    """[{id, t, fields: {name: [values of each element]}}]: one for each motor or sensor in the message."""
+    """[group()]: one for each motor or sensor in the message."""
     import numpy as np
     names = [f["name"] for f in value_fields(definition)]
     if is_indexed(definition):
@@ -159,9 +172,57 @@ def indexed_groups(times, columns, names):
 # ---------------------------------------------------------------------------------------------------------------------
 # Reading logs and keeping the result
 # ---------------------------------------------------------------------------------------------------------------------
+class EveryValue:
+    """The file with every value of a message: the times and fields of each group as arrays, opened one by one."""
+
+    def __init__(self, path):
+        import numpy as np
+        self.file = np.load(path, allow_pickle=False)
+        self.groups = json.loads(str(self.file["groups"]))  # {aircraft id: [[id, name of its arrays, fields]]}
+
+    @staticmethod
+    def write(path, data):
+        import numpy as np
+        arrays, index = {}, {}
+        for aircraft, groups in data.items():
+            for one in groups:
+                name = f"g{len(arrays)}"
+                arrays[name] = one["t"]
+                arrays.update({f"{name}.{field}": small(values) for field, values in one["fields"].items()})
+                index.setdefault(aircraft, []).append([one["id"], name, list(one["fields"])])
+        with open(path, "wb") as file:
+            np.savez(file, groups=np.array(json.dumps(index)), **arrays)
+
+    def part(self, aircraft, start, end, names):
+        """The groups of an aircraft with only these fields, from start to end."""
+        import numpy as np
+        out = []
+        with self.file as file:
+            for ident, name, fields in self.groups.get(aircraft, []):
+                times = file[name]
+                rows = slice(np.searchsorted(times, start), np.searchsorted(times, end, side="right"))
+                if rows.start < rows.stop:
+                    out.append(dict(id=ident, t=times[rows],
+                                    fields={f: file[f"{name}.{f}"][rows] for f in fields if f in names}))
+        return out
+
+
+def small(values):
+    """In 4 bytes a value instead of 8, unless that is seen when zoomed in (coordinates, for example)."""
+    import numpy as np
+    finite = values[np.isfinite(values)]
+    if not finite.size:
+        return values.astype(np.float32)
+    if np.max(np.abs(finite)) > np.finfo(np.float32).max:
+        return values
+    short = finite.astype(np.float32)
+    return values.astype(np.float32) if np.max(np.abs(short - finite)) <= 1e-6 * np.ptp(finite) else values
+
+
 class Reader:
     """Reads messages in the background, one log at a time, and keeps them in folder/<sha256 of the log>/: list.json
-    (the messages of each aircraft) and <message>.json.gz. Above max_bytes the files opened longest ago go first."""
+    (the messages of each aircraft), <message>.json.gz and with every value <message>.npz (message: <message>.npz).
+    Above max_bytes the files opened longest ago go first."""
 
     def __init__(self, folder, work_root, max_bytes):
         self.folder, self.work_root, self.max_bytes = Path(folder), Path(work_root), max_bytes
@@ -171,18 +232,18 @@ class Reader:
         self.state = {}  # (sha256, message or None) -> {status, progress, error, at}
 
     def path(self, sha256, message=None):
-        name = f"{message}.json.gz" if message else "list.json.gz"
-        return self.folder / sha256 / f"r{REVISION}" / name
+        name = message or "list"
+        return self.folder / sha256 / f"r{REVISION}" / (name if name.endswith(EVERY_VALUE) else f"{name}.json.gz")
 
     def stored(self, sha256, message=None):
         path = self.path(sha256, message)
         try:
-            data = json.loads(gzip.decompress(path.read_bytes()))
+            data = EveryValue(path) if path.suffix == EVERY_VALUE else json.loads(gzip.decompress(path.read_bytes()))
             os.utime(path)  # opened now
             return data
         except FileNotFoundError:
             return None
-        except (OSError, EOFError, ValueError):
+        except (OSError, EOFError, ValueError, KeyError, zipfile.BadZipFile):
             path.unlink(missing_ok=True)  # damaged: read it again
             return None
 
@@ -240,13 +301,17 @@ class Reader:
         path.parent.mkdir(parents=True, exist_ok=True)
         temporary = path.with_name(f".{uuid.uuid4().hex}.tmp")
         try:
-            temporary.write_bytes(gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 5, mtime=0))
+            if path.suffix == EVERY_VALUE:
+                EveryValue.write(temporary, data)
+            else:
+                temporary.write_bytes(gzip.compress(json.dumps(data, separators=(",", ":")).encode(), 5, mtime=0))
             os.replace(temporary, path)
         finally:
             temporary.unlink(missing_ok=True)
 
     def _trim(self):
-        files = sorted(((p.stat(), p) for p in self.folder.glob("*/*/*.gz")), key=lambda f: f[0].st_mtime)
+        paths = [*self.folder.glob("*/*/*.gz"), *self.folder.glob("*/*/*" + EVERY_VALUE)]
+        files = sorted(((p.stat(), p) for p in paths), key=lambda f: f[0].st_mtime)
         total = sum(stat.st_size for stat, _ in files)
         for stat, path in files[:-1]:
             if total <= self.max_bytes:
@@ -269,7 +334,11 @@ def read_ahead(row, messages):
     reader().ahead(row["sha256"], lambda progress: read_log(row, wanted, True, progress))
 
 
-def read_log(row, wanted, with_list, progress):
+def read_every_value(row, message, progress):
+    return {message + EVERY_VALUE: read_log(row, {message}, False, progress, thinned=False)[message]}
+
+
+def read_log(row, wanted, with_list, progress, thinned=True):
     """{message: {aircraft id: groups}} of the wanted messages, and under None the list of messages when asked."""
     matlab_export = web.app_py.matlab_module()
     root = web.app_py.TMP_DIR
@@ -286,7 +355,8 @@ def read_log(row, wanted, with_list, progress):
             if name in out:
                 definition = log.messages[name]
                 times, columns = read_columns(log.cols, stream, log.arrays, definition)
-                out[name][str(aircraft)] = groups_of(definition, times, columns)
+                groups = groups_of(definition, times, columns)
+                out[name][str(aircraft)] = [for_json(one, RATE_HZ) for one in groups] if thinned else groups
         if with_list:
             out[None] = message_list(log.messages, rows)
         return out
@@ -373,7 +443,9 @@ def flight_messages(flight_id):
 def flight_message(flight_id, name):
     """The values of a message during the flight, at most RATE_HZ a second: {status: ready, groups: [{id, t, fields:
     {name: [values of each element]}}]}, a group for each motor or sensor. The times are those of the path (time_s).
-    202 while it is read, as for the list."""
+    With ?from=&to= (such times): every value in that part, or rate values a second when a line has more than
+    MAX_POINTS. 202 while it is read, as for the list."""
+    asked = asked_part()
     row = flight_log(flight_id)
     if web.app_py.matlab_unsupported(row):
         abort(404)
@@ -383,18 +455,43 @@ def flight_message(flight_id, name):
     message = next((m for m in visible_messages(row, found) if m["name"] == name), None)
     if message is None:
         abort(404)
+    names = {f["name"] for f in message["fields"]}
+    aircraft = str(row["ac_id"])
+    start, end = flight_times(row)
+    if asked:
+        data, state = reader().get(row["sha256"], name + EVERY_VALUE,
+                                   lambda progress: read_every_value(row, name, progress))
+        if state:
+            return waiting(state)
+        start, end = max(start, asked[0]), min(end, asked[1])
+        groups = data.part(aircraft, start, end, names)
+        rate = MAX_POINTS / (end - start) if any(len(one["t"]) > MAX_POINTS for one in groups) else None
+        return web.app_py.gzip_json(jsonify(status="ready", rate=rate, groups=[for_json(one, rate) for one in groups]))
     data, state = reader().get(row["sha256"], name, lambda progress: read_log(row, {name}, False, progress))
     if state:
         return waiting(state)
-    return web.app_py.gzip_json(jsonify(status="ready", groups=during(row, data.get(str(row["ac_id"]), []),
-                                                                          {f["name"] for f in message["fields"]})))
+    return web.app_py.gzip_json(jsonify(status="ready", groups=during(start, end, data.get(aircraft, []), names)))
 
 
-def during(row, groups, names):
-    """The groups with only these fields and the values from MARGIN_S before takeoff to MARGIN_S after landing."""
-    from bisect import bisect_left, bisect_right
-    start = (row["takeoff_time_s"] or 0) - MARGIN_S
+def asked_part():
+    """(from, to) in the address, None without them; 400 when they are not a part of time."""
+    if "from" not in request.args and "to" not in request.args:
+        return None
+    start, end = (request.args.get(name, type=float) for name in ("from", "to"))
+    if start is None or end is None or not math.isfinite(start) or not math.isfinite(end) or start >= end:
+        abort(400, "from and to must be times, the first one before the second")
+    return start, end
+
+
+def flight_times(row):
+    """From MARGIN_S before takeoff to MARGIN_S after landing."""
     end = row["landing_time_s"] + MARGIN_S if row["landing_time_s"] is not None else float("inf")
+    return (row["takeoff_time_s"] or 0) - MARGIN_S, end
+
+
+def during(start, end, groups, names):
+    """The groups with only these fields and the values from start to end."""
+    from bisect import bisect_left, bisect_right
     out = []
     for one in groups:
         part = slice(bisect_left(one["t"], start), bisect_right(one["t"], end))
