@@ -1,6 +1,6 @@
 // The 2D map of the flight path. Sets map, marker (flight-base.js), mapFit and mapNeedsFit (flight-view-options.js).
 // From flight-*.js: D, shownAt, show(), the path helpers of flight-track.js, layerColor(), drawOverviewMap(),
-// applySharedTime(), setView3d(), is3d(), Charts, MapPlan, Overlap, Replay.
+// applySharedTime(), setView3d(), is3d(), Charts, MapPlan, Overlap, PathWindow, Replay.
 // From other files: UasZones, Modules, MediaSync.
 window.FlightMap = (() => {
   const START_VIEW = [[52, 4.4], 6];  // centre and zoom without anything to show
@@ -25,7 +25,8 @@ window.FlightMap = (() => {
     const areaBounds = Modules.first('flight.map', map, D, () => map);  // e.g. the agenda's planned flight area
     track.addTo(map);
     const plan = MapPlan.draw();
-    mapFit = () => fit(track, plan, areaBounds);
+    const trackBounds = track.getBounds();  // of the whole path, also when a part is shown
+    mapFit = () => fit(trackBounds, plan, areaBounds);
     mapFit();
     MediaSync.map2d();  // photo markers
     mapNeedsFit = $('map').hidden;
@@ -48,7 +49,7 @@ window.FlightMap = (() => {
   }
 
   function setupPathSource() {
-    $('pathSourceBox').hidden = !hasInsPath() || !hasGpsPath();
+    $('pathSource').hidden = !hasInsPath() || !hasGpsPath();
     $('pathSource').value = pathSource();
     $('pathSource').onchange = () => {
       const url = new URL(location.href);
@@ -66,7 +67,8 @@ window.FlightMap = (() => {
     const track = L.featureGroup();
     const located = D.path.filter(point => geographicPosition(mapPos(point)));
     const segments = pathSegments();
-    for (const points of segments) segmentLayer(points).addTo(track);
+    const times = PathWindow.split(geoIndexes().map(i => D.path[i].time_s), segments);
+    segments.forEach((points, i) => PathWindow.setTimes(segmentLayer(points), times[i]).addTo(track));
     addGapLines(track, 3);
     if (located.length) addEnds(track, located);
     $('mapMsg').textContent = located.length ? pathMessage(located, segments) : noPathMessage();
@@ -142,8 +144,7 @@ window.FlightMap = (() => {
 
   // ---- The view: the path, else the flight plan, else the flight's location
 
-  function fit(track, plan, areaBounds) {
-    const trackBounds = track.getBounds();
+  function fit(trackBounds, plan, areaBounds) {
     const bounds = trackBounds.isValid() ? trackBounds : L.featureGroup(plan.shownLayers()).getBounds();
     const maxZoom = pathSource() === 'ins' ? FIT_ZOOM_INS : TILE_ZOOM;
     if (bounds.isValid()) map.fitBounds(bounds.pad(FIT_MARGIN), {maxZoom});

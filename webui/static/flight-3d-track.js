@@ -1,5 +1,5 @@
 // The flight paths in the 3D view, in local metres.
-// From flight-*.js: alt(), geographicPosition(), heightLine(), heightScale(), layerColor(), Marks3d.
+// From flight-*.js: alt(), geographicPosition(), heightLine(), heightScale(), layerColor(), Marks3d, PathWindow.
 window.Track3d = (() => {
   const METRES_PER_DEGREE = 111320;
   const LINE_GAP_S = 5;  // the path is interrupted where points are further apart
@@ -45,27 +45,34 @@ window.Track3d = (() => {
   // ---- Drawing
 
   function draw(scene, track, color, opacity = 1) {
-    for (const piece of track.pieces) {
-      if (piece.length > 1) drawPiece(scene, piece, color, opacity);
-    }
+    const times = PathWindow.split(track.samples.map(sample => sample.t), track.pieces);
+    track.pieces.forEach((piece, i) => {
+      if (piece.length > 1) drawPiece(scene, piece, times[i], color, opacity);
+    });
   }
 
   // The path, and to read its height (both with Height lines) its shadow on the ground and a thin curtain down to it
-  function drawPiece(scene, piece, color, opacity) {
+  function drawPiece(scene, piece, times, color, opacity) {
     const geometryOf = points => new THREE.BufferGeometry().setFromPoints(points);
     const path = new THREE.LineBasicMaterial({color, transparent: opacity < 1, opacity});
     const shadow = new THREE.LineBasicMaterial({color: '#000', transparent: true, opacity: .25});
     const curtain = new THREE.LineBasicMaterial({color, transparent: true, opacity: .18});
     const shadowPoints = piece.map(position => Marks3d.below(position, SHADOW_HEIGHT_M));
-    scene.add(new THREE.Line(geometryOf(piece), path));
-    scene.add(heightLine(new THREE.Line(geometryOf(shadowPoints), shadow)));
-    scene.add(heightLine(new THREE.LineSegments(geometryOf(dropsOf(piece)), curtain)));
+    const drops = dropsOf(piece, times);
+    const addLine = (line, lineTimes) => scene.add(PathWindow.setTimes(line, lineTimes));
+    addLine(new THREE.Line(geometryOf(piece), path), times);
+    addLine(heightLine(new THREE.Line(geometryOf(shadowPoints), shadow)), times);
+    addLine(heightLine(new THREE.LineSegments(geometryOf(drops.points), curtain)), drops.times);
   }
 
-  function dropsOf(piece) {
+  // Two points per line down, with their times
+  function dropsOf(piece, times) {
     const step = Math.max(1, Math.round(piece.length / MAX_DROPS));
-    return piece.filter((position, i) => i % step === 0)
-      .flatMap(position => [position, Marks3d.below(position)]);
+    const isDropped = (item, i) => i % step === 0;
+    return {
+      points: piece.filter(isDropped).flatMap(position => [position, Marks3d.below(position)]),
+      times: times.filter(isDropped).flatMap(time => [time, time]),
+    };
   }
 
   // The estimate across each break of the path, dashed
@@ -73,7 +80,10 @@ window.Track3d = (() => {
     const ends = track.pieces.slice(1).flatMap((piece, i) => [track.pieces[i].at(-1), piece[0]]);
     if (!ends.length) return;
     const style = {color: layerColor('path'), dash: size * .008, gap: size * .01, opacity: .7};
-    scene.add(Marks3d.dashedLines(ends, style));
+    const times = PathWindow.split(track.samples.map(sample => sample.t), track.pieces);
+    const from = times.slice(0, -1).flatMap(piece => [piece.at(-1), piece.at(-1)]);
+    const until = times.slice(1).flatMap(piece => [piece[0], piece[0]]);
+    scene.add(PathWindow.setTimes(Marks3d.dashedLines(ends, style), from, until));
   }
 
   // Takeoff and landing: small dots on the ground
