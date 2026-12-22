@@ -17,6 +17,7 @@ function startPage() {
   ShowMenu.update();
   MediaSync.setup(flightId);
   Charts.setup();
+  Instruments.setup();
   ViewLink.applyCharts();
   Overview.render();
   FlightLists.render();

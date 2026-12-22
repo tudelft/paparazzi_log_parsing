@@ -24,6 +24,7 @@ window.FlightBattery = (() => {
     Charts.renderHeads();
     Overview.render();
     Charts.redraw();
+    if (D.path?.length) Instruments.show(shownAt);
   }
 
   // The alarm levels per cell: [{key, name, v, color}]

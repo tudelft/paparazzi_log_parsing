@@ -1,6 +1,7 @@
 // Plays the flight: moves the time slider in real time × the chosen speed; dragging the slider stops it.
 // Sets playing (flight-base.js): {t: the flight time, last: performance.now() of the last frame, frame}, null when not.
-// From flight-*.js: D, shownAt, rel(), show(), showCaptions(), nearestIndex(), fullT(), MapMarkers, Overlap.
+// From flight-*.js: D, shownAt, rel(), show(), showCaptions(), nearestIndex(), fullT(), Instruments, MapMarkers,
+// Overlap.
 // From media-sync.js: MediaSync.
 window.Replay = (() => {
   const MAX_FRAME_S = .25;  // no jump after a hidden tab
@@ -57,6 +58,7 @@ window.Replay = (() => {
     $('scrub').value = t;
     Overlap.moveMarkers(i, t);
     MapMarkers.place(i, t);
+    Instruments.show(i, t);
     showCaptions(t);
   }
 

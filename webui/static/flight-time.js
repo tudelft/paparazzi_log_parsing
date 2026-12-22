@@ -1,6 +1,6 @@
 // The moment shown, on every part of the page, and the time axis of the time slider and the charts.
 // Plain names, as most flight-*.js and media-*.js files use them. From flight-*.js: D, rel(), pt(), Charts,
-// FlightEvents, MapMarkers, Overlap, Readout. From media-sync.js: MediaSync.
+// FlightEvents, Instruments, MapMarkers, Overlap, Readout. From media-sync.js: MediaSync.
 // Between two path points less than this apart (seconds), a time in between is drawn in between (smooth play)
 const SMOOTH_GAP = 3;
 const MIN_ZOOM_S = .4;  // the charts zoom in no further than this
@@ -24,6 +24,7 @@ function show(i, t) {
   showCaptions(time);
   MediaSync.at(time);
   Readout.show(point);
+  Instruments.show(i, t);
   Charts.draw(i);
 }
 
