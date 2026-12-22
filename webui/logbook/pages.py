@@ -140,6 +140,12 @@ def logbook_js(part):
     return send_from_directory(web.PAGES_DIR, f"logbook-{part}.js")
 
 
+@routes.get("/logs-<part>.js")
+def logs_js(part):
+    """The parts of the Logs page; index.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"logs-{part}.js")
+
+
 @routes.get("/training-<part>.js")
 def training_js(part):
     """The parts of the Training page; training.html lists them in order."""
