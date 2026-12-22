@@ -8,6 +8,9 @@ window.PeopleQueueDecide = (() => {
   const UNDO_MS = 5000;
   let sendTimer = null;
   let rejectingId = null;
+  let undoableIds = [];  // those of the Undo on screen; the others of queue.held are being sent
+  const sending = new Set();  // ids whose request is on its way
+  let lastRefresh = 0;  // an answer that was overtaken by a later refresh is dropped: it may list older items
 
   // The whole page: the tab shows the number waiting as well
   function redraw() {
@@ -17,13 +20,15 @@ window.PeopleQueueDecide = (() => {
 
   // Reads the people and the queue again after a decision (what still waits for its Undo stays hidden)
   async function refresh() {
+    const refreshId = ++lastRefresh;
     try {
-      [PeopleState.people, PeopleState.pending] = await Promise.all([
-        PeopleState.request('/api/admin/people'),
-        queue.load(),
-      ]);
+      const [people, pending] = await Promise.all([PeopleState.request('/api/admin/people'), queue.load()]);
+      if (refreshId !== lastRefresh) return;
+      Object.assign(PeopleState, {people, pending});
+      PeopleState.showError('load', '');
     } catch (error) {
-      $('err').textContent = error.message;
+      if (refreshId !== lastRefresh) return;
+      PeopleState.showError('load', error.message);
     }
     PeoplePage.render();
   }
@@ -44,6 +49,7 @@ window.PeopleQueueDecide = (() => {
   }
 
   function showToast(ids) {
+    undoableIds = ids;
     const first = queue.held.get(ids[0]);
     $('aqToastText').textContent = ids.length === 1
       ? `Approved ${first.person} · ${kinds.titleOf(first)}`
@@ -73,8 +79,8 @@ window.PeopleQueueDecide = (() => {
 
   function undo() {
     hideToast();
-    queue.focusId = [...queue.held.keys()][0] || queue.focusId;
-    queue.held.clear();
+    queue.focusId = undoableIds[0] || queue.focusId;
+    undoableIds.forEach(id => queue.held.delete(id));
     redraw();
   }
 
@@ -86,6 +92,7 @@ window.PeopleQueueDecide = (() => {
   // true when it was approved; a failure keeps the row, with its error
   async function sendOne(id) {
     let isApproved = false;
+    sending.add(id);
     try {
       const response = await postApproval(id);
       if (!response.ok) {
@@ -97,27 +104,46 @@ window.PeopleQueueDecide = (() => {
     } catch (error) {
       queue.errors.set(id, error.message || 'Approval failed.');
     }
+    sending.delete(id);
     queue.held.delete(id);
     return isApproved;
   }
 
+  const isUnsent = id => queue.held.has(id) && !sending.has(id);
+
   async function send() {
     hideToast();
-    const ids = [...queue.held.keys()];
+    const ids = [...queue.held.keys()].filter(isUnsent);
     if (!ids.length) return;
     let failedCount = 0;
     for (const id of ids) {
-      if (!await sendOne(id)) failedCount++;
+      // The page may be hidden, or another approval given, in the meantime: that sends the rest too
+      if (isUnsent(id) && !await sendOne(id)) failedCount++;
     }
-    if (failedCount) $('err').textContent = `${PeopleState.counted(failedCount, 'approval')} failed; see the queue.`;
+    finish(failedCount);
+  }
+
+  // Only once no waiting item has a failed approval any more
+  function clearSolvedError() {
+    if (!PeopleState.pending.some(item => queue.errors.has(item.id))) PeopleState.showError('approval', '');
+  }
+
+  function finish(failedCount) {
+    if (failedCount) {
+      PeopleState.showError('approval', `${PeopleState.counted(failedCount, 'approval')} failed; see the queue.`);
+    } else {
+      clearSolvedError();
+    }
     refresh();
   }
 
-  // The page is going away: all at once, without waiting for an answer
-  function sendLeaving() {
+  // The page is going away: all at once. When it was only hidden, the answers are handled as usual.
+  async function sendLeaving() {
     hideToast();
-    [...queue.held.keys()].forEach(postApproval);
-    queue.held.clear();
+    const ids = [...queue.held.keys()].filter(isUnsent);
+    if (!ids.length) return;
+    const results = await Promise.all(ids.map(sendOne));
+    finish(results.filter(isApproved => !isApproved).length);
   }
 
   // ---- Reject
@@ -163,6 +189,7 @@ window.PeopleQueueDecide = (() => {
     queue.focusId = neighbour ? neighbour.id : 0;
     queue.remove(id);
     queue.selected.delete(id);
+    clearSolvedError();
     PeopleQueue.render();
     PeopleQueue.focusRow();
     refresh();

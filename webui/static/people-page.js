@@ -17,7 +17,7 @@ window.PeoplePage = (() => {
       + 'Incomplete: people who still have to fill in (part of) their profile, asked at their next sign-in.',
     supervisor: 'Flights, hours and last flight are as PIC within the shared flight filters. '
       + 'You see the full profiles of the people you supervise '
-      + '(Columns adds their supervisors, expected end and GitHub; Manage ▾ downloads them). '
+      + '(Columns adds their supervisors and expected end; Manage ▾ downloads them). '
       + 'Click a person for their pilot page.',
     other: 'Flights, hours and last flight are as PIC within the shared flight filters. '
       + 'Click a person for their pilot page.',
@@ -43,18 +43,16 @@ window.PeoplePage = (() => {
   }
 
   async function loadDirectory() {
-    const response = await fetch('/api/people-directory');
-    const data = await response.json();
+    const data = await state.request('/api/people-directory');
     state.people = {users: data.users || [], unlinked: [], projects: []};
     return '';
   }
 
   async function load() {
-    const failure = await (state.isAdmin() ? loadForAdmin() : loadDirectory());
-    if (failure) {
-      $('err').textContent = failure;
-      return;
-    }
+    const failure = await (state.isAdmin() ? loadForAdmin() : loadDirectory())
+      .catch(error => `Could not load people: ${error.message}`);
+    state.showError('load', failure);
+    if (failure) return;
     render();
     PeopleFlights.load();
   }
@@ -161,8 +159,13 @@ window.PeoplePage = (() => {
   if (oldPersonId) location.replace(`/people/${oldPersonId}`);
 
   async function start() {
-    const response = await fetch('/api/me');
-    const data = await response.json();
+    let data;
+    try {
+      data = await state.request('/api/me');
+    } catch (error) {
+      state.showError('load', `Could not load your account: ${error.message}`);
+      return;
+    }
     state.me = data.user;
     state.profileOn = !!data.person_profile;
     state.mailOn = !!data.email;

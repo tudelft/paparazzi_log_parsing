@@ -4,21 +4,19 @@
 // From the theme: esc, actDialog, pickNewOperator, operatorLabel, NEW_OPERATOR_OPTION.
 window.PeopleUnlinked = (() => {
   const state = PeopleState;
-  const ticked = new Set();  // indexes in state.people.unlinked
+  const ticked = new Set();  // names
 
-  const tickedNames = () => [...ticked]
-    .map(index => state.people.unlinked[index])
-    .filter(Boolean)
-    .map(entry => entry.name);
+  // Without those that are linked by now
+  const tickedNames = () => [...ticked].filter(name => state.people.unlinked.some(entry => entry.name === name));
   const field = name => $('actBody').querySelector(`[name=${name}]`);
 
   // ---- The rows and their selection
 
-  function rowHtml(entry, index) {
-    const checked = ticked.has(index) ? 'checked' : '';
+  function rowHtml(entry) {
+    const checked = ticked.has(entry.name) ? 'checked' : '';
     return `<tr>
-      <td class="chk"><input type="checkbox" aria-label="Select ${esc(entry.name)}"
-        ${checked} onchange="PeopleUnlinked.tick(${index}, this.checked)"></td>
+      <td class="chk"><input type="checkbox" aria-label="Select ${esc(entry.name)}" value="${esc(entry.name)}"
+        ${checked} onchange="PeopleUnlinked.tick(this.value, this.checked)"></td>
       <td>${esc(entry.name)}</td>
       <td>${entry.count}×</td></tr>`;
   }
@@ -30,17 +28,17 @@ window.PeopleUnlinked = (() => {
 
   function render() {
     const {unlinked} = state.people;
-    for (const index of [...ticked]) {
-      if (!unlinked[index]) ticked.delete(index);
-    }
+    const names = tickedNames();
+    ticked.clear();
+    names.forEach(name => ticked.add(name));
     $('unlinked').innerHTML = unlinked.map(rowHtml).join('')
       || '<tr><td colspan="3" class="mute">Everything is linked.</td></tr>';
     paintBar();
   }
 
-  function tick(index, isTicked) {
-    if (isTicked) ticked.add(index);
-    else ticked.delete(index);
+  function tick(name, isTicked) {
+    if (isTicked) ticked.add(name);
+    else ticked.delete(name);
     paintBar();
   }
 
