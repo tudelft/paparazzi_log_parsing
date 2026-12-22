@@ -1143,6 +1143,25 @@ to `WEB_DATA/exports` (local disk) with a JSON side file and kept two weeks; abo
 compression threads) and at most 20 may wait. A restart drops queued/running jobs (the page asks again) and
 removes partial files.
 
+**Charts of any message.** Besides the values in the flight path, the charts can show every numeric field of every
+message in a Paparazzi log (`logbook/message_series.py`; other log types answer `unsupported`). The raw log stays the
+only source: `GET /api/flights/<id>/messages` lists the messages of the aircraft with their fields and units, and the
+ready-made plots the log has data for; `GET /api/flights/<id>/messages/<NAME>` gives the values from 10 s before takeoff
+to 10 s after landing, on the clock of the path (`time_s`), at most 5 a second (the last value of every 0.2 s). There
+is one group per motor or sensor (`motor_id`, `sensor_id`, `id`, or `idx` of ESC_TELEMETRY and SERVO_TELEMETRY; per
+node when several nodes report the same motor number), without the values of ESCs and servos that stopped reporting
+(`age` 255). While the log is read the answer is 202 with the progress, and the page asks again.
+The parser reads only the wanted messages (`--export-columns` with a short schema and `--skip-unknown`), one log at a
+time; a 2.2 GB log takes about 3 s on a fast disk. The list is read together with the messages of the ready-made
+plots. The results of whole logs are kept in `WEB_DATA/series/<sha256>/`; they can always be removed, go with the log
+when it is deleted, and above `LOGDB_SERIES_MAX_BYTES` (5 GiB) the ones opened longest ago go first. Raise `REVISION`
+when the stored values change. The page asks for the list when Path & charts is first shown, and for a message when a
+chart shows it.
+`logbook/plots.json` has the ready-made plots (motor RPM, current and power, servo position and current): per plot the
+sources in order of preference, each a message and the fields to multiply, with an optional `unit` and `scale`. These
+are applied after the stored values, so a changed plot needs no new read (a new message in it is read when it is
+asked for). In links to a view the charts have the keys `plot:<key>` and `msg:<MESSAGE>.<field>`.
+
 **Bulk MATLAB export.** The Logbook always shows tick boxes; ticks survive paging and a
 "N selected · MATLAB ▾ · ✕" control in the toolbar exports them. `POST /api/matlab-bulk` takes `entries`, per
 logbook entry the flight ids of its recordings; the server keeps the ones in visible, finished logs, picks the SD

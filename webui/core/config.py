@@ -85,6 +85,8 @@ SETTINGS = {
                                "temporary disk about the size of the uncompressed log)"),
         "EXPORT_MAX_BYTES": ("53687091200", "Local disk kept for finished MATLAB exports (kept two weeks; the oldest "
                                          "are removed first above this size; default: 50 GiB)"),
+        "SERIES_MAX_BYTES": ("5368709120", "Local disk (WEB_DATA/series) kept for messages read from logs for the charts "
+                                       "(the ones opened longest ago are removed first; default: 5 GiB)"),
         "LOCAL_MIN_FREE_BYTES": ("2147483648", "Local disk headroom retained while staging/decompressing uploads "
                                 "(default: 2 GiB; additional space is needed for parser output)"),
         "CACHE_GB": ("20", "Local disk space (GB, in WEB_DATA/cache) for copies of attachments of recent flights and "

@@ -23,6 +23,7 @@ from core import db
 from logbook import historical
 from logbook import links
 from logbook import mav_parse
+from logbook import message_series
 from core import retention
 from core import storage
 from logbook import tags
@@ -885,6 +886,7 @@ def delete_log(log_id):
             con.execute("DELETE FROM logs WHERE id=?", (log_id,))
         attachments.prune(con, web.STORAGE_DIR)
     shutil.rmtree(web.STORAGE_DIR / row["sha256"][:2] / row["sha256"], ignore_errors=True)
+    message_series.reader().drop(row["sha256"])
     with contextlib.suppress(OSError):
         (web.STORAGE_DIR / row["sha256"][:2]).rmdir()  # only when empty
     return jsonify(deleted=log_id)

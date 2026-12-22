@@ -1,7 +1,7 @@
 // Column export for the Web UI's MATLAB download (webui/matlab_export.py).
 //
 //   paparazzi_log_parsing --export-columns <out_dir> --schema <file> [--log <file.log>] [--size <bytes>]
-//                         [--window <start_s> <end_s>]... <file.data | ->
+//                         [--window <start_s> <end_s>]... [--skip-unknown] <file.data | ->
 //
 // "-" reads the .data from stdin (the Web UI pipes it straight out of gzip storage; --size gives the expected
 // length for progress). Decodes every row of a Paparazzi .data file with a schema written by the Web UI from the
@@ -13,6 +13,8 @@
 // Without --window the whole log is one window; with windows a row goes to every window that contains it
 // (--window-ac only takes rows of that aircraft). --always messages are also exported over the whole log, in an
 // extra last window, e.g. DL_VALUE so setting values are complete for flight exports.
+// --skip-unknown: rows of messages that are not in the schema are only counted, per aircraft (manifest lines
+// "other<TAB>ac<TAB>message<TAB>rows"), so a short schema reads a few messages of a large log quickly.
 //
 // Files per (window, aircraft, message) stream <id>: s<id>.f64 rows of [time, scalar numeric fields...];
 // s<id>_a<j>.len (uint32 per row) + s<id>_a<j>.f64 for array field j; s<id>_t<j>.txt one value per line for
@@ -147,6 +149,7 @@ int export_columns(int argc, char *argv[])
 {
   std::string out_dir, schema_file, data_file, log_file;
   double expected_size = 0;
+  bool skip_unknown = false;
   std::vector<Window> windows;
   std::vector<std::string> always;
   for (int i = 1; i < argc; i++) {
@@ -154,6 +157,7 @@ int export_columns(int argc, char *argv[])
     if (a == "--export-columns" && i + 1 < argc) { out_dir = argv[++i]; }
     else if (a == "--schema" && i + 1 < argc) { schema_file = argv[++i]; }
     else if (a == "--size" && i + 1 < argc) { expected_size = strtod(argv[++i], nullptr); }
+    else if (a == "--skip-unknown") { skip_unknown = true; }
     else if (a == "--log" && i + 1 < argc) { log_file = argv[++i]; }
     else if (a == "--window" && i + 2 < argc) {
       windows.push_back({strtod(argv[i + 1], nullptr), strtod(argv[i + 2], nullptr), -1, false});
@@ -167,7 +171,8 @@ int export_columns(int argc, char *argv[])
   }
   if (out_dir.empty() || schema_file.empty() || data_file.empty()) {
     std::cerr << "Usage: " << argv[0] << " --export-columns <out_dir> --schema <file> [--log <file.log>]"
-                 " [--window <start> <end> | --window-ac <ac> <start> <end>]... [--always <MSG>]... <file.data | ->\n";
+                 " [--window <start> <end> | --window-ac <ac> <start> <end>]... [--always <MSG>]..."
+                 " [--skip-unknown] <file.data | ->\n";
     return 1;
   }
   if (windows.empty()) {
@@ -210,6 +215,7 @@ int export_columns(int argc, char *argv[])
   top.times.path = out_dir + "/top.f64";
   top.lines.path = out_dir + "/top.txt";
   std::map<std::string, uint64_t> unknown, rejected;
+  std::unordered_map<std::string, std::map<int, uint64_t>> skipped;  // message -> aircraft -> rows
   std::map<int, std::string> versions;  // first AUTOPILOT_VERSION payload per aircraft
   int next_id = 0;
   double prev_raw = -1, offset = 0;
@@ -278,6 +284,10 @@ int export_columns(int argc, char *argv[])
     key.assign(name);
     auto def = schema.find(key);
     bool ok = def != schema.end();
+    if (!ok && skip_unknown) {
+      skipped[key][ac]++;
+      return;
+    }
     if (!ok) { unknown[key]++; }
     const int msg = ok ? def->second : -1;
     const std::string *kinds = ok ? &msg_kinds[msg] : nullptr;
@@ -421,6 +431,9 @@ int export_columns(int argc, char *argv[])
   done(top.lines);
   man << "top\t" << top.rows << "\n";
   for (auto &[n, c] : unknown) { man << "unknown\t" << n << "\t" << c << "\n"; }
+  for (auto &[n, per_ac] : skipped) {
+    for (auto &[ac, c] : per_ac) { man << "other\t" << ac << "\t" << n << "\t" << c << "\n"; }
+  }
   for (auto &[n, c] : rejected) { man << "rejected\t" << n << "\t" << c << "\n"; }
   for (auto &[ac, v] : versions) { man << "version\t" << ac << "\t" << v << "\n"; }
   if (!log_file.empty()) { write_config_names(log_file, man); }

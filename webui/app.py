@@ -78,6 +78,7 @@ from accounts import accounts
 from accounts import admin
 from catalogs import catalogs
 from logbook import downloads
+from logbook import message_series
 from fleet import fleet
 from logbook import flights
 from logbook import home
@@ -3776,6 +3777,7 @@ downloads.routes.register(app)
 overview.routes.register(app)
 incomplete.routes.register(app)
 flights.routes.register(app)
+message_series.routes.register(app)
 logbook.routes.register(app)
 logs.routes.register(app)
 audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known

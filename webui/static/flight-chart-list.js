@@ -2,9 +2,10 @@
 // A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none)}; a discharge chart also has
 // tiles (the figures beside it) and geom (flight-discharge-chart.js).
 // From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartPlot, ChartPointer, DischargeChart, FlightBattery,
-// FlightModes, Series.
+// FlightModes, MessageDialog, MessageSeries, Series.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
+  const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
   const FIXED_CHARTS = 2;  // the first ones cannot be removed
   const charts = [];
   const isDischarge = chart => chart.kind === Series.DISCHARGE;
@@ -35,8 +36,11 @@ window.Charts = (() => {
     + 'title="Remove this chart">Remove chart</button>';
 
   function chipHtml(key) {
-    const {color, label} = Series.all[key];
-    return `<span class="chip-series" style="--c:${color}"><span class="sw"></span>${esc(label)}`
+    const {color, label, note, ownLines} = Series.all[key];
+    const colors = ownLines?.length ? ownLines.map(line => line.color) : [color];
+    const swatches = colors.map(lineColor => `<span class="sw" style="--c:${lineColor}"></span>`).join('');
+    return `<span class="chip-series">${swatches}${esc(label)}`
+      + (note ? ` <span class="mute">${esc(note)}</span>` : '')
       + `<button type="button" data-drop="${key}" aria-label="Remove ${esc(label)}">×</button></span>`;
   }
 
@@ -45,13 +49,16 @@ window.Charts = (() => {
     return `<optgroup label="${group}">${options.join('')}</optgroup>`;
   }
 
+  const anyMessageHtml = () =>
+    MessageSeries.isOffered() ? `<option value="${ANY_MESSAGE}">Any message…</option>` : '';
+
   // "+ Add" with the available series that are not in the chart yet
   function addSeriesHtml(shown) {
     const canAdd = key => Series.isAvailable(key) && !shown.includes(key);
     const groups = Series.groups.map(([group, keys]) => [group, keys.filter(canAdd)]).filter(([, keys]) => keys.length);
-    if (!groups.length) return '';
+    if (!groups.length && !MessageSeries.isOffered()) return '';
     return '<select class="add-series" aria-label="Add a series to this chart"><option value="">+ Add</option>'
-      + groups.map(optionsHtml).join('') + '</select>';
+      + groups.map(optionsHtml).join('') + anyMessageHtml() + '</select>';
   }
 
   function headHtml(chart) {
@@ -86,8 +93,17 @@ window.Charts = (() => {
     };
     chart.head.onchange = event => {
       if (!event.target.matches('.add-series') || !event.target.value) return;
-      setKeys(chart, [...chart.keys, event.target.value]);
+      const key = event.target.value;
+      event.target.value = '';
+      if (key === ANY_MESSAGE) MessageDialog.open(picked => addSeries(chart, picked));
+      else addSeries(chart, key);
     };
+  }
+
+  function addSeries(chart, key) {
+    if (!Series.find(key) || chart.keys.includes(key)) return;
+    MessageSeries.retry(key);
+    setKeys(chart, [...chart.keys, key]);
   }
 
   function setKeys(chart, keys) {
@@ -144,19 +160,32 @@ window.Charts = (() => {
 
   function renderAddMenu() {
     const optionHtml = (preset, i) => canAddPreset(preset) ? `<option value="${i}">${esc(preset[0])}</option>` : '';
-    $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('');
+    $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('')
+      + anyMessageHtml();
     $('addChart').disabled = charts.length >= MAX_CHARTS;
   }
 
   $('addChart').onchange = () => {
-    const preset = Series.presets[+$('addChart').value];
+    const choice = $('addChart').value;
     $('addChart').value = '';
+    if (choice === ANY_MESSAGE) {
+      MessageDialog.open(addMessageChart);
+      return;
+    }
+    const preset = choice && Series.presets[+choice];
     if (!preset) return;
     const keys = preset[1];
     if (keys === Series.DISCHARGE) add([], true, Series.DISCHARGE);
     else add(keys.filter(Series.isAvailable), true);
     redraw();
   };
+
+  function addMessageChart(key) {
+    Series.find(key);
+    MessageSeries.retry(key);
+    add([key], true);
+    redraw();
+  }
 
   // ---- In a link to this view (flight-link.js): the series of each chart, as height,gs;roll,pitch
 
@@ -170,22 +199,27 @@ window.Charts = (() => {
     text.split(';').slice(0, MAX_CHARTS).forEach((spec, i) => {
       const removable = i >= FIXED_CHARTS;
       if (spec === Series.DISCHARGE) add([], removable, Series.DISCHARGE);
-      else add(spec.split(',').filter(key => Series.all[key]), removable);
+      else add(spec.split(',').filter(key => Series.find(key)), removable);
     });
     renderAddMenu();
   }
 
   // ---- Start
 
+  // Once more series are known (flight-message-series.js)
+  function renderMenus() {
+    renderHeads();
+    renderAddMenu();
+  }
+
   // Once the flight is loaded: only the series it has
   function setup() {
     Series.setup();
-    renderHeads();
-    renderAddMenu();
+    renderMenus();
   }
 
   addEventListener('resize', redrawWhenShown);
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys, false);
-  return {draw, fromLink, redraw, renderHeads, setup, toLink};
+  return {draw, fromLink, redraw, renderHeads, renderMenus, setup, toLink};
 })();

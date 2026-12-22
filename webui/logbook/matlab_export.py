@@ -341,7 +341,7 @@ def write_schema(path, messages):
 
 def read_manifest(path):
     streams, arrays, raws = {}, {}, {}
-    out = dict(top=0, unknown={}, rejected={}, versions={}, blocks={}, stages={}, servos={})
+    out = dict(top=0, unknown={}, other={}, rejected={}, versions={}, blocks={}, stages={}, servos={})
     complete = False
     with open(path, encoding="utf-8", errors="replace") as f:
         for line in f:
@@ -357,6 +357,8 @@ def read_manifest(path):
                 out["top"] = int(part[1])
             elif part[0] in ("unknown", "rejected"):
                 out[part[0]][part[1]] = int(part[2])
+            elif part[0] == "other":  # with --skip-unknown
+                out["other"][(int(part[1]), part[2])] = int(part[3])
             elif part[0] == "version":
                 out["versions"][int(part[1])] = part[2] if len(part) > 2 else ""
             elif part[0] in ("block", "servo") and len(part) > 3:
@@ -634,10 +636,11 @@ class DecodedLog:
     """One log decoded by the fastreader (``--export-columns``) into column files under ``work``.
 
     ``spans`` (flights with windows, see with_window) limits the rows to those flights, each to its own
-    aircraft, with DL_VALUE kept over the whole log; None decodes the whole log."""
+    aircraft, with DL_VALUE kept over the whole log; None decodes the whole log. ``only``: the names of the messages
+    to decode; the rows of the others are only counted (extra["other"])."""
 
     def __init__(self, fastreader, data_gz, log_gz, work, size_bytes, spans=None, progress=lambda f: None,
-                 minimum_free=0):
+                 minimum_free=0, only=None):
         if not log_gz:
             raise ExportError("This log has no companion .log file with the message protocol, so it cannot be "
                               "exported. Upload the .data together with its .log.")
@@ -649,7 +652,8 @@ class DecodedLog:
         self.messages, self.names = parse_protocol(log_bytes.decode("utf-8", "replace"))
         (work / "export.log").write_bytes(log_bytes)  # small; the parser reads block/stage/actuator names from it
         del log_bytes
-        write_schema(work / "schema.tsv", self.messages)
+        write_schema(work / "schema.tsv", self.messages if only is None else
+                     {name: m for name, m in self.messages.items() if name in only})
         storage.ensure_space(work, 0, minimum_free)
         cmd = [fastreader, "--export-columns", str(self.cols), "--schema", str(work / "schema.tsv"),
                "--log", str(work / "export.log"), "--size", str(int(size_bytes or 0))]
@@ -658,6 +662,8 @@ class DecodedLog:
                 cmd += ["--window-ac", str(span["ac_id"]), repr(span["start"]),
                         "inf" if math.isinf(span["end"]) else repr(span["end"])]
             cmd += ["--always", "DL_VALUE"]  # setting values by name cover the whole log
+        if only is not None:
+            cmd.append("--skip-unknown")
         cmd.append("-")  # the .data is piped straight out of gzip storage: no uncompressed copy on disk
         errors, feed_error = [], []
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
