@@ -1,43 +1,90 @@
-// The list of trainings.
-function onSearch() {
-  query = $('search').value;
-  window.viewState.save();
-  renderList();
-}
-function filtered() {
-  const q = query.trim().toLowerCase();
-  return trainings.filter(t => !q || t.name.toLowerCase().includes(q) || (t.description || '').toLowerCase().includes(q));
-}
-function statusLine(t) {
-  if (t.passed_at) return `✓ Passed ${Times.date(t.passed_at)} · ${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
-  if (t.awaiting_approval) return `Waiting for approval · ${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
-  if (t.expired_pass) return `Expired · retake available · ${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
-  if (t.attempts) return `${t.attempts} attempt${t.attempts === 1 ? '' : 's'}`;
-  return t.type_name ? 'Grants ' + t.type_name : 'No qualification';
-}
-// Admins: how many training passes wait for approval, linking to the queue on People.
-async function loadApprovals() {
-  const pending = await api('/api/admin/qualification-pending').catch(() => null);
-  const n = pending ? (pending.submissions || []).filter(s => s.training_id).length : 0;
-  $('approvalsLink').textContent = n ? `${n} pass${n === 1 ? '' : 'es'} to approve` : '';
-  $('approvalsLink').hidden = !n;
-}
-function renderList() {
-  const items = filtered();
-  // admins drag the cards (or use the arrow keys on a handle) to set the order everyone sees
-  const sortable = me && me.is_admin && !query.trim() && items.length > 1;
-  $('count').textContent = items.length === trainings.length ? String(items.length) : `${items.length} of ${trainings.length}`;
-  $('grid').innerHTML = items.map(t =>
-    `<a class="item${t.passed_at ? ' passed' : ''}${sortable ? ' sortable' : ''}" href="/training?id=${t.id}" data-id="${t.id}" title="${esc(t.name)}"><h3>${esc(t.name)}</h3>
-     ${sortable ? '<button type="button" class="t-handle" aria-label="Drag to reorder, or use the arrow keys" title="Drag to reorder (or focus and use the arrow keys)">⋮⋮</button>' : ''}
-     <p class="${t.passed_at ? 'ok' : 'mute'}" title="${esc(statusLine(t))}">${esc(statusLine(t))}</p>
-     <p title="${esc(t.description || '')}">${esc(t.description || '')}</p></a>`).join('')
-    || '<p class="mute">No trainings yet.</p>';
-  $('grid').querySelectorAll('a.item').forEach(a => a.onclick = event => {
+// The list of trainings: one card per training, with a search; administrators drag the cards into the order everyone
+// sees. From training-state.js: TrainingState, $. From training-drag.js: TrainingDrag.
+// From training-page.js: TrainingPage. From the theme: api, esc, Times.
+window.TrainingList = (() => {
+  const state = TrainingState;
+
+  // ---- The cards
+
+  function statusText(training) {
+    const attempts = state.counted(training.attempts, 'attempt');
+    if (training.passed_at) return `✓ Passed ${Times.date(training.passed_at)} · ${attempts}`;
+    if (training.awaiting_approval) return `Waiting for approval · ${attempts}`;
+    if (training.expired_pass) return `Expired · retake available · ${attempts}`;
+    if (training.attempts) return attempts;
+    return training.type_name ? `Grants ${training.type_name}` : 'No qualification';
+  }
+
+  const HANDLE_HTML = `<button type="button" class="t-handle" aria-label="Drag to reorder, or use the arrow keys"
+    title="Drag to reorder (or focus and use the arrow keys)">⋮⋮</button>`;
+
+  function cardHtml(training, canDrag) {
+    const status = esc(statusText(training));
+    const description = esc(training.description || '');
+    const classes = ['item', training.passed_at && 'passed', canDrag && 'sortable'].filter(Boolean).join(' ');
+    return `<a class="${classes}" href="/training?id=${training.id}" data-id="${training.id}"
+        title="${esc(training.name)}">
+      <h3>${esc(training.name)}</h3>
+      ${canDrag ? HANDLE_HTML : ''}
+      <p class="${training.passed_at ? 'ok' : 'mute'}" title="${status}">${status}</p>
+      <p title="${description}">${description}</p></a>`;
+  }
+
+  function found() {
+    const text = state.query.trim().toLowerCase();
+    if (!text) return state.trainings;
+    return state.trainings.filter(training => training.name.toLowerCase().includes(text)
+      || (training.description || '').toLowerCase().includes(text));
+  }
+
+  function openCard(event) {
     event.preventDefault();
     if (event.target.closest('.t-handle')) return;
-    selected = +a.dataset.id;
-    window.viewState.save(true);
-    show();
+    TrainingPage.open(Number(event.currentTarget.dataset.id));
+  }
+
+  function render() {
+    const shown = found();
+    const total = state.trainings.length;
+    // Only the whole list has an order to save
+    const canDrag = state.isAdmin() && !state.query.trim() && shown.length > 1;
+    $('count').textContent = shown.length === total ? String(total) : `${shown.length} of ${total}`;
+    $('grid').innerHTML = shown.map(training => cardHtml(training, canDrag)).join('')
+      || '<p class="mute">No trainings yet.</p>';
+    for (const card of $('grid').querySelectorAll('a.item')) card.onclick = openCard;
+  }
+
+  function search() {
+    state.query = $('search').value;
+    state.saveUrl();
+    render();
+  }
+
+  // ---- The order
+
+  async function saveOrder(ids) {
+    try {
+      await api('/api/admin/trainings/order', state.jsonRequest('PUT', {training_ids: ids}));
+      const byId = new Map(state.trainings.map(training => [training.id, training]));
+      state.trainings = ids.map(id => byId.get(id));
+    } catch (error) {
+      state.showError(error.message);
+      await TrainingPage.load();
+    }
+  }
+
+  TrainingDrag.bindSaved($('grid'), {
+    itemSelector: 'a.item[data-id]', handleSelector: '.t-handle', isGrid: true, save: saveOrder,
   });
-}
+
+  // ---- Administrators: how many passes wait for approval, with a link to the queue on People
+
+  async function loadApprovals() {
+    const pending = await api('/api/admin/qualification-pending').catch(() => null);
+    const count = (pending?.submissions || []).filter(submission => submission.training_id).length;
+    $('approvalsLink').textContent = count ? `${count} pass${count === 1 ? '' : 'es'} to approve` : '';
+    $('approvalsLink').hidden = !count;
+  }
+
+  return {loadApprovals, render, search};
+})();

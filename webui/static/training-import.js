@@ -1,56 +1,98 @@
-// Import training.
-function clearImportPreview() {
-  $('importConfirm').hidden = true;
-  $('importPreview').innerHTML = '';
-  $('importMsg').textContent = '';
-  $('importError').textContent = '';
-}
-function openImport() {
-  fillTypes($('importType'), null);
-  $('importFile').value = '';
-  $('importReplace').checked = false;
-  clearImportPreview();
-  $('importDialog').showModal();
-}
-async function importTraining(preview) {
-  const f = $('importFile').files[0];
-  $('importError').textContent = $('importMsg').textContent = '';
-  if (!f) { $('importError').textContent = 'Choose a JSON or ZIP file first.'; return; }
-  const fd = new FormData();
-  fd.append('file', f);
-  if ($('importType').value) fd.append('type_id', $('importType').value);
-  if ($('importReplace').checked) fd.append('replace', '1');
-  if (preview) fd.append('preview', '1');
-  try {
-    const r = await fetch('/api/admin/trainings/import', {method: 'POST', body: fd});
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) {
-      $('importError').textContent = d.error || 'Import failed';
-      $('importConfirm').hidden = true;
+// Manage ▾ › Import training: a JSON or ZIP file is checked first (preview), then imported.
+// From training-state.js: TrainingState, $. From training-page.js: TrainingPage. From the theme: esc.
+window.TrainingImport = (() => {
+  const state = TrainingState;
+  const showError = text => {
+    $('importError').textContent = text;
+  };
+
+  function clearPreview() {
+    $('importConfirm').hidden = true;
+    $('importPreview').innerHTML = '';
+    $('importMsg').textContent = '';
+    showError('');
+  }
+
+  function open() {
+    state.fillTypes($('importType'), null);
+    $('importFile').value = '';
+    $('importReplace').checked = false;
+    clearPreview();
+    $('importDialog').showModal();
+  }
+
+  // ---- What the file holds
+
+  function readingText({reading_chars: length, reading_file: pdf}) {
+    const parts = [length ? `${length} characters of text` : '', pdf ? `PDF ${pdf}` : ''];
+    return parts.filter(Boolean).join(' · ') || 'None';
+  }
+
+  function previewHtml(found) {
+    const rows = [
+      ['Name', found.name, found.name],
+      ['Action', found.action === 'replace' ? 'Replace existing' : 'Create'],
+      ['Questions', `${found.question_count} · ${state.counted(found.image_count, 'image')}`],
+      ['Reading', readingText(found)],
+      ['Qualification', found.type_name || 'None'],
+      ['Validity', found.valid_days ? `${found.valid_days} days` : '—'],
+    ];
+    const rowHtml = ([name, value, tip = '']) =>
+      `<tr><th>${name}</th><td${tip && ` title="${esc(tip)}"`}>${esc(value)}</td></tr>`;
+    const warning = found.warning ? `<tr><th></th><td class="dialog-error">${esc(found.warning)}</td></tr>` : '';
+    return `<table><tbody>${rows.map(rowHtml).join('')}${warning}</tbody></table>`;
+  }
+
+  // ---- Check file and Import
+
+  function formData(file, isPreview) {
+    const data = new FormData();
+    data.append('file', file);
+    if ($('importType').value) data.append('type_id', $('importType').value);
+    if ($('importReplace').checked) data.append('replace', '1');
+    if (isPreview) data.append('preview', '1');
+    return data;
+  }
+
+  function offerImport({action}) {
+    $('importConfirm').textContent = action === 'replace' ? 'Replace questions' : 'Import training';
+    $('importConfirm').hidden = false;
+  }
+
+  async function openImported({id, action}) {
+    $('importConfirm').hidden = true;
+    $('importMsg').textContent = action === 'replace' ? 'Questions replaced in place.' : 'Imported.';
+    $('importFile').value = '';
+    state.trainingId = id;
+    state.saveUrl(true);
+    $('importDialog').close();
+    await TrainingPage.load();
+    TrainingPage.show();
+  }
+
+  async function send(isPreview) {
+    const file = $('importFile').files[0];
+    showError('');
+    $('importMsg').textContent = '';
+    if (!file) {
+      showError('Choose a JSON or ZIP file first.');
       return;
     }
-    $('importPreview').innerHTML = `<table><tbody>
-      <tr><th>Name</th><td title="${esc(d.name)}">${esc(d.name)}</td></tr>
-      <tr><th>Action</th><td>${d.action === 'replace' ? 'Replace existing' : 'Create'}</td></tr>
-      <tr><th>Questions</th><td>${d.question_count} · ${d.image_count} image${d.image_count === 1 ? '' : 's'}</td></tr>
-      <tr><th>Reading</th><td>${[d.reading_chars ? d.reading_chars + ' characters of text' : '', d.reading_file ? 'PDF ' + esc(d.reading_file) : ''].filter(Boolean).join(' · ') || 'None'}</td></tr>
-      <tr><th>Qualification</th><td>${esc(d.type_name || 'None')}</td></tr>
-      <tr><th>Validity</th><td>${d.valid_days ? d.valid_days + ' days' : '—'}</td></tr>
-      ${d.warning ? `<tr><th></th><td class="dialog-error">${esc(d.warning)}</td></tr>` : ''}
-    </tbody></table>`;
-    if (preview) {
-      $('importConfirm').textContent = d.action === 'replace' ? 'Replace questions' : 'Import training';
-      $('importConfirm').hidden = false;
-      $('importMsg').textContent = '';
-    } else {
-      $('importConfirm').hidden = true;
-      $('importMsg').textContent = d.action === 'replace' ? 'Questions replaced in place.' : 'Imported.';
-      $('importFile').value = '';
-      selected = d.id;
-      window.viewState.save(true);
-      $('importDialog').close();
-      await load();
-      show();
+    try {
+      const response = await fetch('/api/admin/trainings/import', {method: 'POST', body: formData(file, isPreview)});
+      const found = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        showError(found.error || 'Import failed');
+        $('importConfirm').hidden = true;
+        return;
+      }
+      $('importPreview').innerHTML = previewHtml(found);
+      if (isPreview) offerImport(found);
+      else await openImported(found);
+    } catch (error) {
+      showError(`Import failed: ${error.message}`);
     }
-  } catch (e) { $('importError').textContent = 'Import failed: ' + e.message; }
-}
+  }
+
+  return {check: () => send(true), clearPreview, open, run: () => send(false)};
+})();

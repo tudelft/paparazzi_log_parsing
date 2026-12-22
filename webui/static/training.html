@@ -188,13 +188,13 @@
     <div class="toolbar">
       <h2>Trainings</h2>
       <span class="mute" id="count" role="status"></span>
-      <input type="search" id="search" aria-label="Search trainings" placeholder="Search" oninput="onSearch()">
+      <input type="search" id="search" aria-label="Search trainings" placeholder="Search" oninput="TrainingList.search()">
       <a id="approvalsLink" href="/people?tab=approvals&amp;kind=training" hidden title="Training passes that need an administrator's approval: open the approval queue"></a>
       <span class="toolbar-end">
-      <button type="button" id="addBtn" hidden onclick="openNewTraining()">Add training</button>
+      <button type="button" id="addBtn" hidden onclick="TrainingNew.open()">Add training</button>
       <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
         <div class="menu-pop" id="manageMenu" role="menu" hidden>
-          <button type="button" class="ext-item" role="menuitem" onclick="openImport()">Import training (JSON or ZIP)…</button>
+          <button type="button" class="ext-item" role="menuitem" onclick="TrainingImport.open()">Import training (JSON or ZIP)…</button>
         </div></span>
       <details><summary>Help</summary><p><span id="adminListHelp" hidden>Administrators drag a card by its handle ⋮⋮ (or focus the handle and use the arrow keys) to set the order everyone sees; this works while the search is empty. </span>Complete a questionnaire until you pass. Only the passing answers and the number of attempts are kept. Each submission shows your score and you may retry without limit, so answers can be found by trial and error. A pass writes the linked qualification immediately; administrators do not review it. After a pass expires (or an administrator resets it), you can take the questionnaire again.</p></details></span>
     </div>
@@ -207,29 +207,29 @@
   <div class="dialog-header"><h2 id="readingTitle">Reading material</h2><button type="button" class="sec" onclick="$('readingDialog').close()">Close</button></div>
   <div class="page-tabs" id="readingTabs" role="tablist" aria-label="Reading pages" hidden></div>
   <div id="readingBody"></div>
-  <div class="reading-nav" id="readingNav" hidden><button type="button" class="sec" id="readingPrev" onclick="showReadingPage(readingPage - 1)">← Previous</button>
-    <span class="mute" id="readingCount"></span><button type="button" class="sec" id="readingNext" onclick="showReadingPage(readingPage + 1)">Next →</button></div>
+  <div class="reading-nav" id="readingNav" hidden><button type="button" class="sec" id="readingPrev" onclick="TrainingReading.turnPage(-1)">← Previous</button>
+    <span class="mute" id="readingCount"></span><button type="button" class="sec" id="readingNext" onclick="TrainingReading.turnPage(1)">Next →</button></div>
   <p class="dialog-error" id="readingError" role="alert"></p>
   <div class="reading-actions"><a id="readingOpen" class="mute" target="_blank" rel="noopener" hidden>Open the PDF in a new tab</a><span class="spacer"></span>
-    <button type="button" id="readingConfirm" onclick="confirmReading()">I have read and understood the material</button></div>
+    <button type="button" id="readingConfirm" onclick="TrainingReading.confirm()">I have read and understood the material</button></div>
 </dialog>
-<dialog class="entry-dialog" id="failDialog" aria-labelledby="failTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();retryQuiz();}">
+<dialog class="entry-dialog" id="failDialog" aria-labelledby="failTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();TrainingQuiz.retry();}">
   <div class="dialog-header"><h2 id="failTitle">Not passed</h2><button type="button" class="sec" onclick="$('failDialog').close()">Close</button></div>
   <p id="failText" role="status"></p>
-  <div class="row"><button type="button" onclick="retryQuiz()">Retry the test</button> <button type="button" class="sec" onclick="leaveQuiz()">Back to trainings</button></div>
+  <div class="row"><button type="button" onclick="TrainingQuiz.retry()">Retry the test</button> <button type="button" class="sec" onclick="TrainingQuiz.leave()">Back to trainings</button></div>
 </dialog>
 <dialog class="entry-dialog" id="importDialog" aria-labelledby="importTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="importTitle">Import training</h2><button type="button" class="sec" onclick="$('importDialog').close()">Close</button></div>
   <p>One JSON questionnaire, or a ZIP with that JSON plus JPEG/PNG pictures (question <code>images</code>, reading lines <code>![caption](file.jpg)</code>) and an optional reading PDF (<code>reading_file</code>; reading text goes in <code>reading</code>). Preview first; nothing is written until you import. A name that already exists is rejected unless you enable replace.</p>
   <p class="dialog-error" id="importError" role="alert"></p>
   <div class="dialog-fields">
-    <label class="field">File<input id="importFile" type="file" accept=".json,.zip,application/json,application/zip" onchange="clearImportPreview()"></label>
+    <label class="field">File<input id="importFile" type="file" accept=".json,.zip,application/json,application/zip" onchange="TrainingImport.clearPreview()"></label>
     <label class="field">Qualification<select id="importType"><option value="">None</option></select></label>
     <label class="field"><span><input id="importReplace" type="checkbox"> Replace if the name already exists</span></label>
-    <button type="button" class="sec" onclick="importTraining(true)">Check file</button>
+    <button type="button" class="sec" onclick="TrainingImport.check()">Check file</button>
   </div>
   <div class="scroll" id="importPreview"></div>
-  <p><button type="button" id="importConfirm" hidden onclick="importTraining(false)"></button> <span id="importMsg" class="mute"></span></p>
+  <p><button type="button" id="importConfirm" hidden onclick="TrainingImport.run()"></button> <span id="importMsg" class="mute"></span></p>
 </dialog>
 <dialog class="entry-dialog" id="testMailDialog" aria-labelledby="testMailTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <form id="testMailForm">
@@ -287,14 +287,14 @@
         <label class="field" title="Shown before the test; people confirm they have read it. Markup: # heading, **bold**, - bullets, two leading spaces indent; links and e-mail addresses become links; a line ![caption](file.jpg) shows a picture added below (lines next to each other side by side). Add a PDF below or in an import ZIP.">Reading material<textarea name="reading" maxlength="20000" rows="5" placeholder="optional"></textarea></label>
         <div id="readingFileField">
           <span class="mute" id="readingFileNote"></span>
-          <input type="file" id="readingFileInput" accept="application/pdf,.pdf" hidden onchange="uploadReadingFile()">
+          <input type="file" id="readingFileInput" accept="application/pdf,.pdf" hidden onchange="TrainingReadingFiles.uploadPdf()">
           <button type="button" class="sec" id="readingUpload" onclick="$('readingFileInput').click()">Upload PDF</button>
-          <button type="button" class="danger" id="readingRemove" onclick="removeReadingFile()">Remove PDF</button>
+          <button type="button" class="danger" id="readingRemove" onclick="TrainingReadingFiles.removePdf()">Remove PDF</button>
         </div>
         <div class="pic-field" id="readingPicField">
           <span class="mute" id="readingPicNote"></span>
           <span id="readingPics"></span>
-          <input type="file" id="readingPicInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple hidden onchange="uploadReadingPictures()">
+          <input type="file" id="readingPicInput" accept="image/jpeg,image/png,.jpg,.jpeg,.png" multiple hidden onchange="TrainingReadingFiles.uploadPictures()">
           <button type="button" class="sec" onclick="$('readingPicInput').click()">Add pictures</button>
         </div>
         <label class="field" title="Inactive trainings are hidden from people"><span><input name="active" type="checkbox" checked> Active</span></label>
@@ -302,7 +302,7 @@
       <div class="form-col">
         <h3>Passing</h3>
         <div class="num-row">
-          <label class="field" style="grid-column:span 2">Qualification<select name="type_id" onchange="syncValidity()"><option value="">None</option></select></label>
+          <label class="field" style="grid-column:span 2">Qualification<select name="type_id" onchange="TrainingDetails.showValidity()"><option value="">None</option></select></label>
           <label class="field" id="validityField" title="Each pass grants the qualification for this many days. When it expires, the person can take the training again.">Qualification valid for (days)<input name="valid_days" type="number" min="1" placeholder="no end date"></label>
         </div>
         <div class="num-row">
@@ -311,11 +311,11 @@
         </div>
         <label class="field"><span><input name="shuffle_questions" type="checkbox"> Shuffle the questions for each attempt</span></label>
         <label class="field" title="Off: the qualification is granted at once. On: the pass goes to the approval queue."><span><input name="needs_approval" type="checkbox"> A pass needs approval</span></label>
-        <label class="field"><span><input name="ask_briefed_by" type="checkbox" onchange="syncBriefersField()"> Ask who delivered the briefing</span></label>
+        <label class="field"><span><input name="ask_briefed_by" type="checkbox" onchange="TrainingBriefers.showField()"> Ask who delivered the briefing</span></label>
         <div id="briefersField" hidden>
           <span class="mute">Who can be chosen (a short list)</span>
           <div id="brieferChips"></div>
-          <select id="brieferPick" onchange="addBriefer()"><option value="">Add a person…</option></select>
+          <select id="brieferPick" onchange="TrainingBriefers.add()"><option value="">Add a person…</option></select>
         </div>
         <details id="accessField"><summary>Access request mail <span class="mute" id="accessState"></span></summary>
           <p class="mute" id="accessMailOff" hidden>Email is not set up on this server, so nothing is sent.</p>
@@ -330,7 +330,7 @@
             <option value="approval">After admin approval</option><option value="retake">After taking the test again</option></select></label>
           <p class="mute" id="extensionProfilesOff" hidden>Person profiles are off on this server, so no extension can be asked.</p>
           <p class="mute">Sent when the pass is granted (after approval when it needs one), and for an extension as chosen above. Replies go to the person.</p>
-          <button type="button" class="sec" id="testMailButton" onclick="openTestMail()" title="Send this mail as if a person passed today, to check how it looks or to test a mail flow">Send test mail…</button>
+          <button type="button" class="sec" id="testMailButton" onclick="TrainingTestMail.open()" title="Send this mail as if a person passed today, to check how it looks or to test a mail flow">Send test mail…</button>
         </details>
       </div>
     </div>
@@ -348,38 +348,38 @@
     <div class="q-image" id="qImage"></div>
     <p class="mute" id="choiceHint" style="margin:0"></p>
     <div id="choiceList"></div>
-    <div><button type="button" class="sec" onclick="addChoiceRow(); setQuestionDirty(true)">Add choice</button></div>
+    <div><button type="button" class="sec" onclick="TrainingQuestionForm.addEmptyChoice()">Add choice</button></div>
     <p class="dialog-error" id="questionError" role="alert"></p>
     <div class="form-foot"><button type="submit" id="questionSave">Save question</button>
-      <button type="button" class="sec" id="questionReset" onclick="resetQuestion()">Discard changes</button>
+      <button type="button" class="sec" id="questionReset" onclick="TrainingQuestions.reset()">Discard changes</button>
       <span class="dirty" id="questionDirty" hidden>Unsaved changes</span><span class="mute" id="questionMsg" role="status"></span>
-      <span class="spacer"></span><button type="button" class="danger" id="questionDelete" onclick="removeQuestion(editQ)">Delete question…</button></div>
+      <span class="spacer"></span><button type="button" class="danger" id="questionDelete" onclick="TrainingQuestionForm.remove()">Delete question…</button></div>
   </form>
 </div>
 <script src="/training-state.js"></script>
 <script src="/training-confirm.js"></script>
 <script src="/training-dates.js"></script>
-<script src="/training-menus.js"></script>
-<script src="/training-list.js"></script>
-<script src="/training-list-order.js"></script>
+<script src="/training-menu.js"></script>
+<script src="/training-drag.js"></script>
 <script src="/training-pictures.js"></script>
-<script src="/training-result.js"></script>
-<script src="/training-extension.js"></script>
 <script src="/training-reading.js"></script>
+<script src="/training-extension.js"></script>
+<script src="/training-result.js"></script>
 <script src="/training-rank.js"></script>
+<script src="/training-quiz-form.js"></script>
 <script src="/training-quiz.js"></script>
-<script src="/training-failed.js"></script>
+<script src="/training-list.js"></script>
 <script src="/training-questions.js"></script>
-<script src="/training-question-order.js"></script>
 <script src="/training-question-form.js"></script>
 <script src="/training-passes.js"></script>
 <script src="/training-reading-files.js"></script>
 <script src="/training-briefers.js"></script>
 <script src="/training-details.js"></script>
 <script src="/training-test-mail.js"></script>
+<script src="/training-editor.js"></script>
+<script src="/training-detail.js"></script>
 <script src="/training-new.js"></script>
 <script src="/training-import.js"></script>
-<script src="/training-detail.js"></script>
 <script src="/training-page.js"></script>
 </body>
 </html>

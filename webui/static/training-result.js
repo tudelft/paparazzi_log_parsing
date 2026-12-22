@@ -1,46 +1,130 @@
-// The result of a training as the person sees it.
-const ICON = {
-  check: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6L9 17l-5-5"/></svg>',
-  clock: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
-  info: '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg>',
-};
 // The training as a person sees it when not taking the test: the same centred card as the test, with the result
-// (passed / waiting for approval / not passed) in a coloured block, what the pass grants, and the actions.
-function resultCard(t, questions) {
-  let kind = '', icon = ICON.info, label, sub = '', note = '';
-  const score = t.pass_score_text ? 'score ' + t.pass_score_text.replace('/', ' / ') : '';
-  if (t.passed_at) {
-    kind = 'passed'; icon = ICON.check; label = 'Passed on ' + day(t.passed_at);
-    sub = [attemptsText(t.attempts), score].filter(Boolean).join(' · ');
-    if (lastResult && lastResult.practice) note = `Practice: ${lastResult.score} / ${lastResult.total}${lastResult.passed ? ' · enough to pass' : ` · ${lastResult.needed} needed to pass`}. Your pass is unchanged.`;
-  } else if (t.awaiting_approval) {
-    kind = 'waiting'; icon = ICON.clock; label = 'Waiting for approval';
-    const sent = t.submitted_at || (lastResult && lastResult.passed_at) || '';
-    sub = [sent ? 'submitted ' + day(sent) : '', score || (lastResult ? `score ${lastResult.score} / ${lastResult.needed}` : '')].filter(Boolean).join(' · ');
-    note = `You passed. ${t.type_name ? 'The qualification ' + esc(t.type_name) + ' is' : 'It is'} added once an administrator approves it.`;
-  } else {
-    label = t.expired_pass ? 'Pass expired' : 'Not passed yet';
-    sub = t.attempts ? attemptsText(t.attempts) + ' so far' : '';
-    if (lastResult && !lastResult.passed) note = `Not passed (${lastResult.score} / ${lastResult.needed}). Try again.`;
-    else if (!questions.length) note = 'No questions yet.';
+// (passed, waiting for approval, not passed) in a coloured block, what the pass grants, and the actions.
+// From training-state.js: TrainingState. From training-dates.js: TrainingDates.
+// From training-extension.js: TrainingExtension. From training-reading.js: TrainingReading. From the theme: esc.
+window.TrainingResult = (() => {
+  const state = TrainingState;
+  const {ago, day, exactTime} = TrainingDates;
+
+  const iconHtml = (strokeWidth, shape) => `<svg width="18" height="18" viewBox="0 0 24 24" fill="none"
+    stroke="currentColor" stroke-width="${strokeWidth}" stroke-linecap="round"
+    aria-hidden="true">${shape}</svg>`;
+  const ICONS = {
+    check: iconHtml(3, '<path stroke-linejoin="round" d="M20 6L9 17l-5-5"/>'),
+    clock: iconHtml(2.5, '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+    info: iconHtml(2.5, '<circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/>'),
+  };
+
+  const attemptsText = count => (count === 1 ? 'first attempt' : `${count} attempts`);
+  const joined = parts => parts.filter(Boolean).join(' · ');
+
+  // ---- What happened: {kind, icon, label, details, noteHtml}
+
+  function practiceNote({score, total, passed, needed}) {
+    const verdict = passed ? 'enough to pass' : `${needed} needed to pass`;
+    return `Practice: ${score} / ${total} · ${verdict}. Your pass is unchanged.`;
   }
-  const rows = [];
-  if (t.type_name) rows.push(['Qualification', esc(t.type_name)]);
-  if (t.passed_at && t.type_name) rows.push(['Valid until', t.valid_until ? `${esc(day(t.valid_until))} <span class="mute">(the training opens again after that)</span>` : 'No end date']);
-  else if (t.type_name && t.valid_days) rows.push(['Valid for', `${t.valid_days} days after a pass`]);
-  if (t.briefed_by_name) rows.push(['Briefed by', esc(t.briefed_by_name)]);
-  const ext = t.passed_at && t.extension;
-  if (ext) rows.push(['Access until', `${esc(dayOnly(ext.end_date) || '—')} <span class="mute">(your expected end date)</span>`]);
-  if (ext && ext.open && ext.open.status === 'pending') rows.push(['Extension', `until ${esc(dayOnly(ext.open.end_date))} · waiting for approval · <a href="#" onclick="withdrawExtension();return false">Withdraw</a>`]);
-  if (t.passed_at && extensionNote && !(lastResult && lastResult.practice)) note = esc(extensionNote);
-  const actions = [ext ? '<button type="button" class="sec" onclick="openExtension()" title="Ask for access until a later expected end date">Request extension…</button>' : '',
-    hasReading(t) ? '<button type="button" class="sec" onclick="openReading(false)">Reading material</button>' : '',
-    t.passed_at && (questions.length || t.total_points) ? '<button type="button" class="sec" onclick="startPractice()" title="Answer the questions again; the result changes nothing">Practice again</button>' : ''].join('');
-  return `<div class="quiz-shell"><div class="quiz-card">
-    <div class="quiz-head"><h2 title="${esc(t.name)}">${esc(t.name)}</h2></div>
-    ${t.description ? `<p class="t-desc">${esc(t.description)}</p>` : ''}
-    <div class="t-result ${kind}" title="${t.passed_at ? esc('Passed ' + fmt(t.passed_at) + ' (' + ago(t.passed_at) + ')') : ''}">${icon}<div><strong>${esc(label)}</strong>${sub ? `<div class="t-sub">${esc(sub)}</div>` : ''}</div></div>
-    ${note ? `<p class="mute" role="status" style="margin:10px 0 0">${note}</p>` : ''}
-    ${rows.length ? `<div class="t-kv">${rows.map(([k, v]) => `<span class="mute">${k}</span><span>${v}</span>`).join('')}</div>` : ''}
-    ${actions ? `<div class="t-actions">${actions}</div>` : ''}</div></div>`;
-}
+
+  function passedOutcome(training, scoreText) {
+    const practice = state.lastResult?.practice ? state.lastResult : null;
+    return {
+      kind: 'passed',
+      icon: ICONS.check,
+      label: `Passed on ${day(training.passed_at)}`,
+      details: joined([attemptsText(training.attempts), scoreText]),
+      noteHtml: practice ? practiceNote(practice) : esc(TrainingExtension.note()),
+    };
+  }
+
+  function waitingOutcome(training, scoreText) {
+    const last = state.lastResult;
+    const sentAt = training.submitted_at || last?.passed_at;
+    const lastScore = last ? `score ${last.score} / ${last.needed}` : '';
+    const what = training.type_name ? `The qualification ${esc(training.type_name)} is` : 'It is';
+    return {
+      kind: 'waiting',
+      icon: ICONS.clock,
+      label: 'Waiting for approval',
+      details: joined([sentAt && `submitted ${day(sentAt)}`, scoreText || lastScore]),
+      noteHtml: `You passed. ${what} added once an administrator approves it.`,
+    };
+  }
+
+  function openNote(questions) {
+    const last = state.lastResult;
+    if (last && !last.passed) return `Not passed (${last.score} / ${last.needed}). Try again.`;
+    return questions.length ? '' : 'No questions yet.';
+  }
+
+  function outcomeOf(training, questions) {
+    const scoreText = training.pass_score_text ? `score ${training.pass_score_text.replace('/', ' / ')}` : '';
+    if (training.passed_at) return passedOutcome(training, scoreText);
+    if (training.awaiting_approval) return waitingOutcome(training, scoreText);
+    return {
+      kind: '',
+      icon: ICONS.info,
+      label: training.expired_pass ? 'Pass expired' : 'Not passed yet',
+      details: training.attempts ? `${attemptsText(training.attempts)} so far` : '',
+      noteHtml: openNote(questions),
+    };
+  }
+
+  // ---- What the pass grants: [name, html] per row
+
+  function validityRow(training) {
+    if (!training.type_name) return null;
+    if (training.passed_at) {
+      if (!training.valid_until) return ['Valid until', 'No end date'];
+      return ['Valid until',
+        `${esc(day(training.valid_until))} <span class="mute">(the training opens again after that)</span>`];
+    }
+    return training.valid_days ? ['Valid for', `${training.valid_days} days after a pass`] : null;
+  }
+
+  function rowsOf(training) {
+    return [
+      training.type_name && ['Qualification', esc(training.type_name)],
+      validityRow(training),
+      training.briefed_by_name && ['Briefed by', esc(training.briefed_by_name)],
+      ...(training.passed_at ? TrainingExtension.rows(training) : []),
+    ].filter(Boolean);
+  }
+
+  // ---- Drawing
+
+  function actionsHtml(training, questions) {
+    const canPractice = training.passed_at && (questions.length || training.total_points);
+    return [
+      training.passed_at && training.extension && `<button type="button" class="sec" onclick="TrainingExtension.open()"
+        title="Ask for access until a later expected end date">Request extension…</button>`,
+      TrainingReading.isIn(training)
+        && '<button type="button" class="sec" onclick="TrainingReading.open()">Reading material</button>',
+      canPractice && `<button type="button" class="sec" onclick="TrainingQuiz.startPractice()"
+        title="Answer the questions again; the result changes nothing">Practice again</button>`,
+    ].filter(Boolean).join('');
+  }
+
+  function outcomeHtml(training, {kind, icon, label, details}) {
+    const passedAt = training.passed_at;
+    const tip = passedAt ? `Passed ${exactTime(passedAt)} (${ago(passedAt)})` : '';
+    return `<div class="t-result ${kind}" title="${esc(tip)}">${icon}
+      <div><strong>${esc(label)}</strong>${details ? `<div class="t-sub">${esc(details)}</div>` : ''}</div></div>`;
+  }
+
+  const rowHtml = ([name, valueHtml]) => `<span class="mute">${name}</span><span>${valueHtml}</span>`;
+
+  function html(training, questions) {
+    const outcome = outcomeOf(training, questions);
+    const rows = rowsOf(training);
+    const actions = actionsHtml(training, questions);
+    return `<div class="quiz-shell"><div class="quiz-card">
+      <div class="quiz-head"><h2 title="${esc(training.name)}">${esc(training.name)}</h2></div>
+      ${training.description ? `<p class="t-desc">${esc(training.description)}</p>` : ''}
+      ${outcomeHtml(training, outcome)}
+      ${outcome.noteHtml ? `<p class="mute" role="status" style="margin:10px 0 0">${outcome.noteHtml}</p>` : ''}
+      ${rows.length ? `<div class="t-kv">${rows.map(rowHtml).join('')}</div>` : ''}
+      ${actions ? `<div class="t-actions">${actions}</div>` : ''}</div></div>`;
+  }
+
+  return {html};
+})();
