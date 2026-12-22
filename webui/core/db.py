@@ -442,6 +442,7 @@ CREATE TABLE IF NOT EXISTS user_aliases (
 CREATE TABLE IF NOT EXISTS places (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
+    short_name TEXT,                    -- shown in tables instead of the name; NULL = the name
     indoor INTEGER NOT NULL DEFAULT 0,  -- 1 for indoor locations (hidden from the logbook by default)
     operator_id INTEGER,                -- operators.id of a site that runs its own operation (e.g. a test centre)
     category TEXT,                      -- default operation category here, e.g. SPECIFIC (categories.py)
@@ -1335,7 +1336,8 @@ def init(path):
     for column, ddl in (("max_height_m", "INTEGER"), ("flight_area", "TEXT")):
         if column not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
             con.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
-    for column in ("model_file", "model_file_name", "model_place"):  # a 3D model of the location (fleet/places.py)
+    # short_name: for tables; model_*: a 3D model of the location (fleet/places.py)
+    for column in ("short_name", "model_file", "model_file_name", "model_place"):
         if column not in {r[1] for r in con.execute("PRAGMA table_info(places)")}:
             con.execute(f"ALTER TABLE places ADD COLUMN {column} TEXT")
     pcols = {r[1] for r in con.execute("PRAGMA table_info(places)")}

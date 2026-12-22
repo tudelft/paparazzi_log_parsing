@@ -65,6 +65,8 @@ window.EditLocation = (() => {
     <div style="display:grid;grid-template-columns:minmax(0,1fr);gap:10px">
       <label class="field">Name
         <input id="placeName" maxlength="80" required value="${esc(place.name || '')}"></label>
+      <label class="field">Short name (optional, for tables)
+        <input id="placeShortName" maxlength="20" value="${esc(place.short_name || '')}"></label>
       ${countryField(place, countries)}
       ${operatorField(place, operators)}
       ${categoryField(place, authorisations)}
@@ -80,6 +82,7 @@ window.EditLocation = (() => {
     const operator = $('placeOperator').value;
     return {
       name: $('placeName').value.trim(),
+      short_name: $('placeShortName').value.trim() || null,
       indoor: $('placeIndoor').checked,
       operator_id: operator ? Number(operator) : null,
       country: $('placeCountrySet').value || null,
@@ -91,7 +94,7 @@ window.EditLocation = (() => {
   // Everything of a new location, otherwise only what changed; before and now are values()
   function changedFields(before, now, isNew) {
     const body = {};
-    for (const key of ['name', 'indoor', 'operator_id', 'country']) {
+    for (const key of ['name', 'short_name', 'indoor', 'operator_id', 'country']) {
       if (isNew || now[key] !== before[key]) body[key] = now[key];
     }
     if (isNew || now.category !== before.category) Object.assign(body, categoryChoice(now.category));

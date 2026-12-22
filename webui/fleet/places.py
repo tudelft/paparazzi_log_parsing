@@ -41,6 +41,24 @@ def _valid_shape(sh):
     return None
 
 
+SHORT_NAME_MAX = 20
+
+
+def parse_short_name(con, value, place_id=None):
+    """The short name shown in tables, or None when empty; ValueError when too long or used by another location."""
+    if value is not None and not isinstance(value, str):
+        raise ValueError("the short name must be text")
+    short = (value or "").strip()
+    if not short:
+        return None
+    if len(short) > SHORT_NAME_MAX:
+        raise ValueError(f"the short name has at most {SHORT_NAME_MAX} characters")
+    for r in con.execute("SELECT id, name, short_name FROM places WHERE short_name IS NOT NULL"):
+        if r["id"] != place_id and r["short_name"].casefold() == short.casefold():
+            raise ValueError(f"{r['name']} already has the short name {r['short_name']}")
+    return short
+
+
 @routes.get("/api/places")
 def list_places():
     """Named places with the (real) flights the current user can see in them, plus the takeoff/landing positions
@@ -111,7 +129,7 @@ def list_places():
                 point["count"] += 1
                 if f.get(end + "_place_id") is None:
                     point["unnamed_count"] += 1
-    places = [dict(id=r["id"], name=r["name"], indoor=bool(r["indoor"]), bookable=bool(r["bookable"]),
+    places = [dict(id=r["id"], name=r["name"], short_name=r["short_name"], indoor=bool(r["indoor"]), bookable=bool(r["bookable"]),
                    max_height_m=r["max_height_m"], flight_area=json.loads(r["flight_area"]) if r["flight_area"] else None,
                    flight_area_inside=ground_risk.assess(json.loads(r["flight_area"]) if r["flight_area"] else None,
                                                          r["max_height_m"], json.loads(r["shape"]))["inside"],
@@ -141,12 +159,13 @@ def admin_add_place():
         return jsonify(error=str(exc)), exc.status
     try:
         country = countries.parse(body.get("country"))
+        short_name = parse_short_name(con, body.get("short_name"))
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     if type(body.get("bookable", False)) is not bool:
         return jsonify(error="bookable must be true or false"), 400
-    cur = con.execute("INSERT INTO places (name, indoor, shape, operator_id, category, authorisation_id, country, bookable)"
-                      " VALUES (?,?,?,?,?,?,?,?)", (name, int(bool(body.get("indoor"))), json.dumps(shape), operator_id,
+    cur = con.execute("INSERT INTO places (name, short_name, indoor, shape, operator_id, category, authorisation_id, country, bookable)"
+                      " VALUES (?,?,?,?,?,?,?,?,?)", (name, short_name, int(bool(body.get("indoor"))), json.dumps(shape), operator_id,
                                                     category, authorisation_id, country,
                                                     int(body.get("bookable", False) and not body.get("indoor"))))
     con.commit()
@@ -188,6 +207,7 @@ def admin_update_place(place_id):
             return jsonify(error=str(exc)), exc.status
     try:
         country = countries.parse(body["country"]) if "country" in body else row["country"]
+        short_name = parse_short_name(con, body["short_name"], place_id) if "short_name" in body else row["short_name"]
     except ValueError as exc:
         return jsonify(error=str(exc)), 400
     try:  # settings of modules (the agenda: how the location is booked); they may write their own settings here
@@ -198,7 +218,7 @@ def admin_update_place(place_id):
     unknown = set(extra) - {c[1] for c in con.execute("PRAGMA table_info(places)")}
     if unknown:
         raise ValueError(f"a module saves unknown location columns: {sorted(unknown)}")
-    fields = dict(name=name, indoor=indoor, shape=json.dumps(shape), operator_id=operator_id, category=category,
+    fields = dict(name=name, short_name=short_name, indoor=indoor, shape=json.dumps(shape), operator_id=operator_id, category=category,
                   authorisation_id=authorisation_id, country=country, bookable=bookable, max_height_m=height,
                   flight_area=json.dumps(area) if area else None, **extra)
     con.execute(f"UPDATE places SET {', '.join(k + '=?' for k in fields)} WHERE id=?", (*fields.values(), place_id))

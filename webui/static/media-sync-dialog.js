@@ -76,8 +76,22 @@ window.MediaSyncDialog = (() => {
     return dialog;
   }
 
-  // ---- Its place: the corner (style sheet) until moved by the title bar, then there until the page is left
-  let place = null;  // {left, top} where it was let go
+  // ---- Its place: the top right (style sheet) until moved by the title bar, then there, also on the next flight page
+  const PLACE_KEY = 'flight.syncWindowPlace';
+  let place = readPlace();  // {left, top} where it was let go; null: never moved
+  function readPlace() {
+    try {
+      const saved = JSON.parse(localStorage.getItem(PLACE_KEY));
+      return Number.isFinite(saved?.left) && Number.isFinite(saved?.top) ? saved : null;
+    } catch (error) {
+      return null;
+    }
+  }
+  function keepPlace() {
+    try {
+      localStorage.setItem(PLACE_KEY, JSON.stringify(place));
+    } catch (error) {}  // no storage: kept until the page is left
+  }
   const isFixedPlace = () => innerWidth <= 600;  // a phone: as wide as the screen
   function setUpMoving(dialog) {
     const head = $('msSyncHead');
@@ -86,13 +100,17 @@ window.MediaSyncDialog = (() => {
       const box = dialog.getBoundingClientRect();
       const grabX = down.clientX - box.left, grabY = down.clientY - box.top;
       head.setPointerCapture(down.pointerId);
+      let isMoved = false;
       head.onpointermove = move => {
+        isMoved = true;
         place = {left: move.clientX - grabX, top: move.clientY - grabY};
         showPlace(dialog);
       };
       head.onpointerup = head.onpointercancel = () => {
         head.onpointermove = head.onpointerup = head.onpointercancel = null;
-        if (place) place = {left: dialog.offsetLeft, top: dialog.offsetTop};
+        if (!isMoved) return;
+        place = {left: dialog.offsetLeft, top: dialog.offsetTop};
+        keepPlace();
       };
     };
     new ResizeObserver(() => showPlace(dialog)).observe(dialog);  // a module's row can make it higher

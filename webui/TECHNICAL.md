@@ -973,8 +973,8 @@ photos, × hides that one, ↗ opens it); a click on a marker opens a popup (tim
 moves the replay there. The Sync dialog is not modal, so the play bar can be moved
 while it is open: *These are the same moment* sets the offset so the video's frame is at the play bar's
 time; *Or shift it* is that offset, from the file's own time.
-Its title bar moves it, always whole within the browser window; it keeps that place until the page is left (up to
-600 px wide it stays at the bottom).
+It opens at the top right; its title bar moves it, always whole within the browser window, and that place is kept per
+browser (`flight.syncWindowPlace`; up to 600 px wide it stays at the bottom).
 
 **Fullscreen** (⛶ on Path & charts, or F; Esc or ⛶ leaves): the tab fills the window (the browser's own fullscreen
 where it allows, else the page), the charts below the view (default) or beside it (*Charts: beside*, from 900 px wide),
@@ -3362,12 +3362,15 @@ list has Name, Flights and Time columns (no flights: "—"); the headers sort (`
 as tall as the map, with the pager at its bottom: the rows per page are what fits (measured; 12 on a phone). The map
 first fits the most-flown places that together hold 90% of the flights (all places and dots when nothing was flown),
 so a few far-away places do not zoom it out to the whole world. A row, a boundary or a single marker opens the
-location page `/locations/<id>` (an old `place=<id>` link goes there too), which shows Country, Indoors, Operator,
+location page `/locations/<id>` (an old `place=<id>` link goes there too), which shows Short name, Country, Indoors, Operator,
 Category, modules' rows (the agenda's outdoor operations, maximum height, booking and flight area) and the boundary
 with its flight area on its map (`GET /api/detail/locations/<id>` returns these fields, as `/api/places` does).
 Admins have a small **Edit** button and a **⋯** at the end of each row; Edit opens **Edit location** over the list
 (Save reloads the list); **Edit location** on the location page opens the same dialog of `static/edit-dialogs.js`
 (Save reloads the page, Delete goes to the list). It sends only what changed with `PUT /api/admin/places/<id>`. Its
+optional **Short name** (`short_name`, at most 20 characters, not shared by two locations) replaces the name in the
+tables of the Logbook, detail pages and Review, with the full name in the tooltip (`takeoff_place_short` and
+`landing_place_short` next to `takeoff_place` and `landing_place`); exports, bookings and other pages keep the name. Its
 **Boundary** field shows the shape (circle radius or number of corners) with *Edit boundary…* (*Edit boundary and
 flight area…* at a bookable location), which closes the dialog (unsaved changes are not kept) and opens the
 window-filling editor in `static/area_editor.js`, loaded with Leaflet.draw when first used: polygon corners or a
