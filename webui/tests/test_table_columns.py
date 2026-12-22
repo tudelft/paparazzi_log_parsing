@@ -29,7 +29,8 @@ class SavedOrderTests(unittest.TestCase):
 
 class LogbookColumnTests(unittest.TestCase):
     def test_header_and_rows_have_every_column(self):
-        page = (STATIC / "logbook.html").read_text()
+        scripts = [STATIC / f"logbook-{part}.js" for part in ("columns", "cells", "rows", "log-rows")]
+        page = "\n".join(path.read_text() for path in [STATIC / "logbook.html", *scripts])
         columns = re.findall(r"'([^']+)'", re.search(r"const COLUMNS = \[(.*?)\];", page, flags=re.S).group(1))
         keys = lambda part: re.findall(r'data-col="([^"]+)"', part)
         between = lambda start, end: page[page.index(start):page.index(end, page.index(start))]
