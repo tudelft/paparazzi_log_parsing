@@ -54,8 +54,8 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 - **Overview** shows the aircraft, crew, project, operator and category, the weather and the software version.
   **Edit flight** changes them in one dialog (click a value to open it at that field); **⋯** re-parses or deletes the log.
 - **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (1×–30×), **Follow**, the time slider and the
-  flight modes. **View ▾** sets the flight plan, model, ground, buildings and events (which kinds, and from which
-  message level); **+ Add chart** chooses what is
+  flight modes. **View ▾** sets how much of the path shows (all, or only around the time shown), the flight plan,
+  model, ground, buildings and events (which kinds, and from which message level); **+ Add chart** chooses what is
   plotted (also **Battery**); **Overlapping flights ▾** adds aircraft that flew at the same time; **🔗 Link to this
   view** copies a link to exactly this view. Details: [3D world](TECHNICAL.md#3d-world),
   [aircraft model](TECHNICAL.md#aircraft-3d-model), [setpoint](TECHNICAL.md#setpoint).

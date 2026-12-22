@@ -467,8 +467,15 @@
             <label><input type="checkbox" id="showPlan" checked> Waypoints and sectors</label>
             <label id="hiddenWaypointsBox"><input type="checkbox" id="showHiddenWaypoints"> Hidden waypoints</label>
             <label id="sectorsBox"><input type="checkbox" id="showSectors" checked> Sectors</label></div>
-          <div class="group" id="pathSourceBox" hidden><b>Path</b>
-            <select id="pathSource" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
+          <div class="group"><b>Path</b>
+            <select id="pathAround" autocomplete="off" aria-label="How much of the path" title="The whole flight path, or only the part flown just before and after the time shown (moves along while playing)">
+              <option value="">Whole path</option>
+              <option value="5">5 s before and after</option>
+              <option value="10">10 s before and after</option>
+              <option value="30">30 s before and after</option>
+              <option value="60">1 min before and after</option>
+              <option value="300">5 min before and after</option></select>
+            <select id="pathSource" hidden aria-label="Path source" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
         <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
           <div class="group" id="carrotBox" hidden><b>Setpoint</b>
             <label title="With Setpoint on: an arrow from the aircraft to the position target (the carrot), to scale"><input type="checkbox" id="carrotArrow" checked> Arrow to the target<input type="color" class="swatch" data-color="arrow" aria-label="Arrow colour" title="Colour of the arrow"></label>
@@ -632,6 +639,7 @@
 <script src="/flight-readout.js"></script>
 <script src="/flight-replay.js"></script>
 <script src="/flight-keys.js"></script>
+<script src="/flight-path-window.js"></script>
 <script src="/flight-map.js"></script>
 <script src="/flight-map-plan.js"></script>
 <script src="/flight-map-setpoint.js"></script>

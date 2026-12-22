@@ -60,9 +60,12 @@ function addGapLines(group, weight) {
     const [a, b] = [idx[k - 1], idx[k]];
     if (!isBreak(a, b)) continue;
     const p = mapPos(D.path[a]), q = mapPos(D.path[b]);
-    L.polyline([[p.lat, p.lon], [q.lat, q.lon]], {color: layerColor('path'), weight, opacity: .6, dashArray: '4 8'})
-      .bindTooltip(`No position for ${(D.path[b].time_s - D.path[a].time_s).toFixed(1)} s: dashed is a straight-line estimate`,
-        {sticky: true}).addTo(group);
+    const line = L.polyline([[p.lat, p.lon], [q.lat, q.lon]],
+      {color: layerColor('path'), weight, opacity: .6, dashArray: '4 8'});
+    const [from, to] = [D.path[a].time_s, D.path[b].time_s];
+    PathWindow.setTimes(line, [from, from], [to, to]);
+    line.bindTooltip(`No position for ${(to - from).toFixed(1)} s: dashed is a straight-line estimate`, {sticky: true})
+      .addTo(group);
   }
 }
 

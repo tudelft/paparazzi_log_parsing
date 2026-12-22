@@ -1047,7 +1047,8 @@ sign-out) always saves it, and pages and API answers keep refreshing it. The ser
 `service.pdok.nl`, `data.3dbag.nl` and the Overpass server (`LOGDB_OVERPASS_URL`).
 
 **Play bar and View ▾.** **Setpoint** is a toggle next to the title (3D, when the flight has setpoints); the
-path source (GPS or OptiTrack/INS) is in View ▾. Changing a View ▾ option changes only that part of the 3D scene
+path source (GPS or OptiTrack/INS) is in View ▾. **View ▾ → Path** also limits the path on the map and in 3D to
+the part 5 s to 5 min before and after the time shown (`?around=<seconds>`, `flight-path-window.js`), for overlapping flights too. Changing a View ▾ option changes only that part of the 3D scene
 (ground, buildings, waypoints, aircraft); **Height ×**, the path source and overlapping flights rebuild it, keeping
 the camera. The play bar under the view has ▶, the time from takeoff and the end time, the speed, 🔊 **Speech** and
 **Follow** (on by default; a link turns it off with `follow=0`), and below them the time slider (speech ticks above,

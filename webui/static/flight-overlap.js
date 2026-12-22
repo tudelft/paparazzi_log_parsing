@@ -97,10 +97,15 @@ window.Overlap = (() => {
     return position && Number.isFinite(t) ? {t, lat: position.lat, lon: position.lon} : null;
   }
 
+  // What to subtract from a UTC time in seconds for this flight's clock (time_s)
+  function clockStart() {
+    const own = (D.path || []).find(point => point.utc);
+    return own ? utcSeconds(own) - own.time_s : NaN;
+  }
+
   // For the charts: the flight's path points on this flight's clock (time_s), matched by UTC
   function chartSamples(path) {
-    const own = (D.path || []).find(point => point.utc);
-    const base = own ? utcSeconds(own) - own.time_s : NaN;
+    const base = clockStart();
     return deriveGroundspeed(path)
       .map(point => ({...point, time_s: utcSeconds(point) - base}))
       .filter(point => Number.isFinite(point.time_s))
@@ -151,9 +156,13 @@ window.Overlap = (() => {
   function drawFlight(flight) {
     const label = esc(nameOf(flight.info));
     const popup = `${label} <a href="/flight/${flight.info.flight_id}#path">Open</a>`;
-    for (const segment of pathSegments(flight.points)) {
-      segmentLayer(segment, flight.color).bindTooltip(label, {sticky: true}).bindPopup(popup).addTo(layer);
-    }
+    const base = clockStart();
+    const segments = pathSegments(flight.points);
+    const times = PathWindow.split(flight.points.map(point => point.t - base), segments);
+    segments.forEach((segment, i) => {
+      const line = PathWindow.setTimes(segmentLayer(segment, flight.color), times[i]);
+      line.bindTooltip(label, {sticky: true}).bindPopup(popup).addTo(layer);
+    });
     const style = {radius: 7, color: '#000', weight: 2, fillColor: flight.color, fillOpacity: 1};
     flight.marker = L.circleMarker([0, 0], style).bindTooltip(label);
   }
@@ -181,6 +190,7 @@ window.Overlap = (() => {
       : 'Other aircraft in the air during this flight: show their paths on the map, moving with this flight\'s time';
     if (added != null) zoomToInclude(flights.get(added));
     moveMarkers(shownAt);
+    PathWindow.update();
     Charts.draw(shownAt);
     if (view3d) Scene3d.build();  // rebuild the 3D view with the chosen flights
   }

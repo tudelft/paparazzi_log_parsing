@@ -7,7 +7,7 @@
 // - set later: marker, ghost, spinFrame (Aircraft3d), ground, land, buildings (Ground3d), place (Place3d), plan,
 //   planDots, movedWaypoints (Waypoints3d)
 // From flight-*.js: D, shownAt, shared, no3d, TOUCH, mapPos(), geographicPosition(), layerColor(), loadThree(), is3d(),
-// setView3d(), Overlap and the other flight-3d-*.js files. From other files: Model3d, World3d, MediaSync.
+// setView3d(), Overlap, PathWindow and the other flight-3d-*.js files. From other files: Model3d, World3d, MediaSync.
 window.Scene3d = (() => {
   const FIELD_OF_VIEW_DEG = 45;
   const NEAR_M = .1;
@@ -43,6 +43,7 @@ window.Scene3d = (() => {
       return;
     }
     view3d = createView(renderer, mapPos(first), flights, lastLook);
+    PathWindow.update();
     Ground3d.replace();
     Ground3d.toggleBuildings();
     Waypoints3d.toggle();
