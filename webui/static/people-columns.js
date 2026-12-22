@@ -1,5 +1,5 @@
-// The columns of the People table and the Columns menu; the choice is kept per browser, as on Aircraft.
-// From people-state.js: PeopleState, $. From people-table.js: PeopleTable. From the theme: esc.
+// The columns of the People table and their Columns menu; the choice and the order are kept per browser, as on Aircraft.
+// From people-state.js: PeopleState, $. From people-table.js: PeopleTable. From table-columns.js: TableColumns.
 window.PeopleColumns = (() => {
   const state = PeopleState;
   const STORAGE_KEY = 'people.columns';
@@ -58,20 +58,21 @@ window.PeopleColumns = (() => {
   const canSortBy = key => COLUMNS.some(column => column.key === key && !column.unsorted);
   const showsProfiles = () => state.profileOn && state.profiles.some(entry => !entry.self || state.isAdmin());
 
-  // The columns this viewer may get
-  const available = () => COLUMNS.filter(column => (!column.shared || state.profileOn)
+  // Whether this viewer may get the column
+  const isAvailable = column => (!column.shared || state.profileOn)
     && (!column.profile || showsProfiles())
-    && (!column.admin || state.isAdmin()));
+    && (!column.admin || state.isAdmin());
 
   const isOn = column => column.key === 'name' || (choice[column.key] ?? !!column.on);
 
   // The chosen columns, and on a phone only the essentials
-  const drawn = () => available().filter(column => isOn(column) && (!narrowScreen.matches || column.phone));
+  const drawn = () => menu.inOrder()
+    .filter(column => isAvailable(column) && isOn(column) && (!narrowScreen.matches || column.phone));
 
   // ---- The Columns menu
 
   function save() {
-    const columns = available();
+    const columns = COLUMNS.filter(isAvailable);
     const shown = columns.filter(isOn).length;
     $('colButton').textContent = shown < columns.length ? `Columns (${shown} of ${columns.length})` : 'Columns';
     try {
@@ -79,53 +80,27 @@ window.PeopleColumns = (() => {
     } catch (error) {}  // not kept in a browser without storage
   }
 
-  function choiceHtml(column) {
-    const title = column.title ? ` title="${esc(column.title)}"` : '';
-    const checked = isOn(column) ? ' checked' : '';
-    const disabled = column.key === 'name' ? ' disabled' : '';
-    const checkbox = `<input type="checkbox" value="${column.key}"${checked}${disabled}>`;
-    return `<label${title}>${checkbox} ${esc(column.label)}</label>`;
-  }
-
-  const MENU_BUTTONS = `<div class="col-actions">
-      <button type="button" class="sec" id="colAll">Default</button>
-      <button type="button" class="sec" id="colClose">Close</button></div>`;
-
-  function paintMenu() {
-    $('colForm').innerHTML = available().map(choiceHtml).join('') + MENU_BUTTONS;
-  }
-
-  function toggleMenu() {
-    const isOpening = $('colForm').hidden;
-    if (isOpening) paintMenu();
-    $('colForm').hidden = !isOpening;
-    $('colButton').setAttribute('aria-expanded', String(isOpening));
-  }
-
-  function restoreDefault() {
-    choice = {};
-    save();
-    paintMenu();
-    PeopleTable.render();
-  }
-
-  $('colButton').onclick = toggleMenu;
-  $('colForm').onchange = event => {
-    choice[event.target.value] = event.target.checked;
-    save();
-    PeopleTable.render();
-  };
-  $('colForm').onclick = event => {
-    if (event.target.id === 'colAll') restoreDefault();
-    if (event.target.id === 'colClose') toggleMenu();
-  };
-  document.addEventListener('click', event => {
-    if (!$('colForm').hidden && !event.target.closest('#colMenu')) toggleMenu();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key !== 'Escape' || $('colForm').hidden) return;
-    toggleMenu();
-    $('colButton').focus();
+  const menu = TableColumns.create({
+    columns: COLUMNS.map(column => ({...column, isFixed: column.key === 'name'})),
+    isAvailable,
+    orderKey: 'people.columnOrder',
+    button: $('colButton'),
+    form: $('colForm'),
+    isShown: isOn,
+    setShown: (key, isShown) => {
+      choice[key] = isShown;
+      save();
+      PeopleTable.render();
+    },
+    showAll: {
+      label: 'Default columns',
+      run: () => {
+        choice = {};
+        save();
+        PeopleTable.render();
+      },
+    },
+    onOrder: () => PeopleTable.render(),
   });
   narrowScreen.addEventListener('change', () => PeopleTable.render());
 

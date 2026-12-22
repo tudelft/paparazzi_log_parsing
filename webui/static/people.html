@@ -44,7 +44,7 @@
   .col-menu form { position:absolute; top:calc(100% + 6px); left:0; z-index:1000; min-width:180px; padding:10px 12px;
     border:1px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 2px 8px #0003; display:grid; gap:2px; }
   .col-menu label { white-space:nowrap; }
-  .col-menu .col-actions { display:flex; justify-content:space-between; gap:12px; margin-top:6px; }
+  .col-menu .col-actions { display:flex; justify-content:space-between; gap:12px; margin-top:6px; white-space:nowrap; }
   .directory-search { flex:0 1 280px; min-width:0; }
   .directory-search input { width:100%; }
   .directory-search[hidden] { display:none; }
@@ -477,6 +477,7 @@
 <script src="/edit-dialogs.js"></script>
 <script src="/people-state.js"></script>
 <script src="/people-profiles.js"></script>
+<script src="/table-columns.js"></script>
 <script src="/people-columns.js"></script>
 <script src="/people-menu.js"></script>
 <script src="/people-dialog.js"></script>

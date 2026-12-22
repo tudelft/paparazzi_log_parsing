@@ -10,6 +10,7 @@
 <script src="/attachments.js"></script>
 <script src="/preflight.js"></script>
 <script src="/incomplete.js"></script>
+<script src="/table-columns.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --ok:#1a7f37; --warn:#9a6700; --warnbg:#fff8c5; }
@@ -34,14 +35,14 @@
   @media (max-width:600px) {
     #colButton, #colForm { display:none; }
     .scroll table.log { width:100%; min-width:0; table-layout:fixed; }
-    table.log tr > :not(:nth-child(1), :nth-child(4), :nth-child(8), :nth-child(11), :nth-child(19)):not(.detail) { display:none; }
+    table.log tr > :not(.exp, .detail, [data-col="Date (UTC)"], [data-col="Duration"], [data-col="Aircraft"], [data-col="PIC"]) { display:none; }
     table.log td { max-width:none; }
     table.log th { overflow:hidden; text-overflow:ellipsis; }
-    table.log thead th:nth-child(1) { width:24px; } table.log thead th:nth-child(4) { width:104px; }
-    table.log thead th:nth-child(8) { width:86px; } table.log thead th:nth-child(19) { width:22%; }
+    table.log thead th.exp { width:24px; } table.log thead th[data-col="Date (UTC)"] { width:104px; }
+    table.log thead th[data-col="Duration"] { width:86px; } table.log thead th[data-col="PIC"] { width:22%; }
   }
   @media (max-width:420px) {  /* a phone held upright: the PIC too is left out, so the aircraft stays readable */
-    table.log tr > :nth-child(19):not(.detail) { display:none; }
+    table.log tr > [data-col="PIC"] { display:none; }
   }
   button:disabled { opacity:.5; cursor:default; }
   select { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; }
@@ -65,7 +66,7 @@
   tr.flight.ticked, tr.group.ticked { --row-bg:color-mix(in srgb, var(--acc) 9%, var(--card)); }
   tr.flight:hover { --row-bg:var(--hover); }
   tr.group { font-weight:600; }
-  tr.sub td:nth-child(3) { padding-left:24px; }
+  tr.sub > .chk + td { padding-left:24px; }
   /* a day group: tinted with a bar on the left; its flights keep a lighter bar when it is open */
   tr.group { --row-bg:color-mix(in srgb, var(--acc) 6%, var(--card)); box-shadow:inset 3px 0 0 var(--acc); }
   tr.group.ticked { --row-bg:color-mix(in srgb, var(--acc) 12%, var(--card)); }
@@ -153,11 +154,10 @@
   .date-estimated:hover .date-tip, .date-estimated:focus .date-tip { display:block; }
   .col-menu { position:relative; }
   .col-menu form { position:absolute; top:calc(100% + 6px); left:0; z-index:1000; min-width:200px; padding:10px 12px;
-    border:1px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 2px 8px #0003;
-    display:grid; grid-template-columns:1fr 1fr; gap:2px 16px; }
+    border:1px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 2px 8px #0003; }
   .col-menu form[hidden] { display:none; }
   .col-menu label { white-space:nowrap; }
-  .col-menu .col-actions { grid-column:1 / -1; display:flex; justify-content:space-between; margin-top:6px; }
+  .col-menu .col-actions { display:flex; justify-content:space-between; gap:8px; margin-top:6px; white-space:nowrap; }
   .bar-title { margin:0; font-size:15px; }
   table.tag-list { width:100%; min-width:0; } table.tag-list td, table.tag-list th { padding:5px 8px; }  /* title and count first, like the other pages */
 </style>
@@ -200,8 +200,8 @@
     </div>
     <div class="scroll">
     <table class="log">
-      <thead><tr><th class="exp" aria-label="Expand"></th><th class="chk"><input type="checkbox" id="selAll" title="Select all on this page" aria-label="Select all on this page"></th><th title="Flight number: the number in /flight/&lt;number&gt;, used by ml.fetch in Python and pprz_fetch in MATLAB (⧉ copies it)">No.</th><th id="dateHead">Date (UTC)</th><th>Takeoff</th><th>Landing</th><th title="Flights: how many flights this row stands for" aria-label="Flights">Fl.</th><th>Duration</th><th title="Distance flown along the path">Flown</th><th>Source</th><th>Aircraft</th><th>Project</th><th title="Your own tags (dashed: hidden by default); Flight filters shows only some or leaves some out">Tags</th><th title="Operator registration the flight was flown under">Operator</th><th title="Operation category and authorisation the flight was flown under">Category</th><th title="Pre-flight inspection: the checklist in the log, confirmed by hand or ticked on the paper record">Pre-flight</th><th title="Takeoff location" aria-label="Takeoff location">From</th><th title="Landing location" aria-label="Landing location">To</th>
-        <th>PIC</th><th>PAC</th><th>GCS</th><th>Goal</th><th>Comment</th></tr></thead>
+      <thead><tr><th class="exp" aria-label="Expand"></th><th class="chk" data-col="Select"><input type="checkbox" id="selAll" title="Select all on this page" aria-label="Select all on this page"></th><th data-col="No." title="Flight number: the number in /flight/&lt;number&gt;, used by ml.fetch in Python and pprz_fetch in MATLAB (⧉ copies it)">No.</th><th data-col="Date (UTC)" id="dateHead">Date (UTC)</th><th data-col="Takeoff">Takeoff</th><th data-col="Landing">Landing</th><th data-col="Flights" title="Flights: how many flights this row stands for" aria-label="Flights">Fl.</th><th data-col="Duration">Duration</th><th data-col="Flown" title="Distance flown along the path">Flown</th><th data-col="Source">Source</th><th data-col="Aircraft">Aircraft</th><th data-col="Project">Project</th><th data-col="Tags" title="Your own tags (dashed: hidden by default); Flight filters shows only some or leaves some out">Tags</th><th data-col="Operator" title="Operator registration the flight was flown under">Operator</th><th data-col="Category" title="Operation category and authorisation the flight was flown under">Category</th><th data-col="Pre-flight" title="Pre-flight inspection: the checklist in the log, confirmed by hand or ticked on the paper record">Pre-flight</th><th data-col="Takeoff location" title="Takeoff location" aria-label="Takeoff location">From</th><th data-col="Landing location" title="Landing location" aria-label="Landing location">To</th>
+        <th data-col="PIC">PIC</th><th data-col="PAC">PAC</th><th data-col="GCS">GCS</th><th data-col="Goal">Goal</th><th data-col="Comment">Comment</th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
     </div>
@@ -449,9 +449,11 @@ function preflightCell(list) {
   if (!missing) return `<span style="color:var(--ok)" title="Recorded or not needed for all ${list.length} flights">✓</span>`;
   return `<span class="warn" title="${missing} of ${list.length} flights have no recorded pre-flight inspection">${missing === list.length ? 'Not recorded' : `${missing} of ${list.length} missing`}</span>`;
 }
-// Column visibility is a per-browser preference, so it survives page changes, Back and new sessions.
+// The columns: which are shown and their order (table-columns.js) are per-browser preferences, so they survive page
+// changes, Back and new sessions. The names are the stored keys and the data-col of the cells.
 const COLUMNS = ['No.', 'Date (UTC)', 'Takeoff', 'Landing', 'Flights', 'Duration', 'Flown', 'Source', 'Aircraft', 'Project',
   'Tags', 'Operator', 'Category', 'Pre-flight', 'Takeoff location', 'Landing location', 'PIC', 'PAC', 'GCS', 'Goal', 'Comment'];
+const COLUMN_COUNT = COLUMNS.length + 2;  // with the expand arrow and the tick box
 const COLUMNS_KEY = 'logbook.hiddenColumns';
 // 'Date (UTC)' stays the stored column key; the header and the Columns menu name the zone in use.
 const columnName = c => c === 'Date (UTC)' ? Times.head('Date') : c;
@@ -464,12 +466,23 @@ try {
   hiddenColumns = new Set([...JSON.parse(localStorage.getItem(COLUMNS_KEY) || '[]').filter(c => c === 'Select' || COLUMNS.includes(c)),
     ...DEFAULT_HIDDEN.filter(c => !shown.includes(c))]);
 } catch (e) {}
-const columnStyle = document.head.appendChild(document.createElement('style'));
+const logTable = $('rows').closest('table');
+const tableColumns = TableColumns.create({
+  columns: [{key: 'Select', label: 'Select', title: 'The tick boxes and the selection bar', isPinned: true},
+    ...COLUMNS.map(c => ({key: c, label: columnName(c), isFixed: c === 'Date (UTC)'}))],
+  orderKey: 'logbook.columnOrder',
+  button: $('colButton'),
+  form: $('colForm'),
+  isShown: column => !hiddenColumns.has(column.key),
+  setShown: (key, isOn) => {
+    isOn ? hiddenColumns.delete(key) : hiddenColumns.add(key);
+    applyColumns();
+  },
+  showAll: {label: 'Show all', run: () => { hiddenColumns.clear(); applyColumns(); }},
+  onOrder: () => tableColumns.arrange(logTable),
+});
 function applyColumns() {
-  // Column n+3 in each row: first the expand arrow, then the tick box (Select, column 2). Expanded detail rows span all columns.
-  columnStyle.textContent = (hiddenColumns.has('Select') ? 'table.log tr > :nth-child(2):not(.detail) { display:none; }\n' : '')
-    + COLUMNS.map((c, i) => hiddenColumns.has(c)
-    ? `table.log tr > :nth-child(${i + 3}):not(.detail) { display:none; }` : '').join('\n');
+  tableColumns.hide('table.log', [...hiddenColumns]);
   if (hiddenColumns.has('Select') && selected.size) { selected.clear(); if (flights.length) render(); }
   $('colButton').textContent = hiddenColumns.size ? `Columns (${hiddenColumns.size} hidden)` : 'Columns';
   try {
@@ -477,26 +490,7 @@ function applyColumns() {
     localStorage.setItem(SHOWN_KEY, JSON.stringify(DEFAULT_HIDDEN.filter(c => !hiddenColumns.has(c))));
   } catch (e) {}
 }
-function fillColumns() {
-  $('colForm').innerHTML = ['Select', ...COLUMNS].map(c => `<label${c === 'Select' ? ' title="The tick boxes and the selection bar"' : ''}><input type="checkbox" value="${esc(c)}"${hiddenColumns.has(c) ? '' : ' checked'}${c === 'Date (UTC)' ? ' disabled' : ''}> ${esc(columnName(c))}</label>`).join('')
-    + '<div class="col-actions"><button type="button" id="colAll">Show all</button><button type="button" id="colClose">Close</button></div>';
-}
-$('colButton').onclick = () => {
-  const open = $('colForm').hidden;
-  if (open) fillColumns();
-  $('colForm').hidden = !open;
-  $('colButton').setAttribute('aria-expanded', String(open));
-};
-$('colForm').onchange = e => {
-  e.target.checked ? hiddenColumns.delete(e.target.value) : hiddenColumns.add(e.target.value);
-  applyColumns();
-};
-$('colForm').onclick = e => {
-  if (e.target.id === 'colAll') { hiddenColumns.clear(); applyColumns(); fillColumns(); }
-  if (e.target.id === 'colClose') $('colButton').click();
-};
-document.addEventListener('click', e => { if (!$('colForm').hidden && !e.target.closest('.col-menu')) $('colButton').click(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('colForm').hidden) { $('colButton').click(); $('colButton').focus(); } });
+tableColumns.arrange(logTable);  // the header; render() does the rows
 applyColumns();
 // Operator registration (#63): a value set on the flight is shown plainly, an inferred one is muted.
 function operatorCell(f) {
@@ -695,7 +689,7 @@ function toggleSel(ids, on) {
 }
 const ticked = ids => ids.length > 0 && ids.every(id => selected.has(id));
 function chk(ids) {
-  return `<td class="chk"><input type="checkbox" aria-label="Select" ${ticked(ids) ? 'checked' : ''} onclick="event.stopPropagation(); toggleSel(${esc(JSON.stringify(ids))}, this.checked)"></td>`;
+  return `<td class="chk" data-col="Select"><input type="checkbox" aria-label="Select" ${ticked(ids) ? 'checked' : ''} onclick="event.stopPropagation(); toggleSel(${esc(JSON.stringify(ids))}, this.checked)"></td>`;
 }
 // Files of the flights and paper records (GET /api/logbook/files, loaded next to the logbook): their names are
 // searched, and the Files filter keeps entries with files (of one category). An entry merged from several recordings
@@ -1095,7 +1089,7 @@ function dateTd(f) {
   const label = f.date_estimated && f.date_ok
     ? `<span class="date-estimated" tabindex="0" aria-label="${esc(fmtDate(f.takeoff_utc) || f.date_override || '')}: ${explanation}">${date}<span class="date-tip" aria-hidden="true">${explanation}</span></span>`
     : date;
-  return `<td>${label}</td>`;
+  return `<td data-col="Date (UTC)">${label}</td>`;
 }
 async function setLogDate(logId, value, out) {
   const r = await fetch('/api/logs/' + logId + '/date', {method: 'PUT', headers: {'Content-Type': 'application/json'},
@@ -1111,25 +1105,25 @@ const timesTip = o => o.times ? ` class="times" title="${esc(o.times)}"` : '';
 function numberTd(f, o) {
   if (o.group && o.count > 1) {
     const numbers = o.flightIds.join(' ');
-    return `<td class="num"><span class="grp-count" title="${o.count} flights in this row${numbers ? ': ' + esc(numbers) : ''}">${
+    return `<td data-col="No." class="num"><span class="grp-count" title="${o.count} flights in this row${numbers ? ': ' + esc(numbers) : ''}">${
       o.count}×</span>${numbers ? window.copyButton(numbers, `the ${o.flightIds.length} flight numbers of this row`) : ''}</td>`;
   }
-  if (f.flight_id == null) return '<td class="num"></td>';
+  if (f.flight_id == null) return '<td data-col="No." class="num"></td>';
   const ids = [...new Set([f.flight_id, ...(f.sources || []).map(s => s.flight_id)])];
   const tip = ids.length > 1 ? ` title="Recordings: ${esc((f.sources || []).map(s => `${s.flight_id} (${TYPE_LABEL[s.log_type] || s.log_type})`).join(', '))}"` : '';
-  return `<td class="num mono"><span${tip}>${f.flight_id}</span>${window.copyButton(f.flight_id, `flight number ${f.flight_id}`)}<a class="to-path" href="/flight/${f.flight_id}#path" title="Path &amp; charts" aria-label="Path and charts of flight ${f.flight_id}">📈</a></td>`;
+  return `<td data-col="No." class="num mono"><span${tip}>${f.flight_id}</span>${window.copyButton(f.flight_id, `flight number ${f.flight_id}`)}<a class="to-path" href="/flight/${f.flight_id}#path" title="Path &amp; charts" aria-label="Path and charts of flight ${f.flight_id}">📈</a></td>`;
 }
 // landed: whose landing location shows, the flight itself or its day row
-const cells = (f, o, landed) => `<td class="exp">${o.group ? (o.open ? '▾' : '▸') : ''}</td>${chk(o.ids)}${numberTd(f, o)}${dateTd(f)}<td><span${timesTip(o)}>${esc(fmtHm(f.takeoff_utc))}</span></td><td><span${timesTip(o)}>${esc(fmtHm(o.landing_utc)) || '<span class="mute">–</span>'}</span></td>
-    <td>${o.count}</td><td>${fmtDur(o.duration_s)}</td><td>${fmtDist(o.distance_m)}</td><td>${o.sources}</td><td><span${f.aircraft_uid ? ` title="${esc(f.aircraft_uid)}"` : ''}>${entityLink('aircraft', f.drone_id, f.aircraft)}</span>${verdictMark(f)}</td>
-    <td>${o.project}</td><td>${o.tags}</td><td>${operatorCell(f)}</td><td>${categoryCell(f)}</td><td>${o.preflight}</td>
-    <td>${placeCell(f, placeEnd(f, 'takeoff'))}</td><td>${placeCell(f, placeEnd(landed, 'landing'))}</td>
-    <td>${picCell(o.flights || [f])}</td><td>${person(f, 'pac')}</td><td>${person(f, 'gcs')}</td><td>${esc(o.goal)}</td><td>${esc(o.comment)}</td>`;
+const cells = (f, o, landed) => `<td class="exp">${o.group ? (o.open ? '▾' : '▸') : ''}</td>${chk(o.ids)}${numberTd(f, o)}${dateTd(f)}<td data-col="Takeoff"><span${timesTip(o)}>${esc(fmtHm(f.takeoff_utc))}</span></td><td data-col="Landing"><span${timesTip(o)}>${esc(fmtHm(o.landing_utc)) || '<span class="mute">–</span>'}</span></td>
+    <td data-col="Flights">${o.count}</td><td data-col="Duration">${fmtDur(o.duration_s)}</td><td data-col="Flown">${fmtDist(o.distance_m)}</td><td data-col="Source">${o.sources}</td><td data-col="Aircraft"><span${f.aircraft_uid ? ` title="${esc(f.aircraft_uid)}"` : ''}>${entityLink('aircraft', f.drone_id, f.aircraft)}</span>${verdictMark(f)}</td>
+    <td data-col="Project">${o.project}</td><td data-col="Tags">${o.tags}</td><td data-col="Operator">${operatorCell(f)}</td><td data-col="Category">${categoryCell(f)}</td><td data-col="Pre-flight">${o.preflight}</td>
+    <td data-col="Takeoff location">${placeCell(f, placeEnd(f, 'takeoff'))}</td><td data-col="Landing location">${placeCell(f, placeEnd(landed, 'landing'))}</td>
+    <td data-col="PIC">${picCell(o.flights || [f])}</td><td data-col="PAC">${person(f, 'pac')}</td><td data-col="GCS">${person(f, 'gcs')}</td><td data-col="Goal">${esc(o.goal)}</td><td data-col="Comment">${esc(o.comment)}</td>`;
 
 function flightRows(f, cls = '') {
   const ids = crewIds(f);
   return `<tr class="flight ${cls}${open_.has(f.record_key) ? ' open' : ''}${ticked(ids) ? ' ticked' : ''}" data-id="${f.record_key}">${cells(f, {landing_utc: f.landing_utc, count: cls ? '' : (f.flight_count || 1), sources: srcLabel([f]), duration_s: f.duration_s, distance_m: f.distance_m, max_from_takeoff_m: f.max_from_takeoff_m, goal: f.goal, comment: f.comment, project: projectCell(f), tags: tagChips(f.tags, f.tags_hidden), preflight: preflightCell([f]), ids, canEdit: selectable(f)}, f)}</tr>`
-    + (open_.has(f.record_key) ? `<tr><td colspan="23" class="detail">${detail(f)}</td></tr>` : '');
+    + (open_.has(f.record_key) ? `<tr><td colspan="${COLUMN_COUNT}" class="detail">${detail(f)}</td></tr>` : '');
 }
 
 // A log without flights: its log number (as on the Logs page and in ml.fetch(log=n), marked as a log), date (or the
@@ -1142,14 +1136,14 @@ function logRow(l, cls = '') {
     ? `<button type="button" class="badge date-unknown" data-set-date="${esc(l.record_key)}" title="Click to set the date (this log has no usable calendar date, often GPS week 0, shown as 1980)">date unknown</button>`
     : '<span class="badge date-unknown" title="This log has no usable calendar date (often GPS week 0, shown as 1980)">date unknown</span>';
   const open = open_.has(l.record_key);
-  return `<tr class="flight nolog ${cls}${open ? ' open' : ''}${ticked(ids) ? ' ticked' : ''}" data-id="${esc(l.record_key)}"><td class="exp">${open ? '▾' : '▸'}</td>${chk(ids)}<td class="num mono">${logNumber(l.id)}${window.copyButton(l.id, `log number ${l.id}`)}</td>
-    <td>${date}</td><td>${esc(fmtHm(l.start_utc))}</td><td>${esc(fmtHm(l.end_utc)) || '<span class="mute">–</span>'}</td><td>0</td>
-    <td>${fmtDur(l.duration_s)}</td><td></td>
-    <td>${esc(TYPE_LABEL[l.log_type] || l.log_type || 'Log')}<span class="badge no-flight" title="This log was parsed but produced no flight">no flight</span></td>
-    <td>${esc(l.aircraft_names || '')}</td><td>${l.project_id != null ? `<a href="/projects/${l.project_id}">${esc(l.project_name || '')}</a>` : ''}</td>
-    <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
-    <td><a href="/logs#log${l.id}" title="Log details: ${esc(l.name)}">${esc(l.name)}</a></td></tr>`
-    + (open ? `<tr><td colspan="23" class="detail">${logDetail(l)}</td></tr>` : '');
+  return `<tr class="flight nolog ${cls}${open ? ' open' : ''}${ticked(ids) ? ' ticked' : ''}" data-id="${esc(l.record_key)}"><td class="exp">${open ? '▾' : '▸'}</td>${chk(ids)}<td data-col="No." class="num mono">${logNumber(l.id)}${window.copyButton(l.id, `log number ${l.id}`)}</td>
+    <td data-col="Date (UTC)">${date}</td><td data-col="Takeoff">${esc(fmtHm(l.start_utc))}</td><td data-col="Landing">${esc(fmtHm(l.end_utc)) || '<span class="mute">–</span>'}</td><td data-col="Flights">0</td>
+    <td data-col="Duration">${fmtDur(l.duration_s)}</td><td data-col="Flown"></td>
+    <td data-col="Source">${esc(TYPE_LABEL[l.log_type] || l.log_type || 'Log')}<span class="badge no-flight" title="This log was parsed but produced no flight">no flight</span></td>
+    <td data-col="Aircraft">${esc(l.aircraft_names || '')}</td><td data-col="Project">${l.project_id != null ? `<a href="/projects/${l.project_id}">${esc(l.project_name || '')}</a>` : ''}</td>
+    <td data-col="Tags"></td><td data-col="Operator"></td><td data-col="Category"></td><td data-col="Pre-flight"></td><td data-col="Takeoff location"></td><td data-col="Landing location"></td><td data-col="PIC"></td><td data-col="PAC"></td><td data-col="GCS"></td><td data-col="Goal"></td>
+    <td data-col="Comment"><a href="/logs#log${l.id}" title="Log details: ${esc(l.name)}">${esc(l.name)}</a></td></tr>`
+    + (open ? `<tr><td colspan="${COLUMN_COUNT}" class="detail">${logDetail(l)}</td></tr>` : '');
 }
 // An opened log without flights: what it is, why it has no flight, and what to do with it.
 function logDetail(l) {
@@ -1193,14 +1187,14 @@ function logGroupRows(g) {
     .map(l => `<a href="/projects/${l.project_id}">${esc(l.project_name || '')}</a>`).join(', ');
   const names = ls.map(l => l.name).join(', ');
   return `<tr class="group nolog-group${ticked(ids) ? ' ticked' : ''}" data-gid="${esc(g.id)}"><td class="exp">${isOpen ? '▾' : '▸'}</td>${chk(ids)}
-    <td class="num"><span class="grp-count" title="${ls.length} logs without flights in this row: ${esc(numbers)}">${ls.length}×</span>${window.copyButton(numbers, `the ${ls.length} log numbers of this row`)}</td>
-    <td>${esc(fmtDate(first.start_utc) || first.date_override || '')}</td><td><span class="times" title="${times}">${esc(fmtHm(first.start_utc))}</span></td>
-    <td><span class="times" title="${times}">${esc(fmtHm(last.end_utc)) || '<span class="mute">–</span>'}</span></td><td>0</td>
-    <td>${fmtDur(ls.reduce((s, l) => s + (l.duration_s || 0), 0))}</td><td></td>
-    <td>${esc(uniq(ls.map(l => TYPE_LABEL[l.log_type] || l.log_type || 'Log')).join(' + '))}<span class="badge no-flight" title="These logs were parsed but produced no flight">no flight</span></td>
-    <td>${esc(first.aircraft_names || '')}</td><td>${projects}</td>
-    <td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td><td></td>
-    <td><span title="${esc(names)}">${ls.length} logs</span></td></tr>`
+    <td data-col="No." class="num"><span class="grp-count" title="${ls.length} logs without flights in this row: ${esc(numbers)}">${ls.length}×</span>${window.copyButton(numbers, `the ${ls.length} log numbers of this row`)}</td>
+    <td data-col="Date (UTC)">${esc(fmtDate(first.start_utc) || first.date_override || '')}</td><td data-col="Takeoff"><span class="times" title="${times}">${esc(fmtHm(first.start_utc))}</span></td>
+    <td data-col="Landing"><span class="times" title="${times}">${esc(fmtHm(last.end_utc)) || '<span class="mute">–</span>'}</span></td><td data-col="Flights">0</td>
+    <td data-col="Duration">${fmtDur(ls.reduce((s, l) => s + (l.duration_s || 0), 0))}</td><td data-col="Flown"></td>
+    <td data-col="Source">${esc(uniq(ls.map(l => TYPE_LABEL[l.log_type] || l.log_type || 'Log')).join(' + '))}<span class="badge no-flight" title="These logs were parsed but produced no flight">no flight</span></td>
+    <td data-col="Aircraft">${esc(first.aircraft_names || '')}</td><td data-col="Project">${projects}</td>
+    <td data-col="Tags"></td><td data-col="Operator"></td><td data-col="Category"></td><td data-col="Pre-flight"></td><td data-col="Takeoff location"></td><td data-col="Landing location"></td><td data-col="PIC"></td><td data-col="PAC"></td><td data-col="GCS"></td><td data-col="Goal"></td>
+    <td data-col="Comment"><span title="${esc(names)}">${ls.length} logs</span></td></tr>`
     + (isOpen ? ls.map(l => logRow(l, 'sub')).join('') : '');
 }
 
@@ -1375,6 +1369,7 @@ function render() {
   window.viewState.rowsPager($('logbookPages'), page, pageSize, entries.length, n => { page = n; window.viewState.save(true); render(); },
     s => { pageSize = s; page = 0; window.viewState.save(true); render(); });
   $('rows').innerHTML = visible.map(e => e.logs ? logGroupRows(e) : groupRows(e)).join('');
+  tableColumns.arrange(logTable);
   const pageIds = [...new Set(visible.flatMap(e => e.logs ? e.logs.map(l => l.record_key) : (e.flights || []).filter(selectable).flatMap(crewIds)))];
   $('selAll').checked = pageIds.length > 0 && pageIds.every(id => selected.has(id));
   $('selAll').disabled = !pageIds.length;

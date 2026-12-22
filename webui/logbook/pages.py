@@ -140,6 +140,12 @@ def people_js(part):
     return send_from_directory(web.PAGES_DIR, f"people-{part}.js")
 
 
+@routes.get("/table-columns.js")
+def table_columns_js():
+    """The Columns menu (which columns, in which order) of Logbook, Aircraft and People."""
+    return send_from_directory(web.PAGES_DIR, "table-columns.js")
+
+
 @routes.get("/upload.js")
 def upload_js():
     return send_from_directory(web.PAGES_DIR, "upload.js")

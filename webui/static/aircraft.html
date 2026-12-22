@@ -15,6 +15,7 @@
 <script src="/edit-aircraft-actions.js"></script>
 <script src="/edit-aircraft.js"></script>
 <script src="/edit-dialogs.js"></script>
+<script src="/table-columns.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
   :root { --bg:#f5f6f8; --card:#fff; --line:#dfe3e8; --txt:#1d2733; --mute:#6b7785; --acc:#1f6feb; --err:#cf222e; }
@@ -80,20 +81,21 @@
   #requestsBox td.actions { overflow:visible; }
   #requestsBox h3 { font-size:13px; margin:0 0 4px; color:var(--mute); }
   .badge.pending { background:var(--chip); color:var(--mute); border:1px dashed var(--mute); }
+  .card:has(#colMenu) { overflow:visible; }  /* the Columns menu may reach below a short list */
   .col-menu { position:relative; }
   .col-menu form { position:absolute; top:calc(100% + 6px); left:0; z-index:1000; min-width:180px; padding:10px 12px;
     border:1px solid var(--line); border-radius:6px; background:var(--card); box-shadow:0 2px 8px #0003; display:grid; gap:2px; }
   .col-menu label { white-space:nowrap; }
-  .col-menu .col-actions { display:flex; justify-content:space-between; gap:12px; margin-top:6px; }
+  .col-menu .col-actions { display:flex; justify-content:space-between; gap:12px; margin-top:6px; white-space:nowrap; }
   table.fleet tbody tr[data-id] { cursor:pointer; }
   /* phones: Aircraft and Edit, the status as a coloured dot before the name (the rest is on the aircraft page a tap
      opens); the columns are sized by fitColumns (theme.js), which leaves the hidden ones out */
   .status-dot { display:none; }
   @media (max-width:900px) {  /* a narrow window: without Manager, Flights and Aliases */
-    table.fleet :is(thead tr, tr[data-id]) > :is(:nth-child(4), :nth-child(7), :nth-child(8)) { display:none; }
+    table.fleet :is(thead tr, tr[data-id]) > :is([data-col="Manager"], [data-col="Flights"], [data-col="Aliases"]) { display:none; }
   }
   @media (max-width:600px) {
-    table.fleet :is(thead tr, tr[data-id]) > :not(:nth-child(2), :nth-child(9)) { display:none; }
+    table.fleet :is(thead tr, tr[data-id]) > :not([data-col="Aircraft"], :last-child) { display:none; }
     #colMenu { display:none; }  /* a phone shows only the essential columns */
     table.fleet .status-dot { display:inline-block; width:8px; height:8px; padding:0; border-radius:50%; margin-right:6px;
       vertical-align:middle; background:currentColor; }
@@ -307,9 +309,9 @@ function renderFleet() {
   $('fleetCount').textContent = shown.length === data.drones.length ? String(shown.length) : `${shown.length} of ${data.drones.length}`;
   $('fleetCount').classList.toggle('tab-title', shown.length === data.drones.length);  // the tab has the total; "x of y" stays
   $('droneHead').innerHTML = '<tr>' + FLEET_COLUMNS.map(c => {
-    if (!c.sort) return `<th>${esc(c.label)}</th>`;
+    if (!c.sort) return `<th data-col="${c.label}">${esc(c.label)}</th>`;
     const sorted = sortKey === c.sort;
-    return `<th class="${c.num ? 'num' : ''}"${sorted ? ` aria-sort="${sortDesc ? 'descending' : 'ascending'}"` : ''}><span data-sort="${c.sort}" title="Sort by ${esc(c.label.toLowerCase())}">${esc(c.label)}${sorted ? (sortDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
+    return `<th data-col="${c.label}" class="${c.num ? 'num' : ''}"${sorted ? ` aria-sort="${sortDesc ? 'descending' : 'ascending'}"` : ''}><span data-sort="${c.sort}" title="Sort by ${esc(c.label.toLowerCase())}">${esc(c.label)}${sorted ? (sortDesc ? ' ▼' : ' ▲') : ''}</span></th>`;
   }).join('') + '<th><span class="sr-only">Edit</span></th></tr>';
   const sorted = sortDrones(shown);
   page = Math.min(page, Math.max(0, Math.ceil(sorted.length / pageSize) - 1));
@@ -323,20 +325,29 @@ function renderFleet() {
     const total = (d.log_count || 0) + (d.record_count || 0);
     const aliases = d.aliases || [];
     return `<tr data-id="${d.id}" title="Open the aircraft page of ${esc(d.name)}">
-      <td class="serial" title="${esc(d.unique_id || '')}">${esc(d.unique_id || '')}</td>
-      <td>${st ? `<span class="status-dot st-${esc(st)}" title="${esc(st)}"></span>` : ''}<a href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">${esc(d.name)}</a></td>
-      <td>${st ? `<span class="badge st-${esc(st)}">${esc(st)}</span>` : ''}</td>
-      <td title="${esc(d.manager || '')}">${esc(d.manager || '')}</td>
-      <td title="${esc(history)}">${project ? esc(project) : '<span class="mute">—</span>'}${ps.length > 1 ? ` <span class="mute">+${ps.length - 1}</span>` : ''}</td>
-      <td class="mute" title="${esc(d.comments || '')}">${esc(d.comments || '')}</td>
-      <td class="num" title="${d.log_count} uploaded log${d.log_count === 1 ? '' : 's'} · ${d.record_count || 0} paper record${d.record_count === 1 ? '' : 's'}">${total || '<span class="mute">0</span>'}</td>
-      <td title="${esc(aliases.join(', '))}">${aliases.length ? `<span class="chip">${esc(aliases[0])}</span>${aliases.length > 1 ? ` <span class="mute">+${aliases.length - 1}</span>` : ''}` : ''}</td>
+      <td data-col="Serial" class="serial" title="${esc(d.unique_id || '')}">${esc(d.unique_id || '')}</td>
+      <td data-col="Aircraft">${st ? `<span class="status-dot st-${esc(st)}" title="${esc(st)}"></span>` : ''}<a href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">${esc(d.name)}</a></td>
+      <td data-col="Status">${st ? `<span class="badge st-${esc(st)}">${esc(st)}</span>` : ''}</td>
+      <td data-col="Manager" title="${esc(d.manager || '')}">${esc(d.manager || '')}</td>
+      <td data-col="Project" title="${esc(history)}">${project ? esc(project) : '<span class="mute">—</span>'}${ps.length > 1 ? ` <span class="mute">+${ps.length - 1}</span>` : ''}</td>
+      <td data-col="Comments" class="mute" title="${esc(d.comments || '')}">${esc(d.comments || '')}</td>
+      <td data-col="Flights" class="num" title="${d.log_count} uploaded log${d.log_count === 1 ? '' : 's'} · ${d.record_count || 0} paper record${d.record_count === 1 ? '' : 's'}">${total || '<span class="mute">0</span>'}</td>
+      <td data-col="Aliases" title="${esc(aliases.join(', '))}">${aliases.length ? `<span class="chip">${esc(aliases[0])}</span>${aliases.length > 1 ? ` <span class="mute">+${aliases.length - 1}</span>` : ''}` : ''}</td>
       ${EditDialogs.rowButton(mayEdit(d), `Edit aircraft ${d.name}`, isAdmin())}</tr>`;
   }).join('')
     || `<tr><td colspan="${FLEET_COLUMNS.length + 1}" class="mute">${data.drones.length ? 'Nothing matches the filter.' : (isAdmin() ? 'No aircraft yet.' : 'No aircraft on your projects yet.')}</td></tr>`;
   // the name kept readable; Comments, Aircraft and Project share the room the others leave; Edit keeps its width
-  window.fitColumns($('drones').closest('table'), {grow: {1: 1, 4: 1, 5: 2}, primary: [1], keep: [FLEET_COLUMNS.length]});
+  fitFleet();
   window.viewState.ready();
+}
+
+// Puts the columns in the user's order and sizes them.
+function fitFleet() {
+  const table = $('drones').closest('table');
+  tableColumns.arrange(table);
+  const at = label => tableColumns.inOrder().findIndex(column => column.key === label);
+  window.fitColumns(table, {grow: {[at('Aircraft')]: 1, [at('Project')]: 1, [at('Comments')]: 2}, primary: [at('Aircraft')],
+    keep: [FLEET_COLUMNS.length]});
 }
 
 // Overview columns (widths: fitColumns) and sorting. Default: serial, newest TUD number first; other serials after, by name.
@@ -385,36 +396,29 @@ $('drones').onclick = e => {
   const url = `/aircraft/${tr.dataset.id}`;
   if (e.metaKey || e.ctrlKey || e.button === 1) open(url, '_blank'); else location.href = url;
 };
-// Hidden overview columns are a per-browser preference, like the logbook's.
+// Hidden overview columns and the order (table-columns.js) are a per-browser preference, like the logbook's.
 const COLUMNS_KEY = 'aircraft.hiddenColumns';
 let hiddenColumns = new Set();
 try { hiddenColumns = new Set(JSON.parse(localStorage.getItem(COLUMNS_KEY) || '[]').filter(c => FLEET_COLUMNS.some(x => x.label === c))); } catch (e) {}
-const columnStyle = document.head.appendChild(document.createElement('style'));
+const tableColumns = TableColumns.create({
+  columns: FLEET_COLUMNS.map(c => ({key: c.label, label: c.label, isFixed: c.label === 'Aircraft'})),
+  orderKey: 'aircraft.columnOrder',
+  button: $('colButton'),
+  form: $('colForm'),
+  isShown: column => !hiddenColumns.has(column.key),
+  setShown: (key, isOn) => {
+    isOn ? hiddenColumns.delete(key) : hiddenColumns.add(key);
+    applyColumns();
+  },
+  showAll: {label: 'Show all', run: () => { hiddenColumns.clear(); applyColumns(); }},
+  onOrder: fitFleet,
+});
 function applyColumns() {
-  columnStyle.textContent = FLEET_COLUMNS.map((c, i) => hiddenColumns.has(c.label)
-    ? `table.fleet tr > :nth-child(${i + 1}), table.fleet col:nth-child(${i + 1}) { display:none; }` : '').join('\n');
+  tableColumns.hide('table.fleet', [...hiddenColumns]);
   $('colButton').textContent = hiddenColumns.size ? `Columns (${hiddenColumns.size} hidden)` : 'Columns';
-  const table = $('drones').closest('table');
-  if (table._fitOptions) window.fitColumns(table, table._fitOptions);  // the room of a hidden column goes to the others
+  if ($('droneHead').rows.length) fitFleet();  // the room of a hidden column goes to the others
   try { localStorage.setItem(COLUMNS_KEY, JSON.stringify([...hiddenColumns])); } catch (e) {}
 }
-function fillColumns() {
-  $('colForm').innerHTML = FLEET_COLUMNS.map((c, i) => `<label><input type="checkbox" value="${esc(c.label)}"${hiddenColumns.has(c.label) ? '' : ' checked'}${c.label === 'Aircraft' ? ' disabled' : ''}> ${esc(c.label)}</label>`).join('')
-    + '<div class="col-actions"><button type="button" class="sec" id="colAll">Show all</button><button type="button" class="sec" id="colClose">Close</button></div>';
-}
-$('colButton').onclick = () => {
-  const open = $('colForm').hidden;
-  if (open) fillColumns();
-  $('colForm').hidden = !open;
-  $('colButton').setAttribute('aria-expanded', String(open));
-};
-$('colForm').onchange = e => { e.target.checked ? hiddenColumns.delete(e.target.value) : hiddenColumns.add(e.target.value); applyColumns(); };
-$('colForm').onclick = e => {
-  if (e.target.id === 'colAll') { hiddenColumns.clear(); applyColumns(); fillColumns(); }
-  if (e.target.id === 'colClose') $('colButton').click();
-};
-document.addEventListener('click', e => { if (!$('colForm').hidden && !e.target.closest('.col-menu')) $('colButton').click(); });
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('colForm').hidden) { $('colButton').click(); $('colButton').focus(); } });
 applyColumns();
 
 // Manage ▾: a small menu that closes on a click elsewhere or Escape.
