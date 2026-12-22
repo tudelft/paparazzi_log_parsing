@@ -57,8 +57,15 @@ class FlightPlotTests(test_message_series.LogTests):
         self.assertEqual(self.client.delete("/api/flight-plots/1").status_code, 200)
         self.assertEqual(self.names(), [])
 
+    def test_names_of_series(self):
+        self.add(["msg:ESC.amps=Motor current", "gs", "msg:ESC.amps", "gs=Speed"])
+        plot = self.client.get("/api/flights/10/plots").json["plots"][0]
+        self.assertEqual(plot["series"], ["msg:ESC.amps=Motor current", "gs"])  # each once
+        self.assertEqual(flight_plots.messages_of(plot["series"]), {"ESC"})
+
     def test_wrong_input(self):
-        for fields in (dict(name=" "), dict(name="x" * 61), dict(name=5), dict(series=[]), dict(series=["a;b"]),
+        for fields in (dict(series=["gs=" + "x" * 160]), dict(series=["gs=<b>"]), dict(name=" "),
+                       dict(name="x" * 61), dict(name=5), dict(series=[]), dict(series=["a;b"]),
                        dict(series=['"><b>']), dict(series="height"), dict(is_default=1)):
             self.assertEqual(self.add(**{"series": ["height"], **fields}).status_code, 400, fields)
         self.assertEqual(self.client.post("/api/flights/10/plots", json=[1]).status_code, 400)

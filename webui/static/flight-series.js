@@ -60,8 +60,17 @@ window.Series = (() => {
   const SPECTRUM = 'spectrum';  // amplitude by frequency
   const KINDS = [DISCHARGE, XY, SPECTRUM];
 
-  // {kind, keys} of a chart in a link or saved plot
-  const split = spec => KINDS.includes(spec[0]) ? {kind: spec[0], keys: spec.slice(1)} : {keys: spec};
+  // {kind, keys, names} of a chart in a link or saved plot: its kind, if any, then a key or key=name per series
+  function split(spec) {
+    const kind = KINDS.includes(spec[0]) ? spec[0] : undefined;
+    const names = {};
+    const keys = (kind ? spec.slice(1) : spec).map(entry => {
+      const [key, ...name] = entry.split('=');
+      if (name.length) names[key] = name.join('=');
+      return key;
+    });
+    return {kind, keys, names};
+  }
 
   const EMPTY_PRESET = ['Empty chart', []];
   const presets = [
@@ -89,13 +98,43 @@ window.Series = (() => {
   // The series of a key in a link; undefined when there is none
   const find = key => all[key] || MessageSeries.ofKey(key);
 
+  // ---- Names the user gives, in place of a label such as IMU_GYRO_SCALED.gp: one per series, in all charts
+
+  const MAX_NAME = 40;
+  const NOT_IN_NAME = /[;,"'<>&\x00-\x1f]/g;  // as in logbook/flight_plots.py: these separate the series in a link
+  const ownNames = {};
+
+  // The label of the log or of this page, which shows when the user gave no name
+  function setLabel(key, label) {
+    all[key].fullLabel = label;
+    all[key].label = ownNames[key] || label;
+  }
+
+  const fullLabel = key => all[key].fullLabel ?? all[key].label;
+
+  // An empty name brings the label back
+  function rename(key, name) {
+    if (!find(key)) return;
+    const label = fullLabel(key);
+    const cleaned = name.replace(NOT_IN_NAME, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
+    if (cleaned && cleaned !== label) ownNames[key] = cleaned;
+    else delete ownNames[key];
+    setLabel(key, label);
+  }
+
+  const renameAll = (names = {}) => Object.entries(names).forEach(([key, name]) => rename(key, name));
+  const forgetNames = () => Object.keys(ownNames).forEach(key => rename(key, ''));
+
+  // For split()
+  const toEntry = key => ownNames[key] ? `${key}=${ownNames[key]}` : key;
+
   // Adds a series to "+ Add", and as a chart of its own to "+ Add chart"
   function addToGroup(name, key) {
     let group = groups.find(([other]) => other === name);
     if (!group) groups.push(group = [name, []]);
     if (group[1].includes(key)) return;
     group[1].push(key);
-    presets.splice(presets.indexOf(EMPTY_PRESET), 0, [all[key].label, [key]]);
+    presets.splice(presets.indexOf(EMPTY_PRESET), 0, [fullLabel(key), [key]]);
   }
 
   // Actuator commands (ACTUATORS, named after the airframe's servos, else ACT_<n>) become one series each: raw values,
@@ -129,7 +168,8 @@ window.Series = (() => {
   }
 
   return {
-    DEFAULTS, DISCHARGE, KINDS, SPECTRUM, XY,
-    addToGroup, all, find, groups, isAvailable, presets, setup, split, usesBatterySettings,
+    DEFAULTS, DISCHARGE, KINDS, MAX_NAME, SPECTRUM, XY,
+    addToGroup, all, find, forgetNames, fullLabel, groups, isAvailable, presets, rename, renameAll, setLabel, setup,
+    split, toEntry, usesBatterySettings,
   };
 })();

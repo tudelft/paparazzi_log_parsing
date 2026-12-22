@@ -1,8 +1,9 @@
 // Saves the charts as an image or a PDF, made in the browser: what the user sees now (the same charts and zoom, the
 // 3D view when it is open), so nothing they may not see. Always in the light colours.
 // The export is a column of blocks {height, draw(ctx, top)}, on one image or on A4 pages.
-// From flight-*.js: D, view3d, rel(), fmtTime(), spanT(), Charts, FlightBattery, FlightModes, MessageSeries, Overlap,
-// PdfPages, Series, SpectrumChart, ViewSwitch.
+// All charts together also have the logo of the site at the top, and the logos and text of the footer of the pages.
+// From theme-*.js: SITE. From flight-*.js: D, view3d, rel(), fmtTime(), spanT(), Charts, FlightBattery, FlightModes,
+// MessageSeries, Overlap, PdfPages, Series, SpectrumChart, ViewSwitch.
 window.ChartExport = (() => {
   const SCALE = 2;  // image pixels per pixel here
   const PAGE_WIDTH = 1000;
@@ -10,6 +11,14 @@ window.ChartExport = (() => {
   const MARGIN = 40;
   const WIDTH = PAGE_WIDTH - 2 * MARGIN;
   const GAP = 18;  // between blocks
+  const HEAD_HEIGHT = 48;
+  const LOGO_MAX = {width: 200, height: 44};
+  const FOOTER_BOTTOM = 24;  // below the footer
+  const FOOTER_HEIGHT = 28;
+  const FOOTER_LOGO_MAX = {width: 120, height: FOOTER_HEIGHT};
+  const FOOTER_LOGO_AREA = 1700;
+  const LOGO_PIXELS = 1200;  // width to read a logo at, for a sharp print
+  const FOOTER_ROOM = 66;  // from the end of the charts to the end of the page
   const CHART_HEIGHT = 190;
   const TALL_HEIGHT = 260;  // of a chart that is not over time
   const MAX_VIEW_HEIGHT = 480;
@@ -24,25 +33,95 @@ window.ChartExport = (() => {
   const WAIT_MS = 200;
   const measuring = document.createElement('canvas').getContext('2d');
 
-  function write(ctx, text, x, y, {size = 13, weight = 400, color = TEXT_COLOR, maxWidth} = {}) {
+  function write(ctx, text, x, y, {size = 13, weight = 400, color = TEXT_COLOR, align = 'left', maxWidth} = {}) {
     ctx.font = `${weight} ${size}px ${FONT}`;
     ctx.fillStyle = color;
-    ctx.textAlign = 'left';
+    ctx.textAlign = align;
     ctx.textBaseline = 'top';
     ctx.fillText(text, x, y, maxWidth);
   }
 
+  // ---- The logos and the footer (branding.py)
+
+  // {image, width, height} of a logo, without the empty space around it; null when it cannot be read, as the export
+  // goes on without. area: so that a wide and a high logo look equally large
+  async function readLogo({name}, max, area = Infinity) {
+    const image = new Image();
+    image.src = `/logos/${encodeURIComponent(name)}.svg`;  // that for a light background
+    try {
+      await image.decode();
+    } catch {
+      return null;
+    }
+    const trimmed = trim(image);
+    if (!trimmed) return null;
+    const {width, height} = trimmed;
+    const scale = Math.min(max.width / width, max.height / height, Math.sqrt(area / (width * height)));
+    return {image: trimmed, width: width * scale, height: height * scale};
+  }
+
+  // The part of an image that is not transparent, on a canvas; null when nothing is
+  function trim(image) {
+    const canvas = document.createElement('canvas');
+    canvas.width = LOGO_PIXELS;
+    canvas.height = Math.round(LOGO_PIXELS * image.naturalHeight / image.naturalWidth) || 1;
+    const ctx = canvas.getContext('2d', {willReadFrequently: true});
+    ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const {data} = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const box = {left: canvas.width, top: canvas.height, right: -1, bottom: -1};
+    for (let i = 3; i < data.length; i += 4) {
+      if (!data[i]) continue;
+      const x = (i >> 2) % canvas.width;
+      const y = Math.floor((i >> 2) / canvas.width);
+      box.left = Math.min(box.left, x);
+      box.right = Math.max(box.right, x);
+      box.top = Math.min(box.top, y);
+      box.bottom = Math.max(box.bottom, y);
+    }
+    if (box.right < 0) return null;
+    const part = document.createElement('canvas');
+    part.width = box.right - box.left + 1;
+    part.height = box.bottom - box.top + 1;
+    part.getContext('2d').drawImage(canvas, -box.left, -box.top);
+    return part;
+  }
+
+  async function readBrand() {
+    const logos = (SITE.footer_logos || []).map(logo => readLogo(logo, FOOTER_LOGO_MAX, FOOTER_LOGO_AREA));
+    return {
+      logo: SITE.logo && await readLogo(SITE.logo, LOGO_MAX),
+      footerLogos: (await Promise.all(logos)).filter(Boolean),
+      text: SITE.footer_text || SITE.name,
+    };
+  }
+
+  function drawFooter(ctx, {footerLogos, text}, pageHeight, pageText) {
+    const top = pageHeight - FOOTER_BOTTOM - FOOTER_HEIGHT;
+    let left = MARGIN;
+    for (const {image, width, height} of footerLogos) {
+      ctx.drawImage(image, left, top + FOOTER_HEIGHT - height, width, height);
+      left += width + 18;
+    }
+    const textTop = top + FOOTER_HEIGHT - 12;
+    const style = {size: 11, color: MUTE_COLOR};
+    write(ctx, text, left, textTop, {...style, maxWidth: PAGE_WIDTH - MARGIN - 100 - left});
+    write(ctx, pageText, PAGE_WIDTH - MARGIN, textTop, {...style, align: 'right'});
+  }
+
   // ---- The blocks
 
-  function headBlock() {
+  // logo: at the right, for all charts together
+  function headBlock(logo) {
     const {entry} = D;
     const [from, to] = spanT();
     const facts = [fmtTime(entry.takeoff_utc), entry.project_name, entry.takeoff_place, `shown: ${rel(from)} to ${rel(to)}`];
+    const maxWidth = WIDTH - (logo ? logo.width + 20 : 0);
     return {
-      height: 48,
+      height: HEAD_HEIGHT,
       draw(ctx, top) {
-        write(ctx, entry.aircraft || 'Flight', MARGIN, top, {size: 22, weight: 700, maxWidth: WIDTH});
-        write(ctx, facts.filter(Boolean).join(' · '), MARGIN, top + 30, {color: MUTE_COLOR, maxWidth: WIDTH});
+        write(ctx, entry.aircraft || 'Flight', MARGIN, top, {size: 22, weight: 700, maxWidth});
+        write(ctx, facts.filter(Boolean).join(' · '), MARGIN, top + 30, {color: MUTE_COLOR, maxWidth});
+        if (logo) ctx.drawImage(logo.image, PAGE_WIDTH - MARGIN - logo.width, top, logo.width, logo.height);
       },
     };
   }
@@ -171,9 +250,10 @@ window.ChartExport = (() => {
 
   // ---- On images
 
-  // The blocks on one canvas; height: of a page, or as high as they are
-  function paint(blocks, height) {
-    const total = blocks.reduce((sum, block) => sum + block.height + GAP, 2 * MARGIN - GAP);
+  // The blocks on one canvas; height: of a page, or as high as they are; brand: for the footer
+  function paint(blocks, {height, brand, pageText = ''} = {}) {
+    const bottom = brand ? FOOTER_ROOM : MARGIN;
+    const total = blocks.reduce((sum, block) => sum + block.height + GAP, MARGIN + bottom - GAP);
     const canvas = document.createElement('canvas');
     canvas.width = PAGE_WIDTH * SCALE;
     canvas.height = Math.ceil(height || total) * SCALE;
@@ -186,22 +266,24 @@ window.ChartExport = (() => {
       block.draw(ctx, top);
       top += block.height + GAP;
     }
+    if (brand) drawFooter(ctx, brand, canvas.height / SCALE, pageText);
     return canvas;
   }
 
   // A new page when a block does not fit
-  function toPages(blocks) {
+  function toPages(blocks, brand) {
     const pages = [[]];
     let top = MARGIN;
     for (const block of blocks) {
-      if (pages.at(-1).length && top + block.height > PAGE_HEIGHT - MARGIN) {
+      if (pages.at(-1).length && top + block.height > PAGE_HEIGHT - FOOTER_ROOM) {
         pages.push([]);
         top = MARGIN;
       }
       pages.at(-1).push(block);
       top += block.height + GAP;
     }
-    return pages.map(page => paint(page, PAGE_HEIGHT));
+    return pages.map((page, i) =>
+      paint(page, {height: PAGE_HEIGHT, brand, pageText: `Page ${i + 1} of ${pages.length}`}));
   }
 
   const toPng = canvas => new Promise((resolve, reject) => {
@@ -243,8 +325,9 @@ window.ChartExport = (() => {
   async function saveAll(format) {
     const charts = Charts.allToExport();
     await whenRead(charts);
-    const blocks = [headBlock(), viewBlock(), modesBlock(), ...charts.map(chartBlock)].filter(Boolean);
-    const blob = format === 'pdf' ? await PdfPages.create(toPages(blocks)) : await toPng(paint(blocks));
+    const brand = await readBrand();
+    const blocks = [headBlock(brand.logo), viewBlock(), modesBlock(), ...charts.map(chartBlock)].filter(Boolean);
+    const blob = format === 'pdf' ? await PdfPages.create(toPages(blocks, brand)) : await toPng(paint(blocks, {brand}));
     download(blob, fileName('charts', format));
   }
 
