@@ -449,8 +449,8 @@ Flight detail and path responses are gzip-compressed for clients that accept it,
 CSS or JavaScript answer over 16 KB (for example `/api/stats` and `/api/admin/people`; files sent from disk and streams
 are left alone). Pages are `no-store`; `theme.js`, `theme.css` and the other page scripts are `no-cache` (kept by the
 browser and revalidated: 304 while unchanged, so a release still shows at once). `theme.js` starts `GET /api/me` and each
-page's first data requests at once (a list per page in `theme.js`: Aircraft, Documents, Review, Training, Safety, Logs,
-Projects, People and the flight page; admin or not as last seen in the browser) and hands those answers to the page's
+page's first data requests at once (a list per page in `theme-early-requests.js`: Aircraft, Documents, Review,
+Training, Safety, Logs, Projects, People and the flight page; admin or not as last seen in the browser) and hands those answers to the page's
 own requests, so a page no longer waits for `/api/me` before asking for its data. Home and the Logbook start
 `/api/home` and `/api/logbook` themselves; the overview pages, Locations and Statistics never waited. The Agenda's
 first request depends on the week shown and is not started early.
@@ -727,7 +727,7 @@ someone else or with an API key. `static/preflight.js` uses it for these prompts
 
 - the notice above the Logbook (**Confirm…**);
 - the item on Home's Needs your attention (`preflight` in `GET /api/home`, linking to `/?preflight=all`);
-- the dialog when the person opens the site (`theme.js` loads `preflight.js` and calls `Preflight.visit()`): once per
+- the dialog when the person opens the site (`theme-start.js` loads `preflight.js` and calls `Preflight.visit()`): once per
   browser session and person (`sessionStorage` `preflight.asked.<user id>`), not over another open dialog nor while an upload is sending
   or waiting for its logs (`LogUpload.busy()`); once an upload has sent everything, `upload.js` keeps its `since` in
   `preflight.upload`: a page opened after leaving the upload page asks about those logs once none of the person's logs
@@ -1595,7 +1595,7 @@ lists **Home** first and the site logo links to it. The page reads `GET /api/hom
 can already see: the logbook read model (flights and paper records), visible attachments (`attachments.visible`),
 their own qualifications, logs and bookings. Trainings (`/api/trainings`), the user's qualifications and documents
 (`/api/documents`) and, for admins, the approval queue (`/api/admin/qualification-pending`) come from their own
-endpoints; `theme.js` starts `/api/trainings` next to `/api/home` (when trainings are on, as last seen in the
+endpoints; `theme-early-requests.js` starts `/api/trainings` next to `/api/home` (when trainings are on, as last seen in the
 browser), and `/api/documents` is asked for only when Your qualifications or Documents is on; each once. Empty cards are hidden.
 
 **Cards and Customize.** The messages and Needs your attention are always at the top. The other cards (`HOME_CARDS` in
@@ -1766,14 +1766,14 @@ hides aircraft without uploaded logs or paper records; **Only with flights** (Pe
 paper record or approved qualification. A person counts as having logs as uploader or as linked PIC/PAC/GCS; the open aircraft or person
 stays listed. Non-admins only count qualifications they may see.
 Logbook has no top-level project filter and no longer applies a previously saved project filter.
-The menu (`theme.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, with `LOGDB_MODULES=agenda`), Training (`/training`, when
+The menu (`theme-nav.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, with `LOGDB_MODULES=agenda`), Training (`/training`, when
 `LOGDB_TRAINING=1`), Safety (`/safety`, when `LOGDB_SAFETY=1`) and **Directory ▾** (People, Aircraft, Projects, Locations,
 Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at `/stats`), then the flight filters.
 With an empty logbook (`logbook: false` in `/api/me`, `has_logbook`; cached as localStorage `logdbLogbook`) the menu has
 Projects in Logbook's place, Logbook under Directory above Logs (`/` itself is unchanged) and no flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Times, Sign out). Menus close on a click elsewhere or Escape.
 
-Times: pages show stored UTC times in the browser's time zone, or in UTC when the user picks UTC under Times in the name menu (localStorage `logdbTimes`). One formatter, `window.Times` in `theme.js`, does it for every page: `Times.date`, `dateTime`, `time`, `format`, and `Times.head('Date')` for headers ("Date (local)" or "Date (UTC)"). A flight's day (group by day, flight filters, day counts, chart buckets) is its day in that zone. Calendar dates without a time (expiry dates, paper records without a time) stay as they are; inputs where a UTC time is typed keep saying UTC.
-The header fits itself to the window (`theme.js` `fitHeader`, measured): first compact (icon-only buttons), then the name
+Times: pages show stored UTC times in the browser's time zone, or in UTC when the user picks UTC under Times in the name menu (localStorage `logdbTimes`). One formatter, `window.Times` in `theme-times.js`, does it for every page: `Times.date`, `dateTime`, `time`, `format`, and `Times.head('Date')` for headers ("Date (local)" or "Date (UTC)"). A flight's day (group by day, flight filters, day counts, chart buckets) is its day in that zone. Calendar dates without a time (expiry dates, paper records without a time) stay as they are; inputs where a UTC time is typed keep saying UTC.
+The header fits itself to the window (`theme-header-fit.js`, measured): first compact (icon-only buttons), then the name
 menu as a person icon (one row, as on a phone held sideways), then the menu on its own row, and on a phone the menu items
 closer together, so Directory ▾ stays visible without scrolling. On a phone cards and pages have less padding, a list's
 search fills its title row and page tabs stay on one row that scrolls sideways.
@@ -2543,7 +2543,7 @@ changes to the browser-wide preference do not alter an older entry; restoring an
 preference. Other pages keep no flight filters in their URL. Logs still lists logs independently
 of the flight filters. Page changes and applied view options create history entries;
 typing a search replaces the current entry. Polling and page clamping never add entries.
-The shared helpers in `static/theme.js` restore controls on Back/Forward and keep scroll,
+The shared helpers in `static/theme-view-state.js` restore controls on Back/Forward and keep scroll,
 expanded logbook/upload rows and detail breakdowns in `history.state`, not URLs.
 Bulk selection is cleared; unsaved edits are not stored by the helper. Numbered controls retain
 the first and last page numbers and a row range; detail pagers remain hidden for ten or fewer rows.
@@ -2659,10 +2659,10 @@ Types keep a `sort_order`; dragging a type's handle saves the new order at once
 A type can have a **group** (`grp`, at most 60 characters, typed or picked from the existing groups in the type
 dialog; empty: none). Wherever types are listed (the type choice and *Also covers* when adding a qualification, the
 qualification limits of Documents, the qualification of an agenda item and of a training, the Qualification filter on
-People), they are shown under their group, in `<optgroup>`s or headings (`typeGroups` and `typeOptions` in `theme.js`).
+People), they are shown under their group, in `<optgroup>`s or headings (`typeGroups` and `typeOptions` in `theme-qualification-types.js`).
 A person's qualifications are grouped the same way: Documents → My qualifications, My account and People → person →
 Qualifications (headings above the current ones; older ones stay one list) and the person page (one line per group).
-Each qualification carries its type's `grp` for this (`inTypeGroups` in `theme.js`). Groups follow the order of
+Each qualification carries its type's `grp` for this (`inTypeGroups` in `theme-qualification-types.js`). Groups follow the order of
 their first type; types without a group come last under *Other*. On People a type is dragged only within its group,
 and a whole group by the handle on its heading. A type that joins a group (a new type, or one whose group is changed
 with **Edit**) moves to the end of that group, so the groups keep their order; a group typed in another case joins the
@@ -3017,7 +3017,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
 - `core.nav(href, label, place="main"|"directory", admin=False, after=None, visible=None)`: a menu tab after Safety
   (or after the tab whose href is `after`), or an entry under Directory ▾ before Logs. `admin=True` shows it to
   administrators only; `visible(user, con)` shows it only to the people it returns true for (a module's own role; an
-  exception hides it). `/api/me` returns the entries the user may see as `module_nav`; `theme.js` keeps them like the
+  exception hides it). `/api/me` returns the entries the user may see as `module_nav`; `theme-remembered.js` keeps them like the
   other feature switches.
 - `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account. `core.notify(user_id,
   kind, subject, text, path=None, key=None)` queues a mail of such a kind to one person in the caller's transaction
@@ -3092,7 +3092,7 @@ none of them. Only its columns of `places` (bookable, height, flight area, exter
 ## Resumable browser uploads
 
 The browser sends a file larger than 8 MiB (logs in the Upload dialog, attachments) in pieces of 8 MiB
-(`ChunkedUpload` in `theme.js`, server `logbook/chunked.py`): `POST /api/chunked-uploads {"size"}` starts an upload,
+(`ChunkedUpload` in `theme-chunked-upload.js`, server `logbook/chunked.py`): `POST /api/chunked-uploads {"size"}` starts an upload,
 `PUT /api/chunked-uploads/<id>?offset=N` adds the next piece, and a wrong offset returns 409 with the bytes that
 arrived, so a client whose answer was lost continues from there. A piece that does not arrive completely is dropped.
 After a lost connection (a phone that locks, a network drop) the page retries with growing pauses of up to 30 s, at
@@ -3766,9 +3766,17 @@ person (a log without a PIC counts for the PIC of its planned slot, else its upl
 administrators and that PIC get these texts, and API keys never do. Administrators' Home counts the real flights of the
 last 30 days with a `category_check`, linking to the Logbook with that filter.
 
-**Lists: rows per page.** Every paginated list ends in the same foot, `viewState.rowsPager` in `theme.js`: Rows per page
+<a id="shared-script"></a>**Shared script.** Every page loads `/theme.js`: the header, menu, footer, day and night mode, flight
+filters, page state and the helpers that pages and modules share. It is made of the files `static/theme-*.js`, one per
+feature (the comment at the top of each says what it does). The server joins them in the order of `THEME_PARTS`
+(`logbook/pages.py`) and puts `window.SITE` and `window.MODULE_SCRIPTS` before them, so a page needs one request and one
+`<script>` before it is drawn; the files are not served one by one. They run in that order while the page loads: code
+that runs at once may only use earlier files. A new file is added to `THEME_PARTS`. In the browser's debugger a line
+`// ==== theme-<name>.js` starts each part.
+
+**Lists: rows per page.** Every paginated list ends in the same foot, `viewState.rowsPager` (`theme-pager.js`): Rows per page
 (20 by default, or 50, 100, 200) and the pages, hidden while everything fits on one page of 20; the size is in the URL.
-List tables size their columns with `fitColumns` (`theme.js`; People, Audit log, Logs, Aircraft, Projects, the Flights
+List tables size their columns with `fitColumns` (`theme-columns.js`; People, Audit log, Logs, Aircraft, Projects, the Flights
 and Log files tabs of a detail page, Statistics, Home): short columns to their content (header included, at most
 `cap`), the long text (`grow`) gets the rest, one line per cell with an ellipsis and the full value on hover. In a
 narrow window the grow columns shrink first, then the other columns, and only then the `primary` columns, the ones
@@ -3808,7 +3816,7 @@ aircraft, PIC).
    heading; a filtered count ("12 of 40") stays. Used on Projects, People, Aircraft, Account and the Audit log.
 
 Permissions and APIs stay as they are; the server checks every change. There is no global Edit switch any more (the
-header's former Edit button and its `logdbEdit` browser setting are gone; `theme.js` clears the old setting). Admins see
+header's former Edit button and its `logdbEdit` browser setting are gone; `theme-nav.js` clears the old setting). Admins see
 the names in the logs that are not linked yet on the Unlinked tabs of People and Aircraft, always.
 
 The pages that follow it: the [Logbook](#logbook-changes), the [flight page](#flight-page-changes), the
@@ -3971,7 +3979,7 @@ tab. The expanded row: buttons first, the comment clamped to 2 lines (**Show all
 it); modules can show files as a chip of their own (page hook `files.chips`). All open in the same tab; Back returns to the logbook with its
 page, filters and opened rows (kept in the URL).
 Photos, videos and sound files (by extension) open in a media viewer over the page instead of a new tab, wherever a file
-name is shown (Files lists, the Logbook row, Home): `theme.js` `openMedia` for any link with `data-media` (`mediaAttrs`);
+name is shown (Files lists, the Logbook row, Home): `theme-media-viewer.js` `openMedia` for any link with `data-media` (`mediaAttrs`);
 ← / → step through the media links in the same list (`data-media-group`), a video starts playing at once and stops when
 the viewer closes. On a touch screen a swipe left or right steps and a swipe down closes; on a phone the arrows sit
 below the photo or video, clear of its controls. Ctrl/Cmd-click still opens the file in a new tab; PDFs and text files still open in a new tab.

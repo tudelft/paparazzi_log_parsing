@@ -17,20 +17,39 @@ from core.config import env_bool
 
 routes = web.Routes()
 
+# The files of static/ that make up /theme.js, in the order in which they run. They are sent as one script: every page
+# (also of the modules) has only /theme.js in its HTML and waits for it before it is drawn, so one request keeps that
+# short and leaves the pages as they are.
+THEME_PARTS = (
+    "base", "night", "remembered", "early-requests", "modules", "keep-awake", "chunked-upload", "times", "preflight",
+    "operators", "categories", "qualification-types", "logs", "zip-menu", "zip-download", "media-viewer", "tags",
+    "filter-choice", "flight-filters", "filter-panel", "pager", "view-state", "menu", "nav", "header-actions", "copy",
+    "footer", "brand", "view-as", "start", "tabs", "profile", "columns", "header-fit", "dialog",
+)
+
 
 @routes.get("/theme.css")
 def theme_css():
     return send_from_directory(web.PAGES_DIR, "theme.css")
 
 
+def theme_source():
+    """The theme-*.js files as one script; the line above each part names its file."""
+    source = []
+    for part in THEME_PARTS:
+        name = f"theme-{part}.js"
+        with open(os.path.join(web.PAGES_DIR, name), encoding="utf-8") as f:
+            source.append(f"// ==== {name}\n{f.read()}")
+    return "\n".join(source)
+
+
 @routes.get("/theme.js")
 def theme_js():
-    """theme.js, after window.SITE: the configured site name, logos and footer text (see branding.py)."""
-    with open(os.path.join(web.PAGES_DIR, "theme.js"), encoding="utf-8") as f:
-        source = f.read()
+    """The scripts every page loads, after window.SITE: the configured site name, logos and footer text (see
+    branding.py)."""
     site = json.dumps(branding.site()).replace("<", "\\u003c")
-    scripts = json.dumps(web.MODULES.scripts()).replace("<", "\\u003c")  # page scripts of modules (theme.js loads them)
-    resp = Response(f"window.SITE = {site};\nwindow.MODULE_SCRIPTS = {scripts};\n{source}", mimetype="text/javascript")
+    scripts = json.dumps(web.MODULES.scripts()).replace("<", "\\u003c")  # page scripts of modules (theme-modules.js loads them)
+    resp = Response(f"window.SITE = {site};\nwindow.MODULE_SCRIPTS = {scripts};\n{theme_source()}", mimetype="text/javascript")
     resp.add_etag()  # with Cache-Control: no-cache the browser asks again and gets 304 while unchanged
     return resp.make_conditional(request)
 
