@@ -1,27 +1,80 @@
-// Calendar feed links (private to this person): all items, and one per item.
-async function openCalendar(make) {
-  $('calendarError').textContent = '';
-  let d;
-  try {
-    d = make === 'new' ? await api('/api/bookings/calendar', {method: 'POST'})
-      : make === 'off' ? (await api('/api/bookings/calendar', {method: 'DELETE'}), {token: null})
-      : await api('/api/bookings/calendar');
-  } catch (e) { $('calendarError').textContent = e.message; return; }
-  const base = `${location.origin}/calendar/${d.token}/`;
-  const feeds = [['all', 'All items'], ...data.things.filter(t => t.active && t.can_view).map(t => [t.id, t.name])];
-  $('calendarLinks').innerHTML = d.token ? `<table style="width:100%;border-collapse:collapse">${feeds.map(([key, name]) =>
-    `<tr><td style="padding:4px 8px 4px 0;white-space:nowrap">${esc(name)}</td><td style="width:100%"><input readonly value="${esc(base + key + '.ics')}"
-      style="width:100%" onfocus="this.select()" aria-label="Calendar link for ${esc(name)}"></td>
-      <td style="padding-left:6px"><button type="button" class="sec" onclick="navigator.clipboard.writeText(this.closest('tr').querySelector('input').value).then(() => { this.textContent = 'Copied'; })">Copy</button></td></tr>`).join('')}</table>`
-    : '<p>You have no calendar link yet.</p>';
-  $('calendarActions').innerHTML = d.token
-    ? `<button type="button" class="sec" onclick="confirmCalendar('new')">Replace link…</button>
-       <button type="button" class="danger" onclick="confirmCalendar('off')">Turn off…</button>`
-    : '<button type="button" onclick="openCalendar(\'new\')">Make my link</button>';
-  if (!$('calendarDialog').open) $('calendarDialog').showModal();
-}
-function confirmCalendar(make) {
-  actDialog(make === 'new' ? 'Replace link' : 'Turn off link', `<p style="margin:0">${make === 'new'
-    ? 'Replace your link? Calendars that use the old one stop updating.' : 'Turn off your calendar link? Calendars that use it stop updating.'}</p>`,
-    make === 'new' ? 'Replace' : 'Turn off', async () => { await openCalendar(make); return true; });
-}
+// The Subscribe dialog of the Agenda page: links to show the agenda in a calendar app, private to this person, one for
+// all items and one per item.
+// From agenda-state.js: AgendaState, $.
+window.AgendaCalendar = (() => {
+  const URL_PATH = '/api/bookings/calendar';
+  // What the two rare actions ask, before they change the link
+  const QUESTIONS = {
+    replace: {
+      title: 'Replace link',
+      text: 'Replace your link? Calendars that use the old one stop updating.',
+      ok: 'Replace',
+    },
+    turnOff: {
+      title: 'Turn off link',
+      text: 'Turn off your calendar link? Calendars that use it stop updating.',
+      ok: 'Turn off',
+    },
+  };
+
+  // ---- Requests; each gives the link's token, null without a link
+
+  const read = async () => (await api(URL_PATH)).token;
+  const make = async () => (await api(URL_PATH, {method: 'POST'})).token;
+
+  async function turnOff() {
+    await api(URL_PATH, {method: 'DELETE'});
+    return null;
+  }
+
+  // ---- The dialog
+
+  async function show(request) {
+    $('calendarError').textContent = '';
+    let token;
+    try {
+      token = await request();
+    } catch (error) {
+      $('calendarError').textContent = error.message;
+      return;
+    }
+    $('calendarLinks').innerHTML = token ? linksHtml(token) : '<p>You have no calendar link yet.</p>';
+    $('calendarActions').innerHTML = token
+      ? `<button type="button" class="sec" onclick="AgendaCalendar.confirm('replace')">Replace link…</button>
+         <button type="button" class="danger" onclick="AgendaCalendar.confirm('turnOff')">Turn off…</button>`
+      : '<button type="button" onclick="AgendaCalendar.makeLink()">Make my link</button>';
+    if (!$('calendarDialog').open) $('calendarDialog').showModal();
+  }
+
+  function linksHtml(token) {
+    const things = AgendaState.state.data.things.filter(thing => thing.active && thing.can_view);
+    const feeds = [{id: 'all', name: 'All items'}, ...things];
+    return `<table style="width:100%;border-collapse:collapse">
+      ${feeds.map(feed => linkHtml(feed.name, `${location.origin}/calendar/${token}/${feed.id}.ics`)).join('')}
+    </table>`;
+  }
+
+  const linkHtml = (name, url) => `<tr>
+    <td style="padding:4px 8px 4px 0;white-space:nowrap">${esc(name)}</td>
+    <td style="width:100%"><input readonly value="${esc(url)}" style="width:100%" onfocus="this.select()"
+      aria-label="Calendar link for ${esc(name)}"></td>
+    <td style="padding-left:6px">
+      <button type="button" class="sec" onclick="AgendaCalendar.copy(this)">Copy</button></td>
+  </tr>`;
+
+  async function copy(button) {
+    await navigator.clipboard.writeText(button.closest('tr').querySelector('input').value);
+    button.textContent = 'Copied';
+  }
+
+  // action: replace, turnOff
+  function confirm(action) {
+    const {title, text, ok} = QUESTIONS[action];
+    actDialog(title, `<p style="margin:0">${text}</p>`, ok, async () => {
+      await show(action === 'replace' ? make : turnOff);
+      return true;  // an error shows in the dialog behind this one
+    });
+  }
+
+  return {open: () => show(read), makeLink: () => show(make), confirm, copy};
+})();

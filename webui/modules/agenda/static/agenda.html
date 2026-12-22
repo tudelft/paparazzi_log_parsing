@@ -194,18 +194,18 @@
   <section class="card">
     <div class="toolbar">
       <h2 id="agendaTitle">Agenda</h2>
-      <span class="nav"><button type="button" class="sec" id="prevBtn" aria-label="Earlier" onclick="moveWeek(-1)">‹</button>
+      <span class="nav"><button type="button" class="sec" id="prevBtn" aria-label="Earlier" onclick="AgendaPage.move(-1)">‹</button>
         <strong id="range"></strong>
-        <button type="button" class="sec" id="nextBtn" aria-label="Later" onclick="moveWeek(1)">›</button></span>
-      <button type="button" class="today-btn" id="todayBtn" onclick="moveWeek(0)" hidden>Today</button>
+        <button type="button" class="sec" id="nextBtn" aria-label="Later" onclick="AgendaPage.move(1)">›</button></span>
+      <button type="button" class="today-btn" id="todayBtn" onclick="AgendaPage.move(0)" hidden>Today</button>
       <span class="view-seg" id="viewSeg" role="group" aria-label="View"><button type="button" data-view="day">Day</button><button type="button" data-view="3d">3 days</button><button type="button" data-view="work" class="wide-only">Work week</button><button type="button" data-view="week">Week</button></span>
       <span class="wk-hint" id="weekendHint" hidden></span>
       <span class="legend" id="legend"></span>
-      <button type="button" id="newBtn" onclick="openBooking()"><span class="long">New booking</span><span class="short" aria-hidden="true">+</span></button>
+      <button type="button" id="newBtn" onclick="AgendaBooking.openNew()"><span class="long">New booking</span><span class="short" aria-hidden="true">+</span></button>
       <span class="menu-wrap" id="moreWrap"><button type="button" class="sec" id="moreBtn" aria-haspopup="menu" aria-expanded="false" aria-label="More: subscribe, add an item, help" title="Subscribe, add a bookable item, help">⋯</button>
         <div class="menu-pop" id="moreMenu" role="menu" hidden>
-          <button type="button" class="ext-item" role="menuitem" onclick="openCalendar()" title="Show this agenda in your own calendar app">Subscribe…</button>
-          <button type="button" class="ext-item" role="menuitem" id="addItemMenu" hidden onclick="openItem()">Add bookable item…</button>
+          <button type="button" class="ext-item" role="menuitem" onclick="AgendaCalendar.open()" title="Show this agenda in your own calendar app">Subscribe…</button>
+          <button type="button" class="ext-item" role="menuitem" id="addItemMenu" hidden onclick="AgendaItem.open()">Add bookable item…</button>
           <button type="button" class="ext-item" role="menuitem" onclick="$('helpDialog').showModal()">Help</button>
         </div></span>
     </div>
@@ -218,10 +218,10 @@
   <div class="dialog-header"><h2 id="helpTitle">Agenda help</h2><button type="button" onclick="$('helpDialog').close()">Close</button></div>
   <div class="help-body"><p>Pick an item in the tabs, or All for every item you may see. Click a booking to open it; drag in an empty part of a day, in the strip next to the bookings, or across a booking you may not change, to book that time (a click in an empty part books an hour). Drag a booking you may change to another time or day: it opens with the new times, and Save moves it. Options a booking ticks show as tags, with their colour; the block's colour is the item's, as the dot on its tab (in All, hover over a booking for its item). With one item there are no tabs. A red line marks the current time on today. Subscribe gives private links for your calendar app, for all items or one. Bookings of the same item may overlap, unless one of them sets a blocking option (for example "No others"); the other options only label a booking. An item can be set the other way round (Edit item → Overlapping bookings): then bookings overlap only when both set the same option, for example "Others allowed". When bookings overlap, the later ones show 2nd, 3rd, … by when they were booked. Some items need a current qualification to book, or to see their agenda at all (without it they have no tab). Some need approval: your booking then shows as Pending (striped) and holds its time until an administrator or approver approves or rejects it; moving it asks again. You can change or delete your own bookings; administrators can book for someone else and change any booking. Administrators also see items that are closed for bookings, add items with <em>⋯</em> → <em>Add bookable item…</em>, change the open item with <em>Edit item</em> (⋯ deletes it) and drag the tabs to order them. Times are local.</p><p><strong>Outdoor operations</strong> (when the server has it on): <em>Plan flight</em> books a slot at a bookable location for your team, with PIC, projects, optional crew and aircraft (several of each). One PIC may have several teams in a slot, for example for different projects. It shows the weather forecast, red/green checks of the qualifications and the aircraft for that day and of the daylight period (UDP: 15 minutes before sunrise to 15 minutes after sunset, one time for the Netherlands), and the NOTAM check; they are saved with your team. Click a slot to see its teams, their preparation, or <em>Join this slot…</em> with your own team (one booking, a shared field). The last team that leaves removes the slot; <em>Cancel slot…</em> removes it with all its teams (administrators, approvers, or who planned every team). Who may plan, and whether it needs approval, follows the qualifications in <em>Edit item</em>.</p></div>
 </dialog>
-<dialog class="entry-dialog" id="lockDialog" aria-labelledby="lockTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();closeLock();}">
+<dialog class="entry-dialog" id="lockDialog" aria-labelledby="lockTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();AgendaTabs.closeLock();}">
   <div class="dialog-header"><h2 id="lockTitle">Qualification required</h2></div>
   <p id="lockText"></p>
-  <div class="row"><a class="btn" id="lockLink" href="/training">Go to the training</a> <button type="button" class="sec" onclick="closeLock()">Close</button></div>
+  <div class="row"><a class="btn" id="lockLink" href="/training">Go to the training</a> <button type="button" class="sec" onclick="AgendaTabs.closeLock()">Close</button></div>
 </dialog>
 <dialog class="entry-dialog" id="bookingDialog" aria-labelledby="bookingTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <form id="bookingForm">
@@ -229,10 +229,10 @@
     <p class="mute" id="bookedBy"></p>
     <p class="mute" id="moveNote" hidden></p>
     <p id="bookingState" hidden></p>
-    <div class="row" id="decideActions" hidden><button type="button" class="ok" onclick="decide('approve')">Approve</button>
-      <button type="button" class="danger" onclick="openReject()">Reject</button></div>
+    <div class="row" id="decideActions" hidden><button type="button" class="ok" onclick="AgendaBooking.approve()">Approve</button>
+      <button type="button" class="danger" onclick="AgendaBooking.openReject()">Reject</button></div>
     <label class="field" id="ownerField" hidden>Booked for<select name="user_id"></select></label>
-    <label class="field">Item<select name="thing_id" onchange="paintFlagChecks([]); paintApprovalNote()"></select></label>
+    <label class="field">Item<select name="thing_id" onchange="AgendaBooking.chooseItem()"></select></label>
     <label class="field">Description<textarea name="description" required maxlength="500"></textarea></label>
     <div class="two">
       <label class="field">Start<input name="start" type="datetime-local" required></label>
@@ -241,7 +241,7 @@
     <div class="field" id="flagField"><span class="mute" style="font-size:12px">Options</span><div id="flagChecks" class="flag-chips"></div></div>
     <p class="mute" id="approvalNote" hidden></p>
     <p class="dialog-error" id="bookingError" role="alert"></p>
-    <div class="row" id="bookingActions"><button type="submit" class="primary">Save</button> <button type="button" class="danger" id="deleteBtn" onclick="removeBooking()">Delete…</button> <button type="button" class="sec" onclick="$('bookingDialog').close()">Cancel</button></div>
+    <div class="row" id="bookingActions"><button type="submit" class="primary">Save</button> <button type="button" class="danger" id="deleteBtn" onclick="AgendaBooking.remove()">Delete…</button> <button type="button" class="sec" onclick="$('bookingDialog').close()">Cancel</button></div>
   </form>
 </dialog>
 <dialog class="entry-dialog" id="rejectDialog" aria-labelledby="rejectTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
@@ -271,12 +271,12 @@
     <div class="field" id="ruleField" style="display:flex;flex-direction:column;gap:6px" hidden>
       <span class="mute" style="font-size:12px">Who may plan or join (people with none of these qualifications cannot; without any, everyone may)</span>
       <div id="ruleRows" style="display:flex;flex-direction:column;gap:6px"></div>
-      <div><button type="button" class="sec" onclick="addRuleRow()">Add qualification</button></div>
+      <div><button type="button" class="sec" onclick="AgendaItem.addRule()">Add qualification</button></div>
       <label class="field">Who sees it<select name="ops_visibility">
         <option value="booking">Everyone</option><option value="viewing">Only who may plan (and administrators and approvers)</option></select></label>
       <span class="mute" style="font-size:12px">Outdoor operations is fixed while LOGDB_OPERATIONS is on. A booking is a slot at a bookable location (Locations); other teams join it. Administrators and the approvers below decide what needs approval.</span></div>
     <div class="two" id="typeRow">
-      <label class="field">Qualification<select name="type_id" onchange="syncItemForm()"></select></label>
+      <label class="field">Qualification<select name="type_id" onchange="AgendaItem.syncFields()"></select></label>
       <label class="field" id="modeField">Needed for<select name="qualification_for">
         <option value="booking">Booking only</option><option value="viewing">Viewing and booking</option></select></label>
     </div>
@@ -284,9 +284,9 @@
       <label class="check" title="The colour of this item's bookings and of the dot on its tab">Colour <input name="colour" type="color" value="#4493f8" aria-label="Colour"></label>
       <label class="check" title="Off: hidden for everyone but administrators and not bookable; existing bookings stay"><input name="active" type="checkbox" checked> Open for bookings</label>
     </div>
-    <label class="check" id="needsField" title="A booking waits for an administrator or an approver below (it holds its time meanwhile); theirs are approved at once. Off: what waits is booked."><input name="needs_approval" type="checkbox" onchange="syncItemForm()"> Bookings need approval</label>
+    <label class="check" id="needsField" title="A booking waits for an administrator or an approver below (it holds its time meanwhile); theirs are approved at once. Off: what waits is booked."><input name="needs_approval" type="checkbox" onchange="AgendaItem.syncFields()"> Bookings need approval</label>
     <div class="field" id="approverField" style="display:flex;flex-direction:column;gap:4px"><span class="mute" style="font-size:12px">Approvers besides administrators (optional)</span>
-      <input type="search" id="approverSearch" placeholder="Find a person" aria-label="Find an approver" oninput="paintApprovers()">
+      <input type="search" id="approverSearch" placeholder="Find a person" aria-label="Find an approver" oninput="AgendaItem.paintApprovers()">
       <div class="people-picks" id="approverPicks"></div></div>
     <div id="flagSection" style="display:contents">
     <label class="field">Overlapping bookings<select name="exclusive">
@@ -294,7 +294,7 @@
       <option value="1">Only when both bookings tick the same option (that does not block)</option></select></label>
     <span class="mute">Booking options (a booking may tick them; with a colour they show as a coloured tag)</span>
     <div id="flagRows"></div>
-    <div><button type="button" class="sec" onclick="addFlagRow()">Add option</button></div></div>
+    <div><button type="button" class="sec" onclick="AgendaItem.addFlag()">Add option</button></div></div>
     <p class="dialog-error" id="itemError" role="alert"></p>
     <div class="row"><button type="submit" class="primary">Save</button> <button type="button" class="sec" onclick="$('itemDialog').close()">Cancel</button></div>
   </form>
@@ -305,11 +305,11 @@
     <div class="op-cols op-three">
       <div>
         <p class="mute" id="planSlot" style="margin:0" hidden></p>
-        <label class="field" id="planPlaceField">Location<select name="place_id" required onchange="prepare()"></select></label>
-        <div class="two" id="planTimes"><label class="field">Start<input name="start" type="datetime-local" required onchange="prepare()"></label>
-          <label class="field">End<input name="end" type="datetime-local" required onchange="prepare()"></label></div>
+        <label class="field" id="planPlaceField">Location<select name="place_id" required onchange="AgendaPlanCheck.refresh()"></select></label>
+        <div class="two" id="planTimes"><label class="field">Start<input name="start" type="datetime-local" required onchange="AgendaPlanCheck.refresh()"></label>
+          <label class="field">End<input name="end" type="datetime-local" required onchange="AgendaPlanCheck.refresh()"></label></div>
         <p class="op-info" id="planJoinHint" hidden></p>
-        <label class="field">PIC<select name="pic_id" onchange="prepare()"></select></label>
+        <label class="field">PIC<select name="pic_id" onchange="AgendaPlanCheck.refresh()"></select></label>
         <div class="field"><span class="mute" style="font-size:12px">Projects</span>
           <div class="op-chips" id="planProjects"></div></div>
         <div class="two" id="planChoice"><label class="field" title="The operator registration its flights are flown under">Operator<select name="operator_id"></select></label>
@@ -318,7 +318,7 @@
           <div class="op-chips" id="planCrew"></div></div>
         <div class="field"><span class="mute" style="font-size:12px">Aircraft (optional)</span>
           <div class="op-chips" id="planDrones"></div></div>
-        <label class="field" id="planHeightField" title="The ground risk buffer (1:1) is as wide as this height">Maximum height (m)<input name="height_m" type="number" min="1" max="1000" oninput="prepare()"></label>
+        <label class="field" id="planHeightField" title="The ground risk buffer (1:1) is as wide as this height">Maximum height (m)<input name="height_m" type="number" min="1" max="1000" oninput="AgendaPlanCheck.refresh()"></label>
         <label class="field">Goal<textarea name="goal" maxlength="500" placeholder="What you fly and why"></textarea></label>
         <p class="op-note" id="planBooking" hidden></p>
         <p class="mute" id="planRule" style="margin:0;font-size:12px"></p>
@@ -349,17 +349,20 @@
   <p class="dialog-error" id="slotError" role="alert"></p>
   <div class="row" style="margin-top:12px" id="slotActions"></div>
 </dialog>
+<script src="/modules/agenda/agenda-dates.js"></script>
 <script src="/modules/agenda/agenda-state.js"></script>
 <script src="/modules/agenda/agenda-providers.js"></script>
 <script src="/modules/agenda/agenda-tabs.js"></script>
+<script src="/modules/agenda/agenda-blocks.js"></script>
 <script src="/modules/agenda/agenda-grid.js"></script>
 <script src="/modules/agenda/agenda-drag.js"></script>
 <script src="/modules/agenda/agenda-booking.js"></script>
 <script src="/modules/agenda/agenda-map.js"></script>
 <script src="/modules/agenda/agenda-preparation.js"></script>
+<script src="/modules/agenda/agenda-plan.js"></script>
 <script src="/modules/agenda/agenda-plan-lists.js"></script>
 <script src="/modules/agenda/agenda-plan-choice.js"></script>
-<script src="/modules/agenda/agenda-plan.js"></script>
+<script src="/modules/agenda/agenda-plan-check.js"></script>
 <script src="/modules/agenda/agenda-slot.js"></script>
 <script src="/modules/agenda/agenda-slot-actions.js"></script>
 <script src="/modules/agenda/agenda-item.js"></script>

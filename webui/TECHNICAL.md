@@ -2224,7 +2224,7 @@ An account merge keeps the newest version either account saw.
 ### Booking agenda
 
 The agenda [module](#modules) (`LOGDB_MODULES=agenda`, which replaced `LOGDB_BOOKINGS=1`); session-only
-(`modules/agenda/bookings.py`, `modules/agenda/static/agenda.html`). Administrators set up the
+(`modules/agenda/bookings.py`, `modules/agenda/static/agenda.html` and its scripts `agenda-*.js`, one per feature). Administrators set up the
 bookable items ([UI rule](#ui-rule): **⋯** → *Add bookable item…*, **Edit item** for the
 open tab with **⋯** → *Delete item…*; they always see closed items and the tabs, also with a single item;
 `/api/admin/booking-things`, table `booking_things`): name, description, a colour (required: its bookings and
@@ -2381,7 +2381,8 @@ rest: its settings of a location, what was chosen in Plan flight, booking and ca
 booking in the slot dialog, background work. It uses only what `desk` (`modules/agenda/desk.py`) offers, not the
 agenda's own files. In the browser it adds its picker, bands and texts at `agenda.booking_provider` and its part of Edit location at
 `locations.booking_provider`: each a function that returns an object with its `mode` and the members the page calls
-(`bookingProviders` in `agenda.html` and `static/locations.js`). A mode without a loaded provider cannot be chosen, and the
+(`agenda-providers.js`, which also has the names the page gives to modules' scripts, and `locations.js`, in
+`modules/agenda/static/`). A mode without a loaded provider cannot be chosen, and the
 server does not start while a location still uses one (`providers.check`): load the provider's module again, or first set
 the location to another way of booking. A provider keeps its settings and state in the database itself, and in a
 database made when only some modes were allowed it widens that check (`db.widen_check`).

@@ -1,44 +1,75 @@
-const $ = id => document.getElementById(id);
-const pad = n => String(n).padStart(2, '0');
-const isoDate = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const local = d => `${isoDate(d)}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
-const DAY = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-const MONTH = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-const HOUR = 40;
-let me, monday, tab = 'all', data = {things: [], bookings: []}, editing = null, editingItem = null, ops = null, slotFromUrl = 0;
-let gridFirst = null;  // the first hour of the painted week, to keep the time at the top when the hours change
-const isOps = t => !!t && t.kind === 'operations';
-// The agenda's times are local wall-clock times in the server's time zone (LOGDB_TIME_ZONE, data.time_zone), whatever
-// the browser's zone is: inTz gives a moment as YYYY-MM-DDTHH:MM there.
-const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-function inTz(moment) {
-  const parts = Object.fromEntries(new Intl.DateTimeFormat('en-GB', {timeZone: data.time_zone || browserTz, hourCycle: 'h23',
-    year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit'}).formatToParts(new Date(moment)).map(p => [p.type, p.value]));
-  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
-}
-const json = (method, body) => ({method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-function mondayOf(d) {
-  const m = new Date(d.getFullYear(), d.getMonth(), d.getDate());
-  m.setDate(m.getDate() - (m.getDay() + 6) % 7);
-  return m;
-}
-function addDays(d, n) { const x = new Date(d); x.setDate(x.getDate() + n); return x; }
-// Views: days shown from `monday` (the first shown day). Work week and Week start on a Monday, Day and 3 days on any
-// day; ‹ › move by a week or by the days shown. Kept in the URL and in this browser; Day by default on a phone.
-const VIEWS = {day: 1, '3d': 3, work: 5, week: 7};
-const narrow = () => matchMedia('(max-width:700px)').matches;
-const defaultView = () => narrow() ? 'day' : 'work';
-let view = 'work';
-const nDays = () => VIEWS[view];
-function firstOf(d) { return view === 'work' || view === 'week' ? mondayOf(d) : new Date(d.getFullYear(), d.getMonth(), d.getDate()); }
-function setView(v) {
-  if (!VIEWS[v] || v === view) return;
-  const shown = [...Array(nDays())].map((_, i) => isoDate(addDays(monday, i)));
-  const anchor = shown.includes(isoDate(new Date())) ? new Date() : monday;  // keep today in view, else the first day
-  view = v;
-  try { localStorage.setItem('agenda.view', v); } catch (e) {}
-  monday = firstOf(anchor);
-  window.viewState.save(true);
-  load();
-}
-const admin = () => !!me?.is_admin;
+// What the Agenda page shows (the days, the tab, the bookings) and the questions its other files ask about it.
+// Shared by the other agenda-*.js files.
+// From agenda-dates.js: AgendaDates.
+
+// Also for the handlers in the page's HTML and the scripts of other modules
+window.$ = id => document.getElementById(id);
+
+window.AgendaState = (() => {
+  const {addDays, inZone, isoDate, mondayOf, startOfDay} = AgendaDates;
+  // The number of days per view. Work week and Week start on a Monday, Day and 3 days on any day.
+  const VIEWS = {day: 1, '3d': 3, work: 5, week: 7};
+  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+
+  const state = {
+    me: null,  // the account, from /api/me
+    view: 'work',
+    firstDay: null,  // Date of the first day shown
+    tab: 'all',  // or the id of an item, as text
+    data: {things: [], bookings: []},  // GET /api/bookings: the items, and the bookings of the days shown
+    operations: null,  // GET /api/operations/options, only with Outdoor operations
+    slotInUrl: 0,  // a slot to open once the agenda is there
+  };
+
+  // ---- The days shown
+
+  const dayCount = () => VIEWS[state.view];
+  const startsOnMonday = () => state.view === 'work' || state.view === 'week';
+  const firstDayFor = date => startsOnMonday() ? mondayOf(date) : startOfDay(date);
+  const dayShown = index => addDays(state.firstDay, index);
+  const daysShown = () => Array.from({length: dayCount()}, (_, index) => isoDate(dayShown(index)));
+
+  // ---- Items
+
+  const isOperations = thing => !!thing && thing.kind === 'operations';
+  const item = id => state.data.things.find(thing => thing.id === id);
+  const tabItem = () => state.tab === 'all' ? null : item(Number(state.tab));  // null: All
+  const isAdmin = () => !!state.me?.is_admin;
+  // Administrators may book any open item (for themselves only with the qualification; the server checks that).
+  const canBook = thing => thing.can_book || (isAdmin() && thing.active);
+
+  function canBookHere() {
+    const thing = tabItem();
+    return thing ? canBook(thing) : state.data.things.some(canBook);
+  }
+
+  // ---- Time zone: the agenda's times are in the server's (LOGDB_TIME_ZONE), whatever the browser's zone is
+
+  const timeZone = () => state.data.time_zone || browserZone;
+  const inAgendaZone = when => inZone(when, timeZone());
+
+  const jsonRequest = (method, body) => ({
+    method,
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body),
+  });
+
+  return {
+    state,
+    VIEWS,
+    browserZone,
+    dayCount,
+    firstDayFor,
+    dayShown,
+    daysShown,
+    isOperations,
+    item,
+    tabItem,
+    isAdmin,
+    canBook,
+    canBookHere,
+    timeZone,
+    inAgendaZone,
+    jsonRequest,
+  };
+})();
