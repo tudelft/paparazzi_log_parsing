@@ -43,14 +43,14 @@ window.PeoplePage = (() => {
   }
 
   async function loadDirectory() {
-    const response = await fetch('/api/people-directory');
-    const data = await response.json();
+    const data = await state.request('/api/people-directory');
     state.people = {users: data.users || [], unlinked: [], projects: []};
     return '';
   }
 
   async function load() {
-    const failure = await (state.isAdmin() ? loadForAdmin() : loadDirectory());
+    const failure = await (state.isAdmin() ? loadForAdmin() : loadDirectory())
+      .catch(error => `Could not load people: ${error.message}`);
     state.showError('load', failure);
     if (failure) return;
     render();
@@ -159,8 +159,13 @@ window.PeoplePage = (() => {
   if (oldPersonId) location.replace(`/people/${oldPersonId}`);
 
   async function start() {
-    const response = await fetch('/api/me');
-    const data = await response.json();
+    let data;
+    try {
+      data = await state.request('/api/me');
+    } catch (error) {
+      state.showError('load', `Could not load your account: ${error.message}`);
+      return;
+    }
     state.me = data.user;
     state.profileOn = !!data.person_profile;
     state.mailOn = !!data.email;
