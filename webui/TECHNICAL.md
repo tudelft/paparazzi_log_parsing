@@ -1056,11 +1056,14 @@ event ticks below). The slider is in seconds and has the margins of the charts, 
 both; it always shows the whole flight, also when the charts are zoomed. **Flight mode:** the band under it has a part per `ap_mode`, and per block in
 NAV and AUTO2 (hover for the name and times, click to go there), with a fixed colour per mode (`COLORS` in `flight-modes.js`). It zooms with the
 charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ → Colours in the charts** (off by default,
-kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies the link of `shareLink()` (time, zoom, 3D camera, view options,
+kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies a link (`flight-link.js`; time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
 
 **Scripts.** The page's own scripts are the `static/flight-*.js` files, one per part of the page; `flight.html` lists them in
-load order, and `flight-page.js`, the last one, loads the flight and starts them. The 3D view is `flight-3d-scene.js` (builds it, and
+load order. `flight-base.js`, the first one, holds the shared state (`D`: the flight, `me`: the user, `map`, `view3d`) and
+`getParam()` and `setParam()` for the address; `flight-page.js`, the last one, loads the flight and starts them. While loading, a
+file may only use what earlier ones define. The choices of **View ▾** are kept in the address (`flight-view-options.js`) or in
+the browser (`flight-view-prefs.js`, `flight-show-menu.js`). The 3D view is `flight-3d-scene.js` (builds it, and
 lists the state its parts share in `view3d`) with a `flight-3d-*.js` file per part.
 
 **Two screens** (`static/two-screens.js`, next to Fullscreen). The page fills this screen and a second window takes part of

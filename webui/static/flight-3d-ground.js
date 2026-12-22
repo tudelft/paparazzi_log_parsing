@@ -1,5 +1,5 @@
 // The ground and the buildings of the 3D view, each changed on its own (no rebuild of the rest, no flashing).
-// From flight-*.js: D, view3d, mapPos(), geographicPosition(), heightScale(), Marks3d, Place3d.
+// From flight-*.js: D, view3d, mapPos(), geographicPosition(), Marks3d, Place3d, ViewOptions.
 // From world3d.js: World3d.
 window.Ground3d = (() => {
   const PATH_CHECKS = 50;  // about this many path points are checked for being inside a building
@@ -40,7 +40,7 @@ window.Ground3d = (() => {
       .map(mapPos)
       .filter(geographicPosition)
       .map(({lat, lon}) => [lat, lon]);
-    const options = {scale: heightScale(), within, live: () => view3d === view};
+    const options = {scale: ViewOptions.heightScale(), within, live: () => view3d === view};
     World3d.buildings(view.buildings, view.groundBox, view.origin, view.toLocal, view.render, options);
   }
 

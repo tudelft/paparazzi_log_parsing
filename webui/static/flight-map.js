@@ -1,6 +1,6 @@
-// The 2D map of the flight path. Sets map, marker (flight-base.js), mapFit and mapNeedsFit (flight-view-options.js).
-// From flight-*.js: D, shownAt, show(), the path helpers of flight-track.js, layerColor(), applySharedTime(),
-// setView3d(), is3d(), Charts, MapPlan, Overlap, OverviewMap, PathBreaks, PathWindow, Replay.
+// The 2D map of the flight path. Sets map and marker (flight-base.js).
+// From flight-*.js: D, shownAt, show(), the path helpers of flight-track.js, Charts, LayerColors, MapPlan,
+// Overlap, OverviewMap, PathBreaks, PathWindow, Replay, ViewLink, ViewSwitch.
 // From other files: UasZones, Modules, MediaSync.
 window.FlightMap = (() => {
   const START_VIEW = [[52, 4.4], 6];  // centre and zoom without anything to show
@@ -11,6 +11,7 @@ window.FlightMap = (() => {
   const FIT_MARGIN = .1;
   const TAKEOFF_COLOR = '#1a7f37';
   const LANDING_COLOR = '#c62828';
+  let fitWhenShown = null;  // fits a map that was built while hidden (3D shown)
 
   function build() {
     map = L.map('map', {maxZoom: MAX_ZOOM}).setView(...START_VIEW);
@@ -26,17 +27,17 @@ window.FlightMap = (() => {
     track.addTo(map);
     const plan = MapPlan.draw();
     const trackBounds = track.getBounds();  // of the whole path, also when a part is shown
-    mapFit = () => fit(trackBounds, plan, areaBounds);
-    mapFit();
+    const fitAll = () => fit(trackBounds, plan, areaBounds);
+    fitAll();
     MediaSync.map2d();  // photo markers
-    mapNeedsFit = $('map').hidden;
+    fitWhenShown = $('map').hidden ? fitAll : null;
     Replay.setupBar();
     Overlap.renderMenu();
     Overlap.draw();
     Charts.draw();
     show(0);
-    applySharedTime();
-    setView3d(is3d());
+    ViewLink.applyTime();
+    ViewSwitch.apply();
   }
 
   // Draws the map again, with another path or other colours; the caller shows the time again
@@ -48,13 +49,18 @@ window.FlightMap = (() => {
     OverviewMap.draw();
   }
 
+  // After the 3D view: the map may have another size than when it was drawn
+  function onShown() {
+    map.invalidateSize();
+    fitWhenShown?.();
+    fitWhenShown = null;
+  }
+
   function setupPathSource() {
     $('pathSource').hidden = !hasInsPath() || !hasGpsPath();
     $('pathSource').value = pathSource();
     $('pathSource').onchange = () => {
-      const url = new URL(location.href);
-      url.searchParams.set('path', $('pathSource').value);
-      history.replaceState(history.state, '', url);
+      setParam('path', $('pathSource').value);
       const wasShownAt = shownAt;
       rebuild();
       show(wasShownAt);
@@ -78,7 +84,7 @@ window.FlightMap = (() => {
   }
 
   function segmentLayer(points) {
-    const color = layerColor('path');
+    const color = LayerColors.of('path');
     if (points.length > 1) return L.polyline(points, {color, weight: 4});
     return L.circleMarker(points[0], {radius: 3, color, fillOpacity: 1});
   }
@@ -87,14 +93,14 @@ window.FlightMap = (() => {
     const latLng = point => [mapPos(point).lat, mapPos(point).lon];
     const first = latLng(located[0]);
     const last = latLng(located[located.length - 1]);
-    const style = {radius: 4, color: layerColor('path'), fillOpacity: .9};
+    const style = {radius: 4, color: LayerColors.of('path'), fillOpacity: .9};
     L.circleMarker(first, style).bindTooltip('First recorded position').addTo(track);
     L.circleMarker(last, style).bindTooltip('Last recorded position').addTo(track);
     marker = L.circleMarker(first, {
       radius: 8,
       color: '#000',
       weight: 2,
-      fillColor: layerColor('aircraft'),
+      fillColor: LayerColors.of('aircraft'),
       fillOpacity: 1,
     });
   }
@@ -152,5 +158,5 @@ window.FlightMap = (() => {
     else map.setView(...START_VIEW);
   }
 
-  return {build, rebuild};
+  return {build, onShown, rebuild};
 })();

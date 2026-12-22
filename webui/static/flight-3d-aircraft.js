@@ -1,5 +1,5 @@
 // The aircraft in the 3D view: this flight's with its setpoint ghost, and the overlapping flights' ones.
-// From flight-*.js: D, view3d, activeTab, shownAt, chosenColors(), layerColor(), AircraftModel, Attitude3d, Light3d,
+// From flight-*.js: D, view3d, activeTab, shownAt, AircraftModel, LayerColors, Attitude3d, Light3d,
 // Marks3d, Setpoint3d, Update3d. From model3d.js: Model3d.
 window.Aircraft3d = (() => {
   const DOT_SIZE = .9;  // of the size of a model
@@ -38,8 +38,8 @@ window.Aircraft3d = (() => {
     const isDot = kind === 'dot';
     const radius = view.aircraftRadius;
     // an uploaded model keeps its own colours unless one is chosen
-    const chosenColor = chosenColors().aircraft || null;
-    view.marker = isDot ? Marks3d.ball(layerColor('aircraft'), radius * DOT_SIZE)
+    const chosenColor = LayerColors.chosen('aircraft') || null;
+    view.marker = isDot ? Marks3d.ball(LayerColors.of('aircraft'), radius * DOT_SIZE)
       : AircraftModel.create(kind, radius, chosenColor, D.aircraft_model_file);
     view.scene.add(view.marker);
     view.ghost = Setpoint3d.createGhost(view.marker);

@@ -1,7 +1,7 @@
 // The light and the sky of the 3D view (?light=bright): the sun at the flight's time and place, or bright even light.
 // From flight-*.js: D, view3d, shownAt, Update3d. From model3d.js: Model3d.
 window.Light3d = (() => {
-  const mode = () => new URLSearchParams(location.search).get('light') === 'bright' ? 'bright' : 'sun';
+  const mode = () => getParam('light') === 'bright' ? 'bright' : 'sun';
 
   // Where the sun was during the flight, null when its time is not known
   function sunDirection({lat, lon}) {
@@ -20,10 +20,7 @@ window.Light3d = (() => {
   }
 
   $('light3d').onchange = () => {
-    const url = new URL(location.href);
-    if ($('light3d').value === 'bright') url.searchParams.set('light', 'bright');
-    else url.searchParams.delete('light');
-    history.replaceState(history.state, '', url);
+    setParam('light', $('light3d').value === 'bright' ? 'bright' : null);
     if (!view3d) return;
     apply(view3d);
     Update3d.at(shownAt);

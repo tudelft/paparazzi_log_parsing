@@ -1,6 +1,6 @@
 // Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
 // per unit, the battery's alarm levels, the speech and the time shown.
-// From flight-*.js: D, viewT0, spanT(), rel(), fmtAxis(), FlightBattery, FlightModes, Overlap, Series, Speech,
+// From flight-*.js: D, viewT0, spanT(), rel(), FlightBattery, FlightModes, Overlap, Series, Speech,
 // Transcript.
 window.ChartPlot = (() => {
   // Pixels around the plot; the time slider has the same sides
@@ -270,6 +270,13 @@ window.ChartPlot = (() => {
     ctx.setLineDash([]);
   }
 
+  // Fewer decimals for larger values, and 2.5 rather than 2.50
+  function axisText(value) {
+    const size = Math.abs(value);
+    const small = size >= 10 ? 1 : 2;
+    return String(parseFloat(value.toFixed(size >= 100 ? 0 : small)));
+  }
+
   // The axes are left and right in turn, each in the colour of its first line
   function drawAxisLabels(plot, axis, isLeft) {
     const {ctx, width, bottom} = plot;
@@ -277,7 +284,7 @@ window.ChartPlot = (() => {
     ctx.textAlign = isLeft ? 'left' : 'right';
     for (let k = 0; k <= TICKS; k++) {
       const value = axis.high - (axis.high - axis.low) * k / TICKS;
-      const text = fmtAxis(value) + (k === 0 ? ' ' + axis.unit : '');
+      const text = axisText(value) + (k === 0 ? ' ' + axis.unit : '');
       const y = Math.min(Math.max(tickY(plot, k), TOP + 4), bottom - 2);
       ctx.fillText(text, isLeft ? 2 : width - 2, y);
     }

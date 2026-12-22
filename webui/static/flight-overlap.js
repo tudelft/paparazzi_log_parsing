@@ -2,7 +2,7 @@
 // their own, and a marker that follows the shown time of this flight by UTC. The ones shown are kept in the address
 // (?with=12,34).
 // From flight-*.js: D, map, view3d, shownAt, SMOOTH_GAP, geographicPosition(), deriveGroundspeed(), AircraftModel,
-// Charts, Scene3d.
+// Charts, PathWindow, Scene3d.
 window.Overlap = (() => {
   // Not the path blue, takeoff green, landing red or flight-plan purple
   const COLORS = ['#bf3989', '#0a7d8c', '#e16f24', '#6e40c9', '#bf8700', '#57606a'];
@@ -18,16 +18,11 @@ window.Overlap = (() => {
 
   // The ids of the chosen flights
   function shown() {
-    const ids = (new URLSearchParams(location.search).get('with') || '').split(',').map(Number);
+    const ids = (getParam('with') || '').split(',').map(Number);
     return new Set(ids.filter(id => (D.overlapping_flights || []).some(flight => flight.flight_id === id)));
   }
 
-  function setShown(ids) {
-    const url = new URL(location.href);
-    if (ids.size) url.searchParams.set('with', [...ids].join(','));
-    else url.searchParams.delete('with');
-    history.replaceState(history.state, '', url);
-  }
+  const setShown = ids => setParam('with', [...ids].join(','));
 
   // ---- Menu
 

@@ -1,6 +1,6 @@
 // The ⋯ menu next to the downloads: Re-parse (for who may change this flight) and Delete (for who may delete the
 // log), per recording.
-// From flight-*.js: D, me, TYPE, FlightChanges, LogInfo.
+// From flight-*.js: D, me, LOG_TYPE_NAMES, FlightChanges, LogInfo.
 window.MoreMenu = (() => {
   const POLL_MS = 2000;
   const MAX_POLLS = 300;  // 10 minutes
@@ -39,7 +39,7 @@ window.MoreMenu = (() => {
     }
     const canReparse = me?.is_admin || D.entry.can_edit_project;
     menu.innerHTML = [...byLog.values()].map(source => {
-      const what = byLog.size > 1 ? ' ' + esc(TYPE[source.log_type] || source.log_type) : ' log';
+      const what = byLog.size > 1 ? ' ' + esc(LOG_TYPE_NAMES[source.log_type] || source.log_type) : ' log';
       const reparse = canReparse ? itemHtml('reparse', `Re-parse${what}…`, source, 'ext-item') : '';
       return reparse + deleteItemHtml(what, source);
     }).join('');

@@ -7,14 +7,6 @@ window.Full = (() => {
   let isByPhone = false;  // fullscreen because the phone was turned
 
   const isOn = () => document.body.classList.contains('fs');
-  const getParam = name => new URLSearchParams(location.search).get(name);
-
-  function setParam(name, value) {
-    const url = new URL(location.href);
-    if (value == null) url.searchParams.delete(name);
-    else url.searchParams.set(name, value);
-    history.replaceState(history.state, '', url);
-  }
 
   function paintLayout() {
     const isSide = getParam('fslayout') === 'side' && !TwoScreens.on();

@@ -1,9 +1,9 @@
 // Place 3D model… (administrators): drag the location's model over the ground, turn it with the ring and raise or
 // lower it with the arrow (three.js TransformControls), or type the values; the flight path stays in view to line it
 // up. Save stores the placement for the location (POST /api/admin/places/<id>/model), Cancel or Escape puts it back.
-// From flight-*.js: D, view3d, heightScale(), loadScript(), Place3d.
+// From flight-*.js: D, view3d, Place3d, ThreeLibrary, ViewOptions.
 window.Placing3d = (() => {
-  const CONTROLS_URL = 'https://unpkg.com/three@0.147.0/examples/js/controls/TransformControls.js';
+  const CONTROLS_FILE = 'examples/js/controls/TransformControls.js';
   const RING_COLOR = '#f0a020';
   const HANDLE_SIZE = 1.2;
   const HINT = 'Drag the model to move it over the ground · orange ring: turn · arrow: raise or lower';
@@ -32,7 +32,7 @@ window.Placing3d = (() => {
     const model = D.place_model;
     if (!view?.place || !model || placing) return;
     try {
-      if (!THREE.TransformControls) await loadScript(CONTROLS_URL);
+      if (!THREE.TransformControls) await ThreeLibrary.loadFile(CONTROLS_FILE);
     } catch {
       return;
     }
@@ -113,7 +113,7 @@ window.Placing3d = (() => {
       up: model.up,
       east_m: position.x - centre.x,
       north_m: centre.z - position.z,
-      height_m: (position.y - centre.y) / heightScale(),
+      height_m: (position.y - centre.y) / ViewOptions.heightScale(),
       heading_deg: (heading % 360 + 360) % 360,
       scale: scale > 0 ? scale : model.scale,
     };

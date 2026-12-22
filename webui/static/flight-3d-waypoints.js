@@ -1,6 +1,6 @@
 // The flight plan's waypoints in the 3D view (View ▾ → Show flight plan), with the ones that were moved in flight.
-// From flight-*.js: D, view3d, shownAt, alt(), mapPos(), geographicPosition(), layerColor(), heightLine(),
-// heightScale(), Marks3d, Update3d, WaypointMoves.
+// From flight-*.js: D, view3d, shownAt, alt(), mapPos(), geographicPosition(), LayerColors, Marks3d,
+// Update3d, ViewOptions, WaypointMoves.
 window.Waypoints3d = (() => {
   const DOT_SIZE = .007;  // radius, of the size of the flight
   const DASH_SIZE = .01;
@@ -61,7 +61,7 @@ window.Waypoints3d = (() => {
   function draw(view) {
     const heightOf = heights();
     const positionOf = waypoint =>
-      view.toLocal(waypoint.lat, waypoint.lon, Math.max(0, heightOf(waypoint) ?? 0) * heightScale());
+      view.toLocal(waypoint.lat, waypoint.lon, Math.max(0, heightOf(waypoint) ?? 0) * ViewOptions.heightScale());
     const drops = [];
     view.planDots = [];
     view.movedWaypoints = [];
@@ -72,7 +72,7 @@ window.Waypoints3d = (() => {
       if (moved) view.movedWaypoints.push({moved, dot, label, positionOf, ...addMovedLines(view, position, moved)});
       else if (position.y > 0) drops.push(position, Marks3d.below(position));
     }
-    if (drops.length) view.plan.add(heightLine(dashedLines(view, drops, .6)));
+    if (drops.length) view.plan.add(ViewOptions.heightLine(dashedLines(view, drops, .6)));
   }
 
   // The plan's waypoints, and the moved ones that are not in the plan
@@ -86,7 +86,7 @@ window.Waypoints3d = (() => {
   }
 
   function addDot(view, position, fade) {
-    const dot = Marks3d.dot(layerColor('waypoints'), view.size * DOT_SIZE, fade);
+    const dot = Marks3d.dot(LayerColors.of('waypoints'), view.size * DOT_SIZE, fade);
     dot.position.copy(position);
     view.plan.add(dot);
     view.planDots.push(dot);
@@ -96,7 +96,7 @@ window.Waypoints3d = (() => {
   // The name just above the dot, the same size on screen whatever the zoom (as on the map)
   function addLabel(view, position, name) {
     const label = new THREE.Sprite(new THREE.SpriteMaterial({depthTest: false, sizeAttenuation: false}));
-    Marks3d.setText(label, Marks3d.textTexture(name, layerColor('waypoints'), TEXT_OUTLINE_PX), TEXT_PX);
+    Marks3d.setText(label, Marks3d.textTexture(name, LayerColors.of('waypoints'), TEXT_OUTLINE_PX), TEXT_PX);
     label.center.set(.5, -.15);
     label.position.copy(position);
     view.plan.add(label);
@@ -104,13 +104,13 @@ window.Waypoints3d = (() => {
   }
 
   function dashedLines(view, points, opacity) {
-    const color = layerColor('waypoints');
+    const color = LayerColors.of('waypoints');
     return Marks3d.dashedLines(points, {color, dash: view.size * DASH_SIZE, gap: view.size * DASH_GAP, opacity});
   }
 
   // Of a moved waypoint: its own line down, and its flight-plan position faint with a dashed line to where it is now
   function addMovedLines(view, position, moved) {
-    const drop = heightLine(dashedLines(view, [position, position], .6));
+    const drop = ViewOptions.heightLine(dashedLines(view, [position, position], .6));
     const link = dashedLines(view, [position, position], .5);
     const planDot = moved.plan ? addDot(view, position, .4) : null;
     if (planDot) planDot.visible = link.visible = false;

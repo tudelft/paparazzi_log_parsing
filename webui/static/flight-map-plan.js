@@ -1,5 +1,5 @@
 // The flight plan on the map: sectors, waypoints and the waypoints that were moved during the flight.
-// From flight-*.js: D, map, layerColor(), geographicPosition(), WaypointMoves.
+// From flight-*.js: D, map, geographicPosition(), LayerColors, WaypointMoves.
 window.MapPlan = (() => {
   const SECTOR_COLOR = '#8250df';  // of a sector without a usable colour
   let planLayer = null;
@@ -75,7 +75,7 @@ window.MapPlan = (() => {
   }
 
   function waypointMarker(waypoint) {
-    const dot = {radius: 4, color: layerColor('waypoints'), weight: 2, fillColor: '#fff', fillOpacity: 1};
+    const dot = {radius: 4, color: LayerColors.of('waypoints'), weight: 2, fillColor: '#fff', fillOpacity: 1};
     const label = {permanent: true, interactive: true, direction: 'top', offset: [0, -5], opacity: 1, className: 'wp'};
     return L.circleMarker([waypoint.lat ?? 0, waypoint.lon ?? 0], dot)
       .bindTooltip(labelHtml(waypoint.name, waypoint.alt_m), label);
@@ -109,7 +109,7 @@ window.MapPlan = (() => {
     const layers = {layer: layerOf(moved.name), marker, shown: undefined};  // shown: the position drawn
     if (!moved.plan) return layers;
     const {lat, lon} = moved.plan;
-    const style = {color: layerColor('waypoints'), weight: 1.5, dashArray: '3 4', opacity: .6};
+    const style = {color: LayerColors.of('waypoints'), weight: 1.5, dashArray: '3 4', opacity: .6};
     layers.plan = L.circleMarker([lat, lon], {...style, radius: 4, fill: false})
       .bindTooltip(`${esc(moved.name)}: flight-plan position`);
     layers.link = L.polyline([[lat, lon], [lat, lon]], style);

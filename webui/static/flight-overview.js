@@ -1,6 +1,6 @@
 // The Overview tab: the summary of the flight. A value the user may change opens Edit flight at its field.
-// From flight-*.js: D, flightId, kv(), fmtTime(), fmtDur(), fmtDist(), TYPE, EditFlight, FlightBattery, FlightPlace,
-// FlightPreflight, FlightWeather, LinkQuality, LogSources, OverviewMap.
+// From flight-*.js: D, flightId, kv(), fmtTime(), fmtDur(), fmtDist(), LOG_TYPE_NAMES, EditFlight, FlightBattery,
+// FlightPlace, FlightPreflight, FlightWeather, LinkQuality, LogSources, OverviewMap.
 // From theme.js: Times, Modules, copyButton(), tagChips(), estimatedDateBadge(), the operator and category texts.
 window.Overview = (() => {
   const VERDICTS = {flight: 'Flight', uncertain: 'Uncertain', ground: 'Not a flight'};
@@ -13,7 +13,7 @@ window.Overview = (() => {
   // The number in /flight/<number>; the other recordings of the same flight on hover
   function flightNumberTip() {
     const others = (D.entry?.sources || []).filter(source => source.flight_id !== flightId)
-      .map(source => `${source.flight_id} (${TYPE[source.log_type] || source.log_type})`);
+      .map(source => `${source.flight_id} (${LOG_TYPE_NAMES[source.log_type] || source.log_type})`);
     const otherText = others.length ? `. Other recordings: ${others.join(', ')}` : '';
     return 'Flight number, for pprz_fetch in MATLAB' + otherText;
   }

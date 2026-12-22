@@ -1,4 +1,4 @@
-// Builds and closes the 3D view. Sets view3d (flight-view-options.js), the state the flight-3d-*.js files share:
+// Builds and closes the 3D view. Sets view3d (flight-base.js), the state the flight-3d-*.js files share:
 // - renderer, scene, camera, controls (OrbitControls), resize (observer), render(): draws a frame
 // - origin {lat, lon} and toLocal(lat, lon, height): the local metres of Track3d
 // - main (track of this flight), others [{track, color, model, file, marker}] (overlapping flights)
@@ -6,8 +6,8 @@
 // - light, sky, sunDirection (Light3d); target: the position target (Setpoint3d)
 // - set later: marker, ghost, spinFrame (Aircraft3d), ground, land, buildings (Ground3d), place (Place3d), plan,
 //   planDots, movedWaypoints (Waypoints3d)
-// From flight-*.js: D, shownAt, shared, no3d, TOUCH, mapPos(), geographicPosition(), layerColor(), loadThree(), is3d(),
-// setView3d(), Overlap, PathWindow and the other flight-3d-*.js files. From other files: Model3d, World3d, MediaSync.
+// From flight-*.js: D, shownAt, IS_TOUCH, mapPos(), geographicPosition(), LayerColors, Overlap, PathWindow, ViewLink,
+// ViewSwitch and the other flight-3d-*.js files. From other files: Model3d, World3d, MediaSync.
 window.Scene3d = (() => {
   const FIELD_OF_VIEW_DEG = 45;
   const NEAR_M = .1;
@@ -25,21 +25,21 @@ window.Scene3d = (() => {
   async function build() {
     const run = ++lastRun;
     try {
-      await loadThree();
+      await ThreeLibrary.load();
       await Model3d.prepare();
     } catch {
-      showMapInstead();
+      ViewSwitch.disable3d();
       return;
     }
     const flights = await Overlap.loadShown();
     await loadModels(flights);
-    if (run !== lastRun || !is3d()) return;  // built again or closed meanwhile
+    if (run !== lastRun || !ViewSwitch.is3d()) return;  // built again or closed meanwhile
     const lastLook = view3d && {position: view3d.camera.position.clone(), target: view3d.controls.target.clone()};
     dispose();
     const first = D.path.find(point => geographicPosition(mapPos(point)));
     const renderer = first && createRenderer();  // without a position the map says why there is no path
     if (!renderer) {
-      showMapInstead();
+      ViewSwitch.disable3d();
       return;
     }
     view3d = createView(renderer, mapPos(first), flights, lastLook);
@@ -60,18 +60,6 @@ window.Scene3d = (() => {
     view3d.renderer.dispose();
     view3d = null;
     $('map3d').replaceChildren();
-  }
-
-  // When 3D cannot be drawn (no positions, three.js or WebGL unavailable); the address stays the same
-  function showMapInstead() {
-    if (no3d) return;
-    no3d = true;
-    dispose();
-    const url = location.href;
-    setView3d(false);
-    history.replaceState(history.state, '', url);
-    $('view3d').disabled = true;
-    $('view3d').title = 'No 3D view for this flight (no positions, or the 3D viewer could not start)';
   }
 
   function loadModels(flights) {
@@ -118,7 +106,7 @@ window.Scene3d = (() => {
   }
 
   function hintHtml() {
-    const gestures = TOUCH ? 'Drag to rotate · two fingers to pan and zoom'
+    const gestures = IS_TOUCH ? 'Drag to rotate · two fingers to pan and zoom'
       : 'Drag to rotate · right-drag to pan · scroll to zoom';
     return `<span class="hint">${gestures} · height above the first recorded position</span>`;
   }
@@ -129,7 +117,7 @@ window.Scene3d = (() => {
   function addTracks(view, flights) {
     const {scene, toLocal} = view;
     view.main = Track3d.create(D.path, mapPos, toLocal);
-    Track3d.draw(scene, view.main, layerColor('path'));
+    Track3d.draw(scene, view.main, LayerColors.of('path'));
     view.others = flights.filter(flight => flight.samples.length).map(({samples, color, model, file}) => {
       const track = Track3d.create(samples, otherPosition, toLocal);
       Track3d.draw(scene, track, color, .9);
@@ -173,8 +161,7 @@ window.Scene3d = (() => {
 
   // As before a rebuild, else from the link (Copy link), else close behind the aircraft (Follow), else the whole flight
   function look({camera, controls, main, size, aircraftRadius}, box, lastLook) {
-    const linked = (shared.cam || '').split(',').map(Number);
-    delete shared.cam;
+    const linked = (ViewLink.take('cam') || '').split(',').map(Number);
     if (lastLook) {
       camera.position.copy(lastLook.position);
       controls.target.copy(lastLook.target);

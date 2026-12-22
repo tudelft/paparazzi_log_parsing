@@ -23,7 +23,7 @@ const placedTrack = () => (D.path || []).some(point => point.ins?.placed);
 function pathSource() {
   if (!hasInsPath()) return 'gps';
   if (!hasGpsPath()) return 'ins';
-  return new URLSearchParams(location.search).get('path') === 'gps' ? 'gps' : 'ins';
+  return getParam('path') === 'gps' ? 'gps' : 'ins';
 }
 
 const mapPos = point => pathSource() === 'ins' ? point.ins : point.position;
