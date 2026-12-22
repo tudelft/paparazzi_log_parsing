@@ -47,12 +47,12 @@
   .page-tabs .tab-pending { color:var(--warn); font-weight:600; }
   /* phones: Help in the top right corner instead of a line of its own; opened, its text runs below the header */
   @media (max-width:640px) {
-    .detail-header { position:relative; padding-right:72px; }
+    .card.detail-header { position:relative; padding-right:72px; }  /* room for Help; .card: beats theme.css */
     .hero h2 { font-size:19px; }
     .detail-header .page-help { order:10; flex:1 0 100%; margin:0; }
     .detail-header .page-help:not([open]) { height:0; margin-top:-8px; }
     .detail-header .page-help > summary { position:absolute; top:14px; right:12px; }
-    .detail-header .page-tabs { order:11; }
+    .detail-header .page-tabs { order:11; flex:1 0 100%; margin-right:-60px; }  /* the full width, below Help */
   }
   .hero h2 { font-size:22px; margin:0; }
   .chip { display:inline-block; padding:1px 9px; border-radius:10px; font-size:12px; background:var(--chip); color:var(--txt); }
