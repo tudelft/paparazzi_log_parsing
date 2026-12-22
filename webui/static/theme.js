@@ -64,6 +64,12 @@ window.Modules = (() => {
     call,
     html: (name, ...args) => call(name, ...args).filter(x => typeof x === 'string').join(''),
     first: (name, ...args) => call(name, ...args).find(x => x !== undefined && x !== null),
+    // The joined lists of the hooks
+    list: (name, ...args) => call(name, ...args).flat().filter(x => x !== undefined && x !== null),
+    // Puts the HTML of the hooks where the page has a <template data-slot="hook">
+    fillSlots() {
+      for (const slot of document.querySelectorAll('template[data-slot]')) slot.outerHTML = this.html(slot.dataset.slot);
+    },
   };
 })();
 

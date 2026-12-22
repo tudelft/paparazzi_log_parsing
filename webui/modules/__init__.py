@@ -150,6 +150,15 @@ class Core:
         """Where the log of a flight is and how its clock runs, for background work (app.flight_log). No access check."""
         return self._base["flight_log"](con, flight_id)
 
+    def flight_files(self, flight_id):
+        """The attachment rows (id, filename, size_bytes, uploaded_at, ...) of the files that show in a flight's Files
+        tab for the signed-in user, without earlier versions; attachments.Error (404) when they cannot see it."""
+        return self._base["flight_files"](flight_id)
+
+    def read_file(self, row):
+        """The content of such a file (bytes); None when it is missing. Look at its size_bytes first."""
+        return self._base["read_file"](row)
+
     # --- who is asking (the person, also while an administrator views as them)
     @staticmethod
     def user():

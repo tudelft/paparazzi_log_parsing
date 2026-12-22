@@ -3,6 +3,9 @@
 // From flight-*.js: EditFlight, Overview (once the flight is there). From other files: Times, AttachmentFiles, Model3d,
 // TwoScreens.
 
+// The parts of modules, first: the other scripts look for tabs, options and buttons while they load
+Modules.fillSlots();
+
 // ---- State
 
 const flightId = +location.pathname.split('/').pop();

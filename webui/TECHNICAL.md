@@ -362,8 +362,8 @@ Original uploads remain unchanged; reparse failed logs to recover affected recor
 
 **Named setting values.** A setting with `values="KILL|FAILSAFE|NAV"` in the settings XML names its values from `min`
 upwards. Parser 1.21.0 keeps `min` and `values` in each aircraft's `settings` list; the flight and log pages then show
-a change of such a setting by name (`autopilot.mode: KILL → NAV`, the number on hover) in the settings lists, Events
-and the transcript (`from_name`/`to_name` in the API, matched by the setting's `var`). Logs parsed before show numbers
+a change of such a setting by name (`autopilot.mode: KILL → NAV`, the number on hover) in the settings lists and
+Events (`from_name`/`to_name` in the API, matched by the setting's `var`). Logs parsed before show numbers
 until **Re-parse outdated…**.
 
 **Paparazzi simulation metadata.** Parser 1.7.0 adds a `simulation` object to each aircraft in its
@@ -901,29 +901,9 @@ routes; inline text and images also get `Content-Security-Policy: sandbox` (not 
 browser viewers break under a sandbox). Video and audio get `default-src 'none'; media-src 'self'` instead: a sandbox
 stops the browser's player. Video and audio are stored uncompressed, so range requests (seeking) always work.
 
-**Flight transcripts.** The Paparazzi GCS (log upload, audio) uploads what was said around a flight as a flight file
-`<time>__transcript.json`, with the audio per microphone as `<time>__audio__<label>.opus` when chosen.
-`GET /api/flights/<id>/transcript` (`logbook/transcripts.py`) reads the current transcript files that show in the
-flight's Files tab, with the same access checks, for the flight page's **Transcript** tab, which is shown only when
-there is one. The JSON:
-
-```json
-{"format": "paparazzi-transcript", "version": 1, "start": 1796907660.0, "end": 1796908200.0,
- "speakers": ["Pilot", "Observer"], "engine": "faster-whisper small", "language": "en", "reviewed": true,
- "audio": [{"file": "26_12_10__14_01_00__audio__Pilot.opus", "label": "Pilot", "start": 1796907660.0}],
- "lines": [{"start": 1796907770.2, "end": 1796907773.0, "speaker": "Pilot", "text": "Taking off"}]}
-```
-
-Times are Unix seconds (UTC). `lines` holds only what may be shown: the GCS leaves out the lines removed in its
-review. A review can keep lines from before
-the recording was cut: `start` is then earlier than the audio's own `start`. Audio that the transcript does not list is
-found by name and starts at the local time in it. Uploading a transcript with the same name again (after another review) replaces it on that flight and
-deletes the older file once nothing links it, instead of keeping it as an earlier version, so removed lines do not
-stay readable. Older readable `<time>__transcript.txt` files are shown too when the flight has no JSON transcript;
-their local clock times are placed in UTC from their `Takeoff` line and the flight's takeoff.
-On Path & charts the same lines give the subtitles (a line stays until 1.5 s after it ends, at least 3 s), the ticks
-above the time slider and the chart markers; the audio chosen in the Transcript tab plays along only at 1× (🔊/🔇 **Speech** in the play bar) and is
-moved back in step when it drifts more than 0.5 s from the flight's time.
+**No earlier versions.** Of files named `*transcript.json|txt` (`NO_EARLIER_VERSIONS`) only the newest upload stays:
+uploading one with the same name again replaces it on that flight and deletes the older file once nothing links it, so
+what was left out of a later one does not stay readable.
 
 <a id="media-sync"></a>**Media sync** (`logbook/media.py`, routes in `logbook/attachments.py`; on the page
 `static/media-sync.js`, which lists the other `media-*.js` scripts). The videos and photos that show in a flight's Files tab play and show in step with the replay. **One time per file**, in
@@ -1000,9 +980,8 @@ upright. On a phone the toolbar shows icons and the play bar stays on one line.
 
 **Events** (Path & charts, shown when the flight has any) puts mode changes, setting changes (and invalid setting
 reports), [moved waypoints](#moved-waypoints) and messages at the top of the map or 3D view from the moment they happen: the last 3 of the past 4 s of
-flight time, times the play speed while playing (at most 60 s). **View ▾** next to the title has both groups (each shown when the flight has
-it): speech subtitles and its ticks above the time slider (a colour per speaker), and events in the view and their ticks
-below the time slider (coloured by kind, legend in the menu); a tick's tooltip names it and a click goes there. The
+flight time, times the play speed while playing (at most 60 s). **View ▾** next to the title has them (shown when the flight has
+any): events in the view and their ticks below the time slider (coloured by kind, legend in the menu); a tick's tooltip names it and a click goes there. The
 choice is kept in the browser (`localStorage` `logbook.flight.show`).
 
 **3D light** (`static/model3d.js`, also the model editor): colours are sRGB in and out, materials are physically based,
@@ -1050,9 +1029,9 @@ sign-out) always saves it, and pages and API answers keep refreshing it. The ser
 path source (GPS or OptiTrack/INS) is in View ▾. **View ▾ → Path** also limits the path on the map and in 3D to
 the part 5 s to 5 min before and after the time shown (`?around=<seconds>`, `flight-path-window.js`), for overlapping flights too. Changing a View ▾ option changes only that part of the 3D scene
 (ground, buildings, waypoints, aircraft); **Height ×**, the path source and overlapping flights rebuild it, keeping
-the camera. The play bar under the view has ▶, the time from takeoff and the end time, the speed, 🔊 **Speech** and
-**Follow** (on by default; a link turns it off with `follow=0`), and below them the time slider (speech ticks above,
-event ticks below). The slider is in seconds and has the margins of the charts, so a moment is at the same place in
+the camera. The play bar under the view has ▶, the time from takeoff and the end time, the speed and
+**Follow** (on by default; a link turns it off with `follow=0`), and below them the time slider (event ticks
+below). The slider is in seconds and has the margins of the charts, so a moment is at the same place in
 both; it always shows the whole flight, also when the charts are zoomed. **Flight mode:** the band under it has a part per `ap_mode`, and per block in
 NAV and AUTO2 (hover for the name and times, click to go there), with a fixed colour per mode (`COLORS` in `flight-modes.js`). It zooms with the
 charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ → Colours in the charts** (off by default,
@@ -3044,6 +3023,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   kind, subject, text, path=None, key=None)` queues a mail of such a kind to one person in the caller's transaction
   (commit under `write_lock`). Mail policy: mail the person whose access changes; mail all holders of a role only for
   a request waiting in a queue; the history stays in the app.
+- `core.flight_files(flight_id)` and `core.read_file(row)`: the attachment rows of the files in a flight's Files tab
+  that the signed-in user may see, without earlier versions (404 when they cannot see the flight), and the content of one.
 - `core.storage_dir`, `core.ffmpeg` (None without it) and `core.flight_log(con, flight_id)`: for background work on
   stored logs and videos: where they are, and where a flight's log is and how its clock runs. They check no access.
 - `core.on(hook, fn)`: add to the base where it offers a hook (`modules.HOOKS` lists each with its arguments):
@@ -3075,6 +3056,14 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `[[label, run, danger]]` with `ctx = {confirm, reload, place}`), `.details(place, row, admin)`, `.map(place, layer)`
   (the location page); `agenda.booking_provider`, `locations.booking_provider` (a booking provider's part of the agenda and of
   Edit location, see [Booking providers](#outdoor-operations)); `people.approvals` (a kind of the approval queue); `flight.operation`, `flight.map`;
+  `flight.tabs`, `.panels`, `.view_options`, `.view`, `.play_buttons`, `.slider`, `.chart_options` (HTML in the
+  `<template data-slot>` of that name in `flight.html`: tab buttons with `data-tab` and their `panel-<tab>` sections,
+  groups of View ▾, over the map or 3D view, in the play bar, on the time slider, next to the chart options; put in
+  before the page's own scripts run), `.start(D)` (the flight is there), `.at(t)` (the time shown changed, in seconds
+  of the log), `.play(t)` (each frame while playing), `.pause()`, `.view_changed()` (a View ▾ option changed),
+  `.chart_marks()` (`[{from, to, color, html}]`: bars on the time axis of the charts, `html` at the pointer; asked for
+  each time the charts are drawn); `PlayerKeys.add(key, help, action)` adds a key;
+  `files.chips(files, flightId)` (`[{icon, label, href, files}]`: these files of an opened Logbook row as one chip);
   `media.sync_rows`, `.sync_help`, `.sync_open(ctx)`, `.sync_paint(ctx)` (the Sync dialog of a video, `ctx` as
   `getContext` in `media-sync-dialog.js` makes it), `media.sync_mark(file)` (`{text, why}` when its time is probably off),
   `media.offset_note(file)`, `media.offset_mark(file)` (text at its offset);
@@ -3979,8 +3968,7 @@ Path & charts (`/flight/<id>#path`) opens from the 📈 after each Logbook fligh
 expanded row and from a click on its mini-map (not a drag; also its **Path & charts ↗**); **Flight page** opens the first
 tab. The expanded row: buttons first, the comment clamped to 2 lines (**Show all**), recordings, media (4 thumbnails,
 **+N**) and files as chips; 3 or more files of one category are one chip (**Data · 3 files**, the Files tab filtered to
-it) and the transcripts with their recorded audio (`*transcript.json|txt`, `*__audio__*`) one **🗣 Transcript** chip
-(the flight's Transcript tab). All open in the same tab; Back returns to the logbook with its
+it); modules can show files as a chip of their own (page hook `files.chips`). All open in the same tab; Back returns to the logbook with its
 page, filters and opened rows (kept in the URL).
 Photos, videos and sound files (by extension) open in a media viewer over the page instead of a new tab, wherever a file
 name is shown (Files lists, the Logbook row, Home): `theme.js` `openMedia` for any link with `data-media` (`mediaAttrs`);

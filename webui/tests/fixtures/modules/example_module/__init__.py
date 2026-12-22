@@ -32,6 +32,10 @@ def register(core):
             con.commit()
         return jsonify(ok=True)
 
+    @bp.get("/api/example/flights/<int:flight_id>/files")
+    def flight_files(flight_id):
+        return jsonify(files=[[row["filename"], core.read_file(row).decode()] for row in core.flight_files(flight_id)])
+
     core.nav("/example/scoped", "Example scoped", visible=lambda user, con: core.has_scope("example", user))
 
     def waiting(con, user):  # in the People approval queue for holders of the scope: decided elsewhere, read-only

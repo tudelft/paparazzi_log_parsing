@@ -896,7 +896,7 @@ function loadFiles(el) {
     const [kind, id] = targets[0];
     const url = kind === 'paper' ? () => `/historical/${id}`
       : category => `/flight/${id}${category ? '?' + new URLSearchParams({files_category: category}) : ''}#files`;
-    AttachmentFiles.summary(el, files, found[0].categories, url, kind === 'paper' ? null : `/flight/${id}#transcript`);
+    AttachmentFiles.summary(el, files, found[0].categories, url, kind === 'paper' ? null : id);
   });
 }
 

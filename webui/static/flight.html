@@ -69,9 +69,6 @@
   #readout b { display:block; font-size:11px; color:var(--mute); text-transform:uppercase; font-weight:600; }
   #scrub { width:100%; min-width:0; margin:0; display:block; }
   .scrubwrap { display:block; position:relative; margin:9px 50px 0; }  /* with half the slider's knob (8px): the charts' time axis (58px) */
-  .speech-ticks { position:absolute; left:8px; right:8px; top:-7px; height:7px; }
-  .speech-ticks button { position:absolute; top:0; width:3px; height:7px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
-    background:hsl(var(--h) 60% 45%); cursor:pointer; }
   .event-ticks { position:absolute; left:8px; right:8px; bottom:-7px; height:6px; }
   .event-ticks button { position:absolute; top:0; width:3px; height:6px; padding:0; border:0; border-radius:1px; transform:translateX(-1px);
     background:var(--c); cursor:pointer; }
@@ -156,7 +153,7 @@
   #showMenu, #videoMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; gap:10px; font-size:13px; }
   #showMenu[hidden], #videoMenu[hidden] { display:none; }
   #showMenu .group, #videoMenu .group { display:grid; gap:3px; }
-  /* Two columns on a wide screen (speech, events, flight mode | flight plan, path, setpoint, 3D); one when narrow or one is empty. */
+  /* Two columns on a wide screen (events, flight mode | flight plan, path, setpoint, 3D); one when narrow or one is empty. */
   #showMenu .col { display:grid; gap:10px; align-content:start; }
   #showMenu .col:not(:has(> .group:not([hidden]))) { display:none; }
   @media (min-width: 760px) { #showMenu { grid-template-columns:auto auto; column-gap:22px; } }
@@ -170,11 +167,7 @@
   #showMenu select, #videoMenu select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   #showMenu .key i { width:3px; height:9px; border-radius:1px; background:var(--c); }
   .mapwrap { position:relative; }
-  .tip-speech { max-width:320px; white-space:normal; font-style:italic; }
-  .subtitle { position:absolute; left:50%; bottom:32px; transform:translateX(-50%); width:max-content; max-width:min(calc(100% - 40px), 900px); z-index:902;  /* over the videos and the photo */
-    background:rgba(20,25,35,.82); color:#fff; padding:5px 12px; border-radius:6px; font-size:14px; line-height:1.35;
-    pointer-events:none; text-align:center; }
-  .subtitle b { color:hsl(var(--h) 80% 78%); }
+  .tip-note { max-width:320px; white-space:normal; font-style:italic; }
   .events { position:absolute; left:50%; top:10px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 40px); z-index:902;
     display:flex; flex-direction:column; gap:3px; align-items:center; pointer-events:none; }
   .mapwrap:has(.media-pip:not([hidden], .popped)) .events { top:40px; }  /* under the videos' title bars */
@@ -270,18 +263,6 @@
   details[open] > summary { margin-bottom:12px; }
   button:disabled { cursor:default; opacity:.55; }
   .list-scroll { max-height:65vh; overflow:auto; }
-  .transcript { width:100%; } .transcript td { vertical-align:top; } .transcript td:first-child, .transcript td:nth-child(2) { width:1%; white-space:nowrap; }
-  .transcript .t { background:none; border:0; padding:0; color:var(--acc); font:inherit; cursor:pointer; }
-  .transcript .t:hover { text-decoration:underline; }
-  .transcript tr.say { cursor:pointer; } .transcript tr.event td { color:var(--mute); font-style:italic; background:var(--band); }
-  .transcript tr.now td { background:var(--warnbg); }
-  .transcript mark { background:var(--warnbg); color:inherit; padding:0 1px; }
-  .speaker { display:inline-block; max-width:12em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom;
-    border-radius:10px; padding:0 8px; font-size:12px; border:1px solid transparent; background:hsl(var(--h) 70% 92%); color:hsl(var(--h) 60% 30%); }
-  html.night .speaker { background:hsl(var(--h) 35% 24%); color:hsl(var(--h) 70% 85%); }
-  .speakers { display:inline-flex; gap:4px; flex-wrap:wrap; }
-  .speakers button.speaker { cursor:pointer; } .speakers button.speaker[aria-pressed=false] { opacity:.4; text-decoration:line-through; }
-  .audio-bar { display:flex; gap:8px; align-items:center; margin-bottom:8px; } .audio-bar audio { flex:1; height:32px; min-width:0; }
   .cols > .summary-kv { width:100%; grid-template-columns:max-content minmax(0, 1fr) max-content minmax(0, 1fr); column-gap:18px; }
   .flight-focus { display:flex; flex-wrap:wrap; gap:12px 32px; padding-bottom:14px; margin-bottom:14px; border-bottom:1px solid var(--line); }
   .flight-focus > div { min-width:0; }
@@ -403,7 +384,7 @@
     <button type="button" id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-tab="settings">Settings<span class="n" id="settingsBadge"></span></button>
     <button type="button" id="tab-messages" role="tab" aria-selected="false" aria-controls="panel-messages" tabindex="-1" data-tab="messages">Messages<span class="n" id="messagesBadge"></span></button>
     <button type="button" id="tab-checks" role="tab" aria-selected="false" aria-controls="panel-checks" tabindex="-1" data-tab="checks">Checklist<span class="n" id="checksBadge"></span></button>
-    <button type="button" id="tab-transcript" role="tab" aria-selected="false" aria-controls="panel-transcript" tabindex="-1" data-tab="transcript" hidden>Transcript<span class="n" id="transcriptBadge"></span></button>
+    <template data-slot="flight.tabs"></template>
     <button type="button" id="tab-files" role="tab" aria-selected="false" aria-controls="panel-files" tabindex="-1" data-tab="files">Files</button>
     <span class="tabs-end"><span id="matlabMenu" class="tabs-end-items"></span>
       <button type="button" class="sec" id="editFlight" hidden>Edit flight</button>
@@ -444,12 +425,10 @@
         title="Videos and photos of this flight: which play along, and the layout">🎬 <span class="btn-text">Video </span>▾</button>
         <div class="menu-pop" id="videoMenu" hidden><div class="group" id="mediaBox" hidden></div></div></span>
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
-        title="What the map or 3D view shows: speech, events, flight plan, path, model, light, ground and buildings">View ▾</button>
+        title="What the map or 3D view shows: events, flight plan, path, model, light, ground and buildings">View ▾</button>
         <div class="menu-pop" id="showMenu" hidden>
           <div class="col">
-          <div class="group" id="subtitlesBox" hidden><b>Speech</b>
-            <label title="What was said, at the bottom of the map or 3D view (from the transcript)"><input type="checkbox" id="subtitles" data-show checked> Subtitles in the view</label>
-            <label title="A coloured tick per line above the time slider (a colour per speaker); click one to go there"><input type="checkbox" id="speechTickBox" data-show checked> Ticks above the time slider</label></div>
+          <template data-slot="flight.view_options"></template>
           <div class="group" id="eventsBox" hidden><b>Events</b>
             <label title="Mode changes, setting changes, moved waypoints and messages (autopilot and GCS), at the top of the map or 3D view as they happen"><input type="checkbox" id="events" data-show checked> In the view</label>
             <label title="A tick per event below the time slider; click one to go there"><input type="checkbox" id="eventTickBox" data-show checked> Ticks below the time slider</label>
@@ -512,7 +491,7 @@
     </div>
     <div class="mapwrap" id="mapwrap"><div id="map" hidden></div>
     <div id="map3d"><span class="hint">Loading 3D view…</span></div>
-    <div class="subtitle" id="subtitle" aria-live="polite" hidden></div><div class="events" id="eventLines" hidden></div>
+    <template data-slot="flight.view"></template><div class="events" id="eventLines" hidden></div>
     <div id="mediaPanels"></div><div class="media-pop" id="mediaPop" hidden></div><div class="ms-tip" id="mediaTip" hidden></div>
     <div class="copied" id="copiedNote" role="status" hidden>Link copied: it opens this exact view (time, camera, options and charts)</div></div>
     <script>  // 3D is the default: show the map first only when the link asks for it (no 2D map flashing before 3D)
@@ -528,18 +507,18 @@
         <span><span class="mono time" id="playNow" title="Time from takeoff">+0:00</span> <span class="mono time mute" id="playEnd" title="End of the path, from takeoff"></span></span>
         <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
           <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
-        <button type="button" class="toggle" id="speechAudio" aria-pressed="true" hidden></button>
+        <template data-slot="flight.play_buttons"></template>
         <label class="toggle" title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow" checked> <span class="btn-text">Follow</span><span class="btn-icon" aria-hidden="true">⌖</span></label>
         <span class="mute" id="playKeys" role="img" aria-label="Keys">⌨</span>
       </div>
-      <span class="scrubwrap"><span class="speech-ticks" id="speechTicks"></span><input type="range" id="scrub" min="0" max="0" step="any" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
+      <span class="scrubwrap"><template data-slot="flight.slider"></template><input type="range" id="scrub" min="0" max="0" step="any" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
       <div class="modes" id="modes" hidden></div>
     </div>
     <div id="charts"></div>
     <div class="bar" id="chartBar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" id="resetZoom" disabled>Show all</button>
-      <label id="speechMarksBox" hidden title="Marks on the time axis of the charts where someone spoke (from the transcript); hover the chart to read it"><input type="checkbox" id="speechMarks" checked> Speech</label>
+      <template data-slot="flight.chart_options"></template>
       <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
     </div>
     <div id="readout"></div>
@@ -565,16 +544,7 @@
     <div class="card-head"><h2>Checklist <span class="mute" id="checksCount"></span></h2>
       <span class="info-tip"><button type="button" aria-label="About the checklist">i</button><span class="tip" role="tooltip" style="white-space:normal;width:340px">Pre-flight checklist answers recorded in the log ([PFC] messages), in the order they were given. Descriptions come from the airframe's checklist; hover an item for the message as logged.</span></span></div>
     <div class="scroll list-scroll"><table class="checklist"><thead><tr><th>Time</th><th>Item</th><th>Answer</th></tr></thead><tbody id="pfc"></tbody></table></div></section>
-  <section class="card" id="panel-transcript" role="tabpanel" aria-labelledby="tab-transcript" hidden>
-    <div class="bar"><h2 style="margin:0">Transcript</h2><span class="mute" id="transcriptCount"></span>
-      <input type="search" id="transcriptSearch" placeholder="Search" aria-label="Search the transcript">
-      <span id="transcriptSpeakers" class="speakers" role="group" aria-label="Speakers"></span>
-      <label title="Takeoff, landing, autopilot mode and setting changes between the lines"><input type="checkbox" id="transcriptEvents" checked> Flight events</label>
-      <span class="info-tip push"><button type="button" aria-label="About the transcript">i</button><span class="tip" role="tooltip" id="transcriptAbout" style="white-space:normal;width:340px"></span></span></div>
-    <div class="audio-bar" id="transcriptAudio" hidden><select id="transcriptMic" aria-label="Microphone" hidden></select><audio id="transcriptPlayer" controls preload="metadata"></audio>
-      <label title="Mark and keep in view the line being played"><input type="checkbox" id="transcriptFollow" checked> Follow</label></div>
-    <div class="scroll list-scroll" id="transcriptScroll"><table class="transcript"><tbody id="transcriptLines"></tbody></table></div>
-  </section>
+  <template data-slot="flight.panels"></template>
   <section class="card" id="panel-files" role="tabpanel" aria-labelledby="tab-files" hidden>
     <div class="card-head"><h2>Additional files <span class="mute" id="filesCount"></span></h2>
       <span class="info-tip"><button type="button" aria-label="About additional files">i</button><span class="tip" role="tooltip">Photos, videos and offboard recordings, including files linked to this flight's log.<br>Click a name to view it; use the arrow to download.</span></span>
@@ -672,8 +642,6 @@
 <script src="/flight-lists.js"></script>
 <script src="/flight-checklist.js"></script>
 <script src="/flight-software.js"></script>
-<script src="/flight-transcript.js"></script>
-<script src="/flight-speech.js"></script>
 <script src="/flight-show-menu.js"></script>
 <script src="/flight-events.js"></script>
 <script src="/flight-fullscreen.js"></script>

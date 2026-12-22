@@ -9,6 +9,7 @@ from flask import Flask
 import modules
 import json
 
+from . import test_attachments
 from .test_historical import AgendaAppTests, AppTests
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures" / "modules"
@@ -16,6 +17,8 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures" / "modules"
 
 class ModuleTests(AppTests):
     """LOGDB_MODULES loads modules (modules/__init__.py) next to the built-in features."""
+
+    upload_file, log = test_attachments.AttachmentTests.upload_file, test_attachments.AttachmentTests.log
 
     @classmethod
     def setUpClass(cls):
@@ -25,6 +28,16 @@ class ModuleTests(AppTests):
     def setUp(self):
         super().setUp()
         self.ns["MODULES"].migrate(self.con)
+
+    def test_files_of_a_flight(self):
+        _, flight = self.log(project=2)
+        self.sign_in(1)
+        self.upload_file([flight], b"first", name="notes.txt")
+        self.upload_file([flight], b"second", name="notes.txt")  # the first is now an earlier version
+        url = f"/api/example/flights/{flight['id']}/files"
+        self.assertEqual([["notes.txt", "second"]], self.client.get(url).json["files"])
+        self.sign_in(3)  # not in that project
+        self.assertEqual(404, self.client.get(url).status_code)
 
     def key(self, uid):
         token = f"logdb_mod{uid}" + "k" * 30

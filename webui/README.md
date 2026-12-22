@@ -64,7 +64,6 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   On a slow link (eduVPN, 4G), **Video ▾ → Keep
   offline** first downloads the videos into your browser, so the replay plays them without the network. 360° Insta360 clips: export them as an
   equirectangular MP4 first ([media sync](TECHNICAL.md#media-sync)).
-- **Transcript** (when the GCS uploaded one) lists what was said; it also plays as subtitles in Path & charts.
 - **Checklist** shows the recorded checklist answers; **Pre-flight** (under Operation) whether the pre-flight
   inspection and the last-minute risk assessment are recorded, with **Confirm…** when they are not.
 - **Location** in Edit flight sets where the flight took off and landed ([details](TECHNICAL.md#flight-location)).
