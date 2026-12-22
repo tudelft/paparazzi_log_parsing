@@ -3949,6 +3949,10 @@ again as before.
   and files, then one row of actions. For those who may change it, **⋯** has *Split … off this entry…* (merged
   recordings, "Not the same flight") and *Unlink paper record…*, each confirmed in a small dialog.
 
+The scripts are `static/logbook-*.js`, one per feature, in the order `logbook.html` lists them: `logbook-state.js`
+(what the others share) first, then the parts of the page, `logbook-list.js` (which rows are shown) and
+`logbook-page.js` (loading, URL and history) last.
+
 **Overview pages.** Every person, aircraft, project and location has its own page (`/people/<id>`, `/aircraft/<id>`,
 `/projects/<id>`, `/locations/<id>`; click a name anywhere). It shows totals (flights, flight time, distance, flying
 days, log files) next to a map of takeoff spots, a flight time chart (monthly by default;
