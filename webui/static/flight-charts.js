@@ -128,11 +128,13 @@ window.ChartPlot = (() => {
     return axes;
   }
 
-  // This flight's line, then the overlapping flights' (dashed, in their map colour) on the same axis
+  // This flight's line, then the overlapping flights' (dashed, in their map colour) on the same axis. A series of a
+  // message has its own lines, of this flight only.
   function linesOf(series) {
+    if (series.lines) return series.lines();
     const own = {path: D.path, values: D.path.map(series.val), color: series.color};
     const others = Overlap.loaded().map(({samples, color}) =>
-      ({path: samples, values: samples.map(series.val), color, isOther: true}));
+      ({path: samples, values: samples.map(series.val), color, isOther: true, maxGap: MAX_GAP_S}));
     return [own, ...others];
   }
 
@@ -245,7 +247,7 @@ window.ChartPlot = (() => {
 
   // ---- Lines and labels
 
-  function drawLine(plot, axis, {path, values, color, isOther}) {
+  function drawLine(plot, axis, {path, values, color, isOther, maxGap}) {
     const {ctx, t0, t1} = plot;
     ctx.strokeStyle = color;
     ctx.lineWidth = isOther ? 1.25 : 1.5;
@@ -258,7 +260,7 @@ window.ChartPlot = (() => {
         isStarted = false;
         continue;
       }
-      if (isOther && i && t - path[i - 1].time_s > MAX_GAP_S) isStarted = false;
+      if (maxGap && i && t - path[i - 1].time_s > maxGap) isStarted = false;
       const x = timeX(plot, t);
       const y = valueY(plot, axis, values[i]);
       if (isStarted) ctx.lineTo(x, y);

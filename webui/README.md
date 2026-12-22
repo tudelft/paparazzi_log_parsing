@@ -59,6 +59,7 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   plotted (also **Battery**); **Overlapping flights ▾** adds aircraft that flew at the same time; **🔗 Link to this
   view** copies a link to exactly this view. Details: [3D world](TECHNICAL.md#3d-world),
   [aircraft model](TECHNICAL.md#aircraft-3d-model), [setpoint](TECHNICAL.md#setpoint).
+  **Any message…** in **+ Add** charts any field of any message in a Paparazzi log, such as the RPM of each motor.
 - **Instruments ▾** shows an artificial horizon and values such as airspeed, height and heading over the map or 3D view.
   Tick what to show, and drag the panel by its title.
 - **Videos and photos** attached to the flight play along with the replay; **🎬 Video ▾** sets the layout and

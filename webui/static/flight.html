@@ -259,6 +259,11 @@
   .chip-series button { background:none; padding:0 6px; color:var(--mute); line-height:1.2; }
   .chip-series button:hover { color:var(--err); }
   .chartOpts select, #addChart, #heightScale { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
+  #messageSearch { width:100%; box-sizing:border-box; }
+  #messageList { height:50vh; overflow:auto; margin-top:8px; }
+  #messageList summary { cursor:pointer; padding:3px 0; }
+  .message-fields { display:flex; flex-wrap:wrap; gap:6px; padding:4px 0 8px 16px; }
+  .message-fields button { font-size:12px; padding:2px 8px; }
   .chartOpts .rm { margin-left:auto; font-size:12px; padding:2px 8px; }
   .chartOpts .chart-title { font-weight:600; }
   .chartOpts .bat-config { font-size:12px; padding:1px 8px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
@@ -626,6 +631,11 @@
     <div class="row"><button type="submit" class="primary" id="actSave">OK</button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
   </form>
 </dialog>
+<dialog class="entry-dialog" id="messageDialog" aria-labelledby="messageTitle">
+  <div class="dialog-header"><h2 id="messageTitle">Any message</h2><button type="button" onclick="$('messageDialog').close()">Close</button></div>
+  <input type="search" id="messageSearch" placeholder="Search a message or field" aria-label="Search a message or field">
+  <div id="messageList"></div>
+</dialog>
 <dialog class="entry-dialog" id="batteryDialog" aria-labelledby="batteryTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="batteryTitle">Battery</h2><button type="button" onclick="$('batteryDialog').close()">Close</button></div>
   <form id="batteryForm">
@@ -657,6 +667,7 @@
 <script src="/flight-overview.js"></script>
 <script src="/flight-time.js"></script>
 <script src="/flight-series.js"></script>
+<script src="/flight-message-series.js"></script>
 <script src="/flight-link.js"></script>
 <script src="/flight-overlap.js"></script>
 <script src="/flight-view-prefs.js"></script>
@@ -690,6 +701,7 @@
 <script src="/flight-map-markers.js"></script>
 <script src="/flight-charts.js"></script>
 <script src="/flight-chart-pointer.js"></script>
+<script src="/flight-message-dialog.js"></script>
 <script src="/flight-chart-list.js"></script>
 <script src="/flight-battery.js"></script>
 <script src="/flight-battery-dialog.js"></script>

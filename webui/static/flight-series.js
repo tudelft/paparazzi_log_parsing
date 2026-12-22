@@ -1,5 +1,5 @@
 // The values a chart can show (of a path point), their groups in "+ Add" and the charts in "+ Add chart".
-// From flight-*.js: D, alt(), gs().
+// From flight-*.js: D, alt(), gs(), MessageSeries.
 window.Series = (() => {
   const euler = (point, angle) => point.attitude?.euler_deg?.[angle] ?? null;
   const acceleration = (point, axis) => point.ins?.acceleration_ned_ms2?.[axis] ?? null;
@@ -7,7 +7,8 @@ window.Series = (() => {
   const inPercent = fraction => fraction != null ? fraction * 100 : null;
   const inSeconds = ms => ms != null ? ms / 1000 : null;
 
-  // By key (in links to a view: do not rename). noZero: the axis does not have to start at 0.
+  // By key (in links to a view: do not rename). noZero: the axis does not have to start at 0. The series of
+  // flight-message-series.js have lines() of their own instead of a value of a path point.
   const all = {
     height: {label: 'Height', unit: 'm', color: '#1f6feb', val: alt},
     baro: {label: 'Baro altitude', unit: 'm', color: '#0550ae', val: p => p.position?.baro_alt_m ?? null},
@@ -74,7 +75,19 @@ window.Series = (() => {
 
   // Series with at least one value in this flight; before the data arrives every series counts.
   let availableKeys = new Set(Object.keys(all));
-  const isAvailable = key => availableKeys.has(key);
+  const isAvailable = key => availableKeys.has(key) || all[key]?.lines != null;
+
+  // The series of a key in a link; undefined when there is none
+  const find = key => all[key] || MessageSeries.ofKey(key);
+
+  // Adds a series to "+ Add", and as a chart of its own to "+ Add chart"
+  function addToGroup(name, key) {
+    let group = groups.find(([other]) => other === name);
+    if (!group) groups.push(group = [name, []]);
+    if (group[1].includes(key)) return;
+    group[1].push(key);
+    presets.splice(presets.indexOf(EMPTY_PRESET), 0, [all[key].label, [key]]);
+  }
 
   // Actuator commands (ACTUATORS, named after the airframe's servos, else ACT_<n>) become one series each: raw values,
   // no unit.
@@ -106,5 +119,5 @@ window.Series = (() => {
     availableKeys = new Set(Object.keys(all).filter(hasValue));
   }
 
-  return {DEFAULTS, DISCHARGE, all, groups, isAvailable, presets, setup, usesBatterySettings};
+  return {DEFAULTS, DISCHARGE, addToGroup, all, find, groups, isAvailable, presets, setup, usesBatterySettings};
 })();

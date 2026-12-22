@@ -1,0 +1,16 @@
+[
+  {"key": "motor_rpm", "group": "Motors", "name": "Motor RPM", "unit": "rpm", "sources": [
+    {"message": "ESC_TELEMETRY", "fields": ["rpm"]},
+    {"message": "ESC", "fields": ["rpm"]}]},
+  {"key": "motor_current", "group": "Motors", "name": "Motor current", "unit": "A", "sources": [
+    {"message": "ESC_TELEMETRY", "fields": ["current"]},
+    {"message": "ESC", "fields": ["amps"]}]},
+  {"key": "motor_power", "group": "Motors", "name": "Motor power", "unit": "W", "sources": [
+    {"message": "ESC_TELEMETRY", "fields": ["voltage", "current"]},
+    {"message": "ESC", "fields": ["power"]},
+    {"message": "ESC", "fields": ["bat_volts", "amps"]}]},
+  {"key": "servo_position", "group": "Servos", "name": "Servo position", "sources": [
+    {"message": "SERVO_TELEMETRY", "fields": ["position"]}]},
+  {"key": "servo_current", "group": "Servos", "name": "Servo current", "unit": "A", "sources": [
+    {"message": "SERVO_TELEMETRY", "fields": ["current"]}]}
+]
