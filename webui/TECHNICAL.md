@@ -971,7 +971,10 @@ thumbnails (`/thumb`) under the time slider at their time (close ones fold into 
 reaches a photo it shows in a window at the bottom left for 10 s or until the next photo (‹ › step through the
 photos, × hides that one, ↗ opens it); a click on a marker opens a popup (time, height, onboard/ground, Open) and
 moves the replay there. The Sync dialog is not modal, so the play bar can be moved
-while it is open: *Match these moments* sets the offset so the video's frame is at the play bar's time.
+while it is open: *These are the same moment* sets the offset so the video's frame is at the play bar's
+time; *Or shift it* is that offset, from the file's own time.
+Its title bar moves it, always whole within the browser window; it keeps that place until the page is left (up to
+600 px wide it stays at the bottom).
 
 **Fullscreen** (⛶ on Path & charts, or F; Esc or ⛶ leaves): the tab fills the window (the browser's own fullscreen
 where it allows, else the page), the charts below the view (default) or beside it (*Charts: beside*, from 900 px wide),
@@ -3065,7 +3068,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `.chart_marks()` (`[{from, to, color, html}]`: bars on the time axis of the charts, `html` at the pointer; asked for
   each time the charts are drawn); `PlayerKeys.add(key, help, action)` adds a key;
   `files.chips(files, flightId)` (`[{icon, label, href, files}]`: these files of an opened Logbook row as one chip);
-  `media.sync_rows`, `.sync_help`, `.sync_open(ctx)`, `.sync_paint(ctx)` (the Sync dialog of a video, `ctx` as
+  `media.sync_rows`, `.sync_help` (in its ? window), `.sync_open(ctx)`, `.sync_paint(ctx)` (the Sync dialog of a video, `ctx` as
   `getContext` in `media-sync-dialog.js` makes it), `media.sync_mark(file)` (`{text, why}` when its time is probably off),
   `media.offset_note(file)`, `media.offset_mark(file)` (text at its offset);
   `profile.sections`, `profile.open` (sections of the profile form, [Person profiles](#person-profiles));
