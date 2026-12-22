@@ -60,11 +60,12 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   plotted (also **Battery**); **Overlapping flights ▾** adds aircraft that flew at the same time; **🔗 Link to this
   view** copies a link to exactly this view. Details: [3D world](TECHNICAL.md#3d-world),
   [aircraft model](TECHNICAL.md#aircraft-3d-model), [setpoint](TECHNICAL.md#setpoint).
-  **Any message…** in **+ Add** charts any field of any message in a Paparazzi log, such as the RPM of each motor.
+  **+ Any message…** above the charts makes a chart of any field of any message in a Paparazzi log, such as the RPM of
+  each motor; **+ Add** above a chart has it too. Zoomed in, these charts get up to every logged value.
   **Save plot…** above a chart (project managers, and whoever may edit the aircraft) keeps it for the project or
-  aircraft: as a choice in **+ Add chart** or as a default that opens with every flight, for everyone or only for
+  aircraft: as a choice in **Saved plots ▾** or as a default that opens with every flight, for everyone or only for
   project members.
-  **Export** under the charts saves all of them, with the 3D view when it is open, as a PDF or an image; **Save image**
+  **Export** above the charts saves all of them, with the 3D view when it is open, as a PDF or an image; **Save image**
   above a chart saves that one.
 - **Instruments ▾** shows an artificial horizon and values such as airspeed, height and heading over the map or 3D view.
   Tick what to show, and drag the panel by its title.

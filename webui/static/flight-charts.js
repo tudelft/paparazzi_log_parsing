@@ -249,8 +249,15 @@ window.ChartPlot = (() => {
 
   // ---- Lines and labels
 
+  // Also the parts to the points just outside the time shown, cut off at the edges
   function drawLine(plot, axis, {path, values, color, isOther, maxGap}) {
-    const {ctx, t0, t1} = plot;
+    const {ctx, t0, t1, right, bottom} = plot;
+    const perSecond = (right - LEFT) / (t1 - t0 || 1);
+    const isBeside = i => path[i + 1]?.time_s < t0 || path[i - 1]?.time_s > t1;
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(LEFT, 0, right - LEFT, bottom + 1);
+    ctx.clip();
     ctx.strokeStyle = color;
     ctx.lineWidth = isOther ? 1.25 : 1.5;
     ctx.setLineDash(isOther ? [5, 3] : []);
@@ -258,19 +265,19 @@ window.ChartPlot = (() => {
     let isStarted = false;
     for (let i = 0; i < path.length; i++) {
       const t = path[i].time_s;
-      if (values[i] == null || t < t0 || t > t1) {
+      if (values[i] == null || isBeside(i)) {
         isStarted = false;
         continue;
       }
       if (maxGap && i && t - path[i - 1].time_s > maxGap) isStarted = false;
-      const x = timeX(plot, t);
+      const x = LEFT + (t - t0) * perSecond;
       const y = valueY(plot, axis, values[i]);
       if (isStarted) ctx.lineTo(x, y);
       else ctx.moveTo(x, y);
       isStarted = true;
     }
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.restore();
   }
 
   // Fewer decimals for larger values, and 2.5 rather than 2.50

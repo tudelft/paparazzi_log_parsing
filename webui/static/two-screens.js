@@ -7,7 +7,7 @@
 // The browser needs the permission to manage windows to place the second window itself (Chrome, Edge; asked for once);
 // without it the window opens on this screen, to be dragged to the other.
 window.TwoScreens = (() => {
-  const PARTS = {charts: ['.playbar', '#charts', '#chartBar'], drone: ['#mediaPanels', '#charts', '#chartBar'], videos: ['#mediaPanels']};
+  const PARTS = {charts: ['.playbar', '#chartBar', '#charts'], drone: ['#mediaPanels', '#chartBar', '#charts'], videos: ['#mediaPanels']};
   let win = null, layout = null, moved = [], watch = null;
   let screens = null;  // ScreenDetails, once allowed
   let fillOnClick = () => {};  // the next click in the second window makes it fullscreen
@@ -29,9 +29,9 @@ window.TwoScreens = (() => {
     if (!win) return;
     const charts = doc().getElementById('charts');
     if (charts) {
-      const blocks = [...charts.children], bar = doc().getElementById('chartBar');
+      const blocks = [...charts.children];
       const heads = blocks.reduce((sum, b) => sum + b.firstElementChild.offsetHeight + 20, 0);
-      const room = win.innerHeight - charts.getBoundingClientRect().top - win.scrollY - (bar?.offsetHeight || 0) - 24 - heads;
+      const room = win.innerHeight - charts.getBoundingClientRect().top - win.scrollY - 24 - heads;
       doc().body.style.setProperty('--chart-h', Math.max(110, Math.floor(room / Math.max(1, blocks.length))) + 'px');
     }
     dispatchEvent(new Event('resize'));
@@ -121,12 +121,13 @@ window.TwoScreens = (() => {
     d.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') {  // closes an open menu, else ends two screens (in fullscreen the browser takes the key)
-        const menu = d.getElementById('mediaMenu');
-        if (menu && !menu.hidden) menu.hidden = true; else end(true);
+        const menu = d.querySelector('#mediaMenu:not([hidden]), #chartBar .menu-pop:not([hidden])');
+        if (menu) menu.hidden = true; else end(true);
         return;
       }
       if ((e.key === 'f' || e.key === 'F') && !e.target.closest('input:not([type=checkbox]), select')) full(); else PlayerKeys.handle(e);
     });
+    d.addEventListener('click', ShowMenu.closeOthers);
     d.addEventListener('pointerdown', PlayerKeys.onPointerDown, true);
     w.addEventListener('resize', fit);
     w.addEventListener('pagehide', () => end());

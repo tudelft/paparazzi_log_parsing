@@ -6,8 +6,6 @@
 window.Charts = (() => {
   const MAX_CHARTS = 8;
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
-  const SAVED = 'saved:';  // and the id of a saved plot
-  const MANAGE_PLOTS = 'manage-plots';
   const FIXED_CHARTS = 2;  // the first ones cannot be removed
   const charts = [];
   const isDischarge = chart => chart.kind === Series.DISCHARGE;
@@ -66,7 +64,7 @@ window.Charts = (() => {
     const groups = Series.groups.map(([group, keys]) => [group, keys.filter(canAdd)]).filter(([, keys]) => keys.length);
     if (!groups.length && !MessageSeries.isOffered()) return '';
     return '<select class="add-series" aria-label="Add a series to this chart"><option value="">+ Add</option>'
-      + groups.map(optionsHtml).join('') + anyMessageHtml() + '</select>';
+      + anyMessageHtml() + groups.map(optionsHtml).join('') + '</select>';
   }
 
   function headHtml(chart) {
@@ -174,48 +172,36 @@ window.Charts = (() => {
     return !keys.length || keys.some(Series.isAvailable);
   }
 
-  // The saved plots of the project and aircraft
-  function savedPlotsHtml() {
-    const options = SavedPlots.all().map(({id, name}) => `<option value="${SAVED}${id}">${esc(name)}</option>`);
-    if (SavedPlots.canSave()) options.push(`<option value="${MANAGE_PLOTS}">Manage saved plots…</option>`);
-    return options.length ? `<optgroup label="Saved plots">${options.join('')}</optgroup>` : '';
-  }
-
   function renderAddMenu() {
     const optionHtml = (preset, i) => canAddPreset(preset) ? `<option value="${i}">${esc(preset[0])}</option>` : '';
-    $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('')
-      + anyMessageHtml() + savedPlotsHtml();
-    $('addChart').disabled = charts.length >= MAX_CHARTS;
+    $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('');
+    $('addMessage').hidden = !MessageSeries.isOffered();
+    for (const id of ['addChart', 'addMessage', 'savedPlotsBtn']) $(id).disabled = charts.length >= MAX_CHARTS;
   }
 
   $('addChart').onchange = () => {
     const choice = $('addChart').value;
     $('addChart').value = '';
-    if (choice === ANY_MESSAGE) {
-      MessageDialog.open(addMessageChart);
-      return;
-    }
-    if (choice === MANAGE_PLOTS) {
-      SavedPlotsDialog.manage();
-      return;
-    }
-    if (choice.startsWith(SAVED)) {
-      SavedPlots.addToCharts(Number(choice.slice(SAVED.length)));
-      return;
-    }
     const preset = choice && Series.presets[+choice];
     if (!preset) return;
     const keys = preset[1];
     if (keys === Series.DISCHARGE) add([], true, Series.DISCHARGE);
     else add(keys.filter(Series.isAvailable), true);
     redraw();
+    showNewest();
   };
+
+  $('addMessage').onclick = () => MessageDialog.open(addMessageChart);
+
+  // A new chart comes below the others, which can be off the screen
+  const showNewest = () => charts[charts.length - 1].block.scrollIntoView({block: 'nearest', behavior: 'smooth'});
 
   function addMessageChart(key) {
     Series.find(key);
     MessageSeries.retry(key);
     add([key], true);
     redraw();
+    showNewest();
   }
 
   // A saved plot (flight-saved-plots.js)
@@ -268,5 +254,5 @@ window.Charts = (() => {
   addEventListener('resize', redrawWhenShown);
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys, false);
-  return {addSaved, allToExport, draw, fromLink, redraw, renderHeads, renderMenus, setup, toLink};
+  return {addSaved, allToExport, draw, fromLink, redraw, renderHeads, renderMenus, setup, showNewest, toLink};
 })();

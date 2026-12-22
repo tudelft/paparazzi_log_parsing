@@ -1,9 +1,9 @@
 // View ▾ of the play bar: whether events show in the view and as ticks on the time slider, kept in this
-// browser. Also opens and closes View ▾, Video ▾, Instruments ▾ and Two screens ▾.
+// browser. Also opens and closes View ▾, Video ▾, Instruments ▾, Two screens ▾, Saved plots ▾ and Export ▾.
 // From flight-*.js: D, shownAt, Charts, showCaptions(), FlightEvents.
 window.ShowMenu = (() => {
   const STORAGE_KEY = 'logbook.flight.show';
-  const MENUS = ['show', 'video', 'instruments', 'two'];  // with the elements <name>Wrap, <name>Btn and <name>Menu
+  const MENUS = ['show', 'video', 'instruments', 'two', 'savedPlots', 'export'];  // with the elements <name>Wrap, <name>Btn and <name>Menu
   const boxes = () => [...document.querySelectorAll('#showMenu [data-show]')];
 
   // Shows and hides the ticks as chosen
@@ -47,15 +47,17 @@ window.ShowMenu = (() => {
     $(name + 'Btn').setAttribute('aria-expanded', String(open));
   }
 
+  // A click closes the menus it is not in; also for the second window (two-screens.js)
+  function closeOthers(event) {
+    for (const name of MENUS) if (!event.target.closest(`#${name}Wrap`)) setOpen(name, false);
+  }
+
   function bindMenu(name) {
     $(name + 'Btn').onclick = event => {
       event.stopPropagation();
       for (const other of MENUS) if (other !== name) $(other + 'Menu').hidden = true;
       setOpen(name, $(name + 'Menu').hidden);
     };
-    document.addEventListener('click', event => {
-      if (!event.target.closest(`#${name}Wrap`)) setOpen(name, false);
-    });
     document.addEventListener('keydown', event => {
       if (event.key !== 'Escape' || $(name + 'Menu').hidden) return;
       $(name + 'Menu').hidden = true;
@@ -65,5 +67,6 @@ window.ShowMenu = (() => {
 
   restore();
   MENUS.forEach(bindMenu);
-  return {update};
+  document.addEventListener('click', closeOthers);
+  return {closeOthers, update};
 })();
