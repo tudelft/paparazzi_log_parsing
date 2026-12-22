@@ -2,8 +2,8 @@
 // a few seconds after they happen, and as ticks under the time slider. View ▾ → Events chooses the kinds; "Link to
 // this view" carries that choice as events=mode,setting,waypoint,message:level.
 // After flight-show-menu.js, which restores the choice kept in this browser: the one of a link goes before it.
-// From flight-*.js: D, shared, playing, movedWaypoints, settingText(), rel(), sliderAt(), show(), nearestIndex(),
-// MessageLevel.
+// From flight-*.js: D, shared, playing, rel(), sliderAt(), show(), nearestIndex(), FlightLists,
+// MessageLevel, WaypointMoves.
 window.FlightEvents = (() => {
   // Checkbox of each kind of event; a message, warning or error also needs the level chosen in #evLevel
   const BOX_OF_KIND = {
@@ -57,7 +57,7 @@ window.FlightEvents = (() => {
 
   function settingEvent(change) {
     const name = settingName(change);
-    const values = `${settingText(change, 'from')} → ${settingText(change, 'to')}`;
+    const values = `${FlightLists.settingText(change, 'from')} → ${FlightLists.settingText(change, 'to')}`;
     return {
       t: change.time_s,
       kind: 'setting',
@@ -116,7 +116,7 @@ window.FlightEvents = (() => {
       ...(D.setting_changes || []).map(settingEvent),
       ...(D.invalid_setting_reports || []).map(invalidSettingEvent),
       ...(D.info_messages || []).map(messageEvent),
-      ...[...movedWaypoints.values()].flatMap(waypointEvents),
+      ...WaypointMoves.all().flatMap(waypointEvents),
       ...modeEvents(path),
     ].filter(event => Number.isFinite(event.t) && event.t >= first && event.t <= last).sort((a, b) => a.t - b.t);
   }

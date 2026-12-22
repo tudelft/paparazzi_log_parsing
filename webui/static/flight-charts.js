@@ -1,6 +1,6 @@
 // Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
 // per unit, the battery's alarm levels, the speech and the time shown.
-// From flight-*.js: D, viewT0, spanT(), rel(), fmtAxis(), BAT, cellLevels(), FlightModes, Overlap, Series, Speech,
+// From flight-*.js: D, viewT0, spanT(), rel(), fmtAxis(), FlightBattery, FlightModes, Overlap, Series, Speech,
 // Transcript.
 window.ChartPlot = (() => {
   // Pixels around the plot; the time slider has the same sides
@@ -55,7 +55,7 @@ window.ChartPlot = (() => {
     plot.ctx.font = '11px system-ui';
     plot.ctx.textBaseline = 'middle';
     drawGrid(plot);
-    if (cellAxis && BAT?.settings.low_v) drawLowBattery(plot);
+    if (cellAxis && FlightBattery.analysis()?.settings.low_v) drawLowBattery(plot);
     if (cellAxis) drawAlarmLevels(plot, cellAxis);
     axes.forEach((axis, i) => {
       for (const line of axis.lines) drawLine(plot, axis, line);
@@ -117,7 +117,7 @@ window.ChartPlot = (() => {
       if (!axis) axes.push(axis = {unit: series.unit, ...range, lines: []});
       axis.low = Math.min(axis.low, range.low);
       axis.high = Math.max(axis.high, range.high);
-      if (series.unit === CELL_UNIT && BAT && !isZoomed) addRoomForLevels(axis);
+      if (series.unit === CELL_UNIT && FlightBattery.analysis() && !isZoomed) addRoomForLevels(axis);
       if (axis.high <= axis.low) axis.high = axis.low + 1;
       axis.lines.push(...lines);
     }
@@ -160,7 +160,7 @@ window.ChartPlot = (() => {
 
   // For the LOW_BAT and CRITIC_BAT lines
   function addRoomForLevels(axis) {
-    const levels = cellLevels().filter(level => level.key !== 'catastrophic_v').map(level => level.v);
+    const levels = FlightBattery.levels().filter(level => level.key !== 'catastrophic_v').map(level => level.v);
     axis.low = Math.min(axis.low, ...levels) - .05;
   }
 
@@ -211,9 +211,10 @@ window.ChartPlot = (() => {
   function drawLowBattery(plot) {
     const {ctx, bottom} = plot;
     ctx.fillStyle = 'rgba(188, 76, 0, .13)';
+    const lowVoltage = FlightBattery.analysis().settings.low_v;
     let from = null;
     D.path.forEach((point, i) => {
-      const isLow = point.battery_voltage_v < BAT.settings.low_v;
+      const isLow = point.battery_voltage_v < lowVoltage;
       if (isLow && from == null) from = point.time_s;
       const isEnd = !isLow || i === D.path.length - 1;
       if (!isEnd || from == null) return;
@@ -231,7 +232,7 @@ window.ChartPlot = (() => {
     ctx.textAlign = 'left';
     ctx.textBaseline = 'bottom';
     let lastLabelY = -Infinity;
-    for (const level of cellLevels()) {
+    for (const level of FlightBattery.levels()) {
       if (level.v < axis.low || level.v > axis.high) continue;
       const y = Math.round(valueY(plot, axis, level.v)) + .5;
       ctx.strokeStyle = ctx.fillStyle = level.color;
