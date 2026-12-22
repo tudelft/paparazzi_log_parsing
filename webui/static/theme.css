@@ -22,8 +22,9 @@ html.night {
 
 html.night header { background:#1b2a3d; border-bottom:1px solid #34495f; box-shadow:0 1px 6px rgba(0,0,0,.45); }
 main a { color:var(--acc); }
-/* The page's last block keeps no bottom margin: main's padding alone separates it from the footer. */
-main > :last-child { margin-bottom:0; }
+/* The page's last block keeps no bottom margin: main's padding alone separates it from the footer. Not a dialog:
+   its automatic margins centre it on the screen. */
+main > :last-child:not(dialog) { margin-bottom:0; }
 #webuiVersion { padding:4px 20px 18px; text-align:center; font-size:12px; color:var(--mute); }
 #webuiVersion a { color:var(--mute); text-decoration:none; overflow-wrap:anywhere; }
 #webuiVersion a:hover, #webuiVersion a:focus-visible { color:var(--acc); text-decoration:underline; }
