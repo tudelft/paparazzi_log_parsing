@@ -55,15 +55,14 @@ class WaypointHeightTests(unittest.TestCase):
     ORIGINS = [{"time_s": 1, "alt_m": 5.7}, {"time_s": 50, "alt_m": 3.92}, {"time_s": 150, "alt_m": 9}]
 
     def heights(self, waypoints, **detail):
-        source = (STATIC / "flight-3d-scene.js").read_text()
+        source = (STATIC / "flight-3d-waypoints.js").read_text()
         track = (STATIC / "flight-track.js").read_text()
-        start = source.index("function waypointHeights() {")
-        function = source[start:source.index("\n}\n", start) + 3]
         alt = track[track.index("const alt = p =>"):]
         data = {"path": self.PATH, "nav_origins": self.ORIGINS, "flight_plan": {"ground_alt_m": 0}, **detail}
-        script = (f"const D = {json.dumps(data)}, mapPos = p => p.ins || p.position, geographicPosition = p => p?.lat != null;\n"
-                  f"{alt[:alt.index(';') + 1]}\n{function}\n"
-                  f"console.log(JSON.stringify({json.dumps(waypoints)}.map(waypointHeights())));")
+        script = (f"const window = globalThis, D = {json.dumps(data)}, mapPos = p => p.ins || p.position,"
+                  " geographicPosition = p => p?.lat != null;\n"
+                  f"{alt[:alt.index(';') + 1]}\n{source}\n"
+                  f"console.log(JSON.stringify({json.dumps(waypoints)}.map(Waypoints3d.heights())));")
         out = subprocess.run([NODE, "-e", script], capture_output=True, text=True, check=True)
         return [None if h is None else round(h, 2) for h in json.loads(out.stdout)]
 

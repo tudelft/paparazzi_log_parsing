@@ -1,65 +1,48 @@
-// Ground, buildings and the location's own model in the 3D view.
+// The ground and the buildings of the 3D view, each changed on its own (no rebuild of the rest, no flashing).
+// From flight-*.js: D, view3d, mapPos(), geographicPosition(), heightScale(), Marks3d, Place3d.
+// From world3d.js: World3d.
+window.Ground3d = (() => {
+  const PATH_CHECKS = 50;  // about this many path points are checked for being inside a building
 
-// The parts of the 3D view that View ▾ changes, each changed on its own (no rebuild of the rest, no flashing).
-const ball3d = (color, r) => new THREE.Mesh(new THREE.SphereGeometry(r, 20, 14), new THREE.MeshBasicMaterial({color}));
-function disposeTree(root) {
-  root.traverse(o => {
-    o.geometry?.dispose();
-    for (const m of [o.material].flat()) { m?.map?.dispose(); m?.dispose(); }
-  });
-}
-const groundSource = () => $('ground3d').value === 'aerial' && !$('ground3d').hidden ? 'aerial' : 'map';
-// The ground: map or aerial photo, replaced as a whole.
-function setGround3d() {
-  const v = view3d;
-  if (!v) return;
-  if (v.groundGroup) { v.scene.remove(v.groundGroup); disposeTree(v.groundGroup); }
-  v.groundGroup = new THREE.Group();
-  v.scene.add(v.groundGroup);
-  v.land = World3d.ground(v.groundGroup, v.groundBox, v.ref, v.at, v.render, groundSource());
-  v.render();
-}
-// Buildings: loaded once when first shown, then only shown or hidden. Not around an indoor flight (OptiTrack): the
-// flight is inside that building.
-function setBuildings3d() {
-  const v = view3d;
-  if (!v) return;
-  const on = $('buildings3d').checked;
-  if (v.buildings) v.buildings.visible = on;
-  else if (on) {
-    v.buildings = new THREE.Group();
-    v.scene.add(v.buildings);
-    const within = D.path.filter((p, i) => i % Math.max(1, Math.floor(D.path.length / 50)) === 0).map(mapPos)
-      .filter(geographicPosition).map(q => [q.lat, q.lon]);
-    World3d.buildings(v.buildings, v.groundBox, v.ref, v.at, v.render, {scale: heightScale(), within, live: () => view3d === v});
+  const source = () => $('ground3d').value === 'aerial' && !$('ground3d').hidden ? 'aerial' : 'map';
+
+  // Replaces the ground: the map or the aerial photo, as chosen
+  function replace() {
+    const view = view3d;
+    if (!view) return;
+    if (view.ground) {
+      view.scene.remove(view.ground);
+      Marks3d.disposeTree(view.ground);
+    }
+    view.ground = new THREE.Group();
+    view.scene.add(view.ground);
+    view.land = World3d.ground(view.ground, view.groundBox, view.origin, view.toLocal, view.render, source());
+    view.render();
   }
-  setPlace3d(on);
-  v.render();
-}
-// The location's own 3D model (an indoor flight arena), shown with the buildings: in metres around the location's
-// centre, its up axis turned up, then turned clockwise by its heading (0: the model's +x to the east). v.place holds
-// the position and heading, its child the scale (stretched with the heights), and that the model with its up axis.
-function setPlace3d(on) {
-  const v = view3d, m = D.place_model, template = Model3d.loaded(m);
-  $('placeModelBtn').hidden = !(me?.is_admin && template);
-  if (!v || !template) return;
-  if (!v.place && on) {
-    const model = template.clone(true), up = {x: [1, 0, 0], y: [0, 1, 0], z: [0, 0, 1]}[m.up[1]];
-    const grey = new THREE.MeshStandardMaterial({color: '#b8bcc2', roughness: .8, metalness: 0, side: THREE.DoubleSide});
-    model.traverse(o => { if (o.isMesh && !o.userData.ownMaterial) o.material = grey; });
-    model.quaternion.setFromUnitVectors(new THREE.Vector3(...up).multiplyScalar(m.up[0] === '-' ? -1 : 1), new THREE.Vector3(0, 1, 0));
-    const scaled = new THREE.Group();
-    scaled.add(model);
-    v.place = new THREE.Group();
-    v.place.add(scaled);
-    posePlace3d(v, m);
-    v.scene.add(v.place);
+
+  // Shows or hides the buildings, with the location's own model; loaded once, when first shown
+  function toggleBuildings() {
+    const view = view3d;
+    if (!view) return;
+    const isShown = $('buildings3d').checked;
+    if (view.buildings) view.buildings.visible = isShown;
+    else if (isShown) addBuildings(view);
+    Place3d.toggle(isShown);
+    view.render();
   }
-  if (v.place) v.place.visible = on;
-}
-function posePlace3d(v, m) {
-  const hs = heightScale();
-  v.place.quaternion.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -m.heading_deg * Math.PI / 180);
-  v.place.children[0].scale.set(m.scale, m.scale * hs, m.scale);
-  v.place.position.copy(v.at(m.lat, m.lon, m.height_m * hs)).add(new THREE.Vector3(m.east_m, 0, -m.north_m));
-}
+
+  // Not around an indoor flight (OptiTrack): the flight is inside that building
+  function addBuildings(view) {
+    view.buildings = new THREE.Group();
+    view.scene.add(view.buildings);
+    const step = Math.max(1, Math.floor(D.path.length / PATH_CHECKS));
+    const within = D.path.filter((point, i) => i % step === 0)
+      .map(mapPos)
+      .filter(geographicPosition)
+      .map(({lat, lon}) => [lat, lon]);
+    const options = {scale: heightScale(), within, live: () => view3d === view};
+    World3d.buildings(view.buildings, view.groundBox, view.origin, view.toLocal, view.render, options);
+  }
+
+  return {replace, toggleBuildings};
+})();

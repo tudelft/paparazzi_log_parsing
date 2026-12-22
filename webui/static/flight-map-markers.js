@@ -1,7 +1,7 @@
 // The aircraft on the map at the time shown, with everything that moves along: the moved waypoints, the position
 // target and the 3D view.
 // From flight-*.js: map, marker, view3d, pt(), mapPos(), geographicPosition(), estimateAt(), estimatedLatLng(),
-// update3d(), SMOOTH_GAP, MapPlan, MapSetpoint.
+// Update3d, SMOOTH_GAP, MapPlan, MapSetpoint.
 window.MapMarkers = (() => {
   const RECORDED_STYLE = {opacity: 1, fillOpacity: 1, dashArray: null};
   const ESTIMATED_STYLE = {opacity: .45, fillOpacity: .3, dashArray: '3 3'};
@@ -15,7 +15,7 @@ window.MapMarkers = (() => {
       placeAircraft(i, t);
       MapSetpoint.place(t);
     }
-    update3d(i, t);
+    Update3d.at(i, t);
   }
 
   function placeAircraft(i, t) {
