@@ -371,7 +371,7 @@ CREATE TABLE IF NOT EXISTS flight_plots (  -- flight_plots.py: charts a project 
     name TEXT NOT NULL,
     series TEXT NOT NULL,               -- JSON list of series keys, as in links to a view
     is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0,1)),  -- opens with every flight
-    members_only INTEGER NOT NULL DEFAULT 0 CHECK(members_only IN (0,1)),  -- its message values only for the project
+    members_only INTEGER NOT NULL DEFAULT 0 CHECK(members_only IN (0,1)),  -- not used any more
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     CHECK(project_id IS NOT NULL OR drone_id IS NOT NULL),
@@ -384,11 +384,9 @@ CREATE TABLE IF NOT EXISTS flight_plot_sets (  -- flight_plots.py: all charts of
     name TEXT NOT NULL,
     charts TEXT NOT NULL,               -- JSON list of {name, series}; series as in flight_plots
     is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0,1)),  -- opens in place of the standard charts
-    members_only INTEGER NOT NULL DEFAULT 0 CHECK(members_only IN (0,1)),  -- its message values only for the project
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
-    CHECK(project_id IS NOT NULL OR drone_id IS NOT NULL),
-    CHECK(project_id IS NOT NULL OR members_only=0)
+    CHECK(project_id IS NOT NULL OR drone_id IS NOT NULL)
 );
 CREATE TABLE IF NOT EXISTS drone_requests (   -- aircraft asked for by a project member, waiting for approval;
     id INTEGER PRIMARY KEY,                   -- kept apart from drones so it reserves no name or serial

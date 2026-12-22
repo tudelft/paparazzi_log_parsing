@@ -3,9 +3,7 @@
 A saved plot is a chart with a name: the keys of its series (as in links to a view: height, plot:motor_rpm,
 msg:ESC.temperature), after its kind when it is not over time (xy, spectrum). It counts for the flights of a
 project, of an aircraft, or of that aircraft in that project.
-A default one opens with every such flight, and its messages are read right after an upload (prepare). The values of
-the messages in a members-only plot are kept from who is not in the project, also under "Any message…"; the raw log
-and the MATLAB export are not limited.
+A default one opens with every such flight, and its messages are read right after an upload (prepare).
 A set is all charts of the page together, with a name; the same rules count for it. Its charts are its own: changing or
 deleting a saved plot leaves the set as it is. At most one set per project, aircraft or aircraft in a project is the
 default: it opens in place of the standard charts and the default plots.
@@ -29,7 +27,7 @@ MAX_NAME = 60
 MAX_SERIES = 12
 MAX_CHARTS = 8  # as on the page (flight-chart-list.js)
 KEY = re.compile(r"[^;,\"'<>&\x00-\x1f]{1,100}")
-FIELD_KEY = re.compile(r"msg:(\w+)\.(\w+)")
+FIELD_KEY = re.compile(r"msg:(\w+)\.\w+")
 
 
 class PlotError(ValueError):
@@ -62,44 +60,25 @@ def default_set(sets):
                key=lambda s: (s["project_id"] is not None, s["drone_id"] is not None))
 
 
-def saved_series(con, project_id, drone_id, flag):
-    """The series of every plot, and of every chart of a set, that has this flag (is_default or members_only)."""
-    charts = [p for p in plots_for(con, project_id, drone_id) if p[flag]]
-    for plot_set in sets_for(con, project_id, drone_id):
-        if plot_set[flag]:
-            charts += plot_set["charts"]
-    return [chart["series"] for chart in charts]
-
-
-def message_fields(series):
-    """{(message, field)} that the series of a plot are made of."""
+def messages_of(series):
+    """The messages that the series of a plot are made of."""
     sources = {"plot:" + plot["key"]: plot["sources"] for plot in message_series.PLOTS}
     out = set()
     for key in series:
         field = FIELD_KEY.fullmatch(key)
         if field:
-            out.add(field.groups())
-        for source in sources.get(key, ()):
-            out.update((source["message"], name) for name in source["fields"])
+            out.add(field[1])
+        out.update(source["message"] for source in sources.get(key, ()))
     return out
-
-
-def is_member(con, project_id):
-    return web.app_py.role_on(con, project_id) is not None
-
-
-def hidden_fields(con, row):
-    """{(message, field)} that this user may not see of a flight: those in the members-only plots and sets of its
-    project."""
-    if row["project_id"] is None or is_member(con, row["project_id"]):
-        return set()
-    return set().union(*map(message_fields, saved_series(con, row["project_id"], row["drone_id"], "members_only")))
 
 
 def default_messages(con, project_id, drone_id):
     """The messages that the default plots and sets need."""
-    return {message for series in saved_series(con, project_id, drone_id, "is_default")
-            for message, _ in message_fields(series)}
+    saved = [p for p in plots_for(con, project_id, drone_id) if p["is_default"]]
+    for plot_set in sets_for(con, project_id, drone_id):
+        if plot_set["is_default"]:
+            saved += plot_set["charts"]
+    return set().union(*(messages_of(one["series"]) for one in saved))
 
 
 def prepare(con, log_id):
@@ -181,15 +160,12 @@ def name_of(body):
     return name
 
 
-def body_fields(body, project_id):
-    """(name, is_default, members_only) from the request."""
-    name = name_of(body)
-    is_default, members_only = body.get("is_default", False), body.get("members_only", False)
-    if not isinstance(is_default, bool) or not isinstance(members_only, bool):
-        raise PlotError("is_default and members_only are true or false.")
-    if members_only and project_id is None:
-        raise PlotError("Only a plot or set of a project can be for its members only.")
-    return name, is_default, members_only
+def body_fields(body):
+    """(name, is_default) from the request."""
+    is_default = body.get("is_default", False)
+    if not isinstance(is_default, bool):
+        raise PlotError("is_default is true or false.")
+    return name_of(body), is_default
 
 
 def series_of(body):
@@ -213,7 +189,7 @@ def payload(row, labels, content):
     """content: the column with what it shows, series or charts."""
     scope = (row["project_id"], row["drone_id"])
     return {"id": row["id"], "name": row["name"], content: row[content], "is_default": bool(row["is_default"]),
-            "members_only": bool(row["members_only"]), "project_id": row["project_id"], "drone_id": row["drone_id"],
+            "project_id": row["project_id"], "drone_id": row["drone_id"],
             "can_edit": scope in labels, "label": labels.get(scope)}
 
 
@@ -234,15 +210,13 @@ def keep_one_default(con, set_id):
 
 @routes.get("/api/flights/<int:flight_id>/plots")
 def list_flight_plots(flight_id):
-    """The saved plots and sets of this flight that the user may see, the set to open with (default_set, an id) and what
-    they may save one for (targets)."""
+    """The saved plots and sets of this flight, the set to open with (default_set, an id) and what the user may save one
+    for (targets)."""
     con = web.conn()
     row = message_series.flight_log(flight_id)
     allowed = targets(con, row)
     labels = {(t["project_id"], t["drone_id"]): t["label"] for t in allowed}
-    member = is_member(con, row["project_id"])
-    plots, sets = ([one for one in found(con, row["project_id"], row["drone_id"]) if member or not one["members_only"]]
-                   for found in (plots_for, sets_for))
+    plots, sets = (found(con, row["project_id"], row["drone_id"]) for found in (plots_for, sets_for))
     opens = default_set(sets)
     return jsonify(plots=[payload(p, labels, "series") for p in plots],
                    sets=[payload(s, labels, "charts") for s in sets], default_set=opens and opens["id"],
@@ -255,13 +229,13 @@ def add_saved(flight_id, table, column, content_of):
     row = message_series.flight_log(flight_id)
     body = json_body()
     scope = target_of(con, row, body)
-    fields = body_fields(body, scope[0])
+    name, is_default = body_fields(body)
     content = json.dumps(content_of(body))
     with db.write_lock, con:
         row_id = con.execute(
-            f"INSERT INTO {table}(project_id, drone_id, name, {column}, is_default, members_only, created_by,"
-            " created_at) VALUES (?,?,?,?,?,?,?,?)",
-            (*scope, fields[0], content, *fields[1:], g.user["id"], web.now())).lastrowid
+            f"INSERT INTO {table}(project_id, drone_id, name, {column}, is_default, created_by, created_at)"
+            " VALUES (?,?,?,?,?,?,?)",
+            (*scope, name, content, is_default, g.user["id"], web.now())).lastrowid
         if table == "flight_plot_sets":
             keep_one_default(con, row_id)
     return jsonify(id=row_id), 201
@@ -270,20 +244,20 @@ def add_saved(flight_id, table, column, content_of):
 @routes.post("/api/flights/<int:flight_id>/plots")
 @with_errors
 def add_flight_plot(flight_id):
-    """Save a chart: {name, series, project_id, drone_id, is_default, members_only}; the project and aircraft are one of
-    the targets of this flight."""
+    """Save a chart: {name, series, project_id, drone_id, is_default}; the project and aircraft are one of the
+    targets of this flight."""
     return add_saved(flight_id, "flight_plots", "series", series_of)
 
 
 @routes.put("/api/flight-plots/<int:plot_id>")
 @with_errors
 def update_flight_plot(plot_id):
-    """Change the name, is_default and members_only of a plot."""
+    """Change the name and is_default of a plot."""
     con = web.conn()
-    plot = editable(con, "flight_plots", plot_id)
-    fields = body_fields(json_body(), plot["project_id"])
+    editable(con, "flight_plots", plot_id)
+    fields = body_fields(json_body())
     with db.write_lock, con:
-        con.execute("UPDATE flight_plots SET name=?, is_default=?, members_only=? WHERE id=?", (*fields, plot_id))
+        con.execute("UPDATE flight_plots SET name=?, is_default=? WHERE id=?", (*fields, plot_id))
     return jsonify(ok=True)
 
 
@@ -306,14 +280,14 @@ def add_flight_plot_set(flight_id):
 @routes.put("/api/flight-plot-sets/<int:set_id>")
 @with_errors
 def update_flight_plot_set(set_id):
-    """Change the name, is_default and members_only of a set, and its charts when they are given."""
+    """Change the name and is_default of a set, and its charts when they are given."""
     con = web.conn()
     old = editable(con, "flight_plot_sets", set_id)
     body = json_body()
-    fields = body_fields(body, old["project_id"])
+    fields = body_fields(body)
     charts = json.dumps(charts_of(body)) if "charts" in body else old["charts"]
     with db.write_lock, con:
-        con.execute("UPDATE flight_plot_sets SET name=?, is_default=?, members_only=?, charts=? WHERE id=?",
+        con.execute("UPDATE flight_plot_sets SET name=?, is_default=?, charts=? WHERE id=?",
                     (*fields, charts, set_id))
         keep_one_default(con, set_id)
     return jsonify(ok=True)

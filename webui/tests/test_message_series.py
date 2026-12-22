@@ -144,12 +144,6 @@ class MessageSeriesTests(LogTests):
         for part in ("from=1", "to=2", "from=2&to=1", "from=a&to=2", "from=nan&to=2", "from=1&to=inf"):
             self.assertEqual(self.client.get("/api/flights/10/messages/ESC?" + part).status_code, 400, part)
 
-    def test_hidden_fields_are_not_in_a_part_either(self):
-        self.ready("/api/flights/10/messages")
-        with patch.object(message_series.flight_plots, "hidden_fields", lambda con, row: {("ESC", "rpm")}):
-            groups = self.ready("/api/flights/10/messages/ESC?from=99&to=110")["groups"]
-        self.assertEqual(sorted(groups[0]["fields"]), ["amps", "bat_volts"])
-
     def test_spectrum_of_a_message(self):
         self.ready("/api/flights/10/messages")
         with patch.object(message_series.spectrum, "MIN_PIECE", 3):
@@ -158,8 +152,6 @@ class MessageSeriesTests(LogTests):
         self.assertEqual(self.ready("/api/flights/10/messages/ESC/spectrum?fields=rpm")["groups"], [])  # too few
         for part in ("", "?fields=rpm,nothing", "?fields=motor_id"):
             self.assertEqual(self.client.get("/api/flights/10/messages/ESC/spectrum" + part).status_code, 404, part)
-        with patch.object(message_series.flight_plots, "hidden_fields", lambda con, row: {("ESC", "rpm")}):
-            self.assertEqual(self.client.get("/api/flights/10/messages/ESC/spectrum?fields=amps,rpm").status_code, 404)
 
     def test_second_time_from_the_stored_file(self):
         self.ready("/api/flights/10/messages/GPS_INT")

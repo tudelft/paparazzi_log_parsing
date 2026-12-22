@@ -17,16 +17,11 @@ class FlightPlotTests(test_message_series.LogTests):
         self.sign_in(5)
 
     def add(self, series, **fields):
-        body = dict(name="Plot", series=series, project_id=1, drone_id=None, is_default=False, members_only=False)
+        body = dict(name="Plot", series=series, project_id=1, drone_id=None, is_default=False)
         return self.client.post("/api/flights/10/plots", json={**body, **fields})
 
     def names(self, flight_id=10):
         return [p["name"] for p in self.client.get(f"/api/flights/{flight_id}/plots").json["plots"]]
-
-    def as_outside_uploader(self):
-        self.con.execute("INSERT INTO log_uploaders(log_id, user_id, uploaded_at) VALUES (1, 4, 'now')")
-        self.con.commit()
-        self.sign_in(4)
 
     def test_saved_for_the_project_or_the_aircraft_in_it(self):
         self.assertEqual(self.add(["height", "plot:motor_rpm"], name=" Motors  now ", is_default=True).status_code, 201)
@@ -66,28 +61,7 @@ class FlightPlotTests(test_message_series.LogTests):
         for fields in (dict(name=" "), dict(name="x" * 61), dict(name=5), dict(series=[]), dict(series=["a;b"]),
                        dict(series=['"><b>']), dict(series="height"), dict(is_default=1)):
             self.assertEqual(self.add(**{"series": ["height"], **fields}).status_code, 400, fields)
-        self.sign_in(1)
-        self.assertEqual(self.add(["height"], project_id=None, drone_id=1, members_only=True).status_code, 400)
         self.assertEqual(self.client.post("/api/flights/10/plots", json=[1]).status_code, 400)
-
-    def test_members_only_hides_the_plot_and_its_values_from_others(self):
-        self.add(["msg:GPS_INT.alt", "plot:motor_rpm"], members_only=True)
-        self.assertIn("GPS_INT", [m["name"] for m in self.ready("/api/flights/10/messages")["messages"]])
-        self.assertIn("rpm", self.ready("/api/flights/10/messages/ESC")["groups"][0]["fields"])
-        self.as_outside_uploader()
-        self.assertEqual(self.names(), [])
-        found = self.ready("/api/flights/10/messages")
-        fields = {m["name"]: [f["name"] for f in m["fields"]] for m in found["messages"]}
-        self.assertEqual((fields["ESC"], fields["GPS_INT"]), (["amps", "bat_volts"], ["values"]))
-        self.assertNotIn("motor_rpm", [p["key"] for p in found["plots"]])
-        self.assertEqual(sorted(self.ready("/api/flights/10/messages/ESC")["groups"][0]["fields"]), ["amps", "bat_volts"])
-        self.assertNotIn("alt", self.ready("/api/flights/10/messages/GPS_INT")["groups"][0]["fields"])
-
-    def test_a_message_with_only_hidden_fields_is_not_there(self):
-        self.add(["msg:SERVO_TELEMETRY.position"], members_only=True)
-        self.as_outside_uploader()
-        self.ready("/api/flights/10/messages")
-        self.assertEqual(self.client.get("/api/flights/10/messages/SERVO_TELEMETRY").status_code, 404)
 
     def test_default_plots_are_read_ahead(self):
         flight_plots.prepare(self.con, 1)
@@ -103,7 +77,7 @@ class FlightPlotTests(test_message_series.LogTests):
 
     def add_set(self, *charts, **fields):
         body = dict(name="Set", charts=[dict(name="", series=series) for series in charts], project_id=1, drone_id=None,
-                    is_default=False, members_only=False)
+                    is_default=False)
         return self.client.post("/api/flights/10/plot-sets", json={**body, **fields})
 
     def sets(self):
@@ -154,13 +128,6 @@ class FlightPlotTests(test_message_series.LogTests):
         self.assertEqual(self.client.put("/api/flight-plot-sets/1", json=dict(name="X")).status_code, 404)
         self.assertEqual(self.client.delete("/api/flight-plot-sets/1").status_code, 404)
         self.assertEqual(self.sets()[0], ["Set"])
-
-    def test_members_only_set_hides_itself_and_its_values(self):
-        self.add_set(["height"], ["msg:SERVO_TELEMETRY.position"], members_only=True, is_default=True)
-        self.as_outside_uploader()
-        self.assertEqual(self.sets(), ([], None))
-        self.ready("/api/flights/10/messages")
-        self.assertEqual(self.client.get("/api/flights/10/messages/SERVO_TELEMETRY").status_code, 404)
 
     def test_default_set_is_read_ahead(self):
         self.add_set(["height"], ["msg:GPS_INT.alt"], is_default=True)
