@@ -78,7 +78,7 @@ from accounts import accounts
 from accounts import admin
 from catalogs import catalogs
 from logbook import downloads
-from logbook import message_series
+from logbook import flight_plots, message_series
 from fleet import fleet
 from logbook import flights
 from logbook import home
@@ -349,6 +349,8 @@ def parse_log(log_id):
         if old_paths and old_paths != paths_rel:
             (STORAGE_DIR / old_paths).unlink(missing_ok=True)
             local_cache.drop_paths(old_paths)
+        if row["parsed_at"] is None:  # a new log; parsing old ones again does not read them all
+            flight_plots.prepare(con, log_id)
     except Exception as e:  # noqa: BLE001 - any failure is reported on the log row
         try:
             con.rollback()
@@ -3782,6 +3784,7 @@ overview.routes.register(app)
 incomplete.routes.register(app)
 flights.routes.register(app)
 message_series.routes.register(app)
+flight_plots.routes.register(app)
 logbook.routes.register(app)
 logs.routes.register(app)
 audit.register(app, lambda: conn(), now)  # after the sign-in hook (require_login): g.user is known

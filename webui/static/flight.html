@@ -266,8 +266,14 @@
   #messageList { height:50vh; overflow:auto; margin-top:8px; }
   #messageList summary { cursor:pointer; padding:3px 0; }
   .message-fields { display:flex; flex-wrap:wrap; gap:6px; padding:4px 0 8px 16px; }
+  .plot-choice { display:flex; align-items:flex-start; gap:8px; font-size:14px; }
+  .plot-choice .mute { display:block; font-size:12px; }
+  .plot-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+  .plot-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
   .message-fields button { font-size:12px; padding:2px 8px; }
   .chartOpts .rm { margin-left:auto; font-size:12px; padding:2px 8px; }
+  .chartOpts .chart-buttons { display:flex; gap:6px; margin-left:auto; }
+  .chartOpts .chart-buttons .rm { margin-left:0; }
   .chartOpts .chart-title { font-weight:600; }
   .chartOpts .bat-config { font-size:12px; padding:1px 8px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   .discharge-body { display:grid; grid-template-columns:minmax(0, 3fr) minmax(0, 2fr); gap:14px; align-items:start; }
@@ -639,6 +645,24 @@
   <input type="search" id="messageSearch" placeholder="Search a message or field" aria-label="Search a message or field">
   <div id="messageList"></div>
 </dialog>
+<dialog class="entry-dialog" id="plotListDialog" aria-labelledby="plotListTitle">
+  <div class="dialog-header"><h2 id="plotListTitle">Saved plots</h2><button type="button" onclick="$('plotListDialog').close()">Close</button></div>
+  <div id="plotList"></div>
+  <p class="dialog-error" id="plotListError" role="alert"></p>
+</dialog>
+<dialog class="entry-dialog" id="plotDialog" aria-labelledby="plotTitle">
+  <div class="dialog-header"><h2 id="plotTitle"></h2><button type="button" onclick="$('plotDialog').close()">Close</button></div>
+  <form id="plotForm">
+    <label class="field">Name <input id="plotName" maxlength="60" required></label>
+    <label class="field">For the flights of <select id="plotTarget"></select></label>
+    <label class="plot-choice"><input type="checkbox" id="plotDefault"> <span>Default: opens with every flight
+      <span class="mute">Without this it is only a choice in + Add chart.</span></span></label>
+    <label class="plot-choice"><input type="checkbox" id="plotMembersOnly"> <span>Only for project members
+      <span class="mute">Others do not see its message values either, except in the raw log and MATLAB export.</span></span></label>
+    <p class="dialog-error" id="plotError" role="alert"></p>
+    <div class="row"><button type="submit" class="primary" id="plotSave">Save</button> <button type="button" class="sec" onclick="$('plotDialog').close()">Cancel</button></div>
+  </form>
+</dialog>
 <dialog class="entry-dialog" id="batteryDialog" aria-labelledby="batteryTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="batteryTitle">Battery</h2><button type="button" onclick="$('batteryDialog').close()">Close</button></div>
   <form id="batteryForm">
@@ -705,6 +729,8 @@
 <script src="/flight-charts.js"></script>
 <script src="/flight-chart-pointer.js"></script>
 <script src="/flight-message-dialog.js"></script>
+<script src="/flight-saved-plots.js"></script>
+<script src="/flight-saved-plots-dialog.js"></script>
 <script src="/flight-chart-list.js"></script>
 <script src="/flight-battery.js"></script>
 <script src="/flight-battery-dialog.js"></script>

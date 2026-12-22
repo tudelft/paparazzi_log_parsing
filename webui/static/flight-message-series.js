@@ -92,6 +92,11 @@ window.MessageSeries = (() => {
     return found && {message: message.name, fields: [found.name], scale: 1, unit: found.unit};
   }
 
+  const isKey = key => PLOT_KEY.test(key) || FIELD_KEY.test(key);
+
+  // Whether this log has the values of a key; false while the list is not there
+  const has = key => list != null && sourceOf(key) != null;
+
   async function load(key, series) {
     const showProgress = part => setNote(series, `Reading the log… ${Math.round(part * 100)}%`);
     series.state = 'reading';
@@ -157,5 +162,5 @@ window.MessageSeries = (() => {
   }
 
   const isOffered = () => list != null && list.messages.length > 0;
-  return {isOffered, ofKey, retry, start};
+  return {has, isKey, isOffered, ofKey, retry, start};
 })();

@@ -16,7 +16,7 @@ from flask import g, request
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 # Actions everyone may use where administrators may do more (their admin uses are recorded)
 ADMIN_POWER = {"admin_update_drone", "admin_set_member", "update_logbook_records", "historical_record", "delete_log",
-               "add_operator"}
+               "add_operator", "add_flight_plot", "update_flight_plot", "delete_flight_plot"}
 # Recorded elsewhere with more detail (deleted_records: reason and copy), so not twice
 ELSEWHERE = {"admin_delete_drone"}
 SECRET = re.compile(r"pass|secret|token|hash|api_?key|^key$|private", re.I)
@@ -147,7 +147,7 @@ def area_of(endpoint, path, method):
         return "people"
     if re.search(r"/(places|operators|authorisations|categories|tags|uas-zones|locations)\b", p):
         return "catalogs"
-    if re.search(r"/(logs|logbook|flights|historical|reparse|date-suggestions|attachments)", p):
+    if re.search(r"/(logs|logbook|flights|historical|flight-plots|reparse|date-suggestions|attachments)", p):
         return "logs"
     if re.search(r"/(qualification|training)", p):
         return "qualifications"
