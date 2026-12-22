@@ -9,6 +9,7 @@ window.Remembered = (() => {
   const UPLOAD = 'logdbCanUpload';
   const MODULE_NAV = 'logdbModuleNav';  // menu entries of optional modules (LOGDB_MODULES)
   const LOGBOOK = 'logdbLogbook';  // '0': nothing in this user's logbook yet (no log or paper record in their projects)
+  const KEYS = [ADMIN, TRAINING, DOCUMENTS, SAFETY, UPLOAD, MODULE_NAV, LOGBOOK];
 
   // localStorage can be blocked: then nothing is remembered and every page starts with the defaults
   function get(key) {
@@ -25,9 +26,10 @@ window.Remembered = (() => {
     } catch (error) {}
   }
 
-  function forget(keys) {
+  // At signing out, and when nobody turns out to be signed in
+  function forget() {
     try {
-      keys.forEach(key => localStorage.removeItem(key));
+      KEYS.forEach(key => localStorage.removeItem(key));
     } catch (error) {}
   }
 
@@ -63,7 +65,6 @@ window.Remembered = (() => {
     hasLogbook: () => get(LOGBOOK) !== '0',
     moduleNav,
     save,
-    forgetAtSignOut: () => forget([ADMIN, TRAINING, UPLOAD, MODULE_NAV, LOGBOOK]),
-    forgetWhenSignedOut: () => forget([ADMIN, TRAINING, DOCUMENTS, SAFETY, MODULE_NAV, LOGBOOK]),
+    forget,
   };
 })();
