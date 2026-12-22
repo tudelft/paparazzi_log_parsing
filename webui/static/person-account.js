@@ -1,88 +1,114 @@
-(function () {
+// The Details tab of Edit person: the account and what TU Delft sent at the last sign-in. Edit account is in
+// person-account-edit.js.
+// From person-*.js: PersonState, PersonForms.
+// From theme.js: operatorLabel().
+window.PersonAccount = (() => {
   const $ = id => document.getElementById(id);
-  const activeAccountLabel = u => {
-    if (!u.is_active || u.is_external) return '';
-    const ways = [u.has_sso ? 'TU Delft SSO' : '', u.has_password && !u.password_ended ? 'Local' : ''].filter(Boolean);
-    return ways.length ? 'Active · ' + ways.join(' + ') : '';
-  };
+  const {editRowHtml, plainRowHtml} = PersonForms;
+  const stamp = time => esc(Times.dateTime(time, {seconds: true, label: true}));
 
-  // Edit the open person (administrators), one small dialog per part, chosen by the tab (or by the value clicked):
-  // Edit account (Details, Qualifications, API keys), Edit profile (Profile) and Edit aliases (Aliases). Save sends only
-  // what changed, each part to its own endpoint as before (account, operator, admin/external, profile, aliases).
-  const editPart = focus => focus ? (focus === 'aliases' ? 'aliases' : focus.startsWith('pf') ? 'profile' : 'account')
-    : PD.selectedTab === 'profile' ? 'profile' : PD.selectedTab === 'aliases' ? 'aliases' : 'account';
-  const EDIT_LABELS = {account: 'Edit account', profile: 'Edit profile', aliases: 'Edit aliases'};
-  async function openEditPerson(focus) {
-    const user = PD.people.users.find(u => u.id === PD.selectedPerson);
-    if (!user || !PD.me?.is_admin) return;
-    const part = editPart(focus), name = user.display_name || user.username;
-    if (part === 'aliases') return PD.editAliases(user, name);
-    if (part === 'profile') return PD.editProfile(user, name, focus);
-    const self = user.id === PD.me.id;
-    const projects = '<option value="">No default</option>' + PD.people.projects.filter(p => !p.archived || p.id === user.default_project_id).map(p => `<option value="${p.id}"${p.id === user.default_project_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-    // the username field is name="handle" (and Add user's #newHandle): password managers take a field named username
-    // for a sign-in field and fill in the administrator's own login
-    PD.editDialog(`Edit account ${name}`, `@${user.username}`, `<div class="edit-grid">
-      ${PD.field('username', 'Username', `<input name="handle" required maxlength="40" autocomplete="off" value="${esc(user.username)}">`)}
-      ${PD.field('display_name', 'Display name' + (user.sso_synced ? ' (from TU Delft)' : ''), `<input name="display_name" maxlength="80" value="${esc(user.display_name || '')}"${user.sso_synced ? ' readonly title="From TU Delft: it follows their name at every sign-in"' : ''}>`)}
-      ${PD.field('email', 'Email' + (!user.email ? ' (optional)' : user.sso_synced ? ' (from TU Delft)' : ''), `<input name="email" type="email" maxlength="120" value="${esc(user.email || '')}"${user.email ? ' required' : ''}${user.sso_synced && user.email ? ' readonly title="From TU Delft: it follows their address at every sign-in"' : ''}
-        ${user.email ? '' : 'title="Accounts made before email became required may have none; once set it can be changed, not removed"'}>`)}
-      ${PD.field('default_project', 'Default project', `<select name="default_project">${projects}</select>`)}
-      ${user.is_external || user.provider === 'saml' ? '' : PD.field('password_until', 'Password valid until (optional)', `<input name="password_until" type="date" value="${esc(user.password_until || '')}" title="Last day the password signs in. TU Delft SSO is not affected. Empty: no end date.">`)}
-      ${PD.field('operator', 'Flies for', `<select name="operator" title="Their flights are under this operator unless the flight, its project or its location says otherwise">${operatorOptions(user.operator_id)}</select>`)}
-      <div class="field" data-field="access">Access
-        ${user.is_external ? '' : `<label><input type="checkbox" name="is_admin"${user.is_admin ? ' checked' : ''}${self ? ' disabled title="Ask another administrator to remove your admin rights."' : ''}> Administrator <span class="mute">(all projects, accounts and private qualification evidence)</span></label>`}
-        ${self || user.is_admin ? '' : `<label><input type="checkbox" name="is_external"${user.is_external ? ' checked' : ''}> External <span class="mute">(crew of another operator: cannot sign in, loses project access; flights stay linked)</span></label>`}
-        <span class="field-error" data-error="access"></span></div>
-      ${PD.people.module_roles?.length && !user.is_external ? `<div class="field" data-field="module_roles">Admin roles
-        ${PD.people.module_roles.map((r, i) => `<label><input type="checkbox" name="role_${esc(r.scope)}"${i ? '' : ' id="module_roles"'}${(user.module_roles || []).includes(r.scope) ? ' checked' : ''}> ${esc(r.scope)} <span class="mute">(manages the admin parts of the ${esc(r.module)} module; being Administrator gives no role)</span></label>`).join('')}
-        <span class="field-error" data-error="module_roles"></span></div>` : ''}
-    </div>`, async out => {
-      let failed = 0;
-      const account = [['handle', 'username'], ['display_name', 'display_name'], ['email', 'email']]
-        .some(([f, k]) => PD.val(f).value.trim() !== (user[k] || ''))
-        || String(user.default_project_id ?? '') !== PD.val('default_project').value;
-      if (account && !await PD.call('PUT', `/api/admin/users/${user.id}/profile`, {username: PD.val('handle').value, display_name: PD.val('display_name').value,
-        email: PD.val('email').value, default_project_id: PD.val('default_project').value || null}, out('username'))) failed++;
-      if (PD.val('password_until') && PD.val('password_until').value !== (user.password_until || '')
-          && !await PD.call('PUT', `/api/admin/users/${user.id}`, {password_until: PD.val('password_until').value || null}, out('password_until'))) failed++;
-      if (String(user.operator_id ?? '') !== PD.val('operator').value
-          && !await PD.call('PUT', `/api/admin/users/${user.id}/operator`, {operator_id: PD.val('operator').value ? +PD.val('operator').value : null}, out('operator'))) failed++;
-      if (PD.val('is_admin') && PD.val('is_admin').checked !== !!user.is_admin
-          && !await PD.call('PUT', `/api/admin/users/${user.id}/admin`, {is_admin: PD.val('is_admin').checked}, out('access'))) failed++;
-      if (PD.val('is_external') && PD.val('is_external').checked !== !!user.is_external
-          && !await PD.call('PUT', `/api/admin/users/${user.id}/external`, {is_external: PD.val('is_external').checked}, out('access'))) failed++;
-      for (const r of (user.is_external ? [] : PD.people.module_roles || [])) {
-        const box = PD.val(`role_${r.scope}`), had = (user.module_roles || []).includes(r.scope);
-        if (box && box.checked !== had && !await PD.call(box.checked ? 'POST' : 'DELETE', box.checked ? '/api/admin/module-scopes'
-            : `/api/admin/module-scopes/${user.id}/${encodeURIComponent(r.scope)}`, box.checked ? {user_id: user.id, scope: r.scope} : undefined,
-            out('module_roles'))) failed++;
-      }
-      if (account && self) PD.me = await PD.adminApi('/api/me').then(x => x.user);
-      return failed;
-    }, focus === 'is_admin' ? (user.is_external ? 'is_external' : 'is_admin') : focus);
-    const operator = PD.val('operator');
-    operator.onchange = () => pickNewOperator(operator, PD.people.operators, () => { operator.innerHTML = operatorOptions(user.operator_id); }, String(user.operator_id ?? ''));
+  const HELP_HTML = `<details class="account-help"><summary>Help</summary>
+    <p>With a TU Delft sign-in, the display name and email follow TU Delft's at every sign-in (the old name stays an
+      alias) and cannot be edited here once they have signed in since (before that, a wrong value can still be
+      corrected). TU Delft SSO data lists everything TU Delft sent at the last sign-in.</p>
+    <p>The username is only the local sign-in name, not an automatic log match. Unique display names and explicit
+      aliases match logs. Previous unambiguous display names remain aliases; username changes do not add aliases.
+      Existing records and SSO links stay attached.</p>
+    <p>Active means an enabled TU Delft SSO account or a local account with a password. It does not describe recent
+      activity or qualifications. Local accounts without a password cannot sign in until a password is set.</p>
+    <p>Password valid until (Edit account) ends the password sign-in after that day, for example for a guest. TU Delft
+      SSO keeps working, and the profile, flights and API keys stay. Clear or move the date to allow it again.</p>
+    <p>Administrators have access to all projects, accounts and private qualification evidence. External people are crew
+      of another operator: flights stay linked, but they cannot sign in or access projects.</p>
+    <p>⋯ has the rare actions: set or reset the password, remove it, move a TU Delft sign-in matched to the wrong person
+      or remove it (the account becomes a local one), merge two accounts of one person (flights, records, uploads,
+      projects, qualifications and API keys move to the account you keep; this account's names become aliases) and
+      remove the person (uploaded logs are kept). Merges and moves are recorded in the audit log.</p></details>`;
+
+  // ---- Texts
+
+  function signInText(user) {
+    if (user.is_external) return 'External, no sign-in';
+    if (!user.is_active) return 'Account disabled';
+    const ways = [];
+    if (user.has_sso) ways.push('TU Delft SSO');
+    if (user.has_password && !user.password_ended) ways.push('Local');
+    if (ways.length) return `Active · ${ways.join(' + ')}`;
+    if (user.provider === 'saml') return 'TU Delft SSO';
+    return user.password_ended ? 'Password sign-in ended' : 'No local password set';
   }
 
-  // Everything TU Delft sent at the person's last sign-in (administrators; GET /api/admin/users/<id>/sso).
-  async function loadPersonSso(id, generation) {
+  function passwordText(user) {
+    if (user.provider === 'saml') return 'Managed by identity provider';
+    const text = user.has_password ? 'Chosen' : 'Not set';
+    if (!user.password_until) return text;
+    return `${text} · ${user.password_ended ? 'ended' : 'valid until'} ${user.password_until}`;
+  }
+
+  function accessText(user) {
+    if (user.is_admin) return 'Administrator';
+    return user.is_external ? 'External crew' : 'Standard account';
+  }
+
+  function operatorText(user) {
+    const operator = (PersonState.people.operators || []).find(item => item.id === user.operator_id);
+    return operator ? operatorLabel(operator) : 'Our own operator';
+  }
+
+  // ---- The tab
+
+  function tabHtml(user) {
+    const {people} = PersonState;
+    const project = people.projects.find(item => item.id === user.default_project_id);
+    const hasRoles = people.module_roles?.length && !user.is_external;
+    return `<div class="kv">
+      ${editRowHtml('handle', 'Username', esc(user.username))}
+      ${editRowHtml('display_name', 'Display name', esc(user.display_name || ''))}
+      ${editRowHtml('email', 'Email', esc(user.email || ''))}
+      ${editRowHtml('default_project', 'Default project', esc(project?.name || 'No default'))}
+      ${editRowHtml('operator', 'Flies for', esc(operatorText(user)))}
+      ${editRowHtml('is_admin', 'Access', accessText(user))}
+      ${hasRoles ? editRowHtml('module_roles', 'Admin roles', esc((user.module_roles || []).join(', '))) : ''}
+      ${plainRowHtml('Sign-in', esc(signInText(user)))}
+      ${plainRowHtml('Last sign-in', user.last_login ? stamp(user.last_login) : 'Never')}
+      ${user.is_external ? '' : plainRowHtml('Password', esc(passwordText(user)))}
+      ${user.has_sso && user.provider !== 'saml' ? plainRowHtml('TU Delft sign-in', 'Linked') : ''}
+      </div>
+      ${user.has_sso ? `<details class="account-help" id="ssoData"><summary>TU Delft SSO data</summary>
+        <div id="ssoDataBody" role="status">Loading...</div></details>` : ''}
+      ${HELP_HTML}`;
+  }
+
+  // isCurrent(): false once the panel shows something else
+  function renderTab(target, user, isCurrent) {
+    target.innerHTML = tabHtml(user);
+    $('ssoData')?.addEventListener('toggle', event => {
+      if (event.currentTarget.open) loadSsoData(user.id, isCurrent);
+    });
+  }
+
+  // ---- Everything TU Delft sent at the person's last sign-in (administrators)
+
+  function ssoRowHtml([name, values]) {
+    const valuesHtml = values.map(esc).join('<br>') || '<span class="mute">empty</span>';
+    return `<span class="mute" title="${esc(name)}">${esc(name)}</span><span>${valuesHtml}</span>`;
+  }
+
+  function ssoHtml(data) {
+    if (!data.attributes) return '<p class="mute">Nothing yet: saved from the next TU Delft sign-in.</p>';
+    return `<p class="mute">Received ${data.received_at ? stamp(data.received_at) : ''}</p>
+      <div class="kv sso-kv">${Object.entries(data.attributes).map(ssoRowHtml).join('')}</div>`;
+  }
+
+  async function loadSsoData(id, isCurrent) {
     const body = $('ssoDataBody');
     try {
-      const d = await PD.adminApi(`/api/admin/users/${id}/sso`);
-      if (generation !== PD.panelGeneration) return;
-      const when = d.received_at ? esc(Times.dateTime(d.received_at, {seconds: true, label: true})) : '';
-      body.innerHTML = !d.attributes ? '<p class="mute">Nothing yet: saved from the next TU Delft sign-in.</p>'
-        : `<p class="mute">Received ${when}</p><div class="kv sso-kv">${Object.entries(d.attributes).map(([name, values]) =>
-            `<span class="mute" title="${esc(name)}">${esc(name)}</span><span>${values.map(esc).join('<br>') || '<span class="mute">empty</span>'}</span>`).join('')}</div>`;
+      const data = await PersonState.request(`/api/admin/users/${id}/sso`);
+      if (isCurrent()) body.innerHTML = ssoHtml(data);
     } catch (error) {
-      if (generation === PD.panelGeneration) body.textContent = error.message;
+      if (isCurrent()) body.textContent = error.message;
     }
   }
 
-  // The operator a person flies for (#63): their flights default to it.
-  const operatorOptions = selected => '<option value="">Our own operator</option>' + (PD.people.operators || []).map(o =>
-    `<option value="${o.id}"${o.id === selected ? ' selected' : ''}>${esc(operatorLabel(o))}</option>`).join('') + NEW_OPERATOR_OPTION;
-  const operatorLabelById = id => { const o = (PD.people.operators || []).find(x => x.id === id); return o ? operatorLabel(o) : 'Our own operator'; };
-  Object.assign(PD, {EDIT_LABELS, activeAccountLabel, editPart, loadPersonSso, openEditPerson, operatorLabelById});
+  return {renderTab};
 })();

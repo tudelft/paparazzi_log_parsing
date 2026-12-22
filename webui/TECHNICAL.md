@@ -1752,7 +1752,7 @@ sort, page and rows per page are in the URL (`search`, `external`, `flown`, `sor
 Name, Flights and Last flight are shown. A row opens the person page (`/people/<id>`) for everyone. For admins, the
 row's last column has a small **Edit** that opens the **Edit person** dialog over the list (`person=<id>`, `ptab=<tab>`
 in the URL, so Back returns to it; for others `?person=<id>` opens the page, and an old `?edit_person=<id>` link opens
-the person page; `static/person-dialog.js`, loaded through `EditDialogs.open('person', id)`), and a **⋯** with the
+the person page; `static/person-dialog.js` and the other `person-*.js`, loaded through `EditDialogs.open('person', id)`), and a **⋯** with the
 dialog's rare actions (`PersonDialog.more`; *Set/Reset password…* opens the dialog to show the link). On the person page,
 admins get the dialog's tabs as page tabs next to Overview instead (`EditDialogs.personPage` → `PersonDialog.attach`
 and `.show`): **Account**, **Profile**, **Qualifications** (labelled "· N pending" while submissions wait),
@@ -3811,7 +3811,7 @@ aircraft, PIC).
    marker); nothing opens beside the list. Editing happens where the user is: the row's **Edit** opens the dialog
    over the list, and **Edit <item>** on the item's page opens the same dialog there (`static/edit-dialogs.js`, with
    its ⋯ and Delete…; Save reloads the list or the page, Delete on the page goes to the list; a person:
-   `static/person-dialog.js`, with tabs, which on the person page are page tabs with an Edit button each and ⋯ in the
+   `static/person-*.js`, with tabs, which on the person page are page tabs with an Edit button each and ⋯ in the
    header). An item's page (`detail.html`) has one header
    card: the list link (**Projects ›**), the name, its chips, Edit and Help, with the page tabs along the bottom of
    the card. Page tabs over a list head the card they show (`window.tabsHead` moves the row into that card): the

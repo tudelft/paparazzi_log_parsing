@@ -708,7 +708,7 @@ class QualificationTests(AppTests):
             pilot = response.get_data(as_text=True)
         self.assertIn('id="directorySearch"', people)  # the People table's search
         self.assertIn('src="/person-dialog.js"', people)  # the Edit person dialog, shared with the person page
-        with self.client.get("/person-dialog.js") as response:
+        with self.client.get("/person-panel.js") as response:
             self.assertEqual(response.headers["Cache-Control"], "no-cache")
             self.assertIn('id="personTabs"', response.get_data(as_text=True))
         self.assertIn("EditDialogs.personPage", pilot)  # the person page: the dialog's tabs as page tabs (admins)
