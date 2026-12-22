@@ -222,7 +222,8 @@ $('passwordForm').onsubmit = async ev => {
 // The Home page's weather place: one of the outdoor places on your flights; "Most flown" follows where you fly.
 async function loadHomePlace() {
   const d = await api('/api/home');
-  $('homeCard').hidden = !d.places.length;
+  $('homeCard').dataset.only = d.places.length ? '' : 'never';
+  $('homeCard').hidden = !d.places.length || currentTab() !== 'account';  // the answer can come after the tabs
   const most = d.places[0];
   $('homePlace').innerHTML = `<option value="">Most flown${most ? ' (now ' + esc(most.name) + ')' : ''}</option>`
     + d.places.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
