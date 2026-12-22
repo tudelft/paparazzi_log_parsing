@@ -1,8 +1,12 @@
 // The line above a chart: its series (× takes one off), the choices to add one, and the buttons of the chart.
-// flight-chart-list.js handles the clicks: data-drop, data-axis, data-save-plot, data-save-image, data-remove-chart.
+// flight-chart-list.js handles the clicks: data-drop, data-axis, data-save-plot, data-save-image, data-remove-chart,
+// data-move-chart. The last two are not shown when there is one chart (flight.html).
 // From flight-*.js: FlightBattery, MessageSeries, SavedPlots, Series, SpectrumChart.
 window.ChartHead = (() => {
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
+
+  const MOVE_HANDLE = '<button type="button" class="chart-move" data-move-chart aria-label="Move this chart: ↑ or ↓" '
+    + 'title="Drag to change the order">⠿</button>';
 
   const REMOVE_BUTTON = '<button type="button" class="chart-close" data-remove-chart aria-label="Remove this chart" '
     + 'title="Remove this chart">×</button>';
@@ -84,7 +88,7 @@ window.ChartHead = (() => {
     return '<span class="chart-buttons">'
       + (hasSeries && SavedPlots.canSave() ? SAVE_BUTTON : '')
       + (hasSeries || isCurve ? IMAGE_BUTTON : '')
-      + (chart.removable ? REMOVE_BUTTON : '')
+      + REMOVE_BUTTON
       + '</span>';
   }
 
@@ -108,7 +112,7 @@ window.ChartHead = (() => {
       + (Series.usesBatterySettings(shown) ? FlightBattery.buttonHtml() : '');
   }
 
-  const html = chart => seriesHtml(chart) + buttonsHtml(chart);
+  const html = chart => MOVE_HANDLE + seriesHtml(chart) + buttonsHtml(chart);
 
   return {ANY_MESSAGE, html, nameOf, shownKeys};
 })();

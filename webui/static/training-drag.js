@@ -1,5 +1,5 @@
-// Dragging the items of a list into another order by their handle: the trainings, the questions in the editor and the
-// answers of a ranking question.
+// Dragging the items of a list into another order by their handle: the trainings, the questions in the editor, the
+// answers of a ranking question and the charts of a flight.
 window.TrainingDrag = (() => {
   const isInside = (position, start, end) => position >= start && position <= end;
 

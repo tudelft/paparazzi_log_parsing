@@ -1,11 +1,11 @@
 // The charts under the play bar: which ones there are, their series and "+ Add chart".
-// A chart: {canvas, head, block, keys, removable, kind (of Series.KINDS, or none: over time), title}. The keys of an
+// A chart: {canvas, head, block, keys, kind (of Series.KINDS, or none: over time), title}. The keys of an
 // X/Y chart are [X, Y], '' when not chosen yet. A discharge chart also has tiles (the figures beside it).
 // From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartExport, ChartHead, ChartPlot, ChartPointer,
-// DischargeChart, FlightModes, MessageDialog, MessageSeries, SavedPlotsDialog, Series, SpectrumChart, XyChart.
+// DischargeChart, FlightModes, MessageDialog, MessageSeries, SavedPlotsDialog, Series, SpectrumChart, XyChart. From
+// training-drag.js: TrainingDrag.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
-  const FIXED_CHARTS = 2;  // the first ones cannot be removed
   const charts = [];
   const {shownKeys} = ChartHead;
   const isDischarge = chart => chart.kind === Series.DISCHARGE;
@@ -96,7 +96,7 @@ window.Charts = (() => {
   }
 
   // kind: of Series.KINDS, or none for a chart over time; title: of a saved plot
-  function add(keys, removable, kind, title) {
+  function add(keys, kind, title) {
     if (charts.length >= MAX_CHARTS) return;
     const canvas = document.createElement('canvas');
     const selection = createDiv('chartSel');
@@ -105,7 +105,7 @@ window.Charts = (() => {
     const head = createDiv('chartOpts');
     const plot = createDiv('chartCanvas', canvas, selection, hover, tip);
     const chart = {canvas, head, keys: kind === Series.XY ? [keys[0] || '', keys[1] || ''] : [...keys]};
-    Object.assign(chart, {removable, kind, title});
+    Object.assign(chart, {kind, title});
     if (isDischarge(chart)) {
       chart.tiles = createDiv('battery-tiles');
       chart.block = createDiv('chartBlock discharge', head, createDiv('discharge-body', plot, chart.tiles));
@@ -125,6 +125,32 @@ window.Charts = (() => {
     renderAddMenu();
     redraw();
   }
+
+  // ---- The order: dragged by the handle in the line above a chart, or moved with ↑ and ↓ when that has the focus
+
+  const HANDLE = {itemSelector: '.chartBlock', handleSelector: '[data-move-chart]'};
+
+  function moveBefore(block, next) {
+    $('charts').insertBefore(block, next);
+    const blocks = [...$('charts').children];
+    charts.sort((a, b) => blocks.indexOf(a.block) - blocks.indexOf(b.block));
+  }
+
+  function moveByKey(event) {
+    const handle = event.target.closest(HANDLE.handleSelector);
+    if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    event.preventDefault();
+    event.stopPropagation();  // not also a key of the replay
+    const block = handle.closest(HANDLE.itemSelector);
+    const {previousElementSibling: before, nextElementSibling: after} = block;
+    if (event.key === 'ArrowUp' && before) moveBefore(block, before);
+    if (event.key === 'ArrowDown' && after) moveBefore(block, after.nextElementSibling);
+    handle.focus();
+    block.scrollIntoView({block: 'nearest'});
+  }
+
+  TrainingDrag.bindPointer($('charts'), {...HANDLE, move: moveBefore});
+  $('charts').addEventListener('keydown', moveByKey);
 
   function canAddPreset([, keys]) {
     if (keys === Series.DISCHARGE) return Series.isAvailable('energyUsed') && !charts.some(isDischarge);
@@ -146,8 +172,8 @@ window.Charts = (() => {
     const preset = choice && Series.presets[+choice];
     if (!preset) return;
     const keys = preset[1];
-    if (Series.KINDS.includes(keys)) add([], true, keys);
-    else add(keys.filter(Series.isAvailable), true);
+    if (Series.KINDS.includes(keys)) add([], keys);
+    else add(keys.filter(Series.isAvailable));
     redraw();
     showNewest();
   };
@@ -160,7 +186,7 @@ window.Charts = (() => {
   function addMessageChart(key) {
     Series.find(key);
     MessageSeries.retry(key);
-    add([key], true);
+    add([key]);
     redraw();
     showNewest();
   }
@@ -169,7 +195,7 @@ window.Charts = (() => {
   function addSaved({kind, keys}, title) {
     keys.forEach(Series.find);
     keys.forEach(MessageSeries.retry);
-    add(keys, true, kind, title);
+    add(keys, kind, title);
     redraw();
   }
 
@@ -179,10 +205,10 @@ window.Charts = (() => {
   function replaceAll(specs) {
     for (const chart of charts) chart.block.remove();
     charts.length = 0;
-    specs.slice(0, MAX_CHARTS).forEach(({kind, keys, title}, i) => {
+    specs.slice(0, MAX_CHARTS).forEach(({kind, keys, title}) => {
       const known = kind === Series.XY ? keys.map(key => Series.find(key) ? key : '') : keys.filter(Series.find);
       known.forEach(MessageSeries.retry);
-      add(known, i >= FIXED_CHARTS, kind, title);
+      add(known, kind, title);
     });
     renderAddMenu();
     redraw();
@@ -233,7 +259,7 @@ window.Charts = (() => {
 
   addEventListener('resize', redrawWhenShown);
   addEventListener('nightchange', redrawWhenShown);
-  for (const keys of Series.DEFAULTS) add(keys, false);
+  for (const keys of Series.DEFAULTS) add(keys);
   return {
     addSaved, allToExport, draw, drawOnPaper, fromLink, redraw, renderHeads, renderMenus, replaceAll, setup, showNewest,
     showStandard, toLink, toSet,
