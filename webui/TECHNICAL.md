@@ -1190,6 +1190,14 @@ not in its project, such as an uploader from outside. The server then also leave
 and the values of a message. It covers only message fields: values of the flight path (height, speed, battery), the raw
 log and the MATLAB export stay as they are.
 
+A **set** (table `flight_plot_sets`) is all charts of the page together: a name and per chart its title and series. It
+has a copy of the charts, so a change to a saved plot does not change it. Who may save one, `members_only` and reading
+ahead work as for a plot. One set per project, per aircraft and per aircraft in a project can be the default; making
+another one the default takes it off the first. The most specific one opens: that of the aircraft in the project, else
+of the project, else of the aircraft. It replaces the standard charts, and the default plots do not open then. Charts
+without values in the log are left out, and a line beside **Saved plots ▾** says how many. When the log has values for
+none of them, the standard charts stay. A link that names its charts opens those.
+
 **Export of the charts.** `flight-chart-export.js` draws the charts again in the browser, on white and always in the
 light colours, with a legend that names every line (on the page those names are at the pointer). Everybody who sees the
 flight may use it, and it needs no access check: it only has the charts and the zoom that are on the page. The 3D view

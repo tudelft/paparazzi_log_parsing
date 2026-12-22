@@ -101,6 +101,73 @@ class FlightPlotTests(test_message_series.LogTests):
         self.assertIsNotNone(self.reader.stored("sha", "ESC"))
         self.assertEqual(self.client.get("/api/flights/10/messages/GPS_INT").status_code, 200)
 
+    def add_set(self, *charts, **fields):
+        body = dict(name="Set", charts=[dict(name="", series=series) for series in charts], project_id=1, drone_id=None,
+                    is_default=False, members_only=False)
+        return self.client.post("/api/flights/10/plot-sets", json={**body, **fields})
+
+    def sets(self):
+        found = self.client.get("/api/flights/10/plots").json
+        return [s["name"] for s in found["sets"]], found["default_set"]
+
+    def test_set_saved_changed_and_deleted(self):
+        charts = [dict(name=" Speed ", series=["height", "gs"]), dict(series=["xy", "gs", "msg:ESC.amps"])]
+        self.assertEqual(self.add_set(charts=charts).status_code, 201)
+        found = self.client.get("/api/flights/10/plots").json
+        saved = [dict(name="Speed", series=["height", "gs"]), dict(name="", series=["xy", "gs", "msg:ESC.amps"])]
+        self.assertEqual((found["sets"][0]["charts"], found["default_set"], found["plots"]), (saved, None, []))
+        self.assertEqual(self.client.put("/api/flight-plot-sets/1", json=dict(name="New", is_default=True)).status_code, 200)
+        self.assertEqual(self.sets(), (["New"], 1))
+        self.assertEqual(self.client.get("/api/flights/10/plots").json["sets"][0]["charts"], saved)
+        self.client.put("/api/flight-plot-sets/1", json=dict(name="New", charts=[dict(series=["gs"])]))
+        self.assertEqual(self.client.get("/api/flights/10/plots").json["sets"][0]["charts"], [dict(name="", series=["gs"])])
+        self.assertEqual(self.client.delete("/api/flight-plot-sets/1").status_code, 200)
+        self.assertEqual(self.sets(), ([], None))
+
+    def test_one_default_set_and_the_most_specific_opens(self):
+        self.con.execute("UPDATE drones SET manager_id=5")
+        self.con.commit()
+        self.add_set(["gs"], name="Aircraft", project_id=None, drone_id=1, is_default=True)
+        self.assertEqual(self.sets()[1], 1)
+        self.add_set(["gs"], name="Project", is_default=True)
+        self.assertEqual(self.sets()[1], 2)
+        self.add_set(["gs"], name="Both", drone_id=1, is_default=True)
+        self.assertEqual(self.sets()[1], 3)
+        self.add_set(["gs"], name="Not default")
+        self.add_set(["gs"], name="Project again", is_default=True)
+        defaults = [r["name"] for r in self.con.execute("SELECT name FROM flight_plot_sets WHERE is_default ORDER BY id")]
+        self.assertEqual(defaults, ["Aircraft", "Both", "Project again"])
+        self.client.put("/api/flight-plot-sets/2", json=dict(name="Project", is_default=True))
+        defaults = [r["name"] for r in self.con.execute("SELECT name FROM flight_plot_sets WHERE is_default ORDER BY id")]
+        self.assertEqual(defaults, ["Aircraft", "Project", "Both"])
+
+    def test_sets_only_from_managers_and_with_good_input(self):
+        for charts in ([], [["gs"]] * 9, [[]], [["a;b"]]):
+            self.assertEqual(self.add_set(*charts).status_code, 400, charts)
+        for charts in ("gs", ["gs"], [dict(name=5, series=["gs"])], [dict(name="x" * 61, series=["gs"])]):
+            self.assertEqual(self.add_set(charts=charts).status_code, 400, charts)
+        self.assertEqual(self.add_set(["gs"], project_id=[1]).status_code, 403)
+        self.add_set(["gs"])
+        self.assertEqual(self.client.put("/api/flight-plot-sets/1", json=dict(name="X", charts=[])).status_code, 400)
+        self.sign_in(2)
+        self.assertEqual(self.add_set(["gs"]).status_code, 403)
+        self.assertEqual(self.client.put("/api/flight-plot-sets/1", json=dict(name="X")).status_code, 404)
+        self.assertEqual(self.client.delete("/api/flight-plot-sets/1").status_code, 404)
+        self.assertEqual(self.sets()[0], ["Set"])
+
+    def test_members_only_set_hides_itself_and_its_values(self):
+        self.add_set(["height"], ["msg:SERVO_TELEMETRY.position"], members_only=True, is_default=True)
+        self.as_outside_uploader()
+        self.assertEqual(self.sets(), ([], None))
+        self.ready("/api/flights/10/messages")
+        self.assertEqual(self.client.get("/api/flights/10/messages/SERVO_TELEMETRY").status_code, 404)
+
+    def test_default_set_is_read_ahead(self):
+        self.add_set(["height"], ["msg:GPS_INT.alt"], is_default=True)
+        flight_plots.prepare(self.con, 1)
+        self.reader.ahead_pool.submit(lambda: None).result()
+        self.assertIsNotNone(self.reader.stored("sha", "GPS_INT"))
+
     def test_gone_with_the_project_and_the_aircraft(self):
         self.add(["height"])
         self.con.execute("INSERT INTO flight_plots(drone_id,name,series,created_at) VALUES (1,'A',?,'now')",

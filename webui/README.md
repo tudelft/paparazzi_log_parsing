@@ -68,6 +68,9 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   **Save plot…** above a chart (project managers, and whoever may edit the aircraft) keeps it for the project or
   aircraft: as a choice in **Saved plots ▾** or as a default that opens with every flight, for everyone or only for
   project members.
+  **Saved plots ▾** › **Save all charts as a set…** keeps all charts together under one name. A default set opens with
+  every flight in place of the standard charts, so that everyone starts with the same view; **Standard charts** in that
+  menu brings those back.
   **Export** above the charts saves all of them, with the 3D view when it is open, as a PDF or an image; **Save image**
   above a chart saves that one.
 - **Instruments ▾** shows an artificial horizon and values such as airspeed, height and heading over the map or 3D view.

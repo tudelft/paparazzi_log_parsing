@@ -274,8 +274,10 @@
   #messageList summary { cursor:pointer; padding:3px 0; }
   .message-fields { display:flex; flex-wrap:wrap; gap:6px; padding:4px 0 8px 16px; }
   .plot-choice { display:flex; align-items:flex-start; gap:8px; font-size:14px; }
+  .plot-choice[hidden] { display:none; }
   .plot-choice .mute { display:block; font-size:12px; }
   .plot-row { display:flex; align-items:center; gap:8px; padding:8px 0; border-top:1px solid var(--line); }
+  #plotList h3 { margin:14px 0 6px; font-size:14px; }
   .plot-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
   .message-fields button { font-size:12px; padding:2px 8px; }
   #chartBar { gap:8px; margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); font-size:13px; } #chartBar h2 { margin:0 4px 0 0; }
@@ -283,7 +285,7 @@
   #addChart { width:8.5em; } .chartOpts .add-series { width:5.5em; }  /* not as wide as their longest choice */
   #exportWrap { margin-left:auto; }
   #savedPlotsMenu { left:0; right:auto; max-height:320px; overflow:auto; } #savedPlotsMenu b { display:block; padding:6px 6px 2px; }
-  #savedPlotsMenu [data-manage] { margin-top:4px; border-top:1px solid var(--line); border-radius:0; }
+  #savedPlotsMenu [data-save-set] { margin-top:4px; border-top:1px solid var(--line); border-radius:0; }
   body.fs-side.fs #chartHint { order:1; flex-basis:100%; }  /* narrow: below the buttons */
   @media (max-width:640px) { #chartHint { order:1; flex-basis:100%; } }
   .chartOpts .rm { margin-left:auto; font-size:12px; padding:2px 8px; }
@@ -616,6 +618,7 @@
         <div class="menu-pop" id="savedPlotsMenu" hidden></div></span>
       <button type="button" class="sec" id="resetZoom" disabled title="Show the whole flight in the charts">Reset zoom</button>
       <template data-slot="flight.chart_options"></template>
+      <span class="mute" id="setNote" role="status"></span>
       <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
       <span class="show-wrap" id="exportWrap"><button type="button" class="sec" id="exportBtn" aria-haspopup="true" aria-expanded="false"
         title="Saves the charts as you see them now, with the 3D view when it is open">Export ▾</button>
@@ -680,7 +683,7 @@
   <div id="messageList"></div>
 </dialog>
 <dialog class="entry-dialog" id="plotListDialog" aria-labelledby="plotListTitle">
-  <div class="dialog-header"><h2 id="plotListTitle">Saved plots</h2><button type="button" onclick="$('plotListDialog').close()">Close</button></div>
+  <div class="dialog-header"><h2 id="plotListTitle">Saved plots and sets</h2><button type="button" onclick="$('plotListDialog').close()">Close</button></div>
   <div id="plotList"></div>
   <p class="dialog-error" id="plotListError" role="alert"></p>
 </dialog>
@@ -690,9 +693,11 @@
     <label class="field">Name <input id="plotName" maxlength="60" required></label>
     <label class="field">For the flights of <select id="plotTarget"></select></label>
     <label class="plot-choice"><input type="checkbox" id="plotDefault"> <span>Default: opens with every flight
-      <span class="mute">Without this it is only a choice in Saved plots.</span></span></label>
+      <span class="mute" id="plotDefaultHint"></span></span></label>
     <label class="plot-choice"><input type="checkbox" id="plotMembersOnly"> <span>Only for project members
       <span class="mute" id="plotMembersHint"></span></span></label>
+    <label class="plot-choice" id="plotReplaceRow"><input type="checkbox" id="plotReplace"> <span>Replace its charts with those on the page now
+      <span class="mute">Charts of the set that this log has no values for are then no longer in it.</span></span></label>
     <p class="dialog-error" id="plotError" role="alert"></p>
     <div class="row"><button type="submit" class="primary" id="plotSave">Save</button> <button type="button" class="sec" onclick="$('plotDialog').close()">Cancel</button></div>
   </form>

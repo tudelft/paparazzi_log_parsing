@@ -16,7 +16,8 @@ from flask import g, request
 MUTATING = {"POST", "PUT", "PATCH", "DELETE"}
 # Actions everyone may use where administrators may do more (their admin uses are recorded)
 ADMIN_POWER = {"admin_update_drone", "admin_set_member", "update_logbook_records", "historical_record", "delete_log",
-               "add_operator", "add_flight_plot", "update_flight_plot", "delete_flight_plot"}
+               "add_operator", "add_flight_plot", "update_flight_plot", "delete_flight_plot",
+               "add_flight_plot_set", "update_flight_plot_set", "delete_flight_plot_set"}
 # Recorded elsewhere with more detail (deleted_records: reason and copy), so not twice
 ELSEWHERE = {"admin_delete_drone"}
 SECRET = re.compile(r"pass|secret|token|hash|api_?key|^key$|private", re.I)
