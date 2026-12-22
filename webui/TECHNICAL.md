@@ -1179,6 +1179,10 @@ times, not across pauses. The result is an amplitude in the unit of the field: a
 still show below it, at a wrong frequency. In links and saved plots the kind comes before the keys:
 `xy,<X>,<Y>` and `spectrum,<key>,…`.
 
+**Names of series.** The user can give a series another name; it counts for all charts on the page and is not stored
+by itself. Links, saved plots and sets have it behind the key: `msg:ESC.temperature=Motor temperature`. A set or a link
+replaces all charts and so also all names.
+
 **Saved plots.** A chart can be saved for a project, an aircraft, or that aircraft in that project
 (`logbook/flight_plots.py`, table `flight_plots`): a name, and the kind and keys of its chart, as in a link. Only project
 managers and admins save plots for a project; for an aircraft alone, whoever may edit its details. The page lists them
@@ -1199,7 +1203,9 @@ none of them, the standard charts stay. A link that names its charts opens those
 light colours, with a legend that names every line (on the page those names are at the pointer). Everybody who sees the
 flight may use it, and it needs no access check: it only has the charts and the zoom that are on the page. The 3D view
 is added as it is at that moment; the 2D map is not, because a page cannot save images of other sites. The PDF
-(`flight-pdf-pages.js`, without a library) has one lossless image per A4 page, so its text cannot be selected.
+(`flight-pdf-pages.js`, without a library) has one lossless image per A4 page, so its text cannot be selected. At the top
+is the logo of the site (`LOGDB_SITE_LOGO`), at the bottom of each page the logos and text of the web footer
+(`LOGDB_FOOTER_LOGOS`, `LOGDB_FOOTER_TEXT`); the image of one chart has neither.
 
 **Bulk MATLAB export.** The Logbook always shows tick boxes; ticks survive paging and a
 "N selected · MATLAB ▾ · ✕" control in the toolbar exports them. `POST /api/matlab-bulk` takes `entries`, per

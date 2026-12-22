@@ -64,16 +64,16 @@ window.SavedPlots = (() => {
     await addDefaults();
   }
 
-  // {kind, keys, isComplete} of a plot, with the keys that pass
+  // {kind, keys, names, isComplete} of a plot, with the keys that pass
   function usable(plot, isUsable) {
-    const {kind, keys} = Series.split(plot.series);
+    const {kind, keys, names} = Series.split(plot.series);
     if (kind === Series.DISCHARGE) return {kind, keys, isComplete: Series.isAvailable('energyUsed')};
     if (kind === Series.XY) {  // X stays X
-      return {kind, keys: keys.map(key => isUsable(key) ? key : ''), isComplete: keys.every(isUsable)};
+      return {kind, names, keys: keys.map(key => isUsable(key) ? key : ''), isComplete: keys.every(isUsable)};
     }
     // A value of the path that this flight lacks stays (it is not shown), so that a set saved again still has it
     const kept = keys.filter(key => isUsable(key) || !MessageSeries.isKey(key));
-    return {kind, keys: kept, isComplete: keys.some(isUsable)};
+    return {kind, names, keys: kept, isComplete: keys.some(isUsable)};
   }
 
   function hasValues(key) {

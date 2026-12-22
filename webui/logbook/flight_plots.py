@@ -1,7 +1,8 @@
 """Saved plots, and sets of them: charts that a project or an aircraft adds to the flight page.
 
 A saved plot is a chart with a name: the keys of its series (as in links to a view: height, plot:motor_rpm,
-msg:ESC.temperature), after its kind when it is not over time (xy, spectrum). It counts for the flights of a
+msg:ESC.temperature), after its kind when it is not over time (xy, spectrum). A series can have a name of its own:
+msg:ESC.temperature=Motor temperature. It counts for the flights of a
 project, of an aircraft, or of that aircraft in that project.
 A default one opens with every such flight, and its messages are read right after an upload (prepare).
 A set is all charts of the page together, with a name; the same rules count for it. Its charts are its own: changing or
@@ -26,7 +27,7 @@ routes = web.Routes()
 MAX_NAME = 60
 MAX_SERIES = 12
 MAX_CHARTS = 8  # as on the page (flight-chart-list.js)
-KEY = re.compile(r"[^;,\"'<>&\x00-\x1f]{1,100}")
+KEY = re.compile(r"[^;,\"'<>&\x00-\x1f]{1,160}")  # also with a name: key=name
 FIELD_KEY = re.compile(r"msg:(\w+)\.\w+")
 
 
@@ -60,11 +61,16 @@ def default_set(sets):
                key=lambda s: (s["project_id"] is not None, s["drone_id"] is not None))
 
 
+def key_of(entry):
+    """The key of a series that can have a name: key or key=name."""
+    return entry.partition("=")[0]
+
+
 def messages_of(series):
     """The messages that the series of a plot are made of."""
     sources = {"plot:" + plot["key"]: plot["sources"] for plot in message_series.PLOTS}
     out = set()
-    for key in series:
+    for key in map(key_of, series):
         field = FIELD_KEY.fullmatch(key)
         if field:
             out.add(field[1])
@@ -173,7 +179,10 @@ def series_of(body):
     if (not isinstance(series, list) or not 0 < len(series) <= MAX_SERIES
             or not all(isinstance(key, str) and KEY.fullmatch(key) for key in series)):
         raise PlotError(f"A plot has 1 to {MAX_SERIES} series.")
-    return list(dict.fromkeys(series))
+    once = {}
+    for entry in series:
+        once.setdefault(key_of(entry), entry)
+    return list(once.values())
 
 
 def charts_of(body):

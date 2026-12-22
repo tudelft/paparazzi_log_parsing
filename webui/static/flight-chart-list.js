@@ -37,6 +37,7 @@ window.Charts = (() => {
   // ---- The line above a chart
 
   function renderHead(chart) {
+    if (chart.head.querySelector('.chip-input')) return;  // a name is being typed
     chart.head.innerHTML = ChartHead.html(chart);
   }
 
@@ -50,6 +51,8 @@ window.Charts = (() => {
         BatteryDialog.open();
         return;
       }
+      const name = event.target.closest('[data-rename]');
+      if (name) askName(name);
       const drop = event.target.closest('[data-drop]');
       if (drop) setKeys(chart, chart.keys.filter(key => key !== drop.dataset.drop));
       if (event.target.closest('[data-save-plot]')) {
@@ -59,6 +62,7 @@ window.Charts = (() => {
       if (event.target.closest('[data-remove-chart]')) remove(chart);
     };
     chart.head.onchange = event => {
+      if (!event.target.matches('select')) return;
       const {value: key, dataset: {axis}} = event.target;
       const use = axis == null ? picked => addSeries(chart, picked) : picked => setAxis(chart, Number(axis), picked);
       if (key === ChartHead.ANY_MESSAGE) {
@@ -66,6 +70,15 @@ window.Charts = (() => {
         MessageDialog.open(use);
       } else use(key);
     };
+  }
+
+  function askName(button) {
+    const key = button.dataset.rename;
+    ChartHead.askName(button, name => {
+      if (name != null) Series.rename(key, name);
+      renderHeads();
+      redraw();
+    });
   }
 
   function setAxis(chart, axis, key) {
@@ -192,19 +205,23 @@ window.Charts = (() => {
   }
 
   // A saved plot (flight-saved-plots.js)
-  function addSaved({kind, keys}, title) {
+  function addSaved({kind, keys, names}, title) {
+    Series.renameAll(names);
     keys.forEach(Series.find);
     keys.forEach(MessageSeries.retry);
     add(keys, kind, title);
+    renderHeads();  // other charts can have a series that got a name
     redraw();
   }
 
   // ---- All charts together: a link, a set (flight-saved-plots.js)
 
-  // specs: [{kind, keys, title}]
+  // specs: [{kind, keys, names, title}]
   function replaceAll(specs) {
     for (const chart of charts) chart.block.remove();
     charts.length = 0;
+    Series.forgetNames();
+    specs.forEach(({names}) => Series.renameAll(names));
     specs.slice(0, MAX_CHARTS).forEach(({kind, keys, title}) => {
       const known = kind === Series.XY ? keys.map(key => Series.find(key) ? key : '') : keys.filter(Series.find);
       known.forEach(MessageSeries.retry);
@@ -236,9 +253,14 @@ window.Charts = (() => {
     else ChartPlot.draw(canvas, keys, null, paper);
   }
 
-  // ---- In a link to this view (flight-link.js): the kind and series of each chart, as height,gs;xy,gs,power
+  // ---- In a link to this view (flight-link.js): the kind and series of each chart, with the names given,
+  // as height,gs=Speed;xy,gs,power
 
-  const specOf = ({kind}, keys) => kind ? [kind, ...keys] : keys;
+  function specOf({kind}, keys) {
+    const entries = keys.map(Series.toEntry);
+    return kind ? [kind, ...entries] : entries;
+  }
+
   const toLink = () => charts.map(chart => specOf(chart, chart.keys).join(',')).join(';');
 
   const fromLink = text => replaceAll(text.split(';').map(spec => Series.split(spec.split(','))));

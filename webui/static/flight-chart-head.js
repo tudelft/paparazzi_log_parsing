@@ -1,6 +1,6 @@
 // The line above a chart: its series (× takes one off), the choices to add one, and the buttons of the chart.
-// flight-chart-list.js handles the clicks: data-drop, data-axis, data-save-plot, data-save-image, data-remove-chart,
-// data-move-chart. The last two are not shown when there is one chart (flight.html).
+// flight-chart-list.js handles the clicks: data-drop, data-rename, data-axis, data-save-plot, data-save-image,
+// data-remove-chart, data-move-chart. The last two are not shown when there is one chart (flight.html).
 // From flight-*.js: FlightBattery, MessageSeries, SavedPlots, Series, SpectrumChart.
 window.ChartHead = (() => {
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
@@ -39,10 +39,43 @@ window.ChartHead = (() => {
   const titleHtml = title => title ? `<span class="chart-title">${esc(title)}</span>` : '';
   const noteHtml = note => note ? ` <span class="mute">${esc(note)}</span>` : '';
 
+  // Its name; a click makes it a field to change it (askName)
+  function nameButtonHtml(key, text) {
+    const title = `${Series.fullLabel(key)} · click to give it another name; links, saved plots and sets keep it`;
+    return `<button type="button" class="chip-name" data-rename="${key}" title="${esc(title)}">${esc(text)}</button>`;
+  }
+
+  // A field in place of the name; answer(name) once, with null when it stays as it is
+  function askName(button, answer) {
+    const key = button.dataset.rename;
+    const field = document.createElement('input');
+    const before = Series.all[key].label;
+    Object.assign(field, {className: 'chip-input', value: before, maxLength: Series.MAX_NAME});
+    field.setAttribute('aria-label', `Name of ${Series.fullLabel(key)}`);
+    field.placeholder = Series.fullLabel(key);
+    let isDone = false;
+    const finish = name => {
+      if (isDone) return;
+      isDone = true;
+      field.remove();
+      answer(name === before ? null : name);
+    };
+    field.onblur = () => finish(field.value);
+    field.onkeydown = event => {
+      if (!['Enter', 'Escape'].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();  // Escape also closes the full screen
+      finish(event.key === 'Enter' ? field.value : null);
+    };
+    button.replaceWith(field);
+    field.focus();
+    field.select();
+  }
+
   function chipHtml(key, colors) {
     const {label, note} = Series.all[key];
     const swatches = colors.map(color => `<span class="sw" style="--c:${color}"></span>`).join('');
-    return `<span class="chip-series">${swatches}${esc(label)}${noteHtml(note)}`
+    return `<span class="chip-series">${swatches}${nameButtonHtml(key, label)}${noteHtml(note)}`
       + `<button type="button" data-drop="${key}" aria-label="Remove ${esc(label)}">×</button></span>`;
   }
 
@@ -79,7 +112,7 @@ window.ChartHead = (() => {
     return `<label class="chart-axis">${name} <select data-axis="${axis}" aria-label="${name} of this chart">`
       + '<option value="">Choose…</option>'
       + (key && !isInGroup ? optionHtml(key, key) : '')
-      + `${choicesHtml(Series.isAvailable, key)}</select></label>${noteHtml(Series.all[key]?.note)}`;
+      + `${choicesHtml(Series.isAvailable, key)}</select></label>${key ? nameButtonHtml(key, '✎') : ''}${noteHtml(Series.all[key]?.note)}`;
   }
 
   function buttonsHtml(chart) {
@@ -114,5 +147,5 @@ window.ChartHead = (() => {
 
   const html = chart => MOVE_HANDLE + seriesHtml(chart) + buttonsHtml(chart);
 
-  return {ANY_MESSAGE, html, nameOf, shownKeys};
+  return {ANY_MESSAGE, askName, html, nameOf, shownKeys};
 })();

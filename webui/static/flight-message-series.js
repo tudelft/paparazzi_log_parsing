@@ -55,7 +55,8 @@ window.MessageSeries = (() => {
   function addPlots(plots) {
     for (const plot of plots) {
       const key = 'plot:' + plot.key;
-      Object.assign(ofKey(key), {label: plot.name, unit: plot.unit});
+      ofKey(key).unit = plot.unit;
+      Series.setLabel(key, plot.name);
       Series.addToGroup(plot.group, key);
     }
   }
