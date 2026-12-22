@@ -1041,6 +1041,13 @@ charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ →
 kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies a link (`flight-link.js`; time, zoom, 3D camera, view options,
 overlapping flights, charts) and says so over the view.
 
+**Instruments ▾** (`flight-instruments.js`, its horizon in `flight-horizon.js`) shows a panel over the map or 3D view
+with an artificial horizon and the chosen values: the main ones, and under **More values** every other chart series
+the flight has. It is off by default. The choice and the place of the panel are kept in the browser
+(`flight-view-prefs.js`); a copied link carries the instruments shown (`?instruments=horizon,as,height`), without
+changing the choice of the browser that opens it. The horizon moves smoothly between samples; the numbers are those of
+the nearest sample, and "–" when there is none within 3 s (`SMOOTH_GAP`).
+
 **Scripts.** The page's own scripts are the `static/flight-*.js` files, one per part of the page; `flight.html` lists them in
 load order. `flight-base.js`, the first one, holds the shared state (`D`: the flight, `me`: the user, `map`, `view3d`) and
 `getParam()` and `setParam()` for the address; `flight-page.js`, the last one, loads the flight and starts them. While loading, a

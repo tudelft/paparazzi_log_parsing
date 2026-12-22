@@ -1,8 +1,8 @@
-// Choices of View ▾ kept in this browser, not in the address: the colours (flight-colors.js) and the arrow to the
-// position target (flight-target-arrow.js).
+// Choices of View ▾ kept in this browser, not in the address: the colours (flight-colors.js), the arrow to the
+// position target (flight-target-arrow.js) and the instruments (flight-instruments.js).
 window.ViewPrefs = (() => {
   const STORAGE_KEY = 'logbook.flight.view';
-  const prefs = load();  // {colors: {layer: '#rrggbb'}, carrot, carrotDist}
+  const prefs = load();  // {colors: {layer: '#rrggbb'}, carrot, carrotDist, instruments}
 
   function load() {
     try {

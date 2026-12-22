@@ -177,15 +177,15 @@
   .ms-file { flex:1; min-width:0; font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .ev-mode { --c:var(--acc); } .ev-setting { --c:#d4a72c; } .ev-invalid { --c:var(--err); } .ev-message { --c:#8c959f; } .ev-warning { --c:#c27c0e; } .ev-error { --c:var(--err); } .ev-waypoint { --c:#8250df; }
   .show-wrap { position:relative; }
-  #showMenu, #videoMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; gap:10px; font-size:13px; }
-  #showMenu[hidden], #videoMenu[hidden] { display:none; }
-  #showMenu .group, #videoMenu .group { display:grid; gap:3px; }
+  #showMenu, #videoMenu, #instrumentsMenu { left:0; right:auto; width:max-content; min-width:260px; max-width:calc(100vw - 24px); padding:10px 12px; display:grid; gap:10px; font-size:13px; }
+  #showMenu[hidden], #videoMenu[hidden], #instrumentsMenu[hidden] { display:none; }
+  #showMenu .group, #videoMenu .group, #instrumentsMenu .group { display:grid; gap:3px; }
   /* Two columns on a wide screen (events, flight mode | flight plan, path, setpoint, 3D); one when narrow or one is empty. */
   #showMenu .col { display:grid; gap:10px; align-content:start; }
   #showMenu .col:not(:has(> .group:not([hidden]))) { display:none; }
   @media (min-width: 760px) { #showMenu { grid-template-columns:auto auto; column-gap:22px; } }
   #showMenu .group[hidden], #videoMenu .group[hidden] { display:none; }
-  #showMenu label, #videoMenu label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
+  #showMenu label, #videoMenu label, #instrumentsMenu label { display:flex; align-items:center; gap:6px; white-space:nowrap; }
   #showMenu .key, #videoMenu .key { display:inline-flex; gap:2px; }
   #showMenu .kinds { display:grid; grid-template-columns:auto auto; gap:3px 12px; border-top:1px solid var(--line); padding-top:4px; margin-top:2px; }
   #showMenu .kinds select { justify-self:start; }
@@ -194,6 +194,24 @@
   #showMenu select, #videoMenu select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
   #showMenu .key i { width:3px; height:9px; border-radius:1px; background:var(--c); }
   .mapwrap { position:relative; }
+  #instrumentsMenu { min-width:180px; max-height:60vh; overflow-y:auto; }
+  #instrumentsMenu summary { cursor:pointer; margin-bottom:3px; }
+  /* The instruments over the view (flight-instruments.js), above the map's own buttons and dark by day and night */
+  .instruments { position:absolute; z-index:1001; width:200px; border-radius:6px; overflow:hidden; background:rgba(20,25,35,.85); color:#fff; box-shadow:0 2px 10px rgba(0,0,0,.35); }
+  .instruments[hidden] { display:none; }
+  .in-title { flex:1; }
+  .horizon { display:block; width:100%; background:#57606a; }
+  .horizon .hz-sky { fill:#2f7fd1; } .horizon .hz-ground { fill:#8a5a2b; }
+  .horizon path { fill:none; stroke:#fff; stroke-width:1.2; }
+  .horizon text { fill:#fff; font-size:8px; }
+  .horizon .hz-aircraft { stroke:#ffd33d; stroke-width:3; }
+  .hz-angles { padding:3px 8px 0; font-size:12px; text-align:center; font-variant-numeric:tabular-nums; }
+  .in-values { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:4px 10px; padding:5px 8px 7px; }
+  .in-values:empty { padding:0 0 5px; }
+  .in-values div { white-space:nowrap; overflow:hidden; }
+  .in-label { display:block; font-size:11px; color:#c9d1d9; overflow:hidden; text-overflow:ellipsis; }
+  .in-values b { font-size:17px; line-height:20px; font-variant-numeric:tabular-nums; }
+  .in-values small { font-size:11px; color:#c9d1d9; }
   .tip-note { max-width:320px; white-space:normal; font-style:italic; }
   .events { position:absolute; left:50%; top:10px; transform:translateX(-50%); width:max-content; max-width:calc(100% - 40px); z-index:902;
     display:flex; flex-direction:column; gap:3px; align-items:center; pointer-events:none; }
@@ -451,6 +469,9 @@
       <span class="show-wrap" id="videoWrap" hidden><button type="button" class="sec" id="videoBtn" aria-haspopup="true" aria-expanded="false"
         title="Videos and photos of this flight: which play along, and the layout">🎬 <span class="btn-text">Video </span>▾</button>
         <div class="menu-pop" id="videoMenu" hidden><div class="group" id="mediaBox" hidden></div></div></span>
+      <span class="show-wrap" id="instrumentsWrap" hidden><button type="button" class="sec" id="instrumentsBtn" aria-haspopup="true" aria-expanded="false"
+        title="Attitude, speed, height and other values over the map or 3D view: which to show">Instruments ▾</button>
+        <div class="menu-pop" id="instrumentsMenu" hidden></div></span>
       <span class="show-wrap" id="showWrap"><button type="button" class="sec" id="showBtn" aria-haspopup="true" aria-expanded="false"
         title="What the map or 3D view shows: events, flight plan, path, model, light, ground and buildings">View ▾</button>
         <div class="menu-pop" id="showMenu" hidden>
@@ -519,6 +540,12 @@
     <div class="mapwrap" id="mapwrap"><div id="map" hidden></div>
     <div id="map3d"><span class="hint">Loading 3D view…</span></div>
     <template data-slot="flight.view"></template><div class="events" id="eventLines" hidden></div>
+    <section class="instruments" id="instruments" aria-label="Instruments" hidden>
+      <div class="mp-head" id="instrumentsHead"><span class="in-title">Instruments</span>
+        <button type="button" class="mp-btn" id="instrumentsClose" aria-label="Hide the instruments" title="Hide (Instruments ▾ shows them again)">×</button></div>
+      <div id="instrumentHorizon"></div>
+      <div class="in-values" id="instrumentValues"></div>
+    </section>
     <div id="mediaPanels"></div><div class="media-pop" id="mediaPop" hidden></div><div class="ms-tip" id="mediaTip" hidden></div>
     <div class="copied" id="copiedNote" role="status" hidden>Link copied: it opens this exact view (time, camera, options and charts)</div></div>
     <script>  // 3D is the default: show the map first only when the link asks for it (no 2D map flashing before 3D)
@@ -652,6 +679,8 @@
 <script src="/flight-3d-update.js"></script>
 <script src="/flight-3d-scene.js"></script>
 <script src="/flight-readout.js"></script>
+<script src="/flight-horizon.js"></script>
+<script src="/flight-instruments.js"></script>
 <script src="/flight-replay.js"></script>
 <script src="/flight-keys.js"></script>
 <script src="/flight-path-window.js"></script>

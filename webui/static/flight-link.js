@@ -2,7 +2,7 @@
 // and reads such a link. What only the link carries is taken out of the address once, so later changes are not mixed
 // up with it; the rest (?view=, ?ghost=, ...) stays there.
 // From flight-*.js: D, map, view3d, shownAt, viewT0, viewT1, show(), nearestIndex(), zoomCharts(), the path source of
-// flight-track.js, Charts, FlightEvents, LayerColors. From media-sync.js: MediaSync.
+// flight-track.js, Charts, FlightEvents, Instruments, LayerColors. From media-sync.js: MediaSync.
 window.ViewLink = (() => {
   const PARAMS = ['charts', 't', 'zoom', 'cam', 'plan', 'wp', 'sectors', 'follow', 'events'];
   const COPIED_MS = 2500;
@@ -78,6 +78,7 @@ window.ViewLink = (() => {
     if (!$('showSectors').checked) set('sectors', '0');
     if (!$('follow').checked) set('follow', '0');
     if (LayerColors.toLink()) set('colors', LayerColors.toLink());
+    if (Instruments.toLink()) set('instruments', Instruments.toLink());
     FlightEvents.link(url);
     MediaSync.link(url);
     return url.href;
