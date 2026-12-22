@@ -1,8 +1,19 @@
-// The values of the path point shown, under the charts.
+// The values of the path point shown, under the play bar: the main ones, and the rest under "All values".
 // From flight-*.js: rel(), alt(), gs(), fmtDist(), FlightWeather, MapMarkers.
 window.Readout = (() => {
   const isEmpty = value => value == null || value === '';
-  const cellHtml = ([name, value]) => isEmpty(value) ? '' : `<div><b>${name}</b>${value}</div>`;
+  const STORAGE_KEY = 'logdbAllValues';  // whether this browser shows all values
+  const WIDE = new Set(['Battery', 'Mode', 'Block', 'Position', 'Position source', 'Wind', 'Roll / pitch / yaw',
+    'Accel N/E/D']);
+  const seen = new Set();  // names shown before: these keep their place, so that the charts below do not jump
+
+  function cellHtml([name, value]) {
+    if (!isEmpty(value)) seen.add(name);
+    if (!seen.has(name)) return '';
+    const text = isEmpty(value) ? '–' : value;
+    return `<div${WIDE.has(name) ? ' class="wide"' : ''}><b>${name}</b><span title="${text}">${text}</span></div>`;
+  }
+
   const withUnit = (value, unit) => value == null ? null : `${value} ${unit}`;
 
   function source(point) {
@@ -37,8 +48,17 @@ window.Readout = (() => {
     return ned ? `${ned.north} / ${ned.east} / ${ned.down} m/s²` : null;
   }
 
-  // [name, value as HTML]; a value the point does not have is left out
-  function cells(point) {
+  // Below: [name, value as HTML]; null for a value the point does not have
+  const mainCells = point => [
+    ['Height', withUnit(alt(point)?.toFixed(1), 'm')],
+    ['Ground speed', withUnit(gs(point)?.toFixed(1), 'm/s')],
+    ['Airspeed', withUnit(point.airspeed?.eas_ms, 'm/s')],
+    ['Battery', battery(point)],
+    ['Mode', mode(point)],
+    ['Block', block(point)],
+  ];
+
+  function moreCells(point) {
     const estimate = MapMarkers.estimate();
     return [
       ['Time', `${rel(point.time_s)} · ${esc(Times.time(point.utc, {seconds: true}))}`],
@@ -46,30 +66,46 @@ window.Readout = (() => {
       ['Position source', source(point)],
       ['Distance flown', fmtDist(point.distance_m)],
       ['From takeoff', fmtDist(point.from_takeoff_m)],
-      ['Height', withUnit(alt(point)?.toFixed(1), 'm')],
       ['GPS alt', withUnit(point.position?.gps_alt_m, 'm')],
       ['Baro alt', withUnit(point.position?.baro_alt_m, 'm')],
-      ['Ground speed', withUnit(gs(point)?.toFixed(1), 'm/s')],
-      ['Airspeed', withUnit(point.airspeed?.eas_ms, 'm/s')],
       ['Wind', point.wind ? esc(FlightWeather.windText(point.wind)) : null],
-      ['Battery', battery(point)],
       ['Ping', withUnit(point.link?.ping_ms, 'ms')],
       ['Uplink silence', withUnit(point.link?.uplink_lost_s, 's')],
       ['Signal', withUnit(point.link?.rssi_dbm, 'dBm')],
-      ['Mode', mode(point)],
-      ['Block', block(point)],
       ['Roll / pitch / yaw', attitude(point)],
       ['Accel N/E/D', acceleration(point)],
     ];
   }
 
   function show(point) {
-    $('readout').innerHTML = cells(point).map(cellHtml).join('');
+    $('readout').hidden = false;
+    $('readoutMain').innerHTML = mainCells(point).map(cellHtml).join('');
+    $('readoutMore').innerHTML = moreCells(point).map(cellHtml).join('');
   }
 
   function clear() {
-    $('readout').innerHTML = '';
+    $('readout').hidden = true;
+    seen.clear();
   }
+
+  function setOpen(isOpen) {
+    $('readoutMore').hidden = !isOpen;
+    $('readoutBtn').setAttribute('aria-expanded', isOpen);
+    $('readoutBtn').textContent = isOpen ? 'Fewer values ▴' : 'All values ▾';
+  }
+
+  try {
+    setOpen(localStorage.getItem(STORAGE_KEY) === '1');
+  } catch (error) {
+    setOpen(false);
+  }
+  $('readoutBtn').onclick = () => {
+    const isOpen = $('readoutMore').hidden;
+    setOpen(isOpen);
+    try {
+      localStorage.setItem(STORAGE_KEY, isOpen ? '1' : '0');
+    } catch (error) {}
+  };
 
   return {clear, show};
 })();

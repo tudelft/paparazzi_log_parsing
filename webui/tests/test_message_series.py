@@ -150,6 +150,17 @@ class MessageSeriesTests(LogTests):
             groups = self.ready("/api/flights/10/messages/ESC?from=99&to=110")["groups"]
         self.assertEqual(sorted(groups[0]["fields"]), ["amps", "bat_volts"])
 
+    def test_spectrum_of_a_message(self):
+        self.ready("/api/flights/10/messages")
+        with patch.object(message_series.spectrum, "MIN_PIECE", 3):
+            answer = self.ready("/api/flights/10/messages/ESC/spectrum?fields=amps,bat_volts&from=99.9&to=100.4")
+        self.assertEqual([(g["id"], len(g["elements"])) for g in answer["groups"]], [(0, 1)])  # motor 1: one value
+        self.assertEqual(self.ready("/api/flights/10/messages/ESC/spectrum?fields=rpm")["groups"], [])  # too few
+        for part in ("", "?fields=rpm,nothing", "?fields=motor_id"):
+            self.assertEqual(self.client.get("/api/flights/10/messages/ESC/spectrum" + part).status_code, 404, part)
+        with patch.object(message_series.flight_plots, "hidden_fields", lambda con, row: {("ESC", "rpm")}):
+            self.assertEqual(self.client.get("/api/flights/10/messages/ESC/spectrum?fields=amps,rpm").status_code, 404)
+
     def test_second_time_from_the_stored_file(self):
         self.ready("/api/flights/10/messages/GPS_INT")
         self.ns["FASTREADER"] = "/nonexistent"

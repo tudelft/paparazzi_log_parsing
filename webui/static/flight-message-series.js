@@ -76,7 +76,7 @@ window.MessageSeries = (() => {
       ownLines: [],
     };
     series.lines = () => {
-      if (series.state === 'new') load(key, series);
+      read(key);
       if (!series.ownLines.length) return series.ownLines;
       const {source} = series;
       return MessageDetail.linesFor(key, source.message, series.ownLines, groups => linesOf(groups, source));
@@ -98,6 +98,11 @@ window.MessageSeries = (() => {
 
   // Whether this log has the values of a key; false while the list is not there
   const has = key => list != null && sourceOf(key) != null;
+
+  // Starts reading its values, the first time
+  function read(key) {
+    if (Series.all[key].state === 'new') load(key, Series.all[key]);
+  }
 
   async function load(key, series) {
     const showProgress = part => setNote(series, `Reading the log… ${Math.round(part * 100)}%`);
@@ -141,18 +146,23 @@ window.MessageSeries = (() => {
       const columns = fields.map(field => values[field] || []);
       const path = t.map(time => ({time_s: time}));
       columns[0].forEach((_, element) => {
-        const name = [id, columns[0].length > 1 ? `[${element}]` : null].filter(part => part != null).join(' ');
         lines.push({
           path,
-          name,
+          name: lineName(id, element, columns[0].length),
           values: path.map((_, i) => productAt(columns.map(column => column[element]?.[i]), scale)),
-          color: COLORS[lines.length % COLORS.length],
+          color: colorAt(lines.length),
           maxGap: maxGapOf(t),
         });
       });
     }
     return lines;
   }
+
+  const colorAt = i => COLORS[i % COLORS.length];
+
+  // Of an element of a motor or sensor
+  const lineName = (id, element, elements) =>
+    [id, elements > 1 ? `[${element}]` : null].filter(part => part != null).join(' ');
 
   function productAt(factors, scale) {
     if (factors.some(factor => factor == null)) return null;
@@ -171,5 +181,5 @@ window.MessageSeries = (() => {
   }
 
   const isOffered = () => list != null && list.messages.length > 0;
-  return {ask, has, isBusy, isKey, isOffered, ofKey, retry, start};
+  return {ask, colorAt, has, isBusy, isKey, isOffered, lineName, ofKey, read, retry, start};
 })();

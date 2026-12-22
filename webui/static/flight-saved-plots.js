@@ -29,9 +29,19 @@ window.SavedPlots = (() => {
       await MessageSeries.start().catch(() => {});  // without the list, only the values of the path
     }
     for (const plot of defaults) {
-      const keys = plot.series.filter(hasValues);
-      if (keys.length) Charts.addSaved(keys, plot.name);
+      const chart = usable(plot, hasValues);
+      if (chart.isComplete) Charts.addSaved(chart, plot.name);
     }
+  }
+
+  // {kind, keys, isComplete} of a plot, with the keys that pass
+  function usable(plot, isUsable) {
+    const {kind, keys} = Series.split(plot.series);
+    if (kind === Series.XY) {  // X stays X
+      return {kind, keys: keys.map(key => isUsable(key) ? key : ''), isComplete: keys.every(isUsable)};
+    }
+    const found = keys.filter(isUsable);
+    return {kind, keys: found, isComplete: found.length > 0};
   }
 
   function hasValues(key) {
@@ -41,8 +51,7 @@ window.SavedPlots = (() => {
 
   function addToCharts(id) {
     const plot = plots.find(one => one.id === id);
-    const keys = plot.series.filter(key => MessageSeries.isKey(key) || hasValues(key));
-    Charts.addSaved(keys, plot.name);
+    Charts.addSaved(usable(plot, key => MessageSeries.isKey(key) || hasValues(key)), plot.name);
   }
 
   // ---- "Saved plots ▾": those of the project and of the aircraft

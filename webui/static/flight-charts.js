@@ -1,14 +1,13 @@
 // Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
 // per unit, the battery's alarm levels, the marks of modules and the time shown.
-// From flight-*.js: D, viewT0, spanT(), rel(), FlightBattery, FlightModes, Overlap, Series.
+// From flight-*.js: D, viewT0, spanT(), rel(), FlightBattery, FlightModes, Overlap, PlotAxes, Series.
 window.ChartPlot = (() => {
   // Pixels around the plot; the time slider has the same sides
   const LEFT = 58;
   const RIGHT = 58;
   const TOP = 8;
   const BOTTOM = 16;
-  const TICKS = 4;  // steps on each axis
-  const ROUND_STEPS = [1, 2, 2.5, 5, 10];
+  const {TICKS} = PlotAxes;
   const CELL_UNIT = 'V/cell';
   const COMPASS_UNIT = '° from';
   const ZOOMED_MARGIN = .08;  // of the values, above and below them
@@ -68,15 +67,8 @@ window.ChartPlot = (() => {
 
   // Clears the canvas at its size on the page, or on paper
   function preparePlot(canvas, paper) {
-    const {width, height} = paper || canvas.getBoundingClientRect();
-    const scale = paper?.scale || canvas.ownerDocument.defaultView?.devicePixelRatio || 1;
-    canvas.width = width * scale;
-    canvas.height = height * scale;
-    const ctx = canvas.getContext('2d');
-    ctx.scale(scale, scale);
-    ctx.clearRect(0, 0, width, height);
-    const colorOf = (name, fallback) => paper ? fallback : pageColor(name, fallback);
-    return {ctx, width, height, right: width - RIGHT, bottom: height - BOTTOM, colorOf};
+    const plot = PlotAxes.prepare(canvas, paper);
+    return {...plot, right: plot.width - RIGHT, bottom: plot.height - BOTTOM};
   }
 
   // x of time t, at the edge when it is outside the plot
@@ -97,10 +89,6 @@ window.ChartPlot = (() => {
     ctx.moveTo(LEFT, y);
     ctx.lineTo(right, y);
     ctx.stroke();
-  }
-
-  function pageColor(name, fallback) {
-    return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
   }
 
   // ---- Axes: one per unit, shared by the lines with that unit
@@ -125,7 +113,7 @@ window.ChartPlot = (() => {
     for (const axis of axes) {
       if (isZoomed) addMargin(axis);
       if (axis.unit === COMPASS_UNIT && !isZoomed) Object.assign(axis, {low: 0, high: 360});  // 0, 90, 180, 270, 360
-      else roundAxis(axis);
+      else PlotAxes.round(axis);
     }
     return axes;
   }
@@ -171,23 +159,6 @@ window.ChartPlot = (() => {
     const margin = (axis.high - axis.low) * ZOOMED_MARGIN || .1;
     axis.low -= margin;
     axis.high += margin;
-  }
-
-  // Rounds the axis to four equal steps of 1, 2, 2.5 or 5 × 10^n, so the labels at the grid lines are easy to read
-  function roundAxis(axis) {
-    const exactStep = (axis.high - axis.low) / TICKS;
-    const magnitude = 10 ** Math.floor(Math.log10(exactStep));
-    const steps = ROUND_STEPS.map(step => step * magnitude);
-    const lowFor = step => Math.floor(axis.low / step + 1e-9) * step;
-    let step = steps.find(candidate => candidate >= exactStep);
-    let low = lowFor(step);
-    while (low + TICKS * step < axis.high - 1e-9) {
-      const current = step;
-      step = steps.find(candidate => candidate > current) || current * 2;
-      low = lowFor(step);
-    }
-    axis.low = low;
-    axis.high = low + TICKS * step;
   }
 
   // ---- Behind the lines
@@ -280,13 +251,6 @@ window.ChartPlot = (() => {
     ctx.restore();
   }
 
-  // Fewer decimals for larger values, and 2.5 rather than 2.50
-  function axisText(value) {
-    const size = Math.abs(value);
-    const small = size >= 10 ? 1 : 2;
-    return String(parseFloat(value.toFixed(size >= 100 ? 0 : small)));
-  }
-
   // The axes are left and right in turn, each in the colour of its first line
   function drawAxisLabels(plot, axis, isLeft) {
     const {ctx, width, bottom} = plot;
@@ -294,7 +258,7 @@ window.ChartPlot = (() => {
     ctx.textAlign = isLeft ? 'left' : 'right';
     for (let k = 0; k <= TICKS; k++) {
       const value = axis.high - (axis.high - axis.low) * k / TICKS;
-      const text = axisText(value) + (k === 0 ? ' ' + axis.unit : '');
+      const text = PlotAxes.text(value) + (k === 0 ? ' ' + axis.unit : '');
       const y = Math.min(Math.max(tickY(plot, k), TOP + 4), bottom - 2);
       ctx.fillText(text, isLeft ? 2 : width - 2, y);
     }

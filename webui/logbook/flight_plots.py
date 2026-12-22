@@ -1,7 +1,8 @@
 """Saved plots: charts that a project or an aircraft adds to the flight page.
 
 A saved plot is a chart with a name: the keys of its series (as in links to a view: height, plot:motor_rpm,
-msg:ESC.temperature). It counts for the flights of a project, of an aircraft, or of that aircraft in that project.
+msg:ESC.temperature), after its kind when it is not over time (xy, spectrum). It counts for the flights of a
+project, of an aircraft, or of that aircraft in that project.
 A default one opens with every such flight, and its messages are read right after an upload (prepare). The values of
 the messages in a members-only plot are kept from who is not in the project, also under "Any message…"; the raw log
 and the MATLAB export are not limited.
