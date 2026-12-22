@@ -7,12 +7,12 @@ window.PlayerKeys = (() => {
 , . : one point back / on
 < > : slower / faster
 Home End: start / end of the flight
-M: speech sound on / off
 F: fullscreen
 A click on a video also plays / pauses.`;
   const STEP_S = 5;  // of the arrow keys
   const CONTROLS = 'input, select, textarea, [contenteditable], button, a, [role=tablist], .leaflet-container';
   const POPUPS = '.menu-pop, .ext-pop';
+  const added = {};  // keys of modules: {key: action}
   let isTabbed = false;  // the focus was moved with Tab, not by a click
 
   const clamp = (value, low, high) => Math.min(Math.max(value, low), high);
@@ -63,13 +63,18 @@ A click on a video also plays / pauses.`;
       '<': () => changeSpeed(-1),
       '>': () => changeSpeed(1),
     };
-    if (!$('speechAudio').hidden) actions.m = () => $('speechAudio').click();
     // the page scrolls with Home and End, unless it fills the screen
     if (isOnSlider || document.body.classList.contains('fs')) {
       actions.Home = () => goTo(fullT()[0]);
       actions.End = () => goTo(fullT()[1]);
     }
-    return actions[key];
+    return actions[key] || added[key];
+  }
+
+  // A key of a module (page hook flight.start): `help` is its line in the list of keys
+  function add(key, help, action) {
+    added[key] = action;
+    $('playKeys').title += '\n' + help;
   }
 
   // Does what the key is for; true when it was used
@@ -101,5 +106,5 @@ A click on a video also plays / pauses.`;
     handle(event);
   });
   $('playKeys').title = HELP;
-  return {handle, onPointerDown};
+  return {add, handle, onPointerDown};
 })();

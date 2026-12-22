@@ -1,6 +1,6 @@
 // Plays the flight: moves the time slider in real time × the chosen speed; dragging the slider stops it.
 // Sets playing (flight-base.js): {t: the flight time, last: performance.now() of the last frame, frame}, null when not.
-// From flight-*.js: D, shownAt, rel(), show(), showCaptions(), nearestIndex(), fullT(), MapMarkers, Overlap, Speech.
+// From flight-*.js: D, shownAt, rel(), show(), showCaptions(), nearestIndex(), fullT(), MapMarkers, Overlap.
 // From media-sync.js: MediaSync.
 window.Replay = (() => {
   const MAX_FRAME_S = .25;  // no jump after a hidden tab
@@ -23,7 +23,7 @@ window.Replay = (() => {
     if (!playing) return;
     cancelAnimationFrame(playing.frame);
     playing = null;
-    Speech.pause();
+    Modules.call('flight.pause');
     MediaSync.at();  // the videos pause where the flight stopped
     setButton('▶', 'Play');
   }
@@ -41,7 +41,7 @@ window.Replay = (() => {
     const end = fullT()[1];
     const t = Math.min(playing.t, end);
     moveTo(t);
-    Speech.sync(t);
+    Modules.call('flight.play', t);  // for each frame
     MediaSync.at(t);
     if (playing.t >= end) stop();
     else playing.frame = requestAnimationFrame(playFrame);

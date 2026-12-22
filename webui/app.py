@@ -3745,11 +3745,12 @@ def flight_log(con, flight_id):
                        if p.get("battery_voltage_v") is not None and p.get("battery_current_a") is not None])
 
 
-attachments.register(app, lambda: conn(), STORAGE_DIR, session_required, now, env_int("ATTACHMENT_MAX_BYTES"),
-                     office=env("OFFICE"), categories=parse_categories(env("ATTACHMENT_CATEGORIES")),
-                     same_day=same_day_flights, flights_on=flights_on_dates, partners=entry_partner_flights, thumbs=DATA_DIR / "thumbs",
-                     ffmpeg=env("FFMPEG"), staging=DATA_DIR / "incoming-attachments",
-                     min_free=env_int("LOCAL_MIN_FREE_BYTES"), track=flight_track, zone=flights.local_zone)
+FLIGHT_FILES, READ_FILE = attachments.register(
+    app, lambda: conn(), STORAGE_DIR, session_required, now, env_int("ATTACHMENT_MAX_BYTES"),
+    office=env("OFFICE"), categories=parse_categories(env("ATTACHMENT_CATEGORIES")),
+    same_day=same_day_flights, flights_on=flights_on_dates, partners=entry_partner_flights, thumbs=DATA_DIR / "thumbs",
+    ffmpeg=env("FFMPEG"), staging=DATA_DIR / "incoming-attachments",
+    min_free=env_int("LOCAL_MIN_FREE_BYTES"), track=flight_track, zone=flights.local_zone)
 qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required,
                         history_items=lambda con, start: MODULES.collect("approval_history", con, start),
                         queue_items=lambda con, user: MODULES.collect("approval_queue", con, user))
@@ -3786,7 +3787,8 @@ MODULES = modules.Registry().load(app, modules.configured(env("MODULES")), PUBLI
                                   write_lock=db.write_lock, now=now, require_session=session_required,
                                   require_admin=admin_required, logbook_rows=lambda: logbook_rows(),
                                   logbook_unrelated=db.logbook_unrelated, storage_dir=STORAGE_DIR,
-                                  ffmpeg=lambda: app.config["ATTACHMENT_FFMPEG"], flight_log=flight_log)
+                                  ffmpeg=lambda: app.config["ATTACHMENT_FFMPEG"], flight_log=flight_log,
+                                  flight_files=FLIGHT_FILES, read_file=READ_FILE)
 web.MODULES = MODULES
 audit.MODULE_AREAS.update(MODULES.audit_areas)  # their own areas of the Audit log (Core.audit_area)
 if MODULES.scopes:  # Module admins: the person whose role changes is told (always, at once)

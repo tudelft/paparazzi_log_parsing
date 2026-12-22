@@ -28,7 +28,7 @@ function startPage() {
   EditFlight.renderButton();
   MoreMenu.render();
   LogInfo.load();
-  Transcript.load();
+  Modules.call('flight.start', D);
   EditFlight.openAsked();
   $('allChanges').onchange = () => FlightLists.toFirstPage('changes');
   $('allMsgs').onchange = $('msgLevel').onchange = () => FlightLists.toFirstPage('msgs');

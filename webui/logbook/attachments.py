@@ -21,7 +21,6 @@ from core import db
 from logbook import chunked
 from logbook import historical
 from logbook import media
-from logbook import transcripts
 from core import local_cache
 from core import storage
 from core.storage import view_type
@@ -36,6 +35,8 @@ PREVIEWS = "previews"
 Error = historical.RecordError
 MATCH_BEFORE_S = 60 * 60  # a file made up to an hour before takeoff (preparation, setup) belongs to the flight
 MATCH_AFTER_S = 60 * 60   # ... and up to an hour after landing; the nearest flight wins
+# Of these files only the newest upload stays: what was left out of a later one must not stay readable
+NO_EARLIER_VERSIONS = re.compile(r"transcript\.(json|txt)$", re.I)
 _convert_lock = threading.Lock()  # one LibreOffice at a time: it is heavy and shares nothing between runs
 DEFAULT_CATEGORIES = ["Preparation & permits", "Notes", "Media", "Data", "Analysis", "Archive"]
 PREFIX = re.compile(r"\[([^\]\n]{1,40})\][ \t]*")
@@ -308,8 +309,8 @@ def add_links(con, attachment_id, targets):
 
 def supersede(con, attachment_id, filename, targets, stamp):
     """A new upload replaces, per target, the current file with the same name (other content): the old link stays,
-    marked as an earlier version. A transcript's old link is removed instead (lines left out in a later review must
-    not stay readable; `prune` then deletes the file when nothing links it). Returns the superseded files as
+    marked as an earlier version. Of NO_EARLIER_VERSIONS files the old link is removed instead (`prune` then deletes
+    the file when nothing links it). Returns the superseded files as
     {id, filename, uploaded_at}."""
     replaced = {}
     for t in targets:
@@ -318,7 +319,7 @@ def supersede(con, attachment_id, filename, targets, stamp):
                 f"SELECT x.id AS link_id,a.id,a.filename,a.uploaded_at FROM attachment_links x"
                 f" JOIN attachments a ON a.id=x.attachment_id WHERE x.{column}=? AND x.superseded_by IS NULL"
                 f" AND a.id<>? AND a.filename=? COLLATE NOCASE", (t["id"], attachment_id, filename)).fetchall():
-            if transcripts.kind(filename):
+            if NO_EARLIER_VERSIONS.search(filename):
                 con.execute("DELETE FROM attachment_links WHERE id=?", (row["link_id"],))
             else:
                 con.execute("UPDATE attachment_links SET superseded_by=?,superseded_at=? WHERE id=?",
@@ -402,7 +403,7 @@ def cut_off_copies(con, root):
 def repair_versions(con, root):
     """Once per database: delete the cut-off copies that dropped uploads left (`cut_off_copies`), and mark earlier
     versions as such again where a re-parse had lost that (the newest upload per target and name is the current one;
-    of a transcript only that one stays, as in `supersede`). Returns (deleted copies, earlier versions), or None when
+    of NO_EARLIER_VERSIONS files only that one stays, as in `supersede`). Returns (deleted copies, earlier versions), or None when
     already done. Runs again at the next start when a file could not be read."""
     name = "repair_attachment_versions"
     if con.execute("SELECT 1 FROM data_migrations WHERE name=?", (name,)).fetchone():
@@ -428,7 +429,7 @@ def repair_versions(con, root):
                 newest = current.setdefault(key, row)
                 if newest is row:
                     continue
-                if transcripts.kind(row["filename"]):
+                if NO_EARLIER_VERSIONS.search(row["filename"]):
                     con.execute("DELETE FROM attachment_links WHERE id=?", (row["id"],))
                 else:
                     con.execute("UPDATE attachment_links SET superseded_by=?,superseded_at=? WHERE id=?",
@@ -555,7 +556,8 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
     """`partners(con, flight_id)`: the other flights of its logbook entry, whose files the flight's Files tab lists too.
     `staging`: a local folder for uploads while they arrive and are compressed (else one on the share, `root`).
     `track(con, flight_id)`: the flight's [(utc seconds, lat, lon, GPS altitude)] for media sync; `zone()`: the time
-    zone of photo times without one."""
+    zone of photo times without one.
+    Returns (flight_files, read_file), what modules may use of the files (Core.flight_files, Core.read_file)."""
     root = Path(root)
     staging = Path(staging) if staging else root / ".incoming-attachments"
     app.config["ATTACHMENT_OFFICE"] = office_binary(office)
@@ -681,44 +683,28 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                        day=day_targets(con, kind, t) if same_day else None,
                        day_all=day_targets(con, kind, t, any_aircraft=True) if same_day else None)
 
-    @app.get("/api/flights/<int:flight_id>/transcript")
-    def flight_transcript(flight_id):
-        """The transcripts of a flight (the current transcript files that show in its Files tab), read for the
-        Transcript tab: [{id, filename, ..., lines}] with the audio files recorded with each ({id, filename, label,
-        start}). A JSON transcript is used before older readable ones; files that cannot be read are left out."""
-        con = connection()
-        t = target(con, g.user, "flight", flight_id)
+    def current_ids(con, t):
+        """The ids of the files that show in a flight's Files tab, without the earlier versions."""
         ids, _, others = shown_ids(con, "flight", t)
         old = set()
         for col, value in (("flight_id", t["id"]), *others):
             old.update(r[0] for r in con.execute(f"SELECT attachment_id FROM attachment_links WHERE {col}=?"
                                                  f" AND superseded_by IS NOT NULL", (value,)))
-        rows = [visible(con, g.user, aid)[0] for aid in sorted(ids - old)]
-        takeoff = con.execute("SELECT takeoff_utc FROM flights WHERE id=?", (t["id"],)).fetchone()["takeoff_utc"]
-        found = [r for r in rows if transcripts.kind(r["filename"]) and r["size_bytes"] <= transcripts.MAX_BYTES]
-        if any(transcripts.kind(r["filename"]) == "json" for r in found):
-            found = [r for r in found if transcripts.kind(r["filename"]) == "json"]
-        audio = {r["filename"]: r for r in rows if playable(r["filename"]) and (view_type(r["filename"]) or "")
-                 .startswith("audio/")}
-        result = []
-        for row in found:
-            path = local_cache.file_path(row["path"], root)
-            if storage.stored_file_problem(path):
-                app.logger.error("Missing attachment %s (%s)", row["id"], path)
-                continue
-            doc = transcripts.parse(row["filename"], b"".join(storage.chunks(path, row["compressed"])), takeoff)
-            if doc is None:
-                continue
-            files = [a for a in doc.pop("audio") if a["file"] in audio]
-            if not files:  # the audio uploaded with it: <time>__audio__<label>.opus next to <time>__transcript.*
-                stem = row["filename"].rsplit("__transcript", 1)[0] + "__audio__"
-                start = transcripts.clip_start(row["filename"], doc["start"])
-                files = [{"file": name, "label": Path(name[len(stem):]).stem.replace("_", " "), "start": start}
-                         for name in audio if name.startswith(stem) and start is not None]
-            doc.update(id=row["id"], filename=row["filename"], uploaded_at=row["uploaded_at"],
-                       audio=[dict(a, id=audio[a["file"]]["id"]) for a in files])
-            result.append(doc)
-        return jsonify(transcripts=result)
+        return sorted(ids - old)
+
+    def flight_files(flight_id):
+        """The attachment rows of a flight's current files; Error (404) when the user cannot see the flight."""
+        con = connection()
+        t = target(con, g.user, "flight", flight_id)
+        return [visible(con, g.user, aid)[0] for aid in current_ids(con, t)]
+
+    def read_file(row):
+        """The content of an attachment row (bytes); None, with a line in the server log, when the file is missing."""
+        path = local_cache.file_path(row["path"], root)
+        if storage.stored_file_problem(path):
+            app.logger.error("Missing attachment %s (%s)", row["id"], path)
+            return None
+        return b"".join(storage.chunks(path, row["compressed"]))
 
     @app.get("/api/flights/<int:flight_id>/media")
     def flight_media(flight_id):
@@ -726,16 +712,11 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         UTC), where and onboard/ground, for playing them along with the replay. Each file is read once (media_row)."""
         con = connection()
         t = target(con, g.user, "flight", flight_id)
-        ids, _, others = shown_ids(con, "flight", t)
-        old = set()
-        for col, value in (("flight_id", t["id"]), *others):
-            old.update(r[0] for r in con.execute(f"SELECT attachment_id FROM attachment_links WHERE {col}=?"
-                                                 f" AND superseded_by IS NOT NULL", (value,)))
         ffprobe, stamp = app.config["ATTACHMENT_FFPROBE"], timestamp()
         tz = zone() if zone else timezone.utc
         points = None
         result, guesses = [], []
-        for aid in sorted(ids - old):
+        for aid in current_ids(con, t):
             row, links = visible(con, g.user, aid)
             m = media_row(con, row, root, ffprobe, tz, stamp)
             if m is None:
@@ -875,7 +856,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
         con = connection()
         checked_targets(con, g.user, metadata.get("targets"))
         staged = final = shared = taken = None
-        cleanup = False  # a replaced transcript: its file is deleted when nothing links it any more
+        cleanup = False  # a replaced NO_EARLIER_VERSIONS file: it is deleted when nothing links it any more
         try:
             piece = request.headers.get("X-Attachment-Upload")
             if piece:  # sent in pieces beforehand (chunked.py)
@@ -933,7 +914,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                                 (category, same["id"]))
                     inherit_category(con, same["id"], replaced)
                     final = None
-                    cleanup = bool(replaced and transcripts.kind(filename))
+                    cleanup = bool(replaced and NO_EARLIER_VERSIONS.search(filename))
                     return jsonify(id=same["id"], duplicate=True, replaces=replaced), 200
                 os.replace(shared, final)
                 cur = con.execute(
@@ -945,7 +926,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                 replaced = supersede(con, cur.lastrowid, filename, targets, stamp)
                 inherit_category(con, cur.lastrowid, replaced)
             final = None
-            cleanup = bool(replaced and transcripts.kind(filename))
+            cleanup = bool(replaced and NO_EARLIER_VERSIONS.search(filename))
             if shared is staged:
                 local_cache.put_file(relative)  # a new file is likely opened soon
             else:
@@ -1173,3 +1154,5 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                             f" WHERE superseded_by=? AND {COLUMNS[kind]}=?", (attachment_id, row[COLUMNS[kind]]))
             prune(con, root)
         return jsonify(ok=True)
+
+    return flight_files, read_file

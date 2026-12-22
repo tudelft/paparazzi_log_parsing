@@ -1,7 +1,6 @@
 // Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
-// per unit, the battery's alarm levels, the speech and the time shown.
-// From flight-*.js: D, viewT0, spanT(), rel(), FlightBattery, FlightModes, Overlap, Series, Speech,
-// Transcript.
+// per unit, the battery's alarm levels, the marks of modules and the time shown.
+// From flight-*.js: D, viewT0, spanT(), rel(), FlightBattery, FlightModes, Overlap, Series.
 window.ChartPlot = (() => {
   // Pixels around the plot; the time slider has the same sides
   const LEFT = 58;
@@ -15,8 +14,8 @@ window.ChartPlot = (() => {
   const ZOOMED_MARGIN = .08;  // of the values, above and below them
   const MAX_GAP_S = 5;  // a longer gap in an overlapping flight breaks its line
   const LABEL_HEIGHT = 12;
-  const SPEECH_HEIGHT = 6;
-  const MIN_SPEECH_WIDTH = 2;
+  const MARK_HEIGHT = 6;
+  const MIN_MARK_WIDTH = 2;
   let area = null;  // the last plot drawn {t0, t1, width}: all charts have the same time axis and width
 
   // ---- Where a time is, for the pointer (flight-chart-pointer.js); x in pixels from the canvas's left
@@ -62,7 +61,7 @@ window.ChartPlot = (() => {
       drawAxisLabels(plot, axis, i % 2 === 0);
     });
     drawTimeLabels(plot);
-    drawSpeech(plot);
+    drawMarks(plot);
     if (cursor != null) drawCursor(plot, D.path[cursor].time_s);
   }
 
@@ -299,15 +298,18 @@ window.ChartPlot = (() => {
     }
   }
 
-  // A short bar on the time axis per line, as long as it was spoken: a talkative flight stays readable
-  function drawSpeech(plot) {
+  // [{from, to, color, html}]: what modules mark on the time axis, in seconds; html (escaped) shows at the pointer
+  const marks = () => Modules.list('flight.chart_marks');
+
+  // A short bar on the time axis per mark, as long as it lasts
+  function drawMarks(plot) {
     const {ctx, t0, t1, bottom} = plot;
-    for (const line of Speech.chartLines()) {
-      if (Math.max(line.end_s, line.time_s) < t0 || line.time_s > t1) continue;
-      const x = timeX(plot, line.time_s);
-      const width = Math.max(timeX(plot, line.end_s) - x, MIN_SPEECH_WIDTH);
-      ctx.fillStyle = `hsl(${Transcript.hueOf(line.speaker)} 60% 50%)`;
-      ctx.fillRect(x, bottom - SPEECH_HEIGHT, width, SPEECH_HEIGHT);
+    for (const mark of marks()) {
+      if (Math.max(mark.to, mark.from) < t0 || mark.from > t1) continue;
+      const x = timeX(plot, mark.from);
+      const width = Math.max(timeX(plot, mark.to) - x, MIN_MARK_WIDTH);
+      ctx.fillStyle = mark.color;
+      ctx.fillRect(x, bottom - MARK_HEIGHT, width, MARK_HEIGHT);
     }
   }
 
@@ -323,5 +325,5 @@ window.ChartPlot = (() => {
     ctx.stroke();
   }
 
-  return {clampX, contains, draw, isDrawn, secondsPerPixel, timeAt};
+  return {clampX, contains, draw, isDrawn, marks, secondsPerPixel, timeAt};
 })();

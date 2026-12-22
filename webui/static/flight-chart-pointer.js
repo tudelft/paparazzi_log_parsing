@@ -1,13 +1,12 @@
 // The pointer on a chart over time: hovering shows the values at that moment, a click goes there, dragging sideways and
 // the wheel zoom, a double click shows the whole flight.
 // From flight-*.js: D, playing, rel(), show(), nearestIndex(), nearestSample(), spanT(), zoomCharts(), resetZoom(),
-// ChartPlot, Overlap, Series, Speech, Transcript.
+// ChartPlot, Overlap, Series.
 window.ChartPointer = (() => {
   const DRAG_PX = 6;  // a press that moves less is a click
-  const SPEECH_PX = 6;  // speech this close to the pointer shows
+  const MARK_PX = 6;  // a mark on the time axis this close to the pointer shows
   const TIP_GAP_PX = 12;
   const MAX_OTHER_GAP_S = 2;  // an overlapping flight shows with a point this close in time
-  const MAX_SPEECH_CHARS = 90;
   const ZOOM_OUT = 1.25;
   const ZOOM_IN = .8;
   let drag = null;  // {canvas, fromX, toX, moved}
@@ -51,7 +50,7 @@ window.ChartPointer = (() => {
   function tipHtml(canvas, clientX, keys) {
     if (!D || D.path.length < 2 || !ChartPlot.contains(canvas, clientX)) return '';
     const point = D.path[nearestIndex(ChartPlot.timeAt(canvas, clientX))];
-    const rows = [...valueRows(point, keys), ...otherRows(point.time_s, keys), ...speechRows(point.time_s)];
+    const rows = [...valueRows(point, keys), ...otherRows(point.time_s, keys), ...markRows(point.time_s)];
     if (!rows.length) return '';
     const clock = point.utc ? ' · ' + esc(Times.time(point.utc, {seconds: true})) : '';
     return `<div class="mute">${rel(point.time_s)}${clock}</div>${rows.join('')}`;
@@ -91,18 +90,12 @@ window.ChartPointer = (() => {
     return rows;
   }
 
-  // What was said at that moment
-  function speechRows(time) {
-    const nearS = SPEECH_PX * ChartPlot.secondsPerPixel();
-    return Speech.chartLines().filter(line => Math.abs(line.time_s - time) <= nearS).map(speechHtml);
-  }
-
-  function speechHtml(line) {
-    const isLong = line.text.length > MAX_SPEECH_CHARS;
-    const text = isLong ? line.text.slice(0, MAX_SPEECH_CHARS - 1) + '…' : line.text;
-    const color = `hsl(${Transcript.hueOf(line.speaker)} 60% 45%)`;
-    const speaker = line.speaker ? `<b style="color:${color}">${esc(line.speaker)}:</b> ` : '';
-    return `<div class="tip-speech">${speaker}${esc(text)}</div>`;
+  // The marks of modules at that moment
+  function markRows(time) {
+    const nearS = MARK_PX * ChartPlot.secondsPerPixel();
+    return ChartPlot.marks()
+      .filter(mark => Math.abs(mark.from - time) <= nearS)
+      .map(mark => `<div class="tip-note">${mark.html}</div>`);
   }
 
   // ---- Drag and click

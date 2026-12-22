@@ -1,4 +1,4 @@
-// View ▾ of the play bar: whether speech and events show in the view and as ticks on the time slider, kept in this
+// View ▾ of the play bar: whether events show in the view and as ticks on the time slider, kept in this
 // browser. Also opens and closes View ▾, Video ▾ and Two screens ▾.
 // From flight-*.js: D, shownAt, Charts, showCaptions(), FlightEvents.
 window.ShowMenu = (() => {
@@ -8,9 +8,9 @@ window.ShowMenu = (() => {
 
   // Shows and hides the ticks as chosen
   function update() {
-    $('speechTicks').hidden = $('subtitlesBox').hidden || !$('speechTickBox').checked;
     $('eventTicks').hidden = $('eventsBox').hidden || !$('eventTickBox').checked;
     $('eventTicks').parentElement.classList.toggle('below', !$('eventTicks').hidden);
+    Modules.call('flight.view_changed');
   }
 
   function restoreBox(box, value) {

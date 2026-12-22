@@ -81,15 +81,13 @@
   // The files of the logbook's opened row, as rows of its facts grid: Media (images and videos as small thumbnails,
   // a plain tile when there is no thumbnail) and Files (the others as chips with their category; 3 or more of one
   // category as one chip "Data · 3 files" to the Files tab filtered to it); description on hover. `url(category)` gives
-  // the page with all files (filtered to that category). With `speechUrl`, the speech files (transcripts, and the radio
-  // recordings uploaded with them: *__audio__*) are one "🗣 Transcript" chip to where they are read and played (the
-  // flight's Transcript tab).
-  function summary(element, files, categories, url, speechUrl) {
-    const isSpeech = file => /transcript\.(json|txt)$/i.test(file.filename) || /__audio__/i.test(file.filename);
+  // the page with all files (filtered to that category). With `flightId`, modules may show files as a chip of their own: the page hook
+  // files.chips(files, flightId) gives [{icon, label, href, files}].
+  function summary(element, files, categories, url, flightId) {
     const visible = files.filter(file => !file.superseded);
-    const speech = speechUrl && visible.some(isSpeech);
-    const current = speechUrl ? visible.filter(file => !isSpeech(file)) : visible;
-    if (!current.length && !speech) { element.replaceChildren(); return; }
+    const ownChips = flightId ? Modules.list('files.chips', visible, flightId) : [];
+    const current = visible.filter(file => !ownChips.some(chip => chip.files.includes(file)));
+    if (!current.length && !ownChips.length) { element.replaceChildren(); return; }
     const view = file => `/api/attachments/${file.id}/${file.viewable ? 'view' : 'download'}`;
     const attrs = file => file.viewable ? (mediaKind(file.filename) ? ' ' + mediaAttrs({filename: file.filename,
       download: `/api/attachments/${file.id}/download`}) : ' target="_blank" rel="noopener"') : '';
@@ -99,7 +97,8 @@
     const media = order.filter(file => file.viewable && ['image', 'video'].includes(mediaKind(file.filename)));
     const all = url ? `<a class="files-all" href="${esc(url(''))}">Files tab →</a>` : '';
     const shownMedia = media.slice(0, 4), moreMedia = media.length - shownMedia.length;
-    const chips = speech ? [`<span class="fchip"><span aria-hidden="true">🗣</span><a href="${esc(speechUrl)}">Transcript</a></span>`] : [];
+    const chips = ownChips.map(({icon, label, href}) =>
+      `<span class="fchip"><span aria-hidden="true">${esc(icon)}</span><a href="${esc(href)}">${esc(label)}</a></span>`);
     for (const group of grouped) {
       const rest = group.files.filter(file => !media.includes(file));
       if (rest.length >= 3 && url) {
