@@ -1,5 +1,8 @@
 import gzip
 import json
+from pathlib import Path
+
+from logbook import pages
 
 from .test_historical import AppTests
 
@@ -28,3 +31,12 @@ class CompressionAndCachingTests(AppTests):
             self.assertEqual(first.headers["Cache-Control"], "no-cache")
             again = self.client.get(path, headers={"If-None-Match": first.headers["ETag"]})
             self.assertEqual(again.status_code, 304, path)
+
+    def test_theme_js_has_every_theme_file(self):
+        static = Path(pages.__file__).resolve().parents[1] / "static"
+        files = {path.name for path in static.glob("theme-*.js")}
+        self.assertEqual(files, {f"theme-{part}.js" for part in pages.THEME_PARTS})
+        self.assertEqual(len(files), len(pages.THEME_PARTS))
+        source = self.client.get("/theme.js").get_data(as_text=True)
+        for name in files:
+            self.assertIn((static / name).read_text(encoding="utf-8"), source, name)

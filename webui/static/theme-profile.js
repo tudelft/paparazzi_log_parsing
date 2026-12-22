@@ -1,17 +1,33 @@
-// A person profile (profiles.py) as label/value pairs of a .kv grid; the number only when the viewer may see it.
-window.profileHTML = function (p) {
-  if (!p) return '<span class="mute">Not filled in yet.</span><span></span>';
-  const sups = (p.supervisors || []).map(s => s.id ? `<a href="/people/${s.id}">${esc(s.name)}</a>`
-    : `${esc(s.name)} <span class="mute">(external)</span>`).join(' · ') || '<span class="mute">none</span>';
-  const ended = !p.indefinite && p.end_date && p.end_date < Times.today();
-  const rows = [
-    ['Role', esc(p.role) || '<span class="mute">none</span>'],
-    ['Department', esc(p.department) + (p.department_group ? ` <span class="mute">(${esc(p.department_group)})</span>` : '')],
-    ['Research / work', p.work ? `<span style="white-space:pre-line">${esc(p.work)}</span>` : '<span class="mute">none</span>'],
-    ['Supervisors', sups],
-    ['Expected end', p.indefinite ? 'Indefinite' : esc(p.end_date) + (ended ? ' <span class="mute">(passed)</span>' : '')],
-  ];
-  if ('number' in p) rows.push(['Student / employee no.', esc(p.number)]);
-  rows.push(['Last confirmed', `<span class="mute">${esc(Times.date(p.updated_at))}</span>`]);
-  return rows.map(([k, v]) => `<span class="mute">${k}</span><span>${v}</span>`).join('');
-};
+// A person's profile (accounts/profiles.py) as label/value pairs for a .kv grid.
+// From theme-base.js: esc(). From theme-times.js: Times.
+(() => {
+  const mute = html => `<span class="mute">${html}</span>`;
+  const NONE = mute('none');
+
+  function supervisorHtml({id, name}) {
+    return id ? `<a href="/people/${id}">${esc(name)}</a>` : `${esc(name)} ${mute('(external)')}`;
+  }
+
+  function endHtml({indefinite, end_date: endDate}) {
+    if (indefinite) return 'Indefinite';
+    const isPassed = endDate && endDate < Times.today();
+    return esc(endDate) + (isPassed ? ' ' + mute('(passed)') : '');
+  }
+
+  window.profileHTML = function (profile) {
+    if (!profile) return mute('Not filled in yet.') + '<span></span>';
+    const group = profile.department_group ? ' ' + mute(`(${esc(profile.department_group)})`) : '';
+    const work = profile.work ? `<span style="white-space:pre-line">${esc(profile.work)}</span>` : NONE;
+    const rows = [
+      ['Role', esc(profile.role) || NONE],
+      ['Department', esc(profile.department) + group],
+      ['Research / work', work],
+      ['Supervisors', (profile.supervisors || []).map(supervisorHtml).join(' · ') || NONE],
+      ['Expected end', endHtml(profile)],
+    ];
+    // only there when the viewer may see it
+    if ('number' in profile) rows.push(['Student / employee no.', esc(profile.number)]);
+    rows.push(['Last confirmed', mute(esc(Times.date(profile.updated_at)))]);
+    return rows.map(([label, value]) => `${mute(label)}<span>${value}</span>`).join('');
+  };
+})();

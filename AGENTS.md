@@ -35,7 +35,9 @@
   `__version__` to one not on PyPI: `.github/workflows/client.yml` then waits for maintainer approval of the `pypi` environment, publishes
   and creates the `client-v<version>` tag itself. Never push `client-v*` tags by hand.
 - `matlab/`: tools for the MATLAB export (`pprz_*.m`, `+pprz/`, `plotters/`); the format is in `matlab/README.md`.
-- `webui/static/`: plain HTML/JavaScript pages; shared navigation in `theme.js`, styling in `theme.css`.
+- `webui/static/`: plain HTML/JavaScript pages; styling in `theme.css`, shared navigation and helpers in
+  `theme-*.js`, which the server sends as one script, `/theme.js` (see the technical guide's
+  [Shared script](webui/TECHNICAL.md#shared-script)).
 - `webui/tests/`: unittest regression tests. Reuse existing fixtures; do not start real workers to test routes.
 
 ## Change conventions
@@ -67,7 +69,7 @@ own pull request, without changing what it does.
 - Functions do one thing and fit on a screen. One statement per line; no nested `?:`; early returns over nesting.
 - Longer HTML in its own function or constant (`rowHtml(file)`), one element per line; user text through `esc()`.
 - Lines up to 120 characters. Comments give the why, or what a name cannot say.
-- Helpers for every page are in `theme.js` (`esc`, `Times`, `fmtBytes`); do not copy them.
+- Helpers for every page are in the `theme-*.js` files (`esc`, `Times`, `fmtBytes`); do not copy them.
 
 ## Links in the Operations Manual (strict rule)
 

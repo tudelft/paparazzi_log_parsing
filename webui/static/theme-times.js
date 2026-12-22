@@ -11,86 +11,139 @@
 // is. A time without a zone is UTC (the database's). Text that is not a date comes back as it is (or '' for none).
 window.Times = (() => {
   const KEY = 'logdbTimes';
-  let utc = false;
-  try { utc = localStorage.getItem(KEY) === 'utc'; } catch (e) {}
-  let browserZone = 'local';
-  try { browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone || 'local'; } catch (e) {}
-  const zone = () => utc ? 'UTC' : browserZone;
-  const DAY = /^\d{4}-\d{2}-\d{2}$/;
-  function parse(t) {
-    if (t instanceof Date) return isNaN(t) ? null : t;
-    if (typeof t === 'number') return new Date(t);
-    let s = String(t || '').trim();
-    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(s)) return null;
-    s = s.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1');
-    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(s)) s += 'Z';
-    const d = new Date(s);
-    return isNaN(d) ? null : d;
-  }
-  // The parts of a moment in the zone in use: {y, mo, d, h, mi, s} as zero-padded strings. One formatter for the
-  // page (making an Intl.DateTimeFormat is slow, and lists format thousands of times while filtering).
-  let formatter = null;
-  function parts(d) {
-    if (!formatter) {
-      const o = {year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', second: '2-digit',
-        hourCycle: 'h23'};
-      if (utc || browserZone !== 'local') o.timeZone = zone();
-      formatter = new Intl.DateTimeFormat('en-GB', o);
+  const TODAY_KEPT_MS = 1000;
+  const isUtc = readIsUtc();
+  const browserZone = readBrowserZone();  // 'local' when the browser does not say
+
+  const zone = () => isUtc ? 'UTC' : browserZone;
+  const zoneLabel = () => isUtc ? 'UTC' : 'local';
+  const isCalendarDate = value => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value.trim());
+  const utcSuffix = options => options && options.label && isUtc ? ' UTC' : '';
+
+  function readIsUtc() {
+    try {
+      return localStorage.getItem(KEY) === 'utc';
+    } catch (error) {
+      return false;
     }
-    const p = {};
-    for (const x of formatter.formatToParts(d)) p[x.type] = x.value;
-    return {y: p.year, mo: p.month, d: p.day, h: p.hour === '24' ? '00' : p.hour, mi: p.minute, s: p.second};
   }
-  const tag = opt => opt && opt.label && utc ? ' UTC' : '';
-  let todayCache = null;
-  const Times = {
+
+  function readBrowserZone() {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone || 'local';
+    } catch (error) {
+      return 'local';
+    }
+  }
+
+  // The Date of a stored time, a Date or milliseconds; null when it is none
+  function parse(value) {
+    if (value instanceof Date) return isNaN(value) ? null : value;
+    if (typeof value === 'number') return new Date(value);
+    let text = String(value || '').trim();
+    if (!/^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}/.test(text)) return null;
+    text = text.replace(' ', 'T').replace(/(\.\d{3})\d+/, '$1');
+    if (!/(Z|[+-]\d{2}:?\d{2})$/i.test(text)) text += 'Z';
+    const date = new Date(text);
+    return isNaN(date) ? null : date;
+  }
+
+  // Sets the zone in use, unless it is the browser's own and has no name
+  function setZone(options) {
+    if (isUtc || browserZone !== 'local') options.timeZone = zone();
+    return options;
+  }
+
+  // One formatter for the page: making an Intl.DateTimeFormat is slow, and lists format thousands of times while
+  // filtering
+  let formatter = null;
+  function getFormatter() {
+    formatter ||= new Intl.DateTimeFormat('en-GB', setZone({
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+    }));
+    return formatter;
+  }
+
+  // A moment in the zone in use as {day: 'YYYY-MM-DD', minutes: 'HH:MM', seconds: ':SS'}
+  function parts(date) {
+    const part = {};
+    for (const {type, value} of getFormatter().formatToParts(date)) part[type] = value;
+    const hour = part.hour === '24' ? '00' : part.hour;
+    return {
+      day: `${part.year}-${part.month}-${part.day}`,
+      minutes: `${hour}:${part.minute}`,
+      seconds: `:${part.second}`,
+    };
+  }
+
+  function clockText(moment, options) {
+    const seconds = options && options.seconds ? moment.seconds : '';
+    return moment.minutes + seconds + utcSuffix(options);
+  }
+
+  function date(value) {
+    if (isCalendarDate(value)) return value.trim();
+    const moment = parse(value);
+    if (moment) return parts(moment).day;
+    return typeof value === 'string' ? value.slice(0, 10) : '';
+  }
+
+  function dateTime(value, options) {
+    if (isCalendarDate(value)) return value.trim();
+    const moment = parse(value);
+    if (!moment) return typeof value === 'string' ? value : '';
+    const shown = parts(moment);
+    return `${shown.day} ${clockText(shown, options)}`;
+  }
+
+  function time(value, options) {
+    const moment = parse(value);
+    return moment ? clockText(parts(moment), options) : '';
+  }
+
+  // ...locales: a locale that is given but undefined means the browser's own
+  function format(value, options, ...locales) {
+    const locale = locales.length ? locales[0] : 'en-GB';
+    const localeOptions = {...options};
+    delete localeOptions.label;
+    if (isCalendarDate(value)) {
+      localeOptions.timeZone = 'UTC';
+      return new Date(value.trim() + 'T12:00:00Z').toLocaleString(locale, localeOptions);
+    }
+    const moment = parse(value);
+    if (!moment) return '';
+    return moment.toLocaleString(locale, setZone(localeOptions)) + utcSuffix(options);
+  }
+
+  let lastToday = null;  // {at, day}: read once a second at most, filters ask for it per row
+  function today() {
+    const now = Date.now();
+    if (!lastToday || now - lastToday.at > TODAY_KEPT_MS) lastToday = {at: now, day: date(new Date(now))};
+    return lastToday.day;
+  }
+
+  // Switch between local and UTC; the page reloads so everything shows the new zone.
+  function set(toUtc) {
+    try {
+      localStorage.setItem(KEY, toUtc ? 'utc' : 'local');
+    } catch (error) {}
+    location.reload();
+  }
+
+  return {
     KEY,
-    utc: () => utc,
+    utc: () => isUtc,
     zone,
     browserZone: () => browserZone,
-    label: () => utc ? 'UTC' : 'local',
-    head: name => `${name} (${utc ? 'UTC' : 'local'})`,
+    label: zoneLabel,
+    head: name => `${name} (${zoneLabel()})`,
     parse,
-    date(t) {
-      if (typeof t === 'string' && DAY.test(t.trim())) return t.trim();
-      const d = parse(t);
-      if (!d) return typeof t === 'string' ? t.slice(0, 10) : '';
-      const p = parts(d);
-      return `${p.y}-${p.mo}-${p.d}`;
-    },
-    dateTime(t, opt) {
-      if (typeof t === 'string' && DAY.test(t.trim())) return t.trim();
-      const d = parse(t);
-      if (!d) return typeof t === 'string' ? t : '';
-      const p = parts(d);
-      return `${p.y}-${p.mo}-${p.d} ${p.h}:${p.mi}${opt && opt.seconds ? ':' + p.s : ''}${tag(opt)}`;
-    },
-    time(t, opt) {
-      const d = parse(t);
-      if (!d) return '';
-      const p = parts(d);
-      return `${p.h}:${p.mi}${opt && opt.seconds ? ':' + p.s : ''}${tag(opt)}`;
-    },
-    format(t, options, locale) {
-      const calendar = typeof t === 'string' && DAY.test(t.trim());
-      const d = calendar ? new Date(t.trim() + 'T12:00:00Z') : parse(t);
-      if (!d) return '';
-      const o = Object.assign({}, options);
-      if (calendar) o.timeZone = 'UTC';
-      else if (utc || browserZone !== 'local') o.timeZone = zone();
-      delete o.label;
-      return d.toLocaleString(arguments.length > 2 ? locale : 'en-GB', o) + (calendar ? '' : tag(options));
-    },
-    today() {  // read once a second at most: filters ask for it per row
-      const now = Date.now();
-      if (!todayCache || now - todayCache.at > 1000) todayCache = {at: now, day: Times.date(new Date(now))};
-      return todayCache.day;
-    },
-    // Switch between local and UTC; the page reloads so everything shows the new zone.
-    set(toUtc) {
-      try { localStorage.setItem(KEY, toUtc ? 'utc' : 'local'); } catch (e) {}
-      location.reload();
-    },
+    date,
+    dateTime,
+    time,
+    format,
+    today,
+    set,
   };
-  return Times;
 })();

@@ -1,136 +1,138 @@
-// "Edit <item>" on an item page (/projects/<id>, /aircraft/<id>, /locations/<id>) opens its Edit dialog right there
-// (edit-dialogs.js), as the Edit button of a list row does over the list (/people/<id>: admin tabs with their own Edit
-// buttons, person-dialog.js); old links to the list with ?open=,
-// ?place=, ?edit_project=, ?edit_person= or ?edit=1 open the item page (the list pages redirect them).
+// The state of a page (page, filters, what is expanded, scroll position) in its URL and history entry, so Back returns
+// to the same view.
+// From theme-flight-filters.js: flightFilters. From theme-pager.js: ListPager.
+window.viewState = (() => {
+  const FILTER_PARAMS = {  // flight filter -> URL parameter
+    period: 'period',
+    from: 'from',
+    to: 'to',
+    indoor: 'indoor',
+    nonflights: 'nonflights',
+    nologs: 'nologs',
+    unknownDates: 'unknown_dates',
+    operator: 'operator',
+    category: 'category',
+  };
+  const TAGS = 'tags';  // tags as comma-separated names
+  const NOT_TAGS = 'not_tags';
+  const ALL_PARAMS = [...Object.values(FILTER_PARAMS), TAGS, NOT_TAGS];
 
-(function () {
-  const filters = window.flightFilters;
-  const filterKeys = {period:'period', from:'from', to:'to', indoor:'indoor',
-    nonflights:'nonflights', nologs:'nologs', unknownDates:'unknown_dates', operator:'operator', category:'category'};
-  const filterParams = [...Object.values(filterKeys), 'tags', 'not_tags'];
-  const integer = (value, fallback, min = 1) => /^\d+$/.test(value || '')
-    && Number.isSafeInteger(+value) && +value >= min ? +value : fallback;
-  window.viewState = {
-    integer,
-    restoring:false,
-    // usesFilters: the page lists flights with the flight filters, which it then keeps in its URL (only the values
-    // that differ from the defaults) and in its history entries; other pages keep none of them in the URL
-    setup(read, write, redraw, {usesFilters = false} = {}) {
-      const api = this;
-      let pendingScroll = history.state?.viewScroll;
-      const restore = () => {
-        const params = new URLSearchParams(location.search);
-        if (usesFilters && filterParams.some(param => params.has(param))) {
-          const value = filters.defaults();  // a filter left out of the URL has its default value
-          for (const [key, param] of Object.entries(filterKeys)) {
-            if (!params.has(param)) continue;
-            value[key] = typeof value[key] === 'boolean' ? params.get(param) !== '0' : params.get(param) || '';
-          }
-          const list = param => (params.get(param) || '').split(',').filter(Boolean);
-          value.tags = [...list('tags').map(name => ({name, out: false})), ...list('not_tags').map(name => ({name, out: true}))];
-          if (!filters.restore(value)) console.warn('Invalid URL flight filters; keeping current filters');
-        } else if (usesFilters && history.state?.viewFilters) filters.restore(history.state.viewFilters);
-        read(params, history.state?.viewExtra || {});
-      };
-      const saveScroll = () => history.replaceState({...history.state, viewScroll:[scrollX, scrollY]}, '');
-      api.save = (push = false) => {
-        if (api.restoring) return;
-        const params = new URLSearchParams(location.search);
-        const extra = write(params) || {};
-        const state = filters.state, defaults = filters.defaults();
-        for (const [key, param] of Object.entries(filterKeys)) {
-          const value = state[key];
-          if (!usesFilters || value === defaults[key]) params.delete(param);
-          else params.set(param, typeof value === 'boolean' ? (value ? '1' : '0') : value);
-        }
-        for (const [param, out] of [['tags', false], ['not_tags', true]]) {  // tags as comma-separated names
-          const names = (state.tags || []).filter(t => t.out === out).map(t => t.name);
-          if (usesFilters && names.length) params.set(param, names.join(',')); else params.delete(param);
-        }
-        const viewFilters = usesFilters ? state : undefined;
-        const url = location.pathname + (params.size ? '?' + params : '') + location.hash;
-        if (push && url !== location.pathname + location.search + location.hash) {
-          saveScroll();
-          history.pushState({viewExtra:extra, viewFilters}, '', url);
-        } else history.replaceState({...history.state, viewExtra:extra, viewFilters}, '', url);
-      };
-      api.ready = () => {
-        api.save();
-        if (pendingScroll) {
-          const target = pendingScroll;
-          pendingScroll = null;
-          setTimeout(() => scrollTo(...target), 0);
-        }
-      };
-      restore();
-      api.save();
-      document.addEventListener('click', event => {
-        if (event.target.closest('a[href]')) { api.save(); saveScroll(); }
-      }, true);
-      window.addEventListener('pagehide', saveScroll);
-      window.addEventListener('pageshow', event => {
-        if (event.persisted && history.state?.viewScroll) {
-          const target = history.state.viewScroll;
-          setTimeout(() => scrollTo(...target), 0);
-        }
-      });
-      window.addEventListener('popstate', () => {
-        api.restoring = true;
-        pendingScroll = history.state?.viewScroll || [0, 0];
-        restore();
-        redraw();
-        api.restoring = false;
-        api.save();
-      });
-      history.scrollRestoration = 'manual';
-    },
-    set(params, key, value, defaultValue = '') {
-      if (String(value) === String(defaultValue)) params.delete(key);
-      else params.set(key, String(value));
-    },
-    // Rows per page, the same on every list: 20 by default.
-    ROW_SIZES: [20, 50, 100, 200],
-    rowSize(value) { return this.ROW_SIZES.includes(+value) ? +value : this.ROW_SIZES[0]; },
-    // The foot of a list: "Rows per page" and the pages, in an empty element (hidden while everything fits on one
-    // page of the smallest size). changeSize(size) is called with the chosen size; the caller goes back to page 1.
-    rowsPager(el, page, size, total, changePage, changeSize) {
-      el.classList.add('rows-pager');
-      if (!el.querySelector(':scope > select')) {
-        el.innerHTML = `<span class="mute">Rows per page</span><select aria-label="Rows per page">${this.ROW_SIZES.map(n =>
-          `<option>${n}</option>`).join('')}</select><div class="navigation-pages"></div>`;
-        el.querySelector('select').onchange = e => el._changeSize(+e.target.value);
+  // The whole number in a URL parameter, or the fallback
+  function integer(text, fallback, min = 1) {
+    const isNumber = /^\d+$/.test(text || '') && Number.isSafeInteger(Number(text));
+    return isNumber && Number(text) >= min ? Number(text) : fallback;
+  }
+
+  // Sets a URL parameter, or removes it at its default value
+  function set(params, key, value, defaultValue = '') {
+    if (String(value) === String(defaultValue)) params.delete(key);
+    else params.set(key, String(value));
+  }
+
+  // ---- The flight filters in the URL: only the values that differ from the defaults
+
+  function filtersFrom(params) {
+    const value = flightFilters.defaults();
+    for (const [key, param] of Object.entries(FILTER_PARAMS)) {
+      if (!params.has(param)) continue;
+      const isSwitch = typeof value[key] === 'boolean';
+      value[key] = isSwitch ? params.get(param) !== '0' : params.get(param) || '';
+    }
+    const tags = (param, out) => (params.get(param) || '').split(',').filter(Boolean).map(name => ({name, out}));
+    value.tags = [...tags(TAGS, false), ...tags(NOT_TAGS, true)];
+    return value;
+  }
+
+  function writeFilters(params) {
+    const state = flightFilters.state;
+    const defaults = flightFilters.defaults();
+    const text = value => typeof value === 'boolean' ? String(Number(value)) : value;
+    for (const [key, param] of Object.entries(FILTER_PARAMS)) set(params, param, text(state[key]), text(defaults[key]));
+    const names = isOut => (state.tags || []).filter(tag => tag.out === isOut).map(tag => tag.name).join(',');
+    set(params, TAGS, names(false));
+    set(params, NOT_TAGS, names(true));
+  }
+
+  function restoreFilters(params) {
+    if (ALL_PARAMS.some(param => params.has(param))) {
+      if (!flightFilters.restore(filtersFrom(params))) {
+        console.warn('Invalid URL flight filters; keeping current filters');
       }
-      el._changeSize = changeSize;
-      el.querySelector(':scope > select').value = String(size);
-      el.hidden = total <= this.ROW_SIZES[0] && size === this.ROW_SIZES[0];
-      this.pager(el.querySelector('.navigation-pages'), page, size, total, changePage);
-    },
-    pager(el, page, size, total, change) {
-      const last = Math.max(1, Math.ceil(total / size));
-      const current = Math.min(last, page + 1);
-      const signature = `${current}:${size}:${total}`;
-      if (el.dataset.pageState === signature && el.contains(document.activeElement)) return;
-      el.dataset.pageState = signature;
-      const numbers = [...new Set([1, last, ...Array.from({length:5}, (_, i) => current + i - 2)])]
-        .filter(n => n >= 1 && n <= last).sort((a,b) => a-b);
-      el.innerHTML = `<button type="button" class="page-step" aria-label="Previous page" title="Previous page" data-page="${current-1}"${current === 1 ? ' disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg></button>` +
-        numbers.map((n,i) => `${i && n > numbers[i-1]+1 ? '<span>…</span>' : ''}` +
-          (n === current
-            ? `<input type="number" aria-label="Current page — type a page number" aria-current="page" title="Current page — type a page number (1–${last})" min="1" max="${last}" value="${current}" required>`
-            : `<button type="button" class="page-number" aria-label="Page ${n}" data-page="${n}">${n}</button>`)).join('') +
-        `<button type="button" class="page-step" aria-label="Next page" title="Next page" data-page="${current+1}"${current === last ? ' disabled' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button>
-        <span class="mute">${total ? (current-1)*size+1 : 0}–${Math.min(current*size,total)} of ${total}</span>`;
-      el.querySelectorAll('button').forEach(b => { b.onclick = () => change(+b.dataset.page - 1); });
-      const input = el.querySelector('input');
-      const choosePage = () => {
-        if (input.reportValidity() && +input.value !== current) change(+input.value - 1);
-      };
-      input.onfocus = () => input.select();
-      input.onchange = choosePage;
-      input.onkeydown = event => {
-        if (event.key === 'Enter') { event.preventDefault(); choosePage(); }
-        if (event.key === 'Escape') { input.value = current; input.blur(); }
-      };
-    },
+    } else if (history.state?.viewFilters) flightFilters.restore(history.state.viewFilters);
+  }
+
+  // ---- Scroll position
+
+  const saveScroll = () => history.replaceState({...history.state, viewScroll: [scrollX, scrollY]}, '');
+  const scrollLater = position => setTimeout(() => scrollTo(...position), 0);
+
+  // Once per page. read(params, extra) takes the page's state from the URL parameters and what write returned earlier;
+  // write(params) puts it there and may return more for the history entry; redraw() shows it after Back or Forward.
+  // usesFilters: the page lists flights with the flight filters, which it then keeps in its URL and in its history
+  // entries; other pages keep none of them in the URL.
+  // The page calls viewState.save(push) after each change (push: a new history entry) and viewState.ready() when its
+  // content is there, to scroll back.
+  function setup(read, write, redraw, {usesFilters = false} = {}) {
+    let pendingScroll = history.state?.viewScroll;
+
+    function restore() {
+      const params = new URLSearchParams(location.search);
+      if (usesFilters) restoreFilters(params);
+      read(params, history.state?.viewExtra || {});
+    }
+
+    viewState.save = (push = false) => {
+      if (viewState.restoring) return;
+      const params = new URLSearchParams(location.search);
+      const viewExtra = write(params) || {};
+      if (usesFilters) writeFilters(params);
+      else ALL_PARAMS.forEach(param => params.delete(param));
+      const viewFilters = usesFilters ? flightFilters.state : undefined;
+      const url = location.pathname + (params.size ? '?' + params : '') + location.hash;
+      const isNewUrl = url !== location.pathname + location.search + location.hash;
+      if (push && isNewUrl) {
+        saveScroll();
+        history.pushState({viewExtra, viewFilters}, '', url);
+      } else history.replaceState({...history.state, viewExtra, viewFilters}, '', url);
+    };
+
+    viewState.ready = () => {
+      viewState.save();
+      if (!pendingScroll) return;
+      scrollLater(pendingScroll);
+      pendingScroll = null;
+    };
+
+    restore();
+    viewState.save();
+    document.addEventListener('click', event => {
+      if (!event.target.closest('a[href]')) return;
+      viewState.save();
+      saveScroll();
+    }, true);
+    window.addEventListener('pagehide', saveScroll);
+    window.addEventListener('pageshow', event => {  // from the browser's back-forward cache
+      if (event.persisted && history.state?.viewScroll) scrollLater(history.state.viewScroll);
+    });
+    window.addEventListener('popstate', () => {
+      viewState.restoring = true;
+      pendingScroll = history.state?.viewScroll || [0, 0];
+      restore();
+      redraw();
+      viewState.restoring = false;
+      viewState.save();
+    });
+    history.scrollRestoration = 'manual';
+  }
+
+  return {
+    integer,
+    set,
+    setup,
+    restoring: false,
+    ROW_SIZES: ListPager.ROW_SIZES,
+    rowSize: ListPager.rowSize,
+    rowsPager: ListPager.rowsPager,
+    pager: ListPager.pager,
   };
 })();

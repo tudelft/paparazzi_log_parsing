@@ -1,44 +1,28 @@
-// Keep the screen on while uploads run, so a phone does not lock (and stop the upload) on its own. Each upload request
-// calls KeepAwake.hold() and later the release function it got back; the wake lock is held while any request runs and
-// is asked for again when the page becomes visible (browsers drop it when the page is hidden). Browsers without the
-// Screen Wake Lock API just carry on as before. A short delay before letting go bridges the gap between two requests.
-window.KeepAwake = (() => {
-  let holds = 0, lock = null, asking = false, letGo = null;
-  async function acquire() {
-    if (!holds || lock || asking || !navigator.wakeLock || document.visibilityState !== 'visible') return;
-    asking = true;
-    try {
-      const got = await navigator.wakeLock.request('screen');
-      got.addEventListener('release', () => { if (lock === got) lock = null; });
-      if (holds) lock = got; else got.release();
-    } catch (e) {}  // refused (battery saver, policy): uploads run as before
-    asking = false;
-  }
-  document.addEventListener('visibilitychange', acquire);
-  return {
-    hold() {
-      holds++;
-      clearTimeout(letGo);
-      acquire();
-      let done = false;
-      return () => {
-        if (done) return;
-        done = true;
-        if (--holds) return;
-        letGo = setTimeout(() => { if (!holds && lock) { lock.release(); lock = null; } }, 2000);
-      };
-    },
-  };
-})();
-
 // Resumable uploads (server: logbook/chunked.py). A file larger than ChunkedUpload.THRESHOLD is sent in pieces; when a
 // piece fails (connection lost, phone locked) it is sent again from what arrived, after a pause that is cut short when
 // the page is visible or online again. send(file, {onprogress(sent, total), onwait(message or null)}) returns
 // {promise, abort()}: the promise gives the upload id for the upload route, or fails with the server's error, with
 // "connection lost" after about 20 minutes of failed attempts, or with {cancelled: true} after abort().
+// From theme-keep-awake.js: KeepAwake.
 window.ChunkedUpload = (() => {
-  const PIECE = 8 << 20;
-  const ATTEMPTS = 40;
+  const PIECE_BYTES = 8 << 20;
+  const MAX_ATTEMPTS = 40;
+  const MAX_PAUSE_MS = 30000;
+  const LOST_MESSAGE = 'Connection lost; the upload continues when it is back…';
+
+  const cancelled = () => Object.assign(Error('Cancelled.'), {cancelled: true});
+  const serverError = answer => Error(answer.json.error || 'server error ' + answer.status);
+  const pauseMs = failures => Math.min(MAX_PAUSE_MS, 1000 * 2 ** Math.min(failures, 5));
+
+  function parseJson(text) {
+    try {
+      return JSON.parse(text);
+    } catch (error) {
+      return {};
+    }
+  }
+
+  // The answer {status, json}; status 0 when there was none. track(xhr) gets the request, for abort().
   function request(method, url, body, onprogress, track) {
     return new Promise((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -46,74 +30,101 @@ window.ChunkedUpload = (() => {
       xhr.open(method, url);
       if (typeof body === 'string') xhr.setRequestHeader('Content-Type', 'application/json');
       if (onprogress) xhr.upload.onprogress = event => onprogress(event.loaded);
-      xhr.onload = () => {
-        let json = {};
-        try { json = JSON.parse(xhr.responseText); } catch (e) {}
-        resolve({status: xhr.status, json});
-      };
+      xhr.onload = () => resolve({status: xhr.status, json: parseJson(xhr.responseText)});
       xhr.onerror = xhr.ontimeout = () => resolve({status: 0, json: {}});
-      xhr.onabort = () => reject(Object.assign(Error('Cancelled.'), {cancelled: true}));
+      xhr.onabort = () => reject(cancelled());
       xhr.send(body);
     });
   }
-  // a pause that ends early when the page comes back or the network returns
-  function pause(ms, hold) {
+
+  // A pause that ends early when the page comes back or the network returns; track(end) gets the function that ends it
+  // at once, for abort()
+  function pause(ms, track) {
     return new Promise(resolve => {
-      const done = () => {
+      const end = () => {
         clearTimeout(timer);
-        document.removeEventListener('visibilitychange', visible);
-        window.removeEventListener('online', done);
+        document.removeEventListener('visibilitychange', endWhenVisible);
+        window.removeEventListener('online', end);
         resolve();
       };
-      const visible = () => { if (document.visibilityState === 'visible') done(); };
-      const timer = setTimeout(done, ms);
-      document.addEventListener('visibilitychange', visible);
-      window.addEventListener('online', done);
-      hold(done);  // abort() ends the pause at once
+      const endWhenVisible = () => {
+        if (document.visibilityState === 'visible') end();
+      };
+      const timer = setTimeout(end, ms);
+      document.addEventListener('visibilitychange', endWhenVisible);
+      window.addEventListener('online', end);
+      track(end);
     });
   }
+
+  function isWorthRetrying(answer) {
+    const hasPieceProblem = answer.status === 400 && 'received' in answer.json;
+    return !answer.status || answer.status >= 500 || answer.status === 429 || hasPieceProblem;
+  }
+
   function send(file, {onprogress = () => {}, onwait = () => {}} = {}) {
-    let current = null, stopped = false, wake = null;
-    const track = xhr => { current = xhr; };
-    const cancelled = () => Object.assign(Error('Cancelled.'), {cancelled: true});
-    async function attempt(method, url, body, progress) {
-      for (let failures = 0; ; failures++) {
-        if (stopped) throw cancelled();
-        const r = await request(method, url, body, progress, track);
-        if (r.status === 401) { location.href = '/login'; throw Error('Signed out.'); }
-        const retry = !r.status || r.status >= 500 || r.status === 429 || (r.status === 400 && 'received' in r.json);
-        if (!retry || failures + 1 >= ATTEMPTS) {
+    let currentRequest = null;
+    let endPause = null;
+    let isStopped = false;
+
+    // One request, again and again until the server answers it
+    async function attempt(method, url, body, onpiece) {
+      for (let failures = 1; ; failures++) {
+        if (isStopped) throw cancelled();
+        const answer = await request(method, url, body, onpiece, xhr => { currentRequest = xhr; });
+        if (answer.status === 401) {
+          location.href = '/login';
+          throw Error('Signed out.');
+        }
+        const mayRetry = isWorthRetrying(answer);
+        if (!mayRetry || failures >= MAX_ATTEMPTS) {
           onwait(null);
-          if (!retry || r.status) return r;
+          if (!mayRetry || answer.status) return answer;
           throw Error('connection lost');
         }
-        onwait('Connection lost; the upload continues when it is back…');
-        await pause(Math.min(30000, 1000 * 2 ** Math.min(failures + 1, 5)), done => { wake = done; });
-        if (stopped) throw cancelled();
+        onwait(LOST_MESSAGE);
+        await pause(pauseMs(failures), end => { endPause = end; });
+        if (isStopped) throw cancelled();
       }
     }
-    const fail = r => Error(r.json.error || 'server error ' + r.status);
-    const promise = (async () => {
+
+    // Sends the piece from `offset`; gives how much of the file the server has now
+    async function sendPiece(id, offset) {
+      const piece = file.slice(offset, Math.min(offset + PIECE_BYTES, file.size));
+      const answer = await attempt('PUT', `/api/chunked-uploads/${id}?offset=${offset}`, piece,
+        loaded => onprogress(offset + loaded, file.size));
+      const received = answer.json.received;
+      // 409: the server has more (or less) than we thought; continue from there
+      const isUsable = answer.status === 200 || (answer.status === 409 && received !== offset);
+      if (!isUsable || typeof received !== 'number') throw serverError(answer);
+      return received;
+    }
+
+    async function sendAll() {
       const release = KeepAwake.hold();
       try {
         const started = await attempt('POST', '/api/chunked-uploads', JSON.stringify({size: file.size}));
-        if (started.status !== 201) throw fail(started);
-        const id = started.json.id;
+        if (started.status !== 201) throw serverError(started);
         let offset = 0;
         onprogress(0, file.size);
         while (offset < file.size) {
-          const from = offset;
-          const r = await attempt('PUT', `/api/chunked-uploads/${id}?offset=${from}`,
-            file.slice(from, Math.min(from + PIECE, file.size)), loaded => onprogress(from + loaded, file.size));
-          if (r.status !== 200 && r.status !== 409) throw fail(r);
-          if (typeof r.json.received !== 'number' || (r.status === 409 && r.json.received === from)) throw fail(r);
-          offset = r.json.received;  // 409: the server has more (or less) than we thought; continue from there
+          offset = await sendPiece(started.json.id, offset);
           onprogress(offset, file.size);
         }
-        return id;
-      } finally { release(); }
-    })();
-    return {promise, abort() { stopped = true; if (current) current.abort(); if (wake) wake(); }};
+        return started.json.id;
+      } finally {
+        release();
+      }
+    }
+
+    function abort() {
+      isStopped = true;
+      if (currentRequest) currentRequest.abort();
+      if (endPause) endPause();
+    }
+
+    return {promise: sendAll(), abort};
   }
-  return {THRESHOLD: PIECE, send};
+
+  return {THRESHOLD: PIECE_BYTES, send};
 })();

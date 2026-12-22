@@ -21,9 +21,10 @@ routes = web.Routes()
 # (also of the modules) has only /theme.js in its HTML and waits for it before it is drawn, so one request keeps that
 # short and leaves the pages as they are.
 THEME_PARTS = (
-    "base", "early-requests", "modules", "chunked-upload", "times", "preflight", "operators", "categories",
-    "qualification-types", "logs", "zip-download", "media-viewer", "tags", "flight-filters", "view-state", "header",
-    "tabs", "profile", "columns", "header-fit", "dialog",
+    "base", "night", "remembered", "early-requests", "modules", "keep-awake", "chunked-upload", "times", "preflight",
+    "operators", "categories", "qualification-types", "logs", "zip-menu", "zip-download", "media-viewer", "tags",
+    "filter-choice", "flight-filters", "filter-panel", "pager", "view-state", "menu", "nav", "header-actions", "copy",
+    "footer", "brand", "view-as", "start", "tabs", "profile", "columns", "header-fit", "dialog",
 )
 
 
