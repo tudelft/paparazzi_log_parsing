@@ -12,7 +12,8 @@ window.Scene3d = (() => {
   const FIELD_OF_VIEW_DEG = 45;
   const NEAR_M = .1;
   const FAR_M = 1e6;
-  const MAX_POLAR_ANGLE = Math.PI / 2 - .02;  // stay above the ground
+  const MIN_CAMERA_HEIGHT_M = .3;  // above the ground
+  const MIN_SLOPE = .02;  // of the view down to a target on (or below) the ground: camera height per metre of distance
   const MIN_SIZE_M = 40;
   const AIRCRAFT_SIZE = .008;  // a bit larger than life, to show from further away: about 8 m on a 1 km flight
   const MIN_AIRCRAFT_M = 1;
@@ -80,7 +81,7 @@ window.Scene3d = (() => {
     const camera = new THREE.PerspectiveCamera(
       FIELD_OF_VIEW_DEG, element.clientWidth / element.clientHeight, NEAR_M, FAR_M);
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
-    controls.maxPolarAngle = MAX_POLAR_ANGLE;
+    keepAboveGround(controls, camera);
     const view = {renderer, scene, camera, controls, origin, toLocal: Track3d.localFrame(origin)};
     view.render = () => {
       if (view3d === view) drawFrame(view, element.clientHeight);
@@ -158,6 +159,24 @@ window.Scene3d = (() => {
   }
 
   // ---- The camera
+
+  // The camera may look up from below a target in the air, down to just above the ground (y = 0). The lowest angle
+  // depends on the target and the distance, which update() itself changes (pan, zoom): once more when it ends too low.
+  function keepAboveGround(controls, camera) {
+    const update = controls.update;
+    const lowestAngle = () => {
+      const distance = Math.max(camera.position.distanceTo(controls.target), 1e-6);
+      const slope = Math.min((MIN_CAMERA_HEIGHT_M - controls.target.y) / distance, MIN_SLOPE);
+      return Math.acos(Math.max(slope, -1));
+    };
+    controls.update = () => {
+      controls.maxPolarAngle = lowestAngle();
+      const isChanged = update();
+      controls.maxPolarAngle = lowestAngle();
+      const isTooLow = controls.getPolarAngle() > controls.maxPolarAngle + 1e-6;
+      return isTooLow ? update() : isChanged;
+    };
+  }
 
   // As before a rebuild, else from the link (Copy link), else close behind the aircraft (Follow), else the whole flight
   function look({camera, controls, main, size, aircraftRadius}, box, lastLook) {
