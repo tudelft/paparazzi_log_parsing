@@ -121,7 +121,7 @@ window.TwoScreens = (() => {
     d.addEventListener('keydown', e => {
       if (e.ctrlKey || e.metaKey || e.altKey) return;
       if (e.key === 'Escape') {  // closes an open menu, else ends two screens (in fullscreen the browser takes the key)
-        const menu = d.querySelector('#mediaMenu:not([hidden]), #exportMenu:not([hidden])');
+        const menu = d.querySelector('#mediaMenu:not([hidden]), #chartBar .menu-pop:not([hidden])');
         if (menu) menu.hidden = true; else end(true);
         return;
       }

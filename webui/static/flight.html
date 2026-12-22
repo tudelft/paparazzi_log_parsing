@@ -274,6 +274,8 @@
   #chartBar { gap:8px; margin:14px 0 0; font-size:13px; } #chartBar button.sec { font-size:13px; }
   #addChart { width:8.5em; } .chartOpts .add-series { width:5.5em; }  /* not as wide as their longest choice */
   #exportWrap { margin-left:auto; }
+  #savedPlotsMenu { left:0; right:auto; max-height:320px; overflow:auto; } #savedPlotsMenu b { display:block; padding:6px 6px 2px; }
+  #savedPlotsMenu [data-manage] { margin-top:4px; border-top:1px solid var(--line); border-radius:0; }
   body.fs-side.fs #chartHint { order:1; flex-basis:100%; }  /* narrow: below the buttons */
   @media (max-width:640px) { #chartHint { order:1; flex-basis:100%; } }
   .chartOpts .rm { margin-left:auto; font-size:12px; padding:2px 8px; }
@@ -590,6 +592,9 @@
     <div class="bar" id="chartBar">
       <select id="addChart" aria-label="Add a chart"></select>
       <button type="button" class="sec" id="addMessage" hidden title="A new chart with any field of any message in this log">+ Any message…</button>
+      <span class="show-wrap" id="savedPlotsWrap" hidden><button type="button" class="sec" id="savedPlotsBtn" aria-haspopup="true" aria-expanded="false"
+        title="Charts kept for the project or aircraft of this flight">Saved plots ▾</button>
+        <div class="menu-pop" id="savedPlotsMenu" hidden></div></span>
       <button type="button" class="sec" id="resetZoom" disabled title="Show the whole flight in the charts">Reset zoom</button>
       <template data-slot="flight.chart_options"></template>
       <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>

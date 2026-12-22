@@ -1170,7 +1170,7 @@ asked for). In links to a view the charts have the keys `plot:<key>` and `msg:<M
 **Saved plots.** A chart can be saved for a project, an aircraft, or that aircraft in that project
 (`logbook/flight_plots.py`, table `flight_plots`): a name and the keys of its values, as in a link. Only project
 managers and admins save plots for a project; for an aircraft alone, whoever may edit its details. The page lists them
-in **+ Add chart**; those with `is_default` open with every such flight, except from a link that names its charts, and
+in **Saved plots ▾**; those with `is_default` open with every such flight, except from a link that names its charts, and
 without the values the log does not have (at most 8 charts together). After the first parse of a log the messages of
 its default plots are read right away, in a thread of their own so that people do not wait for it. Older logs are read
 when somebody opens Path & charts. `members_only` (needs a project) hides a plot from people who see the flight but are

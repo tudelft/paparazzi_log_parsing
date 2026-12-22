@@ -6,8 +6,6 @@
 window.Charts = (() => {
   const MAX_CHARTS = 8;
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
-  const SAVED = 'saved:';  // and the id of a saved plot
-  const MANAGE_PLOTS = 'manage-plots';
   const FIXED_CHARTS = 2;  // the first ones cannot be removed
   const charts = [];
   const isDischarge = chart => chart.kind === Series.DISCHARGE;
@@ -174,33 +172,16 @@ window.Charts = (() => {
     return !keys.length || keys.some(Series.isAvailable);
   }
 
-  // The saved plots of the project and aircraft
-  function savedPlotsHtml() {
-    const options = SavedPlots.all().map(({id, name}) => `<option value="${SAVED}${id}">${esc(name)}</option>`);
-    if (SavedPlots.canSave()) options.push(`<option value="${MANAGE_PLOTS}">Manage saved plots…</option>`);
-    return options.length ? `<optgroup label="Saved plots">${options.join('')}</optgroup>` : '';
-  }
-
   function renderAddMenu() {
     const optionHtml = (preset, i) => canAddPreset(preset) ? `<option value="${i}">${esc(preset[0])}</option>` : '';
-    $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('')
-      + savedPlotsHtml();
+    $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('');
     $('addMessage').hidden = !MessageSeries.isOffered();
-    $('addChart').disabled = $('addMessage').disabled = charts.length >= MAX_CHARTS;
+    for (const id of ['addChart', 'addMessage', 'savedPlotsBtn']) $(id).disabled = charts.length >= MAX_CHARTS;
   }
 
   $('addChart').onchange = () => {
     const choice = $('addChart').value;
     $('addChart').value = '';
-    if (choice === MANAGE_PLOTS) {
-      SavedPlotsDialog.manage();
-      return;
-    }
-    if (choice.startsWith(SAVED)) {
-      SavedPlots.addToCharts(Number(choice.slice(SAVED.length)));
-      showNewest();
-      return;
-    }
     const preset = choice && Series.presets[+choice];
     if (!preset) return;
     const keys = preset[1];
@@ -273,5 +254,5 @@ window.Charts = (() => {
   addEventListener('resize', redrawWhenShown);
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys, false);
-  return {addSaved, allToExport, draw, fromLink, redraw, renderHeads, renderMenus, setup, toLink};
+  return {addSaved, allToExport, draw, fromLink, redraw, renderHeads, renderMenus, setup, showNewest, toLink};
 })();

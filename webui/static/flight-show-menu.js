@@ -1,9 +1,9 @@
 // View ▾ of the play bar: whether events show in the view and as ticks on the time slider, kept in this
-// browser. Also opens and closes View ▾, Video ▾, Instruments ▾, Two screens ▾ and Export ▾.
+// browser. Also opens and closes View ▾, Video ▾, Instruments ▾, Two screens ▾, Saved plots ▾ and Export ▾.
 // From flight-*.js: D, shownAt, Charts, showCaptions(), FlightEvents.
 window.ShowMenu = (() => {
   const STORAGE_KEY = 'logbook.flight.show';
-  const MENUS = ['show', 'video', 'instruments', 'two', 'export'];  // with the elements <name>Wrap, <name>Btn and <name>Menu
+  const MENUS = ['show', 'video', 'instruments', 'two', 'savedPlots', 'export'];  // with the elements <name>Wrap, <name>Btn and <name>Menu
   const boxes = () => [...document.querySelectorAll('#showMenu [data-show]')];
 
   // Shows and hides the ticks as chosen

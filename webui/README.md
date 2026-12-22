@@ -63,7 +63,7 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   **+ Any message…** above the charts makes a chart of any field of any message in a Paparazzi log, such as the RPM of
   each motor; **+ Add** above a chart has it too. Zoomed in, these charts get up to every logged value.
   **Save plot…** above a chart (project managers, and whoever may edit the aircraft) keeps it for the project or
-  aircraft: as a choice in **+ Add chart** or as a default that opens with every flight, for everyone or only for
+  aircraft: as a choice in **Saved plots ▾** or as a default that opens with every flight, for everyone or only for
   project members.
   **Export** above the charts saves all of them, with the 3D view when it is open, as a PDF or an image; **Save image**
   above a chart saves that one.
