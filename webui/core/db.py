@@ -371,11 +371,22 @@ CREATE TABLE IF NOT EXISTS flight_plots (  -- flight_plots.py: charts a project 
     name TEXT NOT NULL,
     series TEXT NOT NULL,               -- JSON list of series keys, as in links to a view
     is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0,1)),  -- opens with every flight
-    members_only INTEGER NOT NULL DEFAULT 0 CHECK(members_only IN (0,1)),  -- its message values only for the project
+    members_only INTEGER NOT NULL DEFAULT 0 CHECK(members_only IN (0,1)),  -- not used any more
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     CHECK(project_id IS NOT NULL OR drone_id IS NOT NULL),
     CHECK(project_id IS NOT NULL OR members_only=0)
+);
+CREATE TABLE IF NOT EXISTS flight_plot_sets (  -- flight_plots.py: all charts of the flight page together, as one view
+    id INTEGER PRIMARY KEY,
+    project_id INTEGER REFERENCES projects(id) ON DELETE CASCADE,  -- both set: this aircraft in this project
+    drone_id INTEGER REFERENCES drones(id) ON DELETE CASCADE,
+    name TEXT NOT NULL,
+    charts TEXT NOT NULL,               -- JSON list of {name, series}; series as in flight_plots
+    is_default INTEGER NOT NULL DEFAULT 0 CHECK(is_default IN (0,1)),  -- opens in place of the standard charts
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    CHECK(project_id IS NOT NULL OR drone_id IS NOT NULL)
 );
 CREATE TABLE IF NOT EXISTS drone_requests (   -- aircraft asked for by a project member, waiting for approval;
     id INTEGER PRIMARY KEY,                   -- kept apart from drones so it reserves no name or serial
@@ -1394,7 +1405,7 @@ LOGBOOK_UNRELATED = {
     "mail_outbox", "mail_prefs", "mail_sent_keys",
     "profile_roles", "profile_departments", "user_profiles", "user_supervisors", "logbook_version",
     # files and bookkeeping: shown on their own pages, not in the logbook read model
-    "attachments", "attachment_links", "attachment_media", "camera_origin", "setting_changes", "flight_plots",
+    "attachments", "attachment_links", "attachment_media", "camera_origin", "setting_changes", "flight_plots", "flight_plot_sets",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the

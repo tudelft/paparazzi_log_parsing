@@ -136,7 +136,8 @@ window.Charts = (() => {
     const optionHtml = (preset, i) => canAddPreset(preset) ? `<option value="${i}">${esc(preset[0])}</option>` : '';
     $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('');
     $('addMessage').hidden = !MessageSeries.isOffered();
-    for (const id of ['addChart', 'addMessage', 'savedPlotsBtn']) $(id).disabled = charts.length >= MAX_CHARTS;
+    const more = [$('addChart'), $('addMessage'), ...$('savedPlotsMenu').querySelectorAll('[data-plot]')];
+    for (const control of more) control.disabled = charts.length >= MAX_CHARTS;
   }
 
   $('addChart').onchange = () => {
@@ -172,13 +173,36 @@ window.Charts = (() => {
     redraw();
   }
 
+  // ---- All charts together: a link, a set (flight-saved-plots.js)
+
+  // specs: [{kind, keys, title}]
+  function replaceAll(specs) {
+    for (const chart of charts) chart.block.remove();
+    charts.length = 0;
+    specs.slice(0, MAX_CHARTS).forEach(({kind, keys, title}, i) => {
+      const known = kind === Series.XY ? keys.map(key => Series.find(key) ? key : '') : keys.filter(Series.find);
+      known.forEach(MessageSeries.retry);
+      add(known, i >= FIXED_CHARTS, kind, title);
+    });
+    renderAddMenu();
+    redraw();
+  }
+
+  const showStandard = () => replaceAll(Series.DEFAULTS.map(keys => ({keys})));
+
+  const isFilled = chart => isDischarge(chart) || shownKeys(chart).length > 0;
+
+  // For a set: also the values that only other flights have, such as the airspeed, but no empty charts
+  const toSet = () => charts.filter(isFilled)
+    .map(chart => ({name: chart.title || '', series: specOf(chart, chart.keys)}));
+
   // ---- For an export (flight-chart-export.js), without the empty charts
 
   function toExport(chart) {
     return {title: chart.title, name: ChartHead.nameOf(chart), keys: shownKeys(chart), kind: chart.kind};
   }
 
-  const allToExport = () => charts.filter(chart => isDischarge(chart) || shownKeys(chart).length).map(toExport);
+  const allToExport = () => charts.filter(isFilled).map(toExport);
 
   // paper: {width, height, scale}
   function drawOnPaper(canvas, {keys, kind}, paper) {
@@ -191,16 +215,7 @@ window.Charts = (() => {
   const specOf = ({kind}, keys) => kind ? [kind, ...keys] : keys;
   const toLink = () => charts.map(chart => specOf(chart, chart.keys).join(',')).join(';');
 
-  function fromLink(text) {
-    for (const chart of charts) chart.block.remove();
-    charts.length = 0;
-    text.split(';').slice(0, MAX_CHARTS).forEach((spec, i) => {
-      const {kind, keys} = Series.split(spec.split(','));
-      const known = kind === Series.XY ? keys.map(key => Series.find(key) ? key : '') : keys.filter(Series.find);
-      add(known, i >= FIXED_CHARTS, kind);
-    });
-    renderAddMenu();
-  }
+  const fromLink = text => replaceAll(text.split(';').map(spec => Series.split(spec.split(','))));
 
   // ---- Start
 
@@ -220,6 +235,7 @@ window.Charts = (() => {
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys, false);
   return {
-    addSaved, allToExport, draw, drawOnPaper, fromLink, redraw, renderHeads, renderMenus, setup, showNewest, toLink,
+    addSaved, allToExport, draw, drawOnPaper, fromLink, redraw, renderHeads, renderMenus, replaceAll, setup, showNewest,
+    showStandard, toLink, toSet,
   };
 })();

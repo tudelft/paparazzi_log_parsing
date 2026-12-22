@@ -410,12 +410,9 @@ def find_list(row):
     return reader().get(row["sha256"], None, read)
 
 
-def visible_messages(row, found):
-    """The messages of the flight's aircraft, without the fields kept from this user (flight_plots.hidden_fields)."""
-    hidden = flight_plots.hidden_fields(web.conn(), row)
-    messages = [dict(m, fields=[f for f in m["fields"] if (m["name"], f["name"]) not in hidden])
-                for m in found.get(str(row["ac_id"]), [])]
-    return [m for m in messages if m["fields"]]
+def messages_with_fields(row, found):
+    """The messages of the flight's aircraft that have fields to show."""
+    return [m for m in found.get(str(row["ac_id"]), []) if m["fields"]]
 
 
 def waiting(state):
@@ -435,7 +432,7 @@ def flight_messages(flight_id):
     found, state = find_list(row)
     if state:
         return waiting(state)
-    messages = visible_messages(row, found)
+    messages = messages_with_fields(row, found)
     return web.app_py.gzip_json(jsonify(status="ready", plots=plots_of(messages), messages=messages))
 
 
@@ -447,7 +444,7 @@ def flight_message(flight_id, name):
     MAX_POINTS. 202 while it is read, as for the list."""
     asked = asked_part()
     row = flight_log(flight_id)
-    names, state = visible_fields(row, name)
+    names, state = field_names(row, name)
     if state:
         return waiting(state)
     aircraft = str(row["ac_id"])
@@ -471,7 +468,7 @@ def flight_spectrum(flight_id, name):
     i * step Hz. A motor or sensor with too few values is left out. 202 while the log is read."""
     asked = asked_part()
     row = flight_log(flight_id)
-    names, state = visible_fields(row, name)
+    names, state = field_names(row, name)
     if state:
         return waiting(state)
     fields = request.args.get("fields", "").split(",")
@@ -484,14 +481,14 @@ def flight_spectrum(flight_id, name):
     return web.app_py.gzip_json(jsonify(status="ready", groups=spectra))
 
 
-def visible_fields(row, name):
-    """(names of the fields of a message that this user may see, None), or (None, state) while the log is read."""
+def field_names(row, name):
+    """(names of the fields of a message, None), or (None, state) while the log is read."""
     if web.app_py.matlab_unsupported(row):
         abort(404)
     found, state = find_list(row)
     if state:
         return None, state
-    message = next((m for m in visible_messages(row, found) if m["name"] == name), None)
+    message = next((m for m in messages_with_fields(row, found) if m["name"] == name), None)
     if message is None:
         abort(404)
     return {f["name"] for f in message["fields"]}, None

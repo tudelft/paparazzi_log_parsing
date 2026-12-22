@@ -1185,10 +1185,15 @@ managers and admins save plots for a project; for an aircraft alone, whoever may
 in **Saved plots ▾**; those with `is_default` open with every such flight, except from a link that names its charts, and
 without the values the log does not have (at most 8 charts together). After the first parse of a log the messages of
 its default plots are read right away, in a thread of their own so that people do not wait for it. Older logs are read
-when somebody opens Path & charts. `members_only` (needs a project) hides a plot from people who see the flight but are
-not in its project, such as an uploader from outside. The server then also leaves out its message fields in the list
-and the values of a message. It covers only message fields: values of the flight path (height, speed, battery), the raw
-log and the MATLAB export stay as they are.
+when somebody opens Path & charts.
+
+A **set** (table `flight_plot_sets`) is all charts of the page together: a name and per chart its title and series. It
+has a copy of the charts, so a change to a saved plot does not change it. Who may save one and reading ahead
+work as for a plot. One set per project, per aircraft and per aircraft in a project can be the default; making
+another one the default takes it off the first. The most specific one opens: that of the aircraft in the project, else
+of the project, else of the aircraft. It replaces the standard charts, and the default plots do not open then. Charts
+without values in the log are left out, and a line beside **Saved plots ▾** says how many. When the log has values for
+none of them, the standard charts stay. A link that names its charts opens those.
 
 **Export of the charts.** `flight-chart-export.js` draws the charts again in the browser, on white and always in the
 light colours, with a legend that names every line (on the page those names are at the pointer). Everybody who sees the
