@@ -1,6 +1,7 @@
 // The tabs of the flight page, kept in the address (#path). activeTab and selectTab() are plain names, as other
 // flight-*.js files and attachments.js use them.
-// From flight-*.js: D, map, playing, shownAt, Charts, FlightMap, MessageSeries, Replay, Full.
+// From flight-*.js: D, map, playing, shownAt, Charts, FlightMap, MessageSeries, Replay, SavedPlots, ViewLink,
+// Full.
 let activeTab = 'overview';
 const tabButtons = () => [...document.querySelectorAll('[data-tab]')];
 
@@ -23,6 +24,7 @@ function selectTab(name) {
 // The map is built when first shown; after that it takes the size it has now
 function showPath() {
   MessageSeries.start().catch(() => {});  // without the list, the charts have no messages to offer
+  SavedPlots.start(!ViewLink.hasCharts).catch(console.error);
   if (!map) {
     FlightMap.build();
     return;

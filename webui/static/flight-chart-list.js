@@ -1,11 +1,13 @@
 // The charts under the play bar: which ones there are, their series (× removes, "+ Add" adds) and "+ Add chart".
-// A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none)}; a discharge chart also has
+// A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none), title}; a discharge chart also has
 // tiles (the figures beside it) and geom (flight-discharge-chart.js).
 // From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartPlot, ChartPointer, DischargeChart, FlightBattery,
-// FlightModes, MessageDialog, MessageSeries, Series.
+// FlightModes, MessageDialog, MessageSeries, SavedPlots, SavedPlotsDialog, Series.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
+  const SAVED = 'saved:';  // and the id of a saved plot
+  const MANAGE_PLOTS = 'manage-plots';
   const FIXED_CHARTS = 2;  // the first ones cannot be removed
   const charts = [];
   const isDischarge = chart => chart.kind === Series.DISCHARGE;
@@ -34,6 +36,9 @@ window.Charts = (() => {
 
   const REMOVE_BUTTON = '<button type="button" class="rm" data-remove-chart aria-label="Remove this chart" '
     + 'title="Remove this chart">Remove chart</button>';
+
+  const SAVE_BUTTON = '<button type="button" class="rm" data-save-plot '
+    + 'title="Save this chart for the project or aircraft">Save plot…</button>';
 
   function chipHtml(key) {
     const {color, label, note, ownLines} = Series.all[key];
@@ -66,11 +71,13 @@ window.Charts = (() => {
       return '<span class="chart-title">Discharge curve</span>' + FlightBattery.buttonHtml() + REMOVE_BUTTON;
     }
     const keys = shownKeys(chart);
-    return keys.map(chipHtml).join('')
+    return (chart.title ? `<span class="chart-title">${esc(chart.title)}</span>` : '')
+      + keys.map(chipHtml).join('')
       + addSeriesHtml(keys)
       + (keys.length ? '' : '<span class="mute">Add a series to show it here</span>')
       + (Series.usesBatterySettings(keys) ? FlightBattery.buttonHtml() : '')
-      + (chart.removable ? REMOVE_BUTTON : '');
+      + `<span class="chart-buttons">${keys.length && SavedPlots.canSave() ? SAVE_BUTTON : ''}${
+        chart.removable ? REMOVE_BUTTON : ''}</span>`;
   }
 
   function renderHead(chart) {
@@ -89,6 +96,7 @@ window.Charts = (() => {
       }
       const drop = event.target.closest('[data-drop]');
       if (drop) setKeys(chart, chart.keys.filter(key => key !== drop.dataset.drop));
+      if (event.target.closest('[data-save-plot]')) SavedPlotsDialog.save(shownKeys(chart), chart.title);
       if (event.target.closest('[data-remove-chart]')) remove(chart);
     };
     chart.head.onchange = event => {
@@ -121,8 +129,8 @@ window.Charts = (() => {
     return div;
   }
 
-  // kind: Series.DISCHARGE, or none for a chart over time
-  function add(keys, removable, kind) {
+  // kind: Series.DISCHARGE, or none for a chart over time; title: of a saved plot
+  function add(keys, removable, kind, title) {
     if (charts.length >= MAX_CHARTS) return;
     const canvas = document.createElement('canvas');
     const selection = createDiv('chartSel');
@@ -130,7 +138,7 @@ window.Charts = (() => {
     const tip = createDiv('chartTip');
     const head = createDiv('chartOpts');
     const plot = createDiv('chartCanvas', canvas, selection, hover, tip);
-    const chart = {canvas, head, keys: [...keys], removable, kind};
+    const chart = {canvas, head, keys: [...keys], removable, kind, title};
     if (isDischarge(chart)) {
       chart.tiles = createDiv('battery-tiles');
       chart.block = createDiv('chartBlock discharge', head, createDiv('discharge-body', plot, chart.tiles));
@@ -158,10 +166,17 @@ window.Charts = (() => {
     return !keys.length || keys.some(Series.isAvailable);
   }
 
+  // The saved plots of the project and aircraft
+  function savedPlotsHtml() {
+    const options = SavedPlots.all().map(({id, name}) => `<option value="${SAVED}${id}">${esc(name)}</option>`);
+    if (SavedPlots.canSave()) options.push(`<option value="${MANAGE_PLOTS}">Manage saved plots…</option>`);
+    return options.length ? `<optgroup label="Saved plots">${options.join('')}</optgroup>` : '';
+  }
+
   function renderAddMenu() {
     const optionHtml = (preset, i) => canAddPreset(preset) ? `<option value="${i}">${esc(preset[0])}</option>` : '';
     $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('')
-      + anyMessageHtml();
+      + anyMessageHtml() + savedPlotsHtml();
     $('addChart').disabled = charts.length >= MAX_CHARTS;
   }
 
@@ -170,6 +185,14 @@ window.Charts = (() => {
     $('addChart').value = '';
     if (choice === ANY_MESSAGE) {
       MessageDialog.open(addMessageChart);
+      return;
+    }
+    if (choice === MANAGE_PLOTS) {
+      SavedPlotsDialog.manage();
+      return;
+    }
+    if (choice.startsWith(SAVED)) {
+      SavedPlots.addToCharts(Number(choice.slice(SAVED.length)));
       return;
     }
     const preset = choice && Series.presets[+choice];
@@ -184,6 +207,14 @@ window.Charts = (() => {
     Series.find(key);
     MessageSeries.retry(key);
     add([key], true);
+    redraw();
+  }
+
+  // A saved plot (flight-saved-plots.js)
+  function addSaved(keys, title) {
+    keys.forEach(Series.find);
+    keys.forEach(MessageSeries.retry);
+    add(keys, true, undefined, title);
     redraw();
   }
 
@@ -221,5 +252,5 @@ window.Charts = (() => {
   addEventListener('resize', redrawWhenShown);
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys, false);
-  return {draw, fromLink, redraw, renderHeads, renderMenus, setup, toLink};
+  return {addSaved, draw, fromLink, redraw, renderHeads, renderMenus, setup, toLink};
 })();

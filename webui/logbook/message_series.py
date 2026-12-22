@@ -23,6 +23,7 @@ from flask import abort, jsonify
 
 import web
 from core.config import env_int
+from logbook import flight_plots
 
 routes = web.Routes()
 
@@ -165,6 +166,7 @@ class Reader:
     def __init__(self, folder, work_root, max_bytes):
         self.folder, self.work_root, self.max_bytes = Path(folder), Path(work_root), max_bytes
         self.pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="series")
+        self.ahead_pool = ThreadPoolExecutor(max_workers=1, thread_name_prefix="series-ahead")
         self.lock = threading.Lock()
         self.state = {}  # (sha256, message or None) -> {status, progress, error, at}
 
@@ -197,9 +199,26 @@ class Reader:
             return data, None
         with self.lock:
             if self.state.get(key, {}).get("status") != "reading":
-                self.state[key] = dict(status="reading", progress=0.0, error=None, at=time.monotonic())
+                self._start(key)
                 self.pool.submit(self._read, key, read)
             return None, dict(self.state[key])
+
+    def ahead(self, sha256, read):
+        """Reads a log that nobody asks for yet, in a thread of its own: many uploads do not hold up who opens a
+        flight. Skipped when it is read or being read by then."""
+        self.ahead_pool.submit(self._read_ahead, (sha256, None), read)
+
+    def _read_ahead(self, key, read):
+        if self.stored(key[0]) is not None:
+            return
+        with self.lock:
+            if key in self.state:
+                return
+            self._start(key)
+        self._read(key, read)
+
+    def _start(self, key):
+        self.state[key] = dict(status="reading", progress=0.0, error=None, at=time.monotonic())
 
     def _read(self, key, read):
         def progress(fraction):
@@ -242,6 +261,12 @@ class Reader:
 @functools.cache
 def reader():
     return Reader(web.app_py.DATA_DIR / "series", web.app_py.TMP_DIR, env_int("SERIES_MAX_BYTES"))
+
+
+def read_ahead(row, messages):
+    """Has these messages of a new log read, with the list and the messages of the ready-made plots."""
+    wanted = standard_messages() | messages
+    reader().ahead(row["sha256"], lambda progress: read_log(row, wanted, True, progress))
 
 
 def read_log(row, wanted, with_list, progress):
@@ -296,11 +321,11 @@ def plots_of(messages):
 # Routes
 # ---------------------------------------------------------------------------------------------------------------------
 def flight_log(flight_id):
-    """The log and times of a flight this user may see, or 404."""
+    """The log, times, project and aircraft of a flight this user may see, or 404."""
     where, params = web.app_py.own_clause("l.")
     row = web.conn().execute(
-        "SELECT l.sha256, l.size_bytes, l.log_type, l.data_path, l.log_path, a.ac_id, f.takeoff_time_s,"
-        " f.landing_time_s FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id"
+        "SELECT l.sha256, l.size_bytes, l.log_type, l.data_path, l.log_path, a.ac_id, a.drone_id,"
+        " f.takeoff_time_s, f.landing_time_s, COALESCE(f.project_id, l.project_id) AS project_id FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id"
         f" WHERE f.id=? AND {where}", (flight_id, *params)).fetchone()
     if row is None:
         abort(404)
@@ -308,7 +333,19 @@ def flight_log(flight_id):
 
 
 def find_list(row):
-    return reader().get(row["sha256"], None, lambda progress: read_log(row, standard_messages(), True, progress))
+    """The list of messages; the first read also takes the messages of the flight's default plots."""
+    def read(progress):
+        return read_log(row, wanted, True, progress)
+    wanted = standard_messages() | flight_plots.default_messages(web.conn(), row["project_id"], row["drone_id"])
+    return reader().get(row["sha256"], None, read)
+
+
+def visible_messages(row, found):
+    """The messages of the flight's aircraft, without the fields kept from this user (flight_plots.hidden_fields)."""
+    hidden = flight_plots.hidden_fields(web.conn(), row)
+    messages = [dict(m, fields=[f for f in m["fields"] if (m["name"], f["name"]) not in hidden])
+                for m in found.get(str(row["ac_id"]), [])]
+    return [m for m in messages if m["fields"]]
 
 
 def waiting(state):
@@ -328,7 +365,7 @@ def flight_messages(flight_id):
     found, state = find_list(row)
     if state:
         return waiting(state)
-    messages = found.get(str(row["ac_id"]), [])
+    messages = visible_messages(row, found)
     return web.app_py.gzip_json(jsonify(status="ready", plots=plots_of(messages), messages=messages))
 
 
@@ -340,20 +377,21 @@ def flight_message(flight_id, name):
     row = flight_log(flight_id)
     if web.app_py.matlab_unsupported(row):
         abort(404)
-    aircraft = str(row["ac_id"])
     found, state = find_list(row)
     if state:
         return waiting(state)
-    if not any(m["name"] == name for m in found.get(aircraft, ())):
+    message = next((m for m in visible_messages(row, found) if m["name"] == name), None)
+    if message is None:
         abort(404)
     data, state = reader().get(row["sha256"], name, lambda progress: read_log(row, {name}, False, progress))
     if state:
         return waiting(state)
-    return web.app_py.gzip_json(jsonify(status="ready", groups=during(row, data.get(aircraft, []))))
+    return web.app_py.gzip_json(jsonify(status="ready", groups=during(row, data.get(str(row["ac_id"]), []),
+                                                                          {f["name"] for f in message["fields"]})))
 
 
-def during(row, groups):
-    """The groups with only the values from MARGIN_S before takeoff to MARGIN_S after landing."""
+def during(row, groups, names):
+    """The groups with only these fields and the values from MARGIN_S before takeoff to MARGIN_S after landing."""
     from bisect import bisect_left, bisect_right
     start = (row["takeoff_time_s"] or 0) - MARGIN_S
     end = row["landing_time_s"] + MARGIN_S if row["landing_time_s"] is not None else float("inf")
@@ -361,5 +399,5 @@ def during(row, groups):
     for one in groups:
         part = slice(bisect_left(one["t"], start), bisect_right(one["t"], end))
         out.append(dict(id=one["id"], t=one["t"][part], fields={
-            name: [element[part] for element in elements] for name, elements in one["fields"].items()}))
+            name: [element[part] for element in elements] for name, elements in one["fields"].items() if name in names}))
     return [one for one in out if one["t"]]

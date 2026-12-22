@@ -7,6 +7,7 @@ window.ViewLink = (() => {
   const PARAMS = ['charts', 't', 'zoom', 'cam', 'plan', 'wp', 'sectors', 'follow', 'events'];
   const COPIED_MS = 2500;
   const asked = takeFromAddress();  // {parameter: text}, until it is used
+  const hasCharts = asked.charts != null;  // the link says which charts there are
   let copiedTimer = null;
 
   function takeFromAddress() {
@@ -111,5 +112,5 @@ window.ViewLink = (() => {
   };
 
   applyBoxes();
-  return {applyCharts, applyTime, showOnPath, take};
+  return {applyCharts, applyTime, hasCharts, showOnPath, take};
 })();

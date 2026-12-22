@@ -44,8 +44,9 @@ ROWS = [
     "300.0 5 ESC 0 1 1 10"]
 
 
-@unittest.skipUnless(np is not None and PARSER.exists(), "needs h5py and a built cpp parser")
-class MessageSeriesTests(AppTests):
+class LogTests(AppTests):
+    """AppTests with a Paparazzi log (flight 10) and a PX4 log (flight 20)."""
+
     def setUp(self):
         super().setUp()
         self.enterContext(self.patched_app())
@@ -65,6 +66,7 @@ class MessageSeriesTests(AppTests):
         (folder / "a.log.gz").write_bytes(gzip.compress(PROTOCOL.encode()))
         self.reader = message_series.Reader(folder / "series", folder / "tmp", 1 << 20)
         self.addCleanup(self.reader.pool.shutdown)
+        self.addCleanup(self.reader.ahead_pool.shutdown)
         import web
         from unittest.mock import patch
         self.enterContext(patch.object(web, "STORAGE_DIR", folder))
@@ -80,6 +82,9 @@ class MessageSeriesTests(AppTests):
             time.sleep(.02)
         self.fail("the log was not read in time")
 
+
+@unittest.skipUnless(np is not None and PARSER.exists(), "needs h5py and a built cpp parser")
+class MessageSeriesTests(LogTests):
     def test_list_has_the_messages_of_this_aircraft_and_the_plots(self):
         found = self.ready("/api/flights/10/messages")
         self.assertEqual(found["status"], "ready")
@@ -146,6 +151,7 @@ class ReaderTests(unittest.TestCase):
     def test_one_read_for_two_requests_and_the_oldest_files_go(self):
         reader = message_series.Reader(self.folder, self.folder / "tmp", 1)
         self.addCleanup(reader.pool.shutdown)
+        self.addCleanup(reader.ahead_pool.shutdown)
         go, reads = threading.Event(), []
 
         def read(progress):

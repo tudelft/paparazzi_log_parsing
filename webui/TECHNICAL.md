@@ -1162,6 +1162,17 @@ sources in order of preference, each a message and the fields to multiply, with 
 are applied after the stored values, so a changed plot needs no new read (a new message in it is read when it is
 asked for). In links to a view the charts have the keys `plot:<key>` and `msg:<MESSAGE>.<field>`.
 
+**Saved plots.** A chart can be saved for a project, an aircraft, or that aircraft in that project
+(`logbook/flight_plots.py`, table `flight_plots`): a name and the keys of its values, as in a link. Only project
+managers and admins save plots for a project; for an aircraft alone, whoever may edit its details. The page lists them
+in **+ Add chart**; those with `is_default` open with every such flight, except from a link that names its charts, and
+without the values the log does not have (at most 8 charts together). After the first parse of a log the messages of
+its default plots are read right away, in a thread of their own so that people do not wait for it. Older logs are read
+when somebody opens Path & charts. `members_only` (needs a project) hides a plot from people who see the flight but are
+not in its project, such as an uploader from outside. The server then also leaves out its message fields in the list
+and the values of a message. It covers only message fields: values of the flight path (height, speed, battery), the raw
+log and the MATLAB export stay as they are.
+
 **Bulk MATLAB export.** The Logbook always shows tick boxes; ticks survive paging and a
 "N selected · MATLAB ▾ · ✕" control in the toolbar exports them. `POST /api/matlab-bulk` takes `entries`, per
 logbook entry the flight ids of its recordings; the server keeps the ones in visible, finished logs, picks the SD
