@@ -80,7 +80,7 @@ window.QualificationEvidence = (() => {
   function readerFor(manager) {
     let latest = 0;  // number of the newest file chosen
     let isBusy = false;
-    let hasWaiting = false;
+    let waiting = null;  // the upload whose file was chosen while another one was read
 
     // 429: a read of this person is still running (e.g. in another tab); wait and try again
     async function request(body, number) {
@@ -94,11 +94,12 @@ window.QualificationEvidence = (() => {
       }
     }
 
-    // A newer file may have been chosen while this one was read
-    function readWaiting(upload, number) {
-      if (!hasWaiting) return;
-      hasWaiting = false;
-      if (number !== latest) read(upload);
+    // Not always in the form of the read that ended: the panel may have been drawn again in the meantime
+    function readWaiting() {
+      if (!waiting) return;
+      const upload = waiting;
+      waiting = null;
+      read(upload);
     }
 
     async function read(upload) {
@@ -113,7 +114,7 @@ window.QualificationEvidence = (() => {
       }
       box.innerHTML = muted('Reading the evidence…');
       if (isBusy) {
-        hasWaiting = true;
+        waiting = upload;
         return;
       }
       isBusy = true;
@@ -127,7 +128,7 @@ window.QualificationEvidence = (() => {
         return;
       } finally {
         isBusy = false;
-        readWaiting(upload, number);
+        readWaiting();
       }
       if (number !== latest || form.elements.evidence.files[0] !== file) return;  // another file was chosen
       clearFilled(upload);  // values of the previous file go, unless the person changed them

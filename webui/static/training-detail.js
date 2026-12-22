@@ -6,9 +6,10 @@
 // TrainingQuestions, TrainingQuiz, TrainingQuizForm, TrainingReading, TrainingResult.
 window.TrainingDetail = (() => {
   const state = TrainingState;
-  let loadedId = 0;  // whose number of passes and extension note are kept
+  let loadedId = 0;  // whose passes count, extension note, question input and filter are kept
 
   async function load() {
+    state.showError('');
     try {
       const practice = state.isPractice ? '?practice=1' : '';
       state.training = await api(`/api/trainings/${state.trainingId}${practice}`);
@@ -16,6 +17,7 @@ window.TrainingDetail = (() => {
         loadedId = state.trainingId;
         state.passCount = null;
         TrainingExtension.setNote('');
+        TrainingQuestions.clear();
       }
       paint();
       TrainingReading.openFromUrl();
@@ -123,8 +125,6 @@ window.TrainingDetail = (() => {
     }
     if (TrainingQuestions.isDirty() && !await TrainingConfirm.ask('Unsaved question',
       'Leave without saving the changes to this question?', 'Leave', {isDanger: false})) return;
-    TrainingDetails.forget();
-    TrainingQuestions.forget();
     TrainingPage.close();
   }
 
@@ -133,10 +133,8 @@ window.TrainingDetail = (() => {
       'Delete this training and its questions? Passes already granted stay on the person.', 'Delete training')) return;
     try {
       await api(`/api/admin/trainings/${id}`, {method: 'DELETE'});
-      state.trainingId = 0;
-      state.saveUrl(true);
       await TrainingPage.load();
-      TrainingPage.show();
+      TrainingPage.close();
     } catch (error) {
       state.showError(error.message);
     }
