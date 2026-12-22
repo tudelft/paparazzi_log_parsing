@@ -8,7 +8,7 @@ import subprocess
 import unittest
 from pathlib import Path
 
-THEME = Path(__file__).resolve().parents[1] / "static" / "theme.js"
+THEME = Path(__file__).resolve().parents[1] / "static" / "theme-times.js"
 NODE = shutil.which("node")
 
 
