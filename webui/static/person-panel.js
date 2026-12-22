@@ -119,7 +119,6 @@ window.PersonPanel = (() => {
     target.innerHTML = '<div id="personQualifications">Loading qualifications...</div>';
     const reload = () => isCurrent() ? PersonState.reload() : undefined;
     const manager = new QualificationManager($('personQualifications'), user.id, true, reload);
-    manager.editing = true;  // each qualification has its own actions; Add qualification for this person
     manager.name = PersonState.nameOf(user);  // the add dialog says for whom
     manager.load();
   }

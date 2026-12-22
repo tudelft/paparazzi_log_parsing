@@ -5,17 +5,21 @@ window.EditPerson = (() => {
   // The person-*.js files in order, as in people.html: the browser fetches them together and runs them one by one.
   const PARTS = ['style', 'state', 'autofill', 'forms', 'account', 'account-edit', 'profile', 'profile-edit',
     'aliases', 'keys', 'panel', 'more-menu', 'sign-in', 'merge', 'sso-move', 'dialog'];
+  // The qualification-*.js files, which /qualifications.js joins
+  const QUALIFICATION_PARTS = ['qr', 'row', 'covers', 'evidence', 'upload', 'admin'];
   let loading = null;
 
   const capitalised = word => word[0].toUpperCase() + word.slice(1);
-  // The global that person-<part>.js gives: sso-move is PersonSsoMove
-  const globalOf = part => 'Person' + part.split('-').map(capitalised).join('');
+  // The global that <prefix>-<part>.js gives: person-sso-move.js gives PersonSsoMove
+  const globalOf = (prefix, part) => capitalised(prefix) + part.split('-').map(capitalised).join('');
 
   // Only the missing ones, so that another try after a failure does not add a dialog twice
   async function loadMissing() {
+    const missing = (prefix, parts) => parts.filter(part => !window[globalOf(prefix, part)])
+      .map(part => `/${prefix}-${part}.js`);
+    await Promise.all(missing('qualification', QUALIFICATION_PARTS).map(EditServer.loadScript));
     if (!window.QualificationManager) await EditServer.loadScript('/qualifications.js');
-    const missing = PARTS.filter(part => !window[globalOf(part)]);
-    await Promise.all(missing.map(part => EditServer.loadScript(`/person-${part}.js`)));
+    await Promise.all(missing('person', PARTS).map(EditServer.loadScript));
   }
 
   function load() {
