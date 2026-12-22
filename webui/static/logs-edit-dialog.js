@@ -1,36 +1,66 @@
-// Edit log: the project (admins) and, for a log without a confirmed date, its calendar date; only changes are sent.
-const logDetails = new Map();
-function openEditLog(id, focus) {
-  const l = logDetails.get(id);
-  if (!l) return;
-  const f = $('editLogForm'), dateRow = !!(l.can_edit_date && (!l.date_ok || l.date_override || l.date_estimated));
-  $('editLogTitle').textContent = 'Edit log ' + id;
-  $('editLogProjectRow').hidden = !l.can_edit_project;
-  f.project.innerHTML = '<option value="">No project</option>' + projects.filter(p => !p.archived || p.id === l.project_id).map(p => `<option value="${p.id}"${p.id === l.project_id ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-  $('editLogDateRow').hidden = !dateRow;
-  f.date.value = l.date_override || '';
-  $('editLogDateHint').textContent = 'Empty: no date entered by hand. The time of day from the log is kept.';
-  $('editLogError').textContent = '';
-  f.onsubmit = async event => {
-    event.preventDefault();
-    const send = async (url, body) => {
-      const r = await fetch(url, {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'Could not save');
+// Edit log: the project (administrators) and, for a log without a confirmed date, its calendar date. Only what changed
+// is sent.
+// From logs-state.js: LogsState, $. From logs-list.js: LogsList. From the theme: esc.
+window.LogsEditDialog = (() => {
+  const state = LogsState;
+
+  const canEditDate = log => !!log.can_edit_date && (!log.date_ok || !!log.date_override || !!log.date_estimated);
+  const canEdit = log => log.can_edit_project || canEditDate(log);
+
+  function projectOptions(log) {
+    const option = project => {
+      const selected = project.id === log.project_id ? ' selected' : '';
+      return `<option value="${project.id}"${selected}>${esc(project.name)}</option>`;
     };
+    const choices = state.projects.filter(project => !project.archived || project.id === log.project_id);
+    return '<option value="">No project</option>' + choices.map(option).join('');
+  }
+
+  async function send(url, body) {
+    const response = await state.sendJson('PUT', url, body);
+    if (!response.ok) throw new Error(await state.refusal(response, 'Could not save'));
+  }
+
+  async function sendChanges(log, project, date) {
+    if (log.can_edit_project && String(log.project_id ?? '') !== project) {
+      await send(`/api/logs/${log.id}/project`, {project_id: project ? Number(project) : null});
+    }
+    if (canEditDate(log) && (log.date_override || '') !== date) {
+      await send(`/api/logs/${log.id}/date`, {date_override: date || null});
+    }
+  }
+
+  async function save(log) {
+    const {project, date} = $('editLogForm');
     try {
-      if (l.can_edit_project && String(l.project_id ?? '') !== f.project.value)
-        await send('/api/logs/' + id + '/project', {project_id: f.project.value ? +f.project.value : null});
-      if (dateRow && (l.date_override || '') !== f.date.value)
-        await send('/api/logs/' + id + '/date', {date_override: f.date.value || null});
-    } catch (error) { $('editLogError').textContent = error.message; return; }
+      await sendChanges(log, project.value, date.value);
+    } catch (error) {
+      $('editLogError').textContent = error.message;
+      return;
+    }
     $('editLogDialog').close();
-    expanded.add(id);
-    refresh();
-  };
-  $('editLogDialog').showModal();
-  ((focus === 'date' && dateRow) || !l.can_edit_project ? f.date : f.project).focus();
-}
-document.addEventListener('click', e => {
-  const v = e.target.closest('[data-edit-log]');
-  if (v && !e.target.closest('a, button')) { e.stopPropagation(); openEditLog(+v.dataset.editLog, v.dataset.editField); }
-});
+    state.openLogs.add(log.id);
+    LogsList.refresh();
+  }
+
+  // focus: 'date' starts in the date, when it can be changed
+  function open(log, focus) {
+    const form = $('editLogForm');
+    $('editLogTitle').textContent = `Edit log ${log.id}`;
+    $('editLogProjectRow').hidden = !log.can_edit_project;
+    form.project.innerHTML = projectOptions(log);
+    $('editLogDateRow').hidden = !canEditDate(log);
+    form.date.value = log.date_override || '';
+    $('editLogDateHint').textContent = 'Empty: no date entered by hand. The time of day from the log is kept.';
+    $('editLogError').textContent = '';
+    form.onsubmit = event => {
+      event.preventDefault();
+      save(log);
+    };
+    $('editLogDialog').showModal();
+    const startsInDate = !log.can_edit_project || (focus === 'date' && canEditDate(log));
+    (startsInDate ? form.date : form.project).focus();
+  }
+
+  return {canEdit, open};
+})();

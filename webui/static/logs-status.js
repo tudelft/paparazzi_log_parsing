@@ -1,23 +1,55 @@
-function paintStatus(st) {
-  const c = st.counts || {};
-  const ing = st.ingest || {};
-  const wait = st.ingest_waiting || 0;
-  let msg = `parser ${st.parser_version || 'NOT FOUND'} @ ${st.path_rate_hz} pts/s · ${c.done || 0} parsed · ${(c.queued || 0) + (c.parsing || 0)} in parse queue · ${c.error || 0} failed`;
-  if (wait) msg += ` · ${wait} fingerprinting`;
-  if (ing.duplicate) msg += ` · ${ing.duplicate} duplicate`;
-  if (ing.error || ing.rejected) msg += ` · ${(ing.error || 0) + (ing.rejected || 0)} ingest failed`;
-  if (st.outdated) msg += ` · ${st.outdated} outdated`;
-  if (st.date_unknown) msg += ` · ${st.date_unknown} date unknown`;
-  $('status').textContent = msg;
-  working = !!((c.queued || 0) + (c.parsing || 0) + wait);
-  // Files someone else had already uploaded: one copy is kept and this user is now a co-uploader of that log.
-  const co = st.co_uploaded || [];
-  $('coUploaded').hidden = !co.length;
-  $('coUploaded').innerHTML = co.length ? `Already on the server, uploaded by someone else; you are now a co-uploader and can open ${co.length === 1 ? 'it' : 'them'}: `
-    + co.map(c => `<a href="/logs#log${c.log_id}" onclick="showLog(${c.log_id})">${esc(c.name)}</a>`).join(', ') : '';
-  $('reparseAll').disabled = !st.outdated && !c.error;
-  $('outdatedBadge').hidden = !st.outdated || $('logStatus').value === 'outdated';
-  $('outdatedBadge').textContent = `${st.outdated} outdated`;
-  $('unknownBadge').hidden = !st.date_unknown || $('logStatus').value === 'date_unknown';
-  $('unknownBadge').textContent = `${st.date_unknown} date unknown`;
-}
+// The line below the list with the state of the parser, the badges above it (outdated, date unknown), and the logs
+// this account became a co-uploader of.
+// From logs-state.js: $. From the theme: esc.
+window.LogsStatus = (() => {
+  let isBusy = false;  // uploads or logs are being read
+
+  function summary(status) {
+    const {counts = {}, ingest = {}, ingest_waiting: waiting} = status;
+    const failedUploads = (ingest.error || 0) + (ingest.rejected || 0);
+    const parts = [
+      `parser ${status.parser_version || 'NOT FOUND'} @ ${status.path_rate_hz} pts/s`,
+      `${counts.done || 0} parsed`,
+      `${(counts.queued || 0) + (counts.parsing || 0)} in parse queue`,
+      `${counts.error || 0} failed`,
+      waiting && `${waiting} fingerprinting`,
+      ingest.duplicate && `${ingest.duplicate} duplicate`,
+      failedUploads && `${failedUploads} ingest failed`,
+      status.outdated && `${status.outdated} outdated`,
+      status.date_unknown && `${status.date_unknown} date unknown`,
+    ];
+    return parts.filter(Boolean).join(' · ');
+  }
+
+  // Files someone else had already uploaded: one copy is kept and this account is now a co-uploader of that log
+  function paintCoUploaded(logs) {
+    $('coUploaded').hidden = !logs.length;
+    if (!logs.length) {
+      $('coUploaded').innerHTML = '';
+      return;
+    }
+    const link = ({log_id: id, name}) =>
+      `<a href="/logs#log${id}" data-log-action="show-log" data-shown-log="${id}">${esc(name)}</a>`;
+    $('coUploaded').innerHTML = `Already on the server, uploaded by someone else; you are now a co-uploader and can open
+      ${logs.length === 1 ? 'it' : 'them'}: ${logs.map(link).join(', ')}`;
+  }
+
+  // Not while the list is filtered on it already
+  function paintBadge(badge, count, filter, text) {
+    badge.hidden = !count || $('logStatus').value === filter;
+    badge.textContent = `${count} ${text}`;
+  }
+
+  // status: GET /api/status
+  function paint(status) {
+    const {counts = {}, co_uploaded: coUploaded = []} = status;
+    isBusy = !!(counts.queued || counts.parsing || status.ingest_waiting);
+    $('status').textContent = summary(status);
+    paintCoUploaded(coUploaded);
+    $('reparseAll').disabled = !status.outdated && !counts.error;
+    paintBadge($('outdatedBadge'), status.outdated, 'outdated', 'outdated');
+    paintBadge($('unknownBadge'), status.date_unknown, 'date_unknown', 'date unknown');
+  }
+
+  return {isBusy: () => isBusy, paint};
+})();

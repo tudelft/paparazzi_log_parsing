@@ -1874,6 +1874,9 @@ Confirmations and messages are small dialogs. The list polls `/api/logs` every 3
 fingerprinted and every 30 s otherwise (not while the tab is hidden, a dialog is open or the pointer is on an opened
 log); a poll that finds the same rows leaves the table alone, and an opened log keeps its details until changed ones
 arrive, so the page does not flicker.
+The scripts are `static/logs-*.js`, one per feature, in the order `index.html` lists them: `logs-state.js` (what the
+others share) first, then the parts of the page, `logs-list.js` (which logs are shown, polling), `logs-clicks.js` and
+`logs-page.js` (loading, URL and history) last.
 Linked aircraft, crew, projects and named locations in the logbook open their detail pages.
 Coordinates without a linked location still open the external map.
 Aircraft serial numbers in the logbook appear on hover over the aircraft name rather than inline.

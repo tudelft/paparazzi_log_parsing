@@ -93,13 +93,13 @@
         suggestions under <strong>Manage ▾</strong>.</p></details>
       <input type="search" id="logSearch" placeholder="Search by filename" aria-label="Search logs by filename">
       <select id="logStatus" aria-label="Status"><option value="all">All logs</option><option value="errors">Parser errors</option><option value="unfinished">Unfinished logs</option><option value="failures">All failures</option><option value="outdated">Outdated</option><option value="date_unknown">Date unknown</option></select>
-      <button type="button" class="badge-filter outdated" id="outdatedBadge" hidden title="Parsed with an older parser version; show them" onclick="filterStatus('outdated')"></button>
-      <button type="button" class="badge-filter date-unknown" id="unknownBadge" hidden title="Logs without a usable calendar date; show them" onclick="filterStatus('date_unknown')"></button>
+      <button type="button" class="badge-filter outdated" id="outdatedBadge" hidden title="Parsed with an older parser version; show them"></button>
+      <button type="button" class="badge-filter date-unknown" id="unknownBadge" hidden title="Logs without a usable calendar date; show them"></button>
       <span class="menu-wrap" id="manageWrap" style="margin-left:auto" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
         <div class="menu-pop" id="manageMenu" role="menu" hidden>
-          <button type="button" class="ext-item" role="menuitem" id="reparseAll" onclick="reparseOutdated()" title="Logs parsed with an older parser version, and failed ones">Re-parse outdated…</button>
-          <button type="button" class="ext-item" role="menuitem" id="reparseUnknownDates" onclick="reparseUnknownDates()">Re-parse unknown dates…</button>
-          <button type="button" class="ext-item" role="menuitem" id="acceptDateSuggestions" onclick="acceptDateSuggestions()" hidden title="Review the dates suggested for logs without a usable date">Review date suggestions</button>
+          <button type="button" class="ext-item" role="menuitem" id="reparseAll" title="Logs parsed with an older parser version, and failed ones">Re-parse outdated…</button>
+          <button type="button" class="ext-item" role="menuitem" id="reparseUnknownDates">Re-parse unknown dates…</button>
+          <button type="button" class="ext-item" role="menuitem" id="acceptDateSuggestions" hidden title="Review the dates suggested for logs without a usable date">Review date suggestions</button>
         </div></span>
     </div>
     <div class="scroll">
@@ -123,10 +123,10 @@
 <dialog class="entry-dialog" id="suggestDialog" aria-labelledby="suggestTitle" style="width:min(760px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="suggestTitle">Date suggestions</h2><button type="button" onclick="$('suggestDialog').close()">Close</button></div>
   <p class="mute" style="margin:0 0 8px; font-size:13px">Tick the dates to use. Each becomes the log's date override with the reason as its note, and can be changed or cleared later on the log. Unticked ones stay suggestions.</p>
-  <label style="font-size:13px"><input type="checkbox" id="suggestAll" checked onchange="document.querySelectorAll('#suggestList input[data-log]').forEach(c => c.checked = this.checked); suggestCount()"> All</label>
+  <label style="font-size:13px"><input type="checkbox" id="suggestAll" checked> All</label>
   <div id="suggestList" class="suggest-list"></div>
   <div class="dialog-error" id="suggestError"></div>
-  <div style="display:flex; justify-content:flex-end; margin-top:12px"><button type="button" id="suggestAccept" onclick="acceptChosenSuggestions()">Use selected dates</button></div>
+  <div style="display:flex; justify-content:flex-end; margin-top:12px"><button type="button" id="suggestAccept">Use selected dates</button></div>
 </dialog>
 <dialog class="entry-dialog" id="editLogDialog" aria-labelledby="editLogTitle" style="width:min(460px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="editLogTitle">Edit log</h2><button type="button" onclick="$('editLogDialog').close()">Close</button></div>
@@ -148,16 +148,20 @@
 <div id="coUploaded" class="mute" hidden></div>
 
 <script src="/logs-state.js"></script>
-<script src="/logs-files-dialog.js"></script>
+<script src="/logs-format.js"></script>
 <script src="/logs-ask-dialog.js"></script>
+<script src="/logs-files-dialog.js"></script>
+<script src="/logs-edit-dialog.js"></script>
+<script src="/logs-date-field.js"></script>
+<script src="/logs-aircraft.js"></script>
+<script src="/logs-detail.js"></script>
+<script src="/logs-rows.js"></script>
+<script src="/logs-actions.js"></script>
+<script src="/logs-date-suggestions.js"></script>
 <script src="/logs-menus.js"></script>
 <script src="/logs-status.js"></script>
-<script src="/logs-date.js"></script>
-<script src="/logs-edit-dialog.js"></script>
-<script src="/logs-detail.js"></script>
-<script src="/logs-actions.js"></script>
-<script src="/logs-suggestions.js"></script>
 <script src="/logs-list.js"></script>
+<script src="/logs-clicks.js"></script>
 <script src="/logs-page.js"></script>
 </body>
 </html>

@@ -1,23 +1,49 @@
-const $ = id => document.getElementById(id);
-const downloadLabel = window.logLabel;  // theme.js
-const fmtDur = s => s == null ? '' : s >= 3600 ? `${Math.floor(s/3600)}h ${String(Math.floor(s%3600/60)).padStart(2,'0')}m`
-  : `${Math.floor(s/60)}m ${String(Math.round(s%60)).padStart(2,'0')}s`;
-const fmtDist = m => m == null ? '' : m >= 1000 ? `${(m / 1000).toFixed(m >= 10000 ? 1 : 2)} km` : `${Math.round(m)} m`;
-const fmtSize = b => b > 1e9 ? (b/1e9).toFixed(2)+' GB' : (b/1e6).toFixed(1)+' MB';
-let expanded = new Set(), me = null, projects = [];
-let LOG_PAGE = 20;
-let logOffset = 0, logTotal = 0;
-if (/^#log\d+$/.test(location.hash)) expanded.add(+location.hash.slice(4));
+// What the Logs page knows (the account, the page and the filters, what is opened) and small helpers.
+// Shared by the other logs-*.js files.
+// From theme-view-state.js: viewState.
 
-// Any API call answered with 401 means the session expired
-const realFetch = window.fetch;
-window.fetch = async (...args) => {
-  const r = await realFetch(...args);
-  if (r.status === 401) location.href = '/login';
-  return r;
-};
-let onlyLog = /^#log\d+$/.test(location.hash) ? +location.hash.slice(4) : null;  // a deep link opens that one log
-function showLog(id) { onlyLog = id; expanded.add(id); logOffset = 0; window.viewState.save(true); refresh(); }
-function showAllLogs() { onlyLog = null; history.replaceState(history.state, '', location.pathname + location.search); logOffset = 0; window.viewState.save(true); refresh(); }
-function fillProjects() {}
-function filterStatus(value) { $('logStatus').value = value; logOffset = 0; window.viewState.save(true); refresh(); }
+// Also for the handlers in the page's HTML
+window.$ = id => document.getElementById(id);
+
+window.LogsState = (() => {
+  const state = {
+    me: null,  // the account, from /api/me
+    projects: [],
+
+    // In the page's URL or its history entry, see logs-page.js
+    page: 0,  // from 0; from 1 in the URL
+    pageSize: 20,
+    onlyLog: null,  // the id of the only log to show, from /logs#log<id>
+    openLogs: new Set(),  // ids of the opened logs
+  };
+
+  const isAdmin = () => !!state.me?.is_admin;
+
+  const saveUrl = isNewStep => window.viewState.save(isNewStep);
+
+  // The first page, after a filter changed
+  function startOver() {
+    state.page = 0;
+    saveUrl(true);
+  }
+
+  // Shows every log again, not the one of a link
+  function forgetOnlyLog() {
+    state.onlyLog = null;
+    history.replaceState(history.state, '', location.pathname + location.search);  // without #log<id>
+  }
+
+  const sendJson = (method, url, body) => fetch(url, {
+    method,
+    headers: {'Content-Type': 'application/json'},
+    body: body && JSON.stringify(body),
+  });
+
+  // Why the server refused a request
+  async function refusal(response, fallback) {
+    const answer = await response.json().catch(() => ({}));
+    return answer.error || fallback;
+  }
+
+  return Object.assign(state, {forgetOnlyLog, isAdmin, refusal, saveUrl, sendJson, startOver});
+})();
