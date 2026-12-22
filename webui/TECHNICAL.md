@@ -1765,7 +1765,7 @@ disabled; `access`) and Qualification (a current approved qualification of that 
 and Only with flights (everyone is shown by default; ticked, people without logs, paper records or approved qualifications are hidden). Manage ▾ → **Download profiles (CSV)**
 exports the profiles of the rows shown (supervisors get Manage ▾ with only this). This replaces the former Profiles
 tab (`?tab=profiles` now opens People). Headers sort (Last sign-in: never counts as oldest; Role in the order of Profile options, then the furthest expected
-end first); the Columns choice is per browser (`people.columns`); 20 rows
+end first); the Columns choice is per browser (`people.columns`, [order](#column-menu) in `people.columnOrder`); 20 rows
 per page with the pager at the bottom. Search, filters (`role`, `dept`, `status`, `access`, `qual`), Show external, Only with flights,
 sort, page and rows per page are in the URL (`search`, `external`, `flown`, `sort`, `pg`, `size`). On a phone only
 Name, Flights and Last flight are shown. A row opens the person page (`/people/<id>`) for everyone. For admins, the
@@ -1801,7 +1801,7 @@ The Aircraft overview has one line per aircraft: a Serial column first, the curr
 (full history and "+N" earlier periods on hover), total flights (uploaded logs and paper records on hover), the first
 alias with "+N", and long text cut off with the full value on hover. It is sorted by serial, newest TUD number first
 and other serials after by name; the headers sort too. Search, status, filters and sort are kept in the URL; hidden
-columns (Columns menu) are a per-browser preference. It is
+columns and the column order ([Columns menu](#column-menu)) are a per-browser preference. It is
 paginated at the bottom like the logbook (20 rows by default; page and rows per page in the URL).
 All aircraft and people are listed by default. **Only with logs** (Aircraft, `with_logs=1`; not with My aircraft)
 hides aircraft without uploaded logs or paper records; **Only with flights** (People) hides people without any log,
@@ -1866,7 +1866,8 @@ flight on hover. A row with flights in different projects shows the most common 
 is on hover. Changes in the Logbook: see [Logbook changes](#logbook-changes).
 The Category column shows only the category; the authorisation name and the category source are in its tooltip.
 The Columns menu hides table columns (Date always stays). The choice is stored per browser in `localStorage`
-(`logbook.hiddenColumns`), so it survives navigation, Back and new sessions; Export CSV stays complete.
+(`logbook.hiddenColumns`, [order](#column-menu) in `logbook.columnOrder`), so it survives navigation, Back and new
+sessions; Export CSV stays complete, in its own order.
 Overview table links use the theme's blue accent colour, with an underline on hover or keyboard focus.
 
 ### Project and aircraft CSV imports
@@ -3830,6 +3831,13 @@ that say which row it is (aircraft, log, project, person, date); `keep` columns 
 by CSS gets no width: on a phone (below 600 px) these tables show only their essential columns, a status as a coloured
 dot before the name; the Logbook keeps its own columns and scrolls in its box, except on a phone (date, duration,
 aircraft, PIC).
+
+<a id="column-menu"></a>**Lists: Columns menu.** `TableColumns` (`static/table-columns.js`; Logbook, Aircraft, People) draws the menu that
+hides columns and moves them, by mouse, touch or keyboard. Columns are known by key, never by position: each cell has
+`data-col="<key>"`, rows are drawn in the default order and `arrange(table)` puts the cells in the chosen one (People draws
+its columns in that order itself). The keys are in the browsers' saved choices, so do not rename them. The order is in
+`localStorage` (`<page>.columnOrder`, absent for the default); a column added later comes after the one it follows by
+default.
 
 <a id="ui-rule"></a>**UI rule: changes without an Edit mode.** Every page follows the same few patterns:
 1. The read view is the same for everyone; there is no global Edit mode.

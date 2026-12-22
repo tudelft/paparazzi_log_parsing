@@ -273,6 +273,17 @@ body > #nightBtn:hover { color:var(--txt); }
   padding: 0 4px 8px;
 }
 .scroll table { width: max-content; min-width: 100%; }
+/* the Columns menu (table-columns.js): a tick box per column, dragged by its handle; a long list scrolls in the menu */
+.col-list { list-style:none; margin:0; padding:0; max-height:max(160px, calc(100vh - 260px)); overflow-y:auto; }
+.col-list li { display:flex; align-items:center; gap:6px; border-radius:4px; }
+.col-list li.dragging { background:var(--sec); }
+.col-list label { flex:1; padding:1px 8px 1px 0; }
+.col-list .col-handle { flex:none; width:22px; padding:1px 0; border:0; border-radius:4px; background:none; color:var(--mute);
+  letter-spacing:-2px; text-align:center; cursor:grab; user-select:none; touch-action:none; }
+.col-list span.col-handle { cursor:default; }
+.col-list .col-handle:focus-visible { outline:2px solid var(--acc); outline-offset:-2px; }
+.col-list .dragging .col-handle { cursor:grabbing; }
+@media (pointer:coarse) { .col-list .col-handle { width:36px; padding:7px 0; } }  /* a finger */
 /* a table sized by fitColumns (theme.js): fixed columns, one line per cell, cut off with an ellipsis */
 table.fit, .scroll table.fit { width: 100%; min-width: 0; table-layout: fixed; }
 table.fit > * > tr > th, table.fit > * > tr > td:not([colspan]) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
