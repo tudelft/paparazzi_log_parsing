@@ -32,6 +32,11 @@ window.EditAircraftPeriods = (() => {
     <div><button type="button" class="sec" id="addPeriod">Add period</button></div>
     <span class="field-error" data-error="periods"></span></div>`;
 
+  // Shows these periods instead, as given by read()
+  function write(periods, projects) {
+    $('editPeriods').innerHTML = periods.map(period => rowHtml(period, projects)).join('');
+  }
+
   function attach(projects) {
     $('addPeriod').onclick = () => $('editPeriods').insertAdjacentHTML('beforeend', rowHtml({}, projects));
     $('editPeriods').onclick = event => {
@@ -54,5 +59,5 @@ window.EditAircraftPeriods = (() => {
 
   const focus = () => $('editPeriods')?.querySelector('select')?.focus();
 
-  return {attach, fieldHtml, focus, read};
+  return {attach, fieldHtml, focus, read, write};
 })();

@@ -125,9 +125,9 @@ window.EditLocation = (() => {
     const modelSaving = model.save();  // the 3D model first
     if (modelSaving && !await modelSaving) return 1;
     const hasChanges = Object.keys(body).length > 0;
-    if (hasChanges && !await send('PUT', '/api/admin/places/' + place.id, body)) return 1;
-    if (hasChanges || modelSaving) EditFrame.notify(options, 'saved');
-    return 0;
+    const isSaved = !hasChanges || !!await send('PUT', '/api/admin/places/' + place.id, body);
+    if (modelSaving || (hasChanges && isSaved)) EditFrame.notify(options, 'saved');
+    return isSaved ? 0 : 1;
   }
 
   // ---- The dialog
