@@ -12,7 +12,8 @@ window.Model3d = (() => {
   const SPIN_RPS = 5, SPIN_CURVE = 1.5;
   const scripts = new Map(), parsed = new Map(), ready = new Map();
   const script = src => scripts.get(src) || scripts.set(src, new Promise((ok, fail) => {
-    const s = document.createElement('script'); s.src = src; s.onload = ok; s.onerror = fail; document.head.append(s);
+    const s = document.createElement('script'); s.src = src; s.onload = ok; document.head.append(s);
+    s.onerror = error => { scripts.delete(src); fail(error); };  // the next call tries again
   })).get(src);
   const three = () => window.THREE ? Promise.resolve() : script(BASE + 'build/three.min.js');
   async function loader(format) {
