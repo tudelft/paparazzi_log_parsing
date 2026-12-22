@@ -1,7 +1,7 @@
 // The Logs page itself: loads the account and the list, keeps the list up to date, and keeps page, filters and what is
 // open in the URL and the history. Last of the logs-*.js files.
 // From logs-state.js: LogsState, $. From logs-list.js: LogsList. From logs-menus.js: LogsMenus. From logs-status.js:
-// LogsStatus. From the theme: viewState.
+// LogsStatus. From the theme: api, viewState.
 
 (() => {
   const plainFetch = window.fetch;
@@ -18,13 +18,20 @@
 
   // ---- The start
 
-  async function start() {
-    const getJson = async url => (await fetch(url)).json();
-    const {user} = await getJson('/api/me');
+  async function loadAccount() {
+    const {user} = await api('/api/me');
     state.me = user;
     LogsMenus.update();
     $('who').textContent = user.display_name + (user.is_admin ? ' (admin)' : '');
-    state.projects = await getJson('/api/projects');
+    state.projects = await api('/api/projects');
+  }
+
+  async function start() {
+    try {
+      await loadAccount();
+    } catch (error) {
+      state.startFailure = `Could not load your account and projects (reload the page): ${error.message}`;
+    }
     LogsList.refresh();
   }
 

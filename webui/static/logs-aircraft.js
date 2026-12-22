@@ -41,7 +41,7 @@ window.LogsAircraft = (() => {
       <span class="mute">PIC / PAC / GCS</span>
       <span>${esc(aircraft.pic)} / ${esc(aircraft.pac)} / ${esc(aircraft.gcs)}</span>
       <span class="mute">Goal</span><span>${esc(aircraft.goal)}</span>
-      <span class="mute">Autopilot</span><span class="mono">${versions}</span>${source}
+      <span class="mute">Autopilot</span><span><span class="mono">${versions}</span>${source}</span>
       ${buildsHtml(timing, aircraft.ac_id)}</div>`;
   }
 

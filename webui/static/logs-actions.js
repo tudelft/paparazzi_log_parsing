@@ -3,8 +3,20 @@
 window.LogsActions = (() => {
   const state = LogsState;
 
+  // Gives false when it failed, and says why in a dialog titled with what was asked
+  async function send(title, method, url, body) {
+    try {
+      const response = await state.sendJson(method, url, body);
+      if (response.ok) return true;
+      LogsAskDialog.tell(title, await state.refusal(response, 'The server refused it.'));
+    } catch (error) {
+      LogsAskDialog.tell(title, `Could not reach the server: ${error.message}`);
+    }
+    return false;
+  }
+
   async function reparse(log) {
-    await fetch(`/api/logs/${log.id}/reparse`, {method: 'POST'});
+    await send('Re-parse', 'POST', `/api/logs/${log.id}/reparse`);
     LogsList.refresh();
   }
 
@@ -26,9 +38,7 @@ window.LogsActions = (() => {
   async function remove(log) {
     if (!await askDelete(log)) return;
     const reason = log.kept_until ? {reason: LogsAskDialog.reason()} : null;
-    const response = await state.sendJson('DELETE', `/api/logs/${log.id}`, reason);
-    if (response.ok) state.openLogs.delete(log.id);
-    else $('status').textContent = await state.refusal(response, 'Could not delete the log.');
+    if (await send('Delete log', 'DELETE', `/api/logs/${log.id}`, reason)) state.openLogs.delete(log.id);
     LogsList.refresh();
   }
 
@@ -41,7 +51,7 @@ window.LogsActions = (() => {
       okLabel: 'Re-parse',
     });
     if (!isSure) return;
-    await fetch('/api/reparse-outdated', {method: 'POST'});
+    await send('Re-parse outdated', 'POST', '/api/reparse-outdated');
     LogsList.refresh();
   }
 
