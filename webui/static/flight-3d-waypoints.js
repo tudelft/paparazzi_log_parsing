@@ -1,6 +1,6 @@
 // The flight plan's waypoints in the 3D view (View ▾ → Show flight plan), with the ones that were moved in flight.
-// From flight-*.js: D, view3d, shownAt, alt(), mapPos(), geographicPosition(), movedWaypoints, movedOf(),
-// waypointAt(), sameSpot(), layerColor(), heightLine(), heightScale(), Marks3d, Update3d.
+// From flight-*.js: D, view3d, shownAt, alt(), mapPos(), geographicPosition(), layerColor(), heightLine(),
+// heightScale(), Marks3d, Update3d, WaypointMoves.
 window.Waypoints3d = (() => {
   const DOT_SIZE = .007;  // radius, of the size of the flight
   const DASH_SIZE = .01;
@@ -78,9 +78,9 @@ window.Waypoints3d = (() => {
   // The plan's waypoints, and the moved ones that are not in the plan
   function shownWaypoints() {
     const plan = (D.flight_plan?.waypoints || []).filter(geographicPosition);
-    const notInPlan = [...movedWaypoints.values()].filter(moved => !moved.plan);
+    const notInPlan = WaypointMoves.all().filter(moved => !moved.plan);
     return [
-      ...plan.map(waypoint => ({waypoint, moved: movedOf(waypoint)})),
+      ...plan.map(waypoint => ({waypoint, moved: WaypointMoves.ofPlan(waypoint)})),
       ...notInPlan.map(moved => ({waypoint: {name: moved.name}, moved})),
     ].filter(({waypoint}) => !isHidden(waypoint));
   }
@@ -123,7 +123,7 @@ window.Waypoints3d = (() => {
   // Where they are at time t: only the ones whose position changed since the last call are touched
   function move(t) {
     for (const item of view3d?.movedWaypoints || []) {
-      const waypoint = t == null ? item.moved.plan : waypointAt(item.moved, t);
+      const waypoint = t == null ? item.moved.plan : WaypointMoves.positionAt(item.moved, t);
       if (waypoint === item.shown) continue;
       item.shown = waypoint;
       place(item, waypoint);
@@ -131,7 +131,7 @@ window.Waypoints3d = (() => {
   }
 
   function place({moved, dot, label, drop, link, planDot, positionOf}, waypoint) {
-    const isAway = !!waypoint && !!moved.plan && !sameSpot(waypoint, moved.plan);
+    const isAway = !!waypoint && !!moved.plan && !WaypointMoves.isSameSpot(waypoint, moved.plan);
     dot.visible = label.visible = !!waypoint;
     link.visible = isAway;
     if (planDot) planDot.visible = isAway;

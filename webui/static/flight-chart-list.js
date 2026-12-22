@@ -1,8 +1,8 @@
 // The charts under the play bar: which ones there are, their series (× removes, "+ Add" adds) and "+ Add chart".
-// A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none)}; flight-battery.js adds tiles and
-// geom to a discharge chart.
-// From flight-*.js: D, activeTab, shownAt, Series, ChartPlot, ChartPointer, FlightModes; batteryButton(),
-// openBatteryDialog(), bindDischargePointer() and drawDischargeChart() of flight-battery.js.
+// A chart: {canvas, head, block, keys, removable, kind (Series.DISCHARGE or none)}; a discharge chart also has
+// tiles (the figures beside it) and geom (flight-discharge-chart.js).
+// From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartPlot, ChartPointer, DischargeChart, FlightBattery,
+// FlightModes, Series.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
   const FIXED_CHARTS = 2;  // the first ones cannot be removed
@@ -16,7 +16,7 @@ window.Charts = (() => {
   function draw(cursor) {
     FlightModes.draw(cursor);
     for (const chart of charts) {
-      if (isDischarge(chart)) drawDischargeChart(chart, cursor);
+      if (isDischarge(chart)) DischargeChart.draw(chart, cursor);
       else ChartPlot.draw(chart.canvas, shownKeys(chart), cursor);
     }
   }
@@ -55,12 +55,14 @@ window.Charts = (() => {
   }
 
   function headHtml(chart) {
-    if (isDischarge(chart)) return '<span class="chart-title">Discharge curve</span>' + batteryButton() + REMOVE_BUTTON;
+    if (isDischarge(chart)) {
+      return '<span class="chart-title">Discharge curve</span>' + FlightBattery.buttonHtml() + REMOVE_BUTTON;
+    }
     const keys = shownKeys(chart);
     return keys.map(chipHtml).join('')
       + addSeriesHtml(keys)
       + (keys.length ? '' : '<span class="mute">Add a series to show it here</span>')
-      + (Series.usesBatterySettings(keys) ? batteryButton() : '')
+      + (Series.usesBatterySettings(keys) ? FlightBattery.buttonHtml() : '')
       + (chart.removable ? REMOVE_BUTTON : '');
   }
 
@@ -75,7 +77,7 @@ window.Charts = (() => {
   function bindHead(chart) {
     chart.head.onclick = event => {
       if (event.target.closest('[data-battery]')) {
-        openBatteryDialog();
+        BatteryDialog.open();
         return;
       }
       const drop = event.target.closest('[data-drop]');
@@ -116,7 +118,7 @@ window.Charts = (() => {
     if (isDischarge(chart)) {
       chart.tiles = createDiv('battery-tiles');
       chart.block = createDiv('chartBlock discharge', head, createDiv('discharge-body', plot, chart.tiles));
-      bindDischargePointer(chart, hover, tip);
+      DischargeChart.bindPointer(chart, tip);
     } else {
       chart.block = createDiv('chartBlock', head, plot);
       ChartPointer.bind(canvas, {selection, hover, tip, keys: () => shownKeys(chart)});

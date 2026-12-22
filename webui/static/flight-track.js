@@ -1,117 +1,87 @@
-// Positions along the flight path: GPS or INS, gaps, speeds and waypoints that were moved.
+// The points of the flight path (D.path): where they are on the map, their height and speed.
+// Plain names, as most flight-*.js and media-*.js files use them. From flight-base.js: D.
+const PATH_GAP_S = 5;  // the drawn path is interrupted where points are further apart
 
-// Map position of a path point: the GPS position, or the INS estimate (OptiTrack indoors) when chosen. Without GPS
-// the INS estimate is shown; a local position without its own origin is placed at the flight's or project's location (D.track_origin).
-const hasInsPath = () => (D.path || []).some(p => geographicPosition(p.ins));
-const hasGpsPath = () => (D.path || []).some(p => geographicPosition(p.position));
-const placedTrack = () => (D.path || []).some(p => p.ins?.placed);
+const pt = i => D.path[i];
+
+// Whether a position can be drawn; 0,0 is what a receiver without a fix reports
+function geographicPosition(position) {
+  return position && Number.isFinite(position.lat) && Number.isFinite(position.lon)
+    && Math.abs(position.lat) <= 90 && Math.abs(position.lon) <= 180
+    && (position.lat !== 0 || position.lon !== 0);
+}
+
+// ---- GPS or INS: the GPS position, or the aircraft's own estimate (OptiTrack indoors)
+
+const hasInsPath = () => (D.path || []).some(point => geographicPosition(point.ins));
+const hasGpsPath = () => (D.path || []).some(point => geographicPosition(point.position));
+
+// A local position without its own origin is placed at the flight's or project's location (D.track_origin)
+const placedTrack = () => (D.path || []).some(point => point.ins?.placed);
+
+// 'gps' or 'ins': as asked in the address (?path=), else the INS path when there is one
 function pathSource() {
-  const asked = new URLSearchParams(location.search).get('path');
   if (!hasInsPath()) return 'gps';
   if (!hasGpsPath()) return 'ins';
-  return asked === 'gps' || asked === 'ins' ? asked : 'ins';  // the INS path by default when there is one
+  return new URLSearchParams(location.search).get('path') === 'gps' ? 'gps' : 'ins';
 }
-const mapPos = p => pathSource() === 'ins' ? p.ins : p.position;
-// Geographic path pieces; a gap of more than 5 s starts a new piece.
+
+const mapPos = point => pathSource() === 'ins' ? point.ins : point.position;
+
+// ---- The path in pieces
+
+// [[lat, lon], ...] per piece: a gap in time or points without a position start a new one
 function pathSegments() {
   const segments = [];
-  let segment = null, previous = null;
-  for (const p of D.path || []) {
-    const q = mapPos(p);
-    if (!geographicPosition(q)) { segment = null; previous = null; continue; }
-    if (!segment || p.time_s - previous.time_s > 5) {
-      segment = [];
-      segments.push(segment);
+  let segment = null;
+  let previous = null;
+  for (const point of D.path || []) {
+    const position = mapPos(point);
+    if (!geographicPosition(position)) {
+      segment = null;
+      continue;
     }
-    segment.push([q.lat, q.lon]);
-    previous = p;
+    if (!segment || point.time_s - previous.time_s > PATH_GAP_S) segments.push(segment = []);
+    segment.push([position.lat, position.lon]);
+    previous = point;
   }
   return segments;
 }
-// Breaks in the map path (a gap over 5 s or samples without a position, e.g. datalink loss) are bridged by an
-// estimate: a straight line at constant speed, drawn dashed, with the moving marker faded while it is on it.
-let geoCache = null;
-function geoIndexes() {  // indexes of the D.path points with a map position
+
+let locatedPoints = null;  // the last answer of geoIndexes(): {path, source, indexes}
+
+// The indexes of the path points with a position on the map
+function geoIndexes() {
+  const path = D.path;
   const source = pathSource();
-  if (geoCache?.path !== D.path || geoCache.source !== source) {
-    geoCache = {path: D.path, source, idx: (D.path || []).flatMap((p, i) => geographicPosition(mapPos(p)) ? [i] : [])};
+  if (locatedPoints?.path !== path || locatedPoints.source !== source) {
+    const indexes = (path || []).flatMap((point, i) => geographicPosition(mapPos(point)) ? [i] : []);
+    locatedPoints = {path, source, indexes};
   }
-  return geoCache.idx;
-}
-const isBreak = (a, b) => b - a > 1 || D.path[b].time_s - D.path[a].time_s > 5;
-// The estimate at time t when it falls in a break: the points before (a) and after (b) it and the fraction f between.
-function estimateAt(t) {
-  const idx = geoIndexes();
-  if (idx.length < 2 || !Number.isFinite(t)) return null;
-  let lo = 0, hi = idx.length - 1;
-  if (t <= D.path[idx[lo]].time_s || t >= D.path[idx[hi]].time_s) return null;
-  while (hi - lo > 1) { const mid = (lo + hi) >> 1; D.path[idx[mid]].time_s <= t ? lo = mid : hi = mid; }
-  const a = idx[lo], b = idx[hi], t0 = D.path[a].time_s, t1 = D.path[b].time_s;
-  if (t === t0 || !isBreak(a, b)) return null;
-  return {a, b, f: t1 > t0 ? (t - t0) / (t1 - t0) : 0, seconds: t1 - t0};
-}
-function estimatedLatLng(e) {
-  const p = mapPos(D.path[e.a]), q = mapPos(D.path[e.b]);
-  return [p.lat + (q.lat - p.lat) * e.f, p.lon + (q.lon - p.lon) * e.f];
-}
-function addGapLines(group, weight) {
-  const idx = geoIndexes();
-  for (let k = 1; k < idx.length; k++) {
-    const [a, b] = [idx[k - 1], idx[k]];
-    if (!isBreak(a, b)) continue;
-    const p = mapPos(D.path[a]), q = mapPos(D.path[b]);
-    const line = L.polyline([[p.lat, p.lon], [q.lat, q.lon]],
-      {color: layerColor('path'), weight, opacity: .6, dashArray: '4 8'});
-    const [from, to] = [D.path[a].time_s, D.path[b].time_s];
-    PathWindow.setTimes(line, [from, from], [to, to]);
-    line.bindTooltip(`No position for ${(to - from).toFixed(1)} s: dashed is a straight-line estimate`, {sticky: true})
-      .addTo(group);
-  }
+  return locatedPoints.indexes;
 }
 
-const pt = i => D.path[i];
-const alt = p => p.ins?.position_ned_m ? -p.ins.position_ned_m.down
-  : p.position?.source === 'navigation' ? null
-  : (p.position?.gps_alt_m ?? p.position?.baro_alt_m ?? null);
-const gs = p => p.ins?.groundspeed_ms ?? p.groundspeed_ms ?? null;
-// Ground speed from the distance flown where the log has none.
+// ---- Height and speed
+
+// Height of a path point: above the navigation origin (INS), else the GPS or barometer altitude
+function alt(point) {
+  if (point.ins?.position_ned_m) return -point.ins.position_ned_m.down;
+  if (point.position?.source === 'navigation') return null;
+  return point.position?.gps_alt_m ?? point.position?.baro_alt_m ?? null;
+}
+
+// Ground speed in m/s
+const gs = point => point.ins?.groundspeed_ms ?? point.groundspeed_ms ?? null;
+
+// Adds the ground speed, from the distance flown, where the log has none
 function deriveGroundspeed(path) {
+  const MIN_STEP_S = .05;  // shorter steps give no usable speed
   for (let i = 1; i < path.length; i++) {
-    const a = path[i - 1], b = path[i];
-    if (b.groundspeed_ms == null && !(b.ins && b.ins.groundspeed_ms != null) && a.distance_m != null && b.distance_m != null) {
-      const dt = b.time_s - a.time_s;
-      if (dt > 0.05) b.groundspeed_ms = Math.max(0, (b.distance_m - a.distance_m) / dt);
-    }
+    const previous = path[i - 1];
+    const point = path[i];
+    if (gs(point) != null || previous.distance_m == null || point.distance_m == null) continue;
+    const seconds = point.time_s - previous.time_s;
+    if (seconds > MIN_STEP_S) point.groundspeed_ms = Math.max(0, (point.distance_m - previous.distance_m) / seconds);
   }
   return path;
-}
-
-// Waypoints moved during the log (D.waypoint_moves, parser 1.22.0) by waypoint id: the flight-plan entry (null when
-// the plan has none), the name and the moves in time order. Waypoint id k is the plan's waypoint k - 1.
-let movedWaypoints = new Map();
-function setupWaypointMoves() {
-  const plan = D.flight_plan?.waypoints || [];
-  movedWaypoints = new Map();
-  for (const m of [...(D.waypoint_moves || [])].sort((a, b) => a.time_s - b.time_s)) {
-    if (!geographicPosition(m) || !Number.isFinite(m.time_s)) continue;
-    let w = movedWaypoints.get(m.wp_id);
-    if (!w) {
-      const p = plan.find(x => x.index === m.wp_id - 1 && (m.name == null || x.name === m.name));
-      movedWaypoints.set(m.wp_id, w = {plan: geographicPosition(p) ? p : null, name: m.name ?? p?.name ?? `#${m.wp_id}`, moves: []});
-    }
-    w.moves.push(m);
-  }
-}
-const movedOf = w => [...movedWaypoints.values()].find(m => m.plan === w) || null;
-// Where moved waypoint w is at time t: its last move up to t, else its flight-plan position (null: not known yet).
-function waypointAt(w, t) {
-  let at = w.plan;
-  for (const m of w.moves) { if (m.time_s > t) break; at = m; }
-  return at;
-}
-const sameSpot = (a, b) => Math.abs(a.lat - b.lat) < 5e-6 && Math.abs(a.lon - b.lon) < 8e-6
-  && Math.abs((a.alt_m ?? 0) - (b.alt_m ?? 0)) < .5;
-function geographicPosition(p) {
-  return p && Number.isFinite(p.lat) && Number.isFinite(p.lon)
-    && Math.abs(p.lat) <= 90 && Math.abs(p.lon) <= 180 && (p.lat !== 0 || p.lon !== 0);
 }

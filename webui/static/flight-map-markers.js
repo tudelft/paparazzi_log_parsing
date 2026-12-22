@@ -1,17 +1,17 @@
 // The aircraft on the map at the time shown, with everything that moves along: the moved waypoints, the position
 // target and the 3D view.
-// From flight-*.js: map, marker, view3d, pt(), mapPos(), geographicPosition(), estimateAt(), estimatedLatLng(),
-// Update3d, SMOOTH_GAP, PathWindow, MapPlan, MapSetpoint.
+// From flight-*.js: map, marker, view3d, pt(), mapPos(), geographicPosition(), PathBreaks, Update3d,
+// SMOOTH_GAP, PathWindow, MapPlan, MapSetpoint.
 window.MapMarkers = (() => {
   const RECORDED_STYLE = {opacity: 1, fillOpacity: 1, dashArray: null};
   const ESTIMATED_STYLE = {opacity: .45, fillOpacity: .3, dashArray: '3 3'};
-  let estimate = null;  // of estimateAt(), while the time shown is in a break of the path
+  let estimate = null;  // of PathBreaks.estimateAt(), while the time shown is in a break of the path
 
   // At path point i, or at time t near it (playback)
   function place(i, t = pt(i).time_s) {
     MapPlan.moveWaypoints(t);
     PathWindow.update(t);
-    estimate = estimateAt(t);
+    estimate = PathBreaks.estimateAt(t);
     if (marker) {
       placeAircraft(i, t);
       MapSetpoint.place(t);
@@ -24,7 +24,7 @@ window.MapMarkers = (() => {
       marker.remove();
       return;
     }
-    marker.setLatLng(estimate ? estimatedLatLng(estimate) : latLngAt(i, t))
+    marker.setLatLng(estimate ? PathBreaks.latLngOf(estimate) : latLngAt(i, t))
       .addTo(map)
       .setStyle(estimate ? ESTIMATED_STYLE : RECORDED_STYLE);
     if ($('follow').checked && !view3d) map.panTo(marker.getLatLng(), {animate: false});

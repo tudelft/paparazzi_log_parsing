@@ -43,10 +43,10 @@ window.Update3d = (() => {
   // In a break of the path: on the dashed estimate, keeping the last known attitude. Returns whether it is in one.
   function placeEstimated(marker, track) {
     const estimate = MapMarkers.estimate();
-    const from = estimate && track.byIndex.get(estimate.a);
-    const to = estimate && track.byIndex.get(estimate.b);
+    const from = estimate && track.byIndex.get(estimate.before);
+    const to = estimate && track.byIndex.get(estimate.after);
     if (!from || !to) return false;
-    marker.position.lerpVectors(from.position, to.position, estimate.f);
+    marker.position.lerpVectors(from.position, to.position, estimate.fraction);
     marker.visible = true;
     return true;
   }

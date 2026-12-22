@@ -1,6 +1,6 @@
 // The 2D map of the flight path. Sets map, marker (flight-base.js), mapFit and mapNeedsFit (flight-view-options.js).
-// From flight-*.js: D, shownAt, show(), the path helpers of flight-track.js, layerColor(), drawOverviewMap(),
-// applySharedTime(), setView3d(), is3d(), Charts, MapPlan, Overlap, PathWindow, Replay.
+// From flight-*.js: D, shownAt, show(), the path helpers of flight-track.js, layerColor(), applySharedTime(),
+// setView3d(), is3d(), Charts, MapPlan, Overlap, OverviewMap, PathBreaks, PathWindow, Replay.
 // From other files: UasZones, Modules, MediaSync.
 window.FlightMap = (() => {
   const START_VIEW = [[52, 4.4], 6];  // centre and zoom without anything to show
@@ -45,7 +45,7 @@ window.FlightMap = (() => {
     map = null;
     marker = null;
     build();
-    drawOverviewMap();
+    OverviewMap.draw();
   }
 
   function setupPathSource() {
@@ -69,7 +69,7 @@ window.FlightMap = (() => {
     const segments = pathSegments();
     const times = PathWindow.split(geoIndexes().map(i => D.path[i].time_s), segments);
     segments.forEach((points, i) => PathWindow.setTimes(segmentLayer(points), times[i]).addTo(track));
-    addGapLines(track, 3);
+    PathBreaks.addLines(track, 3);
     if (located.length) addEnds(track, located);
     $('mapMsg').textContent = located.length ? pathMessage(located, segments) : noPathMessage();
     addEvent(track, eventPosition('takeoff', located[0]), 'Takeoff', TAKEOFF_COLOR);

@@ -1,5 +1,5 @@
 // The flight plan on the map: sectors, waypoints and the waypoints that were moved during the flight.
-// From flight-*.js: D, map, layerColor(), geographicPosition(), movedWaypoints, waypointAt(), sameSpot().
+// From flight-*.js: D, map, layerColor(), geographicPosition(), WaypointMoves.
 window.MapPlan = (() => {
   const SECTOR_COLOR = '#8250df';  // of a sector without a usable colour
   let planLayer = null;
@@ -89,7 +89,7 @@ window.MapPlan = (() => {
     const markers = new Map();  // by waypoint of the plan
     const addMarker = waypoint => waypointMarker(waypoint).addTo(layerOf(waypoint.name));
     for (const waypoint of waypoints) markers.set(waypoint, addMarker(waypoint));
-    for (const moved of movedWaypoints.values()) {
+    for (const moved of WaypointMoves.all()) {
       const marker = markers.get(moved.plan) || addMarker({name: moved.name});  // else not in the plan
       moved.map = movedLayers(moved, marker);
     }
@@ -118,9 +118,9 @@ window.MapPlan = (() => {
 
   // The moved waypoints at time t: only the ones whose position changed since the last call are touched
   function moveWaypoints(t) {
-    for (const moved of movedWaypoints.values()) {
+    for (const moved of WaypointMoves.all()) {
       if (!moved.map) continue;
-      const position = waypointAt(moved, t);
+      const position = WaypointMoves.positionAt(moved, t);
       if (position === moved.map.shown) continue;
       moved.map.shown = position;
       placeWaypoint(moved, position);
@@ -136,7 +136,7 @@ window.MapPlan = (() => {
       layers.marker.remove();
     }
     if (!plan) return;
-    if (position && !sameSpot(position, plan)) {
+    if (position && !WaypointMoves.isSameSpot(position, plan)) {
       layers.plan.addTo(layers.layer);
       layers.link.setLatLngs([[plan.lat, plan.lon], [position.lat, position.lon]]).addTo(layers.layer);
     } else {

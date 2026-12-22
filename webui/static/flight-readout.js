@@ -1,5 +1,5 @@
 // The values of the path point shown, under the charts.
-// From flight-*.js: rel(), alt(), gs(), fmtDist(), windTxt(), MapMarkers.
+// From flight-*.js: rel(), alt(), gs(), fmtDist(), FlightWeather, MapMarkers.
 window.Readout = (() => {
   const isEmpty = value => value == null || value === '';
   const cellHtml = ([name, value]) => isEmpty(value) ? '' : `<div><b>${name}</b>${value}</div>`;
@@ -51,7 +51,7 @@ window.Readout = (() => {
       ['Baro alt', withUnit(point.position?.baro_alt_m, 'm')],
       ['Ground speed', withUnit(gs(point)?.toFixed(1), 'm/s')],
       ['Airspeed', withUnit(point.airspeed?.eas_ms, 'm/s')],
-      ['Wind', point.wind ? esc(windTxt(point.wind)) : null],
+      ['Wind', point.wind ? esc(FlightWeather.windText(point.wind)) : null],
       ['Battery', battery(point)],
       ['Ping', withUnit(point.link?.ping_ms, 'ms')],
       ['Uplink silence', withUnit(point.link?.uplink_lost_s, 's')],
