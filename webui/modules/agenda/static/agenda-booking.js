@@ -12,7 +12,7 @@ window.AgendaBooking = (() => {
 
   // The next whole hour when today is shown, else the morning of the first day
   function defaultStart() {
-    const now = new Date();
+    const now = AgendaState.agendaNow();
     const isTodayShown = AgendaState.daysShown().includes(isoDate(now));
     const start = isTodayShown
       ? new Date(now.getFullYear(), now.getMonth(), now.getDate(), now.getHours() + 1)

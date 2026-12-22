@@ -4,13 +4,16 @@
 // From agenda-tabs.js: AgendaTabs. From agenda-grid.js: AgendaGrid. From agenda-slot.js: AgendaSlot.
 // From the theme: viewState, closeMenus.
 window.AgendaPage = (() => {
-  const {state, VIEWS, browserZone, dayCount, dayShown, daysShown, firstDayFor, isAdmin, tabItem} = AgendaState;
+  const {state, VIEWS, browserZone, agendaNow, dayCount, dayShown, daysShown, firstDayFor} = AgendaState;
+  const {isAdmin, tabItem} = AgendaState;
   const {addDays, dayAndMonth, dayOf, isoDate, weekday} = AgendaDates;
   const VIEW_KEY = 'agenda.view';  // in this browser
   const LOOK_AGAIN_MS = 60000;
   const DAYS_PER_WEEK = 7;
   const SATURDAY = 5;  // days after Monday
   let lookAgainTimer = null;
+  // Today by the browser's clock: the agenda's time zone is only known after the first answer
+  let isTodayGuessed = false;
 
   // ---- Loading
 
@@ -28,11 +31,25 @@ window.AgendaPage = (() => {
       $('err').textContent = error.message;
       return;
     }
+    if (correctToday()) {
+      load();
+      return;
+    }
     paintRange();
     leaveLockedTab();
     paint(true);
     lookAgainLater();
     openSlotInUrl();
+  }
+
+  // Now that the agenda's time zone is known: true when today is another day there, so other days must be loaded
+  function correctToday() {
+    if (!isTodayGuessed) return false;
+    isTodayGuessed = false;
+    const firstDay = firstDayFor(agendaNow());
+    if (isoDate(firstDay) === isoDate(state.firstDay)) return false;
+    state.firstDay = firstDay;
+    return true;
   }
 
   function leaveLockedTab() {
@@ -115,14 +132,15 @@ window.AgendaPage = (() => {
   // direction: -1 earlier, 1 later (by a week, or by the days shown), 0 today
   function move(direction) {
     const days = state.view === 'work' ? DAYS_PER_WEEK : dayCount();
-    state.firstDay = direction ? addDays(state.firstDay, direction * days) : firstDayFor(new Date());
+    if (direction) isTodayGuessed = false;
+    state.firstDay = direction ? addDays(state.firstDay, direction * days) : firstDayFor(agendaNow());
     window.viewState.save(true);
     load();
   }
 
   function setView(view) {
     if (!VIEWS[view] || view === state.view) return;
-    const today = new Date();
+    const today = agendaNow();
     const anchor = daysShown().includes(isoDate(today)) ? today : state.firstDay;  // keep today in view
     state.view = view;
     try {
@@ -148,15 +166,18 @@ window.AgendaPage = (() => {
     }
   }
 
+  // null: none, so today
   function dayIn(params) {
     const text = params.get('week') || '';
-    const date = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(text + 'T00:00') : new Date();
-    return isNaN(date) ? new Date() : date;
+    const date = /^\d{4}-\d{2}-\d{2}$/.test(text) ? new Date(text + 'T00:00') : null;
+    return isNaN(date) ? null : date;
   }
 
   function readUrl(params) {
     state.view = [params.get('view'), savedView()].find(view => VIEWS[view]) || defaultView();
-    state.firstDay = firstDayFor(dayIn(params));
+    const day = dayIn(params);
+    isTodayGuessed = !day && !state.data.time_zone;
+    state.firstDay = firstDayFor(day || agendaNow());
     state.tab = numberIn(params, 'item') || 'all';
     state.slotInUrl = Number(numberIn(params, 'slot'));
     AgendaProviders.all.forEach(provider => provider.readUrl(params));
@@ -166,7 +187,7 @@ window.AgendaPage = (() => {
     const firstDay = isoDate(state.firstDay);
     const set = (name, value, usual) => window.viewState.set(params, name, value, usual);
     if (!state.slotInUrl) params.delete('slot');
-    set('week', firstDay === isoDate(firstDayFor(new Date())) ? '' : firstDay, '');
+    set('week', firstDay === isoDate(firstDayFor(agendaNow())) ? '' : firstDay, '');
     set('view', state.view, defaultView());
     set('item', state.tab === 'all' ? '' : state.tab, '');
     AgendaProviders.all.forEach(provider => provider.writeUrl(params));

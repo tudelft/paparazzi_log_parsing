@@ -2286,8 +2286,8 @@ web calendars such as Google Calendar fetch from their own servers.
 
 Planning is in one local time zone, `LOGDB_TIME_ZONE` (default `Europe/Amsterdam`); flights stay in UTC as the logs
 record them. Local (that zone, whatever the browser's): agenda bookings and slots (wall-clock times, `YYYY-MM-DDTHH:MM`,
-no zone stored), Plan flight (its default start and whether a booking deadline has passed), the forecast hours (Open-Meteo
-asked for that zone), the flight times listed in a slot (`takeoff_local`), the slot's requested and reminder times, the
+no zone stored), what is today and the default start of a booking, Plan flight (its default start, whether a booking
+deadline has passed and when the forecast was fetched), the forecast hours (Open-Meteo asked for that zone), the flight times listed in a slot (`takeoff_local`), the slot's requested and reminder times, the
 booking mails (with a `Time zone:` line only for a location in another country than that zone's, from the system's
 `zone.tab`) and the *Flight plan* row of a flight. When the browser's zone differs, the
 agenda says which zone its times are in. UTC: the Logbook, Statistics and a flight's date and takeoff/landing times, which

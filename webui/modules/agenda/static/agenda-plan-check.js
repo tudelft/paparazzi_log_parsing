@@ -7,7 +7,7 @@
 // From uas_zones.js: UasZones. From area_editor.js: openAreaEditor.
 window.AgendaPlanCheck = (() => {
   const {state, inAgendaZone, jsonRequest} = AgendaState;
-  const {localTime, moment, span} = AgendaDates;
+  const {clockOf, localTime, moment, span} = AgendaDates;
   const TYPING_MS = 300;
   const HOUR_MS = 3600e3;
   const HIGHEST_M = 1000;
@@ -112,7 +112,7 @@ window.AgendaPlanCheck = (() => {
   // ---- The answer
 
   function paintWeather(weather, when) {
-    const fetched = weather.fetched_at ? ' · ' + new Date(weather.fetched_at).toTimeString().slice(0, 5) : '';
+    const fetched = weather.fetched_at ? ' · ' + clockOf(inAgendaZone(weather.fetched_at)) : '';
     $('planWeatherWhen').textContent = `forecast for ${when}${fetched}`;
     $('planWeather').innerHTML = AgendaPreparation.weatherHtml(weather);
   }
