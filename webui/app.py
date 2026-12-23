@@ -902,7 +902,7 @@ def no_cache_pages(resp):
                           "/model3d.js", "/world3d.js", "/two-screens.js", "/messages-edit.js",
                           "/model-editor.js") or request.path.startswith(
             ("/media-", "/flight-", "/person-", "/people-", "/edit-", "/training-", "/qualification-", "/logbook-",
-             "/logs-", "/aircraft-", "/detail-", "/fleet-")):
+             "/logs-", "/aircraft-", "/detail-", "/fleet-", "/home-")):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp

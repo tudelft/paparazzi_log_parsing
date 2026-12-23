@@ -152,6 +152,12 @@ def logs_js(part):
     return send_from_directory(web.PAGES_DIR, f"logs-{part}.js")
 
 
+@routes.get("/home-<part>.js")
+def home_js(part):
+    """The parts of the Home page; home.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"home-{part}.js")
+
+
 @routes.get("/fleet-<part>.js")
 def fleet_js(part):
     """The parts of the Aircraft page; aircraft.html lists them in order."""
