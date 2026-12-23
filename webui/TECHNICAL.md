@@ -657,12 +657,13 @@ remain authoritative across reparses and clear the displayed estimate flag while
 The standalone C++ parser emits evidence only; GitHub enrichment and estimated-week assignment happen
 in Web UI ingestion. Reparse outdated logs after updating and configuring any additional repositories.
 
-**Flight pages.** The Overview opens first: aircraft, goal and flight time, then When and where, Crew
-and Operation groups, the comment and a small non-interactive path map (it opens Path & charts). Takeoff
-and landing times follow one Date row; battery and logged wind are takeoff → landing rows, coordinates are on
-hover over the place name, and INS values are under Log sources; log sources, upload details
-and raw-data links are folded away. Changes are made with **Edit flight** ([below](#flight-page-changes));
-the Files tab is the file manager described under attachments (compact list, search, category filter, **Upload files**, a click on a file's row to edit it). Autopilot software is shown in Overview with the decoded version, Git commit and base tag links,
+**Flight pages.** The Overview opens first: a line with the aircraft, goal, date, times and place, crew and flight
+time, then the Operation and Flight groups, the comment and a small non-interactive path map (it opens Path & charts).
+Classification shows only when it is not simply a flight; battery and logged wind are takeoff → landing rows,
+coordinates are on hover over the place name, and INS values are under Log sources; log sources, upload details
+and raw-data links are folded away. The **Configuration** tab (hidden when there is nothing to show) puts parts and
+software next to those of the last flight of the aircraft. Changes are made with **Edit flight** ([below](#flight-page-changes));
+the Files tab is the file manager described under attachments (compact list, search, category filter, **Upload files**, a click on a file's row to edit it). Autopilot software is shown in the Configuration tab with the decoded version, Git commit and base tag links,
 and warnings for local (dirty) changes. Multiple reported builds remain visible; raw version messages
 can be expanded. Commit links use `paparazzi/paparazzi` and may not resolve for private forks.
 When the aircraft did not send `AUTOPILOT_VERSION`, the GCS `runtime paparazzi_version` comment at
@@ -1820,8 +1821,9 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   refused when the part has a change with a time on that day. `PUT /api/drones/<id>/parts` `{part, name}` renames a
   part in its whole history and in the named configurations. `PUT /api/drones/<id>/part-order` `{parts: [names]}` sets
   the order in which they show (`drone_part_order`); a part without a place in it, such as a new one, comes last. The
-  flight page shows both
-  (`configuration` of the flight detail).
+  flight page shows both (`configuration` of the flight detail), each line with `last` (its value on the last flight
+  of the aircraft before this one that the viewer may see, `last_flight`) and `changed`; a part that only the last
+  flight had is a line without a value.
 - **Software** (`fleet/software.py`) comes from the logs: `autopilot_versions`, `airframe_name`, `flight_plan_name`,
   `airframe_hash` and `flight_plan_hash` of `aircraft`; the last four are filled once, in the background after an update,
   for older logs from their stored configuration. A hash is of the contents (`db.contents_hash`): layout, comments and

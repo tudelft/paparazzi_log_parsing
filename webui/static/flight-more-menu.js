@@ -1,5 +1,5 @@
-// The ⋯ menu next to the downloads: Add to technical log (of the aircraft), Re-parse (for who may change this flight) and Delete (for who may delete the
-// log), per recording.
+// The ⋯ menu next to the downloads: Add to technical log (of the aircraft), Re-parse (for who may change this
+// flight) and Delete (for who may delete the log), per recording. From theme.js: actDialog(), esc().
 // From flight-*.js: D, me, LOG_TYPE_NAMES, FlightChanges, FlightTechnicalLog, LogInfo.
 window.MoreMenu = (() => {
   const POLL_MS = 2000;
@@ -71,7 +71,7 @@ window.MoreMenu = (() => {
   function openReparse(logId, name) {
     const text = `<p style="margin:0">Parse <b>${name}</b> again with the current parser. Its flights keep their numbers
       when their takeoff stays within a minute; changes made here stay. The page reloads when it is done.</p>`;
-    FlightChanges.openDialog('Re-parse log', text, 'Re-parse', errorBox => reparse(logId, errorBox));
+    actDialog('Re-parse log', text, 'Re-parse', errorBox => reparse(logId, errorBox));
   }
 
   async function reparse(logId, errorBox) {
@@ -104,7 +104,7 @@ window.MoreMenu = (() => {
     const keptUntil = LogInfo.of(logId)?.kept_until;
     const text = `<p style="margin:0">Delete <b>${name}</b>, its files and the flights parsed from it? This cannot be
       undone.</p>${keptUntil ? reasonHtml(keptUntil) : ''}`;
-    FlightChanges.openDialog('Delete log', text, 'Delete', async errorBox => {
+    actDialog('Delete log', text, 'Delete', async errorBox => {
       const body = keptUntil ? {reason: $('deleteReason').value.trim()} : null;
       const isDeleted = await FlightChanges.send(`/api/logs/${logId}`, 'DELETE', body, errorBox,
         'Could not delete the log');

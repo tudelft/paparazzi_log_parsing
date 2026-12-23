@@ -65,12 +65,24 @@ def add_flight(period, flight):
     period["duration_s"] += flight.get("duration_s") or 0
 
 
+def version_numbers(flown):
+    """{name: {hash: number}}: the versions of each airframe or flight plan, numbered as they were first flown.
+    flown: [(flight, item)] by takeoff."""
+    numbers = {}
+    for _, item in flown:
+        if item["hash"]:
+            known = numbers.setdefault(item["value"], {})
+            known.setdefault(item["hash"], len(known) + 1)
+    return numbers
+
+
 def history_of(flown):
     """The successive values, the last flown first, each with its versions in the same order. flown: [(flight, item)]
     by takeoff. since and until are the takeoffs of the first and last flight. A version has its number among those of
     that name, and in previous the one of that name flown before."""
     history = []
-    numbers, last = {}, {}  # by name: {hash: number}, and the version flown last
+    numbers = version_numbers(flown)
+    last = {}  # by name: the version flown last
     for flight, item in flown:
         name = item["value"]
         if not history or history[-1]["value"] != name:
@@ -79,8 +91,7 @@ def history_of(flown):
         add_flight(period, flight)
         if not item["hash"]:
             continue
-        known = numbers.setdefault(name, {})
-        number = known.setdefault(item["hash"], len(known) + 1)
+        number = numbers[name][item["hash"]]
         before = last.get(name)
         if not period["versions"] or period["versions"][-1]["number"] != number:
             is_changed = before is not None and before["number"] != number
@@ -107,20 +118,29 @@ def commits_of(con, aircraft_id):
     return found
 
 
+def commit_links(value, commits):
+    """[{text, url or None}] of an autopilot value, which can hold several versions."""
+    return [dict(text=text, url=commits.get(text)) for text in value.split(", ")]
+
+
 def add_commits(con, history, flown):
     """Gives each autopilot value the links to its commits, from the last recording that flew it."""
     recording = {item["value"]: item["aircraft_id"] for _, item in flown}
     commits = {value: commits_of(con, aircraft_id) for value, aircraft_id in recording.items()}
     for period in history:
-        period["commits"] = [dict(text=text, url=commits[period["value"]].get(text))
-                             for text in period["value"].split(", ")]
+        period["commits"] = commit_links(period["value"], commits[period["value"]])
+
+
+def entries_of(con, flights):
+    """[(flight, flown_with())] by takeoff, of the logbook entries that have a log and a takeoff time."""
+    flights = sorted((f for f in flights if f.get("takeoff_utc") and f.get("sources")), key=lambda f: f["takeoff_utc"])
+    software = software_of(con, [source["flight_id"] for f in flights for source in f["sources"]])
+    return [(flight, flown_with(flight, software)) for flight in flights]
 
 
 def payload(con, flights):
     """[{key, item, history}] of the logbook entries of an aircraft."""
-    flights = sorted((f for f in flights if f.get("takeoff_utc") and f.get("sources")), key=lambda f: f["takeoff_utc"])
-    software = software_of(con, [source["flight_id"] for f in flights for source in f["sources"]])
-    entries = [(flight, flown_with(flight, software)) for flight in flights]
+    entries = entries_of(con, flights)
     items = []
     for key, label in ITEMS:
         flown = [(flight, found[key]) for flight, found in entries if found[key]]
@@ -131,6 +151,43 @@ def payload(con, flights):
             add_commits(con, history, flown)
         items.append(dict(key=key, item=label, history=history))
     return items
+
+
+def is_changed(item, last):
+    """Whether an item differs from the last flight's; not when one of the two logs lacks it."""
+    if not item or not last:
+        return False
+    return item["value"] != last["value"] or bool(item["hash"] and last["hash"] and item["hash"] != last["hash"])
+
+
+def software_side(key, item, entries):
+    """What a flight flew with of one item: its value; number: of its version, None when the aircraft flew only one of
+    that name; aircraft_id: of the log to open the file from, None without its contents."""
+    known = version_numbers([(flight, found[key]) for flight, found in entries if found[key]]).get(item["value"], {})
+    return dict(value=item["value"], number=known.get(item["hash"]) if len(known) > 1 else None,
+                aircraft_id=item["aircraft_id"] if item["hash"] else None)
+
+
+def of_flight(con, entry, last_flight, flights):
+    """[{key, item, software_side(), commits, last, changed}] of a flight. last and changed: against last_flight, left
+    out without one. flights: the logbook entries of the aircraft."""
+    def of(flight):
+        return flown_with(flight, software_of(con, [source["flight_id"] for source in flight.get("sources") or []]))
+
+    entries = entries_of(con, flights)
+    own, before = of(entry), of(last_flight or {})
+    rows = []
+    for key, label in ITEMS:
+        item, last = own[key], before[key]
+        if not item:
+            continue
+        row = dict(key=key, item=label, **software_side(key, item, entries))
+        if key == "autopilot":
+            row["commits"] = commit_links(item["value"], commits_of(con, item["aircraft_id"]))
+        if last_flight:
+            row.update(last=last and software_side(key, last, entries), changed=is_changed(item, last))
+        rows.append(row)
+    return rows
 
 
 # ---- The contents

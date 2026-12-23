@@ -1,4 +1,4 @@
-// The Software tab: the autopilot versions in the log, with links to their commit on GitHub.
+// The Autopilot software card of the Configuration tab: the autopilot versions in the log, with links to their commit on GitHub.
 // From flight-*.js: D, fmtTime().
 window.FlightSoftware = (() => {
   const HASH_LENGTH = 10;  // shown of a commit
