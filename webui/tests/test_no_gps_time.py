@@ -74,5 +74,24 @@ class RequeueNoGpsTests(AppTests):
         self.assertEqual(status(), ["done", "done"])
 
 
+class RequeueTlogsTests(AppTests):
+    def test_frees_the_flight_numbers_of_logs_nobody_edited(self):
+        for log_id, kind, flight_ids in ((1, "paparazzi", (5,)), (2, "mavlink_tlog", (6, 7, 8)),
+                                         (3, "mavlink_tlog", (9, 10))):
+            self.con.execute("INSERT INTO logs(id,name,sha256,data_path,log_path,status,uploaded_at,log_type) VALUES"
+                             " (?,?,?,'x','y','done','now',?)", (log_id, f"log{log_id}", f"s{log_id}", kind))
+            self.con.execute("INSERT INTO aircraft(id,log_id,ac_id) VALUES (?,?,1)", (log_id, log_id))
+            for idx, flight_id in enumerate(flight_ids, 1):
+                self.con.execute("INSERT INTO flights(id,aircraft_id,idx) VALUES (?,?,?)", (flight_id, log_id, idx))
+        self.con.execute("UPDATE flights SET comment='kept' WHERE id=10")
+        ids = lambda: [r[0] for r in self.con.execute("SELECT id FROM flights ORDER BY id")]
+        self.assertEqual(self.ns["requeue_tlogs"](self.con), 2)
+        self.assertEqual(ids(), [5, 9, 10])
+        self.con.execute("UPDATE logs SET status='done'")
+        self.con.execute("INSERT INTO flights(id,aircraft_id,idx) VALUES (11,2,1)")
+        self.assertEqual(self.ns["requeue_tlogs"](self.con), 0)  # once
+        self.assertEqual(ids(), [5, 9, 10, 11])
+
+
 if __name__ == "__main__":
     unittest.main()

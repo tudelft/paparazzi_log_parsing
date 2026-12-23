@@ -424,9 +424,24 @@ def requeue_no_gps_logs(con):
 
 def requeue_tlogs(con):
     """Once: re-parse the MAVLink .tlog files. The ground station's heartbeats used to count as the vehicle's, which
-    split one flight into hundreds. Only these logs: a new mav-log version would also mark PX4 and ArduPilot logs."""
-    return db.run_once(con, "reparse_tlog_heartbeats", "UPDATE logs SET status='queued'"
-                       " WHERE status='done' AND log_type='mavlink_tlog'")
+    split one flight into hundreds. Only these logs: a new mav-log version would also mark PX4 and ArduPilot logs.
+
+    Their flights go first, so the new ones follow the highest number left (store_parsed never goes below a log's old
+    numbers). A log keeps its flights when any of them was edited or has a file or technical log entry."""
+    queued = db.run_once(con, "reparse_tlog_heartbeats", "UPDATE logs SET status='queued'"
+                         " WHERE status='done' AND log_type='mavlink_tlog'")
+    if queued:
+        con.execute(
+            "DELETE FROM flights WHERE aircraft_id IN (SELECT a.id FROM aircraft a JOIN logs l ON l.id=a.log_id"
+            " WHERE l.status='queued' AND l.log_type='mavlink_tlog' AND l.id NOT IN ("
+            "SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
+            " WHERE f.hidden=1 OR f.project_source='manual' OR f.preflight_at IS NOT NULL"
+            " OR COALESCE(f.comment, f.pic_user_id, f.pac_user_id, f.gcs_user_id, f.operator_id, f.category,"
+            " f.authorisation_id, f.verdict_override, f.goal_override, f.preflight_by, f.preflight_special, f.tags,"
+            " f.track_origin_place_id, f.configuration_id, f.configuration_parts) IS NOT NULL"
+            " OR EXISTS (SELECT 1 FROM attachment_links t WHERE t.flight_id=f.id)"
+            " OR EXISTS (SELECT 1 FROM technical_log t WHERE t.flight_id=f.id)))")
+    return queued
 
 
 def migrate_modules(con):
