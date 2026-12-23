@@ -1,8 +1,10 @@
 // The dialogs of saved plots and sets: "Save plot…" of a chart, "Save all charts as a set…" (both also to change
 // one) and "Manage…" (the list).
-// From flight-*.js: flightId, Charts, SavedPlots.
+// From flight-*.js: flightId, Charts, SavedPlots, Series.
 window.SavedPlotsDialog = (() => {
-  let content = {};  // what to save: {series} of a chart (its kind, if any, and its keys) or {charts} of a set
+  // What to save. {charts} of a set. Of a chart: {series}, its kind, if any, and its keys; {allSeries}, also those
+  // without values in this flight, to replace a plot with. {}: only the name and default change.
+  let content = {};
   let edited = null;  // the plot or set that is changed; null: a new one
   let isSet = false;
 
@@ -10,7 +12,8 @@ window.SavedPlotsDialog = (() => {
 
   function openForm(name, isDefault) {
     const what = isSet ? 'set' : 'plot';
-    $('plotTitle').textContent = edited ? `Edit saved ${what}` : `Save ${what}`;
+    $('plotTitle').textContent = edited && !content.series ? `Edit saved ${what}` : `Save ${what}`;
+    $('plotSave').textContent = edited && content.series ? 'Replace' : 'Save';
     $('plotDefaultHint').textContent = isSet
       ? 'In place of the standard charts and the default plots. The default set before it is then only a choice.'
       : 'Without this it is only a choice in Saved plots.';
@@ -19,12 +22,38 @@ window.SavedPlotsDialog = (() => {
     $('plotName').value = name;
     $('plotDefault').checked = isDefault;
     $('plotError').textContent = '';
-    $('plotDialog').showModal();
+    $('plotRemoved').textContent = edited && content.series ? removedText() : '';
+    $('plotRemoved').hidden = !$('plotRemoved').textContent;
+    if (!$('plotDialog').open) $('plotDialog').showModal();
     $('plotName').focus();
   }
 
-  function save(spec, name) {
-    openNew({series: spec}, name.slice(0, $('plotName').maxLength));
+  // savedId: the saved plot that the chart was opened from, which it then replaces
+  function save({series, allSeries, savedId}, name) {
+    const plots = SavedPlots.all().filter(plot => plot.can_edit);
+    const optionHtml = plot => `<option value="${plot.id}">Replace ${esc(plot.name)} (${esc(plot.label)})</option>`;
+    openNew({series, allSeries}, name.slice(0, $('plotName').maxLength));
+    $('plotAsRow').hidden = !plots.length;
+    $('plotAs').innerHTML = `<option value="">A new plot</option>${plots.map(optionHtml).join('')}`;
+    $('plotAs').onchange = () => chooseReplaced(plots, name);
+    if (!plots.some(plot => plot.id === savedId)) return;
+    $('plotAs').value = savedId;
+    chooseReplaced(plots, name);
+  }
+
+  function chooseReplaced(plots, name) {
+    edited = plots.find(plot => plot.id === Number($('plotAs').value)) || null;
+    setTargets(edited ? [edited] : SavedPlots.allTargets());
+    openForm(edited?.name ?? name.slice(0, $('plotName').maxLength), edited?.is_default ?? false);
+  }
+
+  // A chart opened without the lines that this log lacks would drop them from the plot
+  function removedText() {
+    const {keys} = Series.split(content.allSeries);
+    const {keys: old, names} = Series.split(edited.series);
+    const removed = old.filter(key => !keys.includes(key))
+      .map(key => names[key] || Series.all[key]?.label || key.replace('msg:', ''));
+    return removed.length ? `No longer in the plot: ${removed.join(', ')}` : '';
   }
 
   const saveSet = () => openNew({charts: Charts.toSet()}, '');
@@ -33,12 +62,15 @@ window.SavedPlotsDialog = (() => {
     content = toSave;
     isSet = toSave.charts != null;
     edited = null;
+    $('plotAsRow').hidden = true;
     setTargets(SavedPlots.allTargets());
     openForm(name, false);
   }
 
   function edit(saved) {
     edited = saved;
+    content = {};
+    $('plotAsRow').hidden = true;
     isSet = saved.charts != null;
     setTargets([saved]);
     openForm(saved.name, saved.is_default);
@@ -61,9 +93,11 @@ window.SavedPlotsDialog = (() => {
     };
     if (edited) {
       if (isSet && $('plotReplace').checked) body.charts = Charts.toSet();
+      if (content.series) body.series = content.allSeries;
       return request(urlOf(edited), 'PUT', body);
     }
-    Object.assign(body, content, {project_id: Number(project) || null, drone_id: Number(drone) || null});
+    const {series, charts} = content;
+    Object.assign(body, {series, charts, project_id: Number(project) || null, drone_id: Number(drone) || null});
     return request(`/api/flights/${flightId}/${isSet ? 'plot-sets' : 'plots'}`, 'POST', body);
   }
 

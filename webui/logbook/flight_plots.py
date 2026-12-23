@@ -261,12 +261,14 @@ def add_flight_plot(flight_id):
 @routes.put("/api/flight-plots/<int:plot_id>")
 @with_errors
 def update_flight_plot(plot_id):
-    """Change the name and is_default of a plot."""
+    """Change the name and is_default of a plot, and its series when they are given."""
     con = web.conn()
-    editable(con, "flight_plots", plot_id)
-    fields = body_fields(json_body())
+    old = editable(con, "flight_plots", plot_id)
+    body = json_body()
+    fields = body_fields(body)
+    series = json.dumps(series_of(body)) if "series" in body else old["series"]
     with db.write_lock, con:
-        con.execute("UPDATE flight_plots SET name=?, is_default=? WHERE id=?", (*fields, plot_id))
+        con.execute("UPDATE flight_plots SET name=?, is_default=?, series=? WHERE id=?", (*fields, series, plot_id))
     return jsonify(ok=True)
 
 

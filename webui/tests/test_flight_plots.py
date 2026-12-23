@@ -54,6 +54,11 @@ class FlightPlotTests(test_message_series.LogTests):
         self.add(["height"])
         self.assertEqual(self.client.put("/api/flight-plots/1", json=dict(name="New", is_default=True)).status_code, 200)
         self.assertEqual(self.names(), ["New"])
+        series = lambda: self.client.get("/api/flights/10/plots").json["plots"][0]["series"]  # noqa: E731
+        self.assertEqual(series(), ["height"])
+        self.assertEqual(self.client.put("/api/flight-plots/1", json=dict(name="New", series=[])).status_code, 400)
+        self.client.put("/api/flight-plots/1", json=dict(name="New", series=["gs=Speed", "height"]))
+        self.assertEqual(series(), ["gs=Speed", "height"])
         self.assertEqual(self.client.delete("/api/flight-plots/1").status_code, 200)
         self.assertEqual(self.names(), [])
 

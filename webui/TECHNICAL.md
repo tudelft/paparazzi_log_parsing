@@ -1189,7 +1189,8 @@ managers and admins save plots for a project; for an aircraft alone, whoever may
 in **Saved plots ▾**; those with `is_default` open with every such flight, except from a link that names its charts, and
 without the values the log does not have (at most 8 charts together). After the first parse of a log the messages of
 its default plots are read right away, in a thread of their own so that people do not wait for it. Older logs are read
-when somebody opens Path & charts.
+when somebody opens Path & charts. A chart can also replace the series of a saved plot; the dialog chooses the plot that
+the chart was opened from.
 
 A **set** (table `flight_plot_sets`) is all charts of the page together: a name and per chart its title and series. It
 has a copy of the charts, so a change to a saved plot does not change it. Who may save one and reading ahead

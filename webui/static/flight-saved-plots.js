@@ -39,8 +39,7 @@ window.SavedPlots = (() => {
     const defaults = plots.filter(plot => plot.is_default);
     await readMessageList(defaults);
     for (const plot of defaults) {
-      const chart = usable(plot, hasValues);
-      if (chart.isComplete) Charts.addSaved(chart, plot.name);
+      if (usable(plot, hasValues).isComplete) addChart(plot, hasValues);
     }
   }
 
@@ -81,9 +80,11 @@ window.SavedPlots = (() => {
     return Series.find(key) != null && Series.isAvailable(key);
   }
 
+  const addChart = (plot, isUsable) => Charts.addSaved({...usable(plot, isUsable), id: plot.id}, plot.name);
+
   function addToCharts(id) {
     const plot = plots.find(one => one.id === id);
-    Charts.addSaved(usable(plot, key => MessageSeries.isKey(key) || hasValues(key)), plot.name);
+    addChart(plot, key => MessageSeries.isKey(key) || hasValues(key));
   }
 
   // ---- "Saved plots ▾": the sets, and the plots of the project and of the aircraft
