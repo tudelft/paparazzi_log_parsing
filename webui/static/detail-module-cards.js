@@ -2,10 +2,12 @@
 // [{key, label?, open(element, ctx)}] with ctx = {kind, id, item}, for example the github module's card on a project.
 // open() fills the card, once. Its tab shows while the card is not hidden and has content; the tab's label is the
 // card's `label`, else its first heading.
-// From detail-state.js: DetailState, $. From detail-tabs.js (later): DetailTabs. From the theme: esc, Modules.
+// From detail-state.js: DetailState, $. From detail-tabs.js (later): DetailTabs. From aircraft-tabs.js: AircraftTabs.
+// From the theme: esc, Modules.
 window.DetailModuleCards = (() => {
   const state = DetailState;
-  const RESERVED_TABS = ['overview', 'flights', 'logs', 'account', 'profile', 'qualifications', 'api', 'aliases'];
+  const RESERVED_TABS = ['overview', 'flights', 'logs', 'account', 'profile', 'qualifications', 'api', 'aliases',
+    ...AircraftTabs.keys];
   const cards = [];  // {key, label, element}
 
   const isValid = card => card && /^[a-z][a-z0-9_-]*$/.test(card.key) && !RESERVED_TABS.includes(card.key);

@@ -11,13 +11,17 @@ window.EditServer = (() => {
   const errorText = async (response, fallback) => (await response.json().catch(() => ({}))).error || fallback;
 
   // A change through the API: true when it worked; otherwise the error is shown in errorElement (may be null).
-  async function send(method, url, body, errorElement) {
+  function send(method, url, body, errorElement) {
+    const headers = {'Content-Type': 'application/json'};
+    return request(url, {method, headers, body: JSON.stringify(body || {})}, errorElement);
+  }
+
+  // The same with files: form is a FormData
+  const sendForm = (method, url, form, errorElement) => request(url, {method, body: form}, errorElement);
+
+  async function request(url, options, errorElement) {
     try {
-      const response = await fetch(url, {
-        method,
-        headers: {'Content-Type': 'application/json'},
-        body: JSON.stringify(body || {}),
-      });
+      const response = await fetch(url, options);
       if (!response.ok) throw new Error(await errorText(response, `Request failed (${response.status}).`));
       if (errorElement) errorElement.textContent = '';
       return true;
@@ -53,5 +57,5 @@ window.EditServer = (() => {
     document.head.insertAdjacentHTML('beforeend', `<link rel="stylesheet" href="${href}">`);
   }
 
-  return {errorText, loadScript, loadStyle, read, send, user};
+  return {errorText, loadScript, loadStyle, read, send, sendForm, user};
 })();

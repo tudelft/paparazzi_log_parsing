@@ -18,6 +18,8 @@ from logbook import home
 from logbook import links
 from logbook import tags
 from logbook import weather
+from fleet import configuration
+from fleet import technical_log
 from fleet import fleet, places
 import web
 from core.config import env
@@ -593,6 +595,7 @@ def flight_detail(flight_id):
         aircraft_model_3d=drone["model_3d"] if drone else None,
         aircraft_model_file=fleet.model_payload(drone),
         place_model=place_model(con, entry, origin),
+        technical_log=technical_log.of_flight(con, entry), configuration=configuration.of_flight(con, entry),
         aircraft_pk=row["aircraft_pk"],
         timing=web.app_py.log_timing(row),
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],

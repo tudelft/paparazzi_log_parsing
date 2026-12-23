@@ -36,9 +36,18 @@ window.DetailHeader = (() => {
     return chipHtml(state.data.all ? 'Admin' : PROJECT_ROLES[project.role] || project.role);
   }
 
+  function openIssuesChip({open_issues: count}) {
+    if (!count) return '';
+    return chipHtml(`${count} open issue${count > 1 ? 's' : ''}`, ' pending');
+  }
+
   const CHIPS = {
     people: person => [person.is_admin ? chipHtml('Admin') : '', signInChip(person)],
-    aircraft: aircraft => [aircraft.unique_id, aircraft.status].map(text => text ? chipHtml(text) : ''),
+    aircraft: aircraft => [
+      aircraft.unique_id ? chipHtml(aircraft.unique_id) : '',
+      aircraft.status ? chipHtml(aircraft.status) : '',
+      openIssuesChip(aircraft),
+    ],
     projects: project => [projectRoleChip(project), project.archived ? chipHtml('Archived') : ''],
     locations: place => [chipHtml(place.indoor ? 'Indoor' : 'Outdoor')],
   };

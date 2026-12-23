@@ -1,6 +1,7 @@
 // The page of an item itself: loads the account and the item, draws the parts, and keeps tab, table pages and chart
 // step in the URL and the history. Last of the detail-*.js files.
-// From detail-state.js: DetailState, $. From the other detail-*.js files: the parts. From the theme: viewState.
+// From detail-state.js: DetailState, $. From the other detail-*.js files: the parts. From aircraft-tabs.js:
+// AircraftTabs. From the theme: viewState.
 
 (() => {
   const plainFetch = window.fetch;
@@ -63,6 +64,16 @@
     document.title = 'Not found';
   }
 
+  // The technical log, configuration and documents
+  function addAircraftTabs() {
+    AircraftTabs.setup({
+      id: state.itemId,
+      flights: () => state.data.flights,
+      reload: loadItem,
+      drawTabs: DetailTabs.draw,
+    });
+  }
+
   // Also after Edit <item> saved a change: the details, chips and map follow
   async function loadItem() {
     const response = await fetch(`/api/detail/${state.kind}/${state.itemId}`);
@@ -80,6 +91,7 @@
       DetailModuleCards.add();
       DetailProfile.load();
       DetailPersonTabs.add(loadItem);
+      if (state.kind === 'aircraft') addAircraftTabs();
     }
     draw();
   }
@@ -119,6 +131,7 @@
     state.tab = /^[a-z][a-z0-9_-]*$/.test(tab) ? tab : 'overview';
     state.openBreakdowns.clear();
     for (const title of extra.breakdowns || []) state.openBreakdowns.add(title);
+    AircraftTabs.readUrl(params);
   }
 
   // The last value is the one that is left out of the URL
@@ -129,8 +142,14 @@
     }
     viewState.set(params, 'step', $('step').value, DEFAULT_STEP);
     viewState.set(params, 'tab', state.tab, 'overview');
+    if (state.kind === 'aircraft') AircraftTabs.writeUrl(params);
     return {breakdowns: [...state.openBreakdowns]};
   }
 
-  viewState.setup(restore, save, draw, {usesFilters: true});
+  function drawAll() {
+    draw();
+    AircraftTabs.render();
+  }
+
+  viewState.setup(restore, save, drawAll, {usesFilters: true});
 })();

@@ -97,6 +97,12 @@ def flight_js(part):
     return send_from_directory(web.PAGES_DIR, f"flight-{part}.js")
 
 
+@routes.get("/aircraft-<part>.js")
+def aircraft_js(part):
+    """The technical log, configuration and documents of an aircraft's page (aircraft-log.js and the others)."""
+    return send_from_directory(web.PAGES_DIR, f"aircraft-{part}.js")
+
+
 @routes.get("/media-<part>.js")
 def media_js(part):
     """Videos and photos of the flight page in step with the replay; media-sync.js names the parts."""

@@ -1,6 +1,6 @@
-// The ⋯ menu next to the downloads: Re-parse (for who may change this flight) and Delete (for who may delete the
+// The ⋯ menu next to the downloads: Add to technical log (of the aircraft), Re-parse (for who may change this flight) and Delete (for who may delete the
 // log), per recording.
-// From flight-*.js: D, me, LOG_TYPE_NAMES, FlightChanges, LogInfo.
+// From flight-*.js: D, me, LOG_TYPE_NAMES, FlightChanges, FlightTechnicalLog, LogInfo.
 window.MoreMenu = (() => {
   const POLL_MS = 2000;
   const MAX_POLLS = 300;  // 10 minutes
@@ -12,6 +12,9 @@ window.MoreMenu = (() => {
   const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 
   // ---- The items
+
+  const ADD_ENTRY = `<button type="button" class="ext-item" role="menuitem" data-more="technical-log">Add to technical
+    log…</button>`;
 
   function itemHtml(action, label, source, className) {
     return `<button type="button" class="${className}" role="menuitem" data-more="${action}" `
@@ -38,7 +41,7 @@ window.MoreMenu = (() => {
       if (!byLog.has(source.log_id)) byLog.set(source.log_id, source);
     }
     const canReparse = me?.is_admin || D.entry.can_edit_project;
-    menu.innerHTML = [...byLog.values()].map(source => {
+    menu.innerHTML = (FlightTechnicalLog.canAdd() ? ADD_ENTRY : '') + [...byLog.values()].map(source => {
       const what = byLog.size > 1 ? ' ' + esc(LOG_TYPE_NAMES[source.log_type] || source.log_type) : ' log';
       const reparse = canReparse ? itemHtml('reparse', `Re-parse${what}…`, source, 'ext-item') : '';
       return reparse + deleteItemHtml(what, source);
@@ -120,6 +123,10 @@ window.MoreMenu = (() => {
     const item = event.target.closest('[data-more]');
     if (!item) return;
     close();
+    if (item.dataset.more === 'technical-log') {
+      FlightTechnicalLog.add();
+      return;
+    }
     const logId = Number(item.dataset.log);
     const source = D.entry.sources.find(candidate => candidate.log_id === logId);
     const name = esc(source?.log_name || 'this log');

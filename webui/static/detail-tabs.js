@@ -1,8 +1,8 @@
 // The tabs of the page: Overview, then Flights and Log files when the item has any (their counts follow the flight
-// filters), then the cards of modules and, for administrators, the tabs of a person. Empty tabs are left out; with only
-// Overview there is no tab row. The tab is kept in the URL (?tab=).
+// filters), then the tabs of an aircraft, the cards of modules and, for administrators, the tabs of a person. Empty
+// tabs are left out; with only Overview there is no tab row. The tab is kept in the URL (?tab=).
 // From detail-state.js: DetailState, $. From detail-module-cards.js: DetailModuleCards. From detail-person-tabs.js:
-// DetailPersonTabs. From detail-map.js: DetailMap. From the theme: pageTabs.
+// DetailPersonTabs. From detail-map.js: DetailMap. From aircraft-tabs.js: AircraftTabs. From the theme: pageTabs.
 window.DetailTabs = (() => {
   const state = DetailState;
 
@@ -11,7 +11,7 @@ window.DetailTabs = (() => {
     const tabs = [['overview', 'Overview']];
     if (state.data.flights.length) tabs.push(['flights', 'Flights', state.shownFlights().length]);
     if (state.data.logs.length) tabs.push(['logs', 'Log files', state.shownLogs().length]);
-    return [...tabs, ...DetailModuleCards.tabs(), ...DetailPersonTabs.tabs()];
+    return [...tabs, ...AircraftTabs.list(), ...DetailModuleCards.tabs(), ...DetailPersonTabs.tabs()];
   }
 
   const overview = document.querySelector('[data-pane="overview"]');

@@ -1,0 +1,239 @@
+import io
+import json
+import os
+import sqlite3
+import tempfile
+from datetime import date
+from pathlib import Path
+
+from core import db
+from fleet import configuration
+from fleet import technical_log
+from .test_historical import AppTests
+
+TODAY = date.today().isoformat()
+
+
+class TechnicalLogCase(AppTests):
+    def setUp(self):
+        super().setUp()
+        self.con.execute("UPDATE drones SET default_project_id=1, status='Ready'")
+        self.con.commit()
+
+    def add_flight(self, flight_id=1, day="2026-10-01", airframe="Quad", plan="Field",
+                   version='60400 "v6.4-1-gabc1234"', project=1):
+        self.con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by,log_type,"
+                         "project_id,start_utc) VALUES (?,?,?,'a.gz','done','now',2,'gcs',?,?)",
+                         (flight_id, f"{flight_id}.data", f"s{flight_id}", project, f"{day}T10:00:00Z"))
+        self.con.execute("INSERT INTO aircraft(id,log_id,name,ac_id,drone_id,autopilot_versions,airframe_name,"
+                         "flight_plan_name) VALUES (?,?,'Drone',5,1,?,?,?)",
+                         (flight_id, flight_id, json.dumps([version]), airframe, plan))
+        self.con.execute("INSERT INTO flights(id,aircraft_id,idx,duration_s,takeoff_time_s,takeoff_utc,project_id,"
+                         "landed,has_gps_position) VALUES (?,?,1,600,10,?,?,1,0)",
+                         (flight_id, flight_id, f"{day}T10:00:10Z", project))
+        self.con.commit()
+
+    def add(self, **fields):
+        data = {"date": TODAY, "text": "Motor 2 vibrates", **fields}
+        return self.client.post("/api/drones/1/technical-log", data=data,
+                                content_type="multipart/form-data")
+
+    def log(self):
+        return self.client.get("/api/drones/1/technical-log").json
+
+    def status(self):
+        return self.con.execute("SELECT status FROM drones WHERE id=1").fetchone()[0]
+
+
+class TechnicalLogTests(TechnicalLogCase):
+    def test_a_grounding_issue_sets_maintenance_until_an_entry_resolves_it(self):
+        issue = self.add(is_issue="1", grounds="1")
+        self.assertEqual(issue.status_code, 201)
+        self.assertEqual(self.status(), "Maintenance")
+        self.assertEqual((self.log()["open_issues"], self.log()["grounded"]), (1, True))
+        self.sign_in(1)
+        ready = self.client.put("/api/admin/drones/1", json={"status": "Ready"})
+        self.assertEqual(ready.status_code, 409)
+        self.assertIn("resolve it first", ready.json["error"])
+        done = self.add(text="Motor replaced", resolves_id=issue.json["id"], release="1")
+        self.assertEqual(done.status_code, 201)
+        self.assertEqual(self.status(), "Ready")
+        entries = self.log()["entries"]
+        self.assertEqual(entries[1]["resolved_by"], done.json["id"])
+        self.assertFalse(entries[1]["is_open"])
+        self.assertEqual(self.add(text="Again", resolves_id=issue.json["id"]).status_code, 409)
+
+    def test_the_status_stays_when_another_issue_grounds_it_or_the_user_may_not_change_it(self):
+        first, second = self.add(is_issue="1", grounds="1"), self.add(text="Crack", is_issue="1", grounds="1")
+        self.sign_in(1)
+        self.add(text="Fixed", resolves_id=first.json["id"], release="1")
+        self.assertEqual(self.status(), "Maintenance")
+        self.sign_in(2)
+        self.add(text="Fixed", resolves_id=second.json["id"], release="1")
+        self.assertEqual(self.status(), "Maintenance")
+        self.assertFalse(self.log()["grounded"])
+
+    def test_a_status_change_writes_an_entry(self):
+        self.sign_in(1)
+        self.assertEqual(self.client.put("/api/admin/drones/1", json={"status": "Development"}).status_code, 200)
+        self.client.put("/api/admin/drones/1", json={"comments": "No entry for this"})
+        entries = self.log()["entries"]
+        self.assertEqual([(e["status_from"], e["status_to"], e["automatic"]) for e in entries],
+                         [("Ready", "Development", True)])
+
+    def test_who_may_read_and_write(self):
+        self.sign_in(3)  # view only
+        self.assertEqual(self.client.get("/api/drones/1/technical-log").status_code, 200)
+        self.assertFalse(self.log()["can_add"])
+        self.assertEqual(self.add().status_code, 403)
+        self.sign_in(4)  # not in the project
+        for part in ("technical-log", "configuration", "documents"):
+            self.assertEqual(self.client.get(f"/api/drones/1/{part}").status_code, 404)
+        self.assertEqual(self.add().status_code, 404)
+        self.sign_in(5)
+        entry = self.add().json["id"]
+        self.sign_in(2)
+        edit = self.client.put(f"/api/technical-log/{entry}", data={"date": TODAY, "text": "x"})
+        self.assertEqual(edit.status_code, 403)
+
+    def test_an_entry_is_kept_and_deleted_only_with_a_reason(self):
+        entry = self.add().json["id"]
+        self.assertEqual(self.client.delete(f"/api/technical-log/{entry}").status_code, 409)
+        self.sign_in(1)
+        self.assertEqual(self.client.delete(f"/api/technical-log/{entry}").status_code, 400)
+        self.assertEqual(self.client.delete("/api/admin/drones/1").status_code, 409)
+        r = self.client.delete(f"/api/technical-log/{entry}", json={"reason": "Wrong aircraft"})
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(tuple(self.con.execute("SELECT kind, reason FROM deleted_records").fetchone()),
+                         ("technical_log", "Wrong aircraft"))
+        self.sign_in(2)
+        old = self.add(date="2015-01-01").json["id"]
+        self.assertEqual(self.client.delete(f"/api/technical-log/{old}").status_code, 200)
+
+    def test_files_are_kept_with_the_entry_and_removed_with_it(self):
+        entry = self.add(files=[(io.BytesIO(b"photo"), "motor.jpg"), (io.BytesIO(b"<svg>"), "x.svg")]).json["id"]
+        photo, drawing = self.log()["entries"][0]["files"]
+        with self.client.get(photo["view"]) as r:
+            self.assertEqual((r.data, r.mimetype), (b"photo", "image/jpeg"))
+        self.assertIsNone(drawing["view"])
+        folder = Path(self.ns["STORAGE_DIR"]) / "aircraft-files"
+        data = {"date": TODAY, "text": "y", "remove_file": photo["id"]}
+        r = self.client.put(f"/api/technical-log/{entry}", data=data)
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual([f["filename"] for f in self.log()["entries"][0]["files"]], ["x.svg"])
+        self.assertEqual(len(list(folder.iterdir())), 1)
+        self.sign_in(4)
+        self.assertEqual(self.client.get(drawing["download"]).status_code, 404)
+        self.sign_in(1)
+        self.client.delete(f"/api/technical-log/{entry}", json={"reason": "Clean up"})
+        self.assertEqual(list(folder.iterdir()), [])
+
+    def test_a_failed_entry_leaves_no_file(self):
+        r = self.add(resolves_id="99", files=[(io.BytesIO(b"photo"), "motor.jpg")])
+        self.assertEqual(r.status_code, 400)
+        folder = Path(self.ns["STORAGE_DIR"]) / "aircraft-files"
+        self.assertEqual(list(folder.iterdir()), [])
+
+    def test_the_flight_shows_its_entries_and_a_reparse_keeps_them(self):
+        self.add_flight()
+        self.assertEqual(self.add(flight_id="77").status_code, 400)
+        self.assertEqual(self.add(flight_id="1").status_code, 201)
+        kept = technical_log.snapshot(self.con, 1)
+        self.con.execute("DELETE FROM aircraft WHERE log_id=1")
+        self.assertIsNone(self.con.execute("SELECT flight_id FROM technical_log").fetchone()[0])
+        self.con.execute("INSERT INTO aircraft(id,log_id,name,ac_id,drone_id) VALUES (9,1,'Drone',5,1)")
+        self.con.execute("INSERT INTO flights(id,aircraft_id,idx,takeoff_time_s) VALUES (40,9,1,10)")
+        technical_log.restore(self.con, 1, kept)
+        self.assertEqual(self.con.execute("SELECT flight_id FROM technical_log").fetchone()[0], 40)
+
+
+class ConfigurationTests(TechnicalLogCase):
+    def change(self, value, day, **fields):
+        body = {"part": "Motors", "value": value, "fitted_on": day, **fields}
+        return self.client.post("/api/drones/1/parts", json=body)
+
+    def configuration(self):
+        return self.client.get("/api/drones/1/configuration").json
+
+    def test_parts_have_a_history_with_the_flights_on_each(self):
+        self.add_flight(1, "2026-10-01")
+        self.add_flight(2, "2026-10-05")
+        self.assertEqual(self.change("MN3108", None).status_code, 201)
+        self.assertEqual(self.change("MN4006", None).status_code, 400)
+        self.assertEqual(self.change("MN4006", "2026-10-05", log=True, note="Bearing worn").status_code, 201)
+        (motors,) = self.configuration()["hardware"]
+        self.assertEqual([(h["value"], h["since"], h["until"], h["flights"]) for h in motors["history"]],
+                         [("MN4006", "2026-10-05", None, 1), ("MN3108", None, "2026-10-05", 1)])
+        self.assertEqual(self.log()["entries"][0]["text"], "Motors: MN3108 replaced by MN4006. Bearing worn")
+        entry = dict(drone_id=1, takeoff_utc="2026-10-01T10:00:10Z", sources=[{"flight_id": 1}])
+        flown = configuration.of_flight(self.con, entry)
+        self.assertEqual(flown["hardware"], [{"part": "Motors", "value": "MN3108"}])
+        self.assertEqual({s["item"]: s["value"] for s in flown["software"]},
+                         {"Airframe": "Quad", "Autopilot version": "v6.4-1-gabc1234", "Flight plan": "Field"})
+
+    def test_the_past_can_be_filled_in_later(self):
+        self.add_flight(1, "2026-10-01")
+        self.change("MN4006", "2026-10-05")
+        self.assertEqual(self.change("MN3108", "2026-09-01").status_code, 201)
+        self.assertEqual(self.change("MN2806", None).status_code, 201)
+        (motors,) = self.configuration()["hardware"]
+        self.assertEqual([(h["value"], h["until"], h["flights"]) for h in motors["history"]],
+                         [("MN4006", None, 0), ("MN3108", "2026-10-05", 1), ("MN2806", "2026-09-01", 0)])
+
+    def test_a_removed_part_and_a_correction(self):
+        self.change("MN3108", "2026-01-01")
+        self.change("", "2026-02-01")
+        (motors,) = self.configuration()["hardware"]
+        self.assertEqual(motors["history"][0]["value"], "")
+        entry = dict(drone_id=1, takeoff_utc="2026-03-01T10:00:10Z", sources=[])
+        self.assertEqual(configuration.of_flight(self.con, entry)["hardware"], [])
+        first = motors["history"][1]["id"]
+        body = {"part": "Motor", "value": "MN31", "fitted_on": "2026-01-02"}
+        r = self.client.put(f"/api/drone-parts/{first}", json=body)
+        self.assertEqual(r.status_code, 200)
+        (motor,) = self.configuration()["hardware"]
+        self.assertEqual((motor["part"], len(motor["history"]), motor["history"][1]["value"]), ("Motor", 2, "MN31"))
+
+    def test_software_runs_from_the_logs(self):
+        for number, plan in enumerate(("A", "A", "B", "A"), 1):
+            self.add_flight(number, f"2026-10-0{number}", plan=plan)
+        plans = next(s for s in self.configuration()["software"] if s["item"] == "Flight plan")
+        self.assertEqual([(h["value"], h["since"], h["flights"]) for h in plans["history"]],
+                         [("A", "2026-10-04", 1), ("B", "2026-10-03", 1), ("A", "2026-10-01", 2)])
+
+    def test_config_names_of_older_logs_are_read_once(self):
+        config = {"xml": {"airframe": '<!-- x -->\n<airframe name="Quad &amp; co">', "flight_plan": None}}
+        self.assertEqual(db.config_names(config), ("Quad & co", ""))
+        with tempfile.TemporaryDirectory() as folder:
+            path = os.path.join(folder, "t.db")
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE aircraft(id INTEGER PRIMARY KEY, config_gz, airframe_name, flight_plan_name)")
+            con.executemany("INSERT INTO aircraft(config_gz) VALUES (?)", [(db.pack(config),), (None,)])
+            con.commit()
+            self.assertEqual(db.fill_config_names(path), 2)
+            self.assertEqual(db.fill_config_names(path), 0)
+            self.assertEqual(con.execute("SELECT airframe_name FROM aircraft").fetchall(), [("Quad & co",), ("",)])
+            con.close()
+
+
+class AircraftDocumentTests(TechnicalLogCase):
+    def test_editors_add_replace_and_delete_and_members_read(self):
+        def body(name="a.pdf", content=b"%PDF-1"):
+            return {"title": "Insurance", "valid_until": "2027-01-01", "file": (io.BytesIO(content), name)}
+        self.assertEqual(self.client.post("/api/drones/1/documents", data=body()).status_code, 403)
+        self.sign_in(1)
+        self.assertEqual(self.client.post("/api/drones/1/documents", data=body()).status_code, 201)
+        self.assertEqual(self.client.post("/api/drones/1/documents", data={"title": "x"}).status_code, 400)
+        self.sign_in(3)
+        answer = self.client.get("/api/drones/1/documents").json
+        self.assertFalse(answer["can_edit"])
+        (document,) = answer["documents"]
+        with self.client.get(document["view"]) as r:
+            self.assertEqual((r.data, r.mimetype), (b"%PDF-1", "application/pdf"))
+        self.sign_in(1)
+        url = f"/api/drone-documents/{document['id']}"
+        self.assertEqual(self.client.put(url, data=body("b.pdf", b"%PDF-2")).status_code, 200)
+        folder = Path(self.ns["STORAGE_DIR"]) / "aircraft-files"
+        self.assertEqual(len(list(folder.iterdir())), 1)
+        self.assertEqual(self.client.delete(url).status_code, 200)
+        self.assertEqual(list(folder.iterdir()), [])
