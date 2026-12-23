@@ -25,12 +25,16 @@ window.EditAircraftPeriods = (() => {
     return [{project_id: aircraft.default_project_id, start_date: boughtOn, end_date: ''}];
   }
 
-  const fieldHtml = (aircraft, projects) => `<div class="field wide" data-field="periods">
-    <span>Project history (From empty on the first period: all earlier flights; Until empty: current)</span>
+  function fieldHtml(aircraft, projects) {
+    const periods = periodsOf(aircraft);
+    return EditFrame.foldHtml('Project history', `· ${periods.length} period${periods.length === 1 ? '' : 's'}`, `
+    <div class="field wide" data-field="periods">
+    <span>From empty on the first period: all earlier flights; Until empty: current</span>
     <div class="periods" id="editPeriods">
-      ${periodsOf(aircraft).map(period => rowHtml(period, projects)).join('')}</div>
+      ${periods.map(period => rowHtml(period, projects)).join('')}</div>
     <div><button type="button" class="sec" id="addPeriod">Add period</button></div>
-    <span class="field-error" data-error="periods"></span></div>`;
+    <span class="field-error" data-error="periods"></span></div>`);
+  }
 
   // Shows these periods instead, as given by read()
   function write(periods, projects) {
@@ -57,7 +61,10 @@ window.EditAircraftPeriods = (() => {
   const read = () => [...$('editPeriods').querySelectorAll('.period')].map(readRow)
     .filter(period => period.project_id || period.start_date || period.end_date);
 
-  const focus = () => $('editPeriods')?.querySelector('select')?.focus();
+  function focus() {
+    EditFrame.unfoldAround($('editPeriods'));
+    $('editPeriods')?.querySelector('select')?.focus();
+  }
 
   return {attach, fieldHtml, focus, read, write};
 })();

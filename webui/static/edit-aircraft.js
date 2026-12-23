@@ -56,8 +56,12 @@ window.EditAircraft = (() => {
       rows="2">${esc(aircraft.comments || '')}</textarea>`, true)}
     ${EditAircraftModel.fieldHtml(aircraft)}`;
 
-  const aliasField = aircraft => fieldHtml('aliases', 'Aliases (names in logs, one per line)',
-    `<textarea name="aliases" rows="3">${esc((aircraft.aliases || []).join('\n'))}</textarea>`, true);
+  function aliasField({aliases}) {
+    const names = aliases || [];
+    const control = `<textarea name="aliases" rows="3">${esc(names.join('\n'))}</textarea>`;
+    return EditFrame.foldHtml('Aliases', `· ${names.length || 'none'}`,
+      fieldHtml('aliases', 'Names in logs, one per line', control, true));
+  }
 
   const fieldsHtml = ({aircraft, isAdmin, projects}) => `<div class="edit-grid">
     ${isAdmin ? identityFields(aircraft) : ''}

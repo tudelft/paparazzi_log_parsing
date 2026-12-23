@@ -344,7 +344,8 @@ main .section-heading > details[open] > summary { margin-bottom:0; }
 main .help-text { font-size:13px; font-weight:400; color:var(--mute); line-height:1.5; }
 main .help-text > summary { font-size:13px; font-weight:400; }
 main .help-text { margin:8px 0 12px; }
-dialog.entry-dialog { width:min(540px,calc(100% - 32px)); max-height:85vh; padding:20px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--txt); overflow:auto; }
+dialog.entry-dialog { width:min(540px,calc(100% - 32px)); max-height:85vh; padding:20px; border:1px solid var(--line); border-radius:10px; background:var(--card); color:var(--txt); overflow:auto;
+  scroll-padding-bottom:80px; /* a field reached with Tab stays above the Save row */ }
 dialog.entry-dialog::backdrop { background:rgba(0,0,0,.45); }
 dialog.entry-dialog button.primary { background:var(--btn); color:#fff; border-color:var(--btn); }
 /* the selection bar (UI rule): what can be done with the ticked rows, at the bottom of the screen while any are ticked */
@@ -365,9 +366,9 @@ dialog.entry-dialog button.primary { background:var(--btn); color:#fff; border-c
 .menu-pop .ext-item { color:var(--txt); background:none; text-decoration:none; }
 .menu-pop .ext-item.danger-item { color:var(--err); }
 dialog.entry-dialog h2 { font-size:18px; margin:0; }
-/* Edit project: the flight defaults, folded away unless one is set */
-dialog.entry-dialog details.flight-defaults > summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--mute); margin-bottom:8px; }
-dialog.entry-dialog details.flight-defaults:not([open]) > summary { margin-bottom:0; }
+/* Optional or long fields, folded away (EditFrame.foldHtml; the flight defaults of Edit project) */
+dialog.entry-dialog details.fold > summary { cursor:pointer; font-size:13px; font-weight:600; color:var(--mute); margin-bottom:8px; }
+dialog.entry-dialog details.fold:not([open]) > summary { margin-bottom:0; }
 .dialog-header { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:16px; }
 .dialog-header button { background:var(--sec); color:var(--txt); }
 dialog.entry-dialog form, dialog.entry-dialog .dialog-fields { display:grid !important; grid-template-columns:minmax(0,1fr); gap:12px; }
@@ -378,6 +379,13 @@ dialog.entry-dialog label.field { display:flex; flex-direction:column; gap:2px; 
 dialog.entry-dialog label.field[hidden] { display:none; }
 dialog.entry-dialog label.field input, dialog.entry-dialog label.field select { font-size:14px; color:var(--txt); }
 .dialog-error { color:var(--err); font-size:13px; }
+/* The Save row of a form stays in view at the bottom of a long dialog, over its padding of 20px; so does the error just
+   above it */
+dialog.entry-dialog form > :last-child:has(> :is(button[type=submit], button:not([type]))) { position:sticky; bottom:-20px; z-index:2;
+  margin-bottom:-20px; padding:10px 0 20px; background:var(--card); box-shadow:0 -6px 6px var(--card); }
+dialog.entry-dialog form > button[type=submit]:last-child { position:sticky; bottom:0; z-index:2; }
+dialog.entry-dialog form > .dialog-error:not(:empty):has(+ :last-child) { position:sticky; bottom:36px; z-index:3; margin:0;
+  padding:6px 0; background:var(--card); }
 #actError:empty { display:none; }
 /* One licence in a qualifications list (qualifications.js): details left, review actions right */
 /* Qualifications (qualifications.js): a header row, then one line per qualification (details in its tooltip) */
@@ -551,6 +559,9 @@ dialog.af-dialog textarea { resize:vertical; min-height:2.4em; }
 .af-links li { display:flex; gap:8px; align-items:baseline; justify-content:space-between; padding:4px 0; border-bottom:1px solid var(--line); }
 .af-links li a { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media(max-width:600px) { .files-tools { margin-left:0; width:100%; } .files-tools .af-search { flex:1; width:auto; } }
+@media(min-width:601px) {
+  dialog.af-dialog .af-actions { position:sticky; bottom:-20px; z-index:2; margin-bottom:-20px; padding:10px 0 20px; background:var(--card); }
+}
 /* Phones: the dialogs fill the screen; heading and buttons stay in view; fields big enough to tap, 16px text so iOS
    does not zoom in. */
 @media(max-width:600px) {
