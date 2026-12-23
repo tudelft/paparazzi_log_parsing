@@ -48,12 +48,12 @@
   .activity-controls { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
   .activity-controls label { font-size:12px; }
   .activity-controls select { font:inherit; color:var(--txt); background:var(--card); border:1px solid var(--line); border-radius:4px; padding:4px; }
-  .activity-chart { min-width:100%; }
   .activity-bars, .activity-axis { display:flex; gap:2px; }
+  .activity-chart.dense > div { gap:1px; }  /* many months: narrower bars, still all in the card */
   .activity-bars { height:150px; align-items:stretch; border-bottom:1px solid var(--line); }
   .activity-bars > div { flex:1; min-width:0; display:flex; align-items:flex-end; }
   .activity-bars i { display:block; width:100%; background:var(--acc); border-radius:3px 3px 0 0; }
-  .activity-axis { margin-top:6px; color:var(--mute); font-size:11px; }
+  .activity-axis { overflow:hidden; margin-top:6px; color:var(--mute); font-size:11px; }
   .activity-axis span { flex:1; min-width:0; white-space:nowrap; }
   #activitySummary { font-size:12px; }
   .meter { height:6px; background:var(--sec); border-radius:4px; min-width:72px; width:100%; max-width:140px; overflow:hidden; }
@@ -102,10 +102,10 @@
       <label>Show <select id="activityMetric"><option value="hours">Flight hours</option><option value="flights">Flights</option></select></label>
       <span class="mute" id="activitySummary" role="status"></span>
     </div>
-    <div class="scroll"><div class="activity-chart" id="activityChart">
+    <div class="activity-chart" id="activityChart">
       <div class="activity-bars" id="activityBars" role="list" aria-label="Monthly flight activity"></div>
       <div class="activity-axis" id="activityAxis" aria-hidden="true"></div>
-    </div></div>
+    </div>
   </section>
   <div class="cols">
     <section class="card">
@@ -422,6 +422,20 @@ function meter(seconds, max) {
   return `<div class="meter" title="${fmtHours(seconds)}"><i style="width:${pct}%"></i></div>`;
 }
 
+// As many month labels as fit in the width, at most 10; none that would be cut off at the right edge
+let activityMonths = [];
+function drawActivityAxis() {
+  const LABEL_PX = 56;
+  const width = $('activityChart').clientWidth;
+  const maxLabels = Math.min(10, Math.max(1, Math.floor(width / LABEL_PX)));
+  const every = Math.max(1, Math.ceil(activityMonths.length / maxLabels));
+  $('activityAxis').innerHTML = activityMonths.map((month, index) => {
+    const fits = index === 0 || index * width / activityMonths.length + LABEL_PX <= width;
+    return `<span>${fits && index % every === 0 ? month : ''}</span>`;
+  }).join('');
+}
+new ResizeObserver(drawActivityAxis).observe($('activityChart'));
+
 function renderActivity(list) {
   const dated = list.map(f => ({day: window.flightFilters.day(f), seconds: f.duration_s || 0,
     flights: f.flight_count || 1})).filter(f => f.day);
@@ -445,13 +459,13 @@ function renderActivity(list) {
   }
   const metric = $('activityMetric').value === 'flights' ? 'flights' : 'seconds';
   const max = buckets.reduce((n, b) => Math.max(n, b[metric]), 0);
-  const every = Math.max(1, Math.ceil(buckets.length / 10));
-  $('activityChart').style.minWidth = `${Math.max(0, buckets.length * 17)}px`;
+  $('activityChart').classList.toggle('dense', buckets.length > 60);
   $('activityBars').innerHTML = buckets.map(b => {
     const label = `${b.key}: ${fmtHours(b.seconds)}, ${b.flights} flight${b.flights === 1 ? '' : 's'}`;
     return `<div role="listitem" tabindex="0" aria-label="${label}" title="${label}"><i style="height:${max && b[metric] ? Math.max(1, 100 * b[metric] / max) : 0}%"></i></div>`;
   }).join('');
-  $('activityAxis').innerHTML = buckets.map((b, i) => `<span>${i % every === 0 ? b.key : ''}</span>`).join('');
+  activityMonths = buckets.map(b => b.key);
+  drawActivityAxis();
   const undated = list.filter(f => !window.flightFilters.day(f)).reduce((n, f) => n + (f.flight_count || 1), 0);
   const count = dated.reduce((n, f) => n + f.flights, 0);
   $('activitySummary').textContent = `${fmtHours(dated.reduce((n, f) => n + f.seconds, 0))} in ${count} flight${count === 1 ? '' : 's'}`

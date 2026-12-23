@@ -8,6 +8,8 @@ window.DetailChart = (() => {
   const DAY_MS = 24 * 3600 * 1000;
   const DENSE_FROM = 60;  // with more bars they are drawn narrower
   const MAX_LABELS = 12;
+  const LABEL_PX = 72;  // the room for a label with its year
+  const MAX_BAR_PX = 64;  // max-width of a bar in detail.html
 
   const twoDigits = number => String(number).padStart(2, '0');
   const dayText = date =>
@@ -89,10 +91,14 @@ window.DetailChart = (() => {
     }).join('');
   }
 
-  function axisHtml(bars, stepName) {
-    const every = Math.max(1, Math.ceil(bars.length / MAX_LABELS));
+  // As many labels as fit in the width; none that would be cut off at the right edge
+  function axisHtml(bars, stepName, widthPx) {
+    const barPx = Math.min(MAX_BAR_PX, widthPx / bars.length);
+    const maxLabels = Math.min(MAX_LABELS, Math.max(1, Math.floor(barPx * bars.length / LABEL_PX)));
+    const every = Math.max(1, Math.ceil(bars.length / maxLabels));
     return bars.map((bar, index) => {
-      const label = index % every === 0 ? labelOf(bar, bars[index - every], stepName) : '';
+      const fits = index === 0 || index * barPx + LABEL_PX <= widthPx;
+      const label = fits && index % every === 0 ? labelOf(bar, bars[index - every], stepName) : '';
       return `<span>${label}</span>`;
     }).join('');
   }
@@ -103,6 +109,10 @@ window.DetailChart = (() => {
     const undated = undatedCount ? ` (${undatedCount} without a valid date not shown)` : '';
     return `${hours(seconds)} in ${counted(flights, 'flight')} in this period${undated}`;
   }
+
+  // The labels depend on the width, which changes with the window and when the tab is opened
+  let drawAxis = () => {};
+  new ResizeObserver(() => drawAxis()).observe($('chart'));
 
   function draw(flights) {
     const stepName = $('step').value;
@@ -115,9 +125,9 @@ window.DetailChart = (() => {
     const isDense = bars.length > DENSE_FROM;
     $('months').className = isDense ? 'months dense' : 'months';
     $('monthAxis').className = isDense ? 'monthAxis dense' : 'monthAxis';
-    $('chart').style.minWidth = `${bars.length * (isDense ? 3 : 17)}px`;
     $('months').innerHTML = barsHtml(bars, step);
-    $('monthAxis').innerHTML = axisHtml(bars, stepName);
+    drawAxis = () => { $('monthAxis').innerHTML = axisHtml(bars, stepName, $('chart').clientWidth); };
+    drawAxis();
     $('rangeSum').textContent = sumText(bars, flights.length - dated.length);
   }
 
