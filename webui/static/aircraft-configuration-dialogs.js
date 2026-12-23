@@ -18,7 +18,8 @@ window.ConfigurationDialogs = (() => {
         value="${esc(part)}" placeholder="${partHint}">
       ${PartValue.amountInputHtml(`data-amount aria-label="Amount" placeholder="${amountHint}"`, amount)}
       <input data-value maxlength="200" aria-label="Value" value="${esc(value)}" placeholder="${valueHint}">
-      ${PartValue.arrangementInputHtml('data-arrangement aria-label="Arrangement"', arrangement)}</div>`;
+      ${PartValue.arrangementInputHtml(
+        'data-arrangement aria-label="Arrangement" placeholder="Arrangement"', arrangement)}</div>`;
   }
 
   // partNames: to choose from; a click on an empty line shows them

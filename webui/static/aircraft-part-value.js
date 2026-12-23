@@ -15,7 +15,7 @@ window.PartValue = (() => {
   const readAmount = input => input.value ? Number(input.value) : null;
 
   const arrangementInputHtml = (attributes, arrangement = '') =>
-    `<input ${attributes} maxlength="60" autocomplete="off" value="${esc(arrangement)}" placeholder="12S2P"
+    `<input ${attributes} maxlength="60" autocomplete="off" value="${esc(arrangement)}"
       title="How they are connected or placed, such as 12S2P or 2 front, 2 rear (optional)">`;
 
   // The class of an element with these fields: one of something has no arrangement to ask for, unless it was entered
