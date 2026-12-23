@@ -17,15 +17,27 @@ window.FlightTechnicalLog = (() => {
     return entries.length ? kv('Technical log', entries.map(entryHtml).join('<br>')) : '';
   }
 
+  const SOURCES = {hand: 'by hand', checklist: 'from the checklist'};
+
+  // The named configuration and where it came from; '' when never set
+  function namedHtml({named, source, unknown}) {
+    if (!source) return '';
+    let name = 'Not set';
+    if (named) name = named.description ? `${named.name}: ${named.description}` : named.name;
+    if (unknown) name = `Unknown configuration: ${unknown}`;
+    return `${esc(name)} <span class="mute">(${SOURCES[source]})</span>`;
+  }
+
   function configurationHtml() {
-    const {hardware = [], software = [], named, choices = []} = D.configuration || {};
-    if (!hardware.length && !software.length && !choices.length) return '';
+    const {hardware = [], software = [], unknown, choices = []} = D.configuration || {};
+    const hasNamed = choices.length > 0 || Boolean(unknown);
+    if (!hardware.length && !software.length && !hasNamed) return '';
     const heading = D.entry.drone_id
       ? `<a href="${esc(aircraftUrl('tab=configuration'))}" title="All changes of this aircraft">Configuration</a>`
       : 'Configuration';
     const rows = [...hardware.map(({part, value}) => [part, value]), ...software.map(({item, value}) => [item, value])];
-    const name = named && esc(named.description ? `${named.name}: ${named.description}` : named.name);
-    const namedRow = choices.length ? EditFlight.rowHtml('configuration', 'Configuration', name) : '';
+    const namedRow = hasNamed
+      ? EditFlight.rowHtml('configuration', 'Configuration', namedHtml(D.configuration)) : '';
     return `<div><h3>${heading}</h3><div class="kv">${namedRow}
       ${rows.map(([name, value]) => kv(esc(name), esc(value))).join('')}</div></div>`;
   }

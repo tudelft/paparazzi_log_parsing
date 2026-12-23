@@ -1773,11 +1773,21 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   (`configuration` of the flight detail).
 - **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,
   without `:` and `|`), a description and any lines of a part and its value; nothing in the lines is special, so mass and
-  centre of gravity are lines too. A flight has at most one (`flights.configuration_id`), set by hand on all its
-  recordings by who may edit the flight, with optional other values for that flight alone (`configuration_parts`); both
+  centre of gravity are lines too. A flight has at most one: by hand, else from its checklist, else
+  none (**Not set**: only the parts by date). By hand is `flights.configuration_id`, set on all its recordings by who may edit the flight, with optional other values for that flight alone (`configuration_parts`); both
   are kept across a re-parse. For that flight its values go before the parts fitted by date, also in the totals of a
   part. A configuration of another aircraft (from before the flight was linked to this one) does not count. One that
-  flights have cannot be deleted (409). Paper records have none and count as **Not set**.
+  flights have, by hand or by their checklist, cannot be deleted (409). Paper records have none and count as **Not
+  set**.
+- **Configuration from the checklist** (`choices_of`): the last non-empty `[PFC] configuration: <answer>` in
+  `aircraft.preflight_checks` at or before the flight's takeoff (log time), read on each request, so stored logs need no
+  migration; logs parsed before 1.8.1 (ground logs: 1.25.0) need **Re-parse outdated**. A flight without a takeoff time has none. The
+  part before the colon is compared with the names, ignoring case and extra spaces; renaming a configuration therefore
+  unlinks the checklists with the old name. An unknown one has its own line in the totals. Of several recordings of a
+  flight, the first set by hand counts, else the first with an answer. Set by hand to **Not set** is
+  `configuration_parts` `[]` without a `configuration_id`; both `NULL` is never set by hand.
+  `PUT /api/drones/<id>/flight-configurations` takes `configuration_id` as a number, `null` (none, by hand) or
+  `"checklist"` (no longer by hand).
 - **Documents** (`drone_documents`): a title, a file and an optional last valid day.
 
 <a id="aircraft-3d-model"></a>**3D model.** Built-in quad or plane, Auto (guessed per flight from the airspeed), or an

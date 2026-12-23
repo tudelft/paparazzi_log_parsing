@@ -1,10 +1,13 @@
+import json
+
 from fleet import configuration
+from logbook import mav_parse
 from .test_technical_log import TechnicalLogCase
 
 APP = "/api/drones/1"
 
 
-class NamedConfigurationTests(TechnicalLogCase):
+class NamedConfigurationCase(TechnicalLogCase):
     def setUp(self):
         super().setUp()
         self.add_flight(1, "2026-10-01")
@@ -28,6 +31,8 @@ class NamedConfigurationTests(TechnicalLogCase):
                                                        sources=[dict(flight_id=flight_id)]))
         return {item["part"]: item["value"] for item in flown["hardware"]}
 
+
+class NamedConfigurationTests(NamedConfigurationCase):
     def test_totals_and_the_values_of_a_configuration_go_before_the_parts_by_date(self):
         self.client.post(f"{APP}/parts", json=dict(part="Battery", value="2x", fitted_on="2026-09-01"))
         number = self.add_configuration(description="Four batteries").json["id"]
@@ -93,3 +98,72 @@ class NamedConfigurationTests(TechnicalLogCase):
         self.ns["assign_log_flights"](self.con, 1, kept)
         self.con.commit()
         self.assertEqual(self.hardware_of(1), {"Battery": "4x", "Mass": "23 kg"})
+
+
+class ChecklistConfigurationTests(NamedConfigurationCase):
+    """The configuration of a flight from "[PFC] configuration: ..." in its log; every takeoff is at 10 s."""
+
+    def answer(self, flight_id, *answers, item="configuration"):
+        checks = [dict(time_s=time_s, text=f"{item}: {value}") for time_s, value in answers]
+        self.con.execute("UPDATE aircraft SET preflight_checks=? WHERE id=?", (json.dumps(checks), flight_id))
+        self.con.commit()
+
+    def rows(self):
+        return [(row["id"] or row.get("unknown"), row["flights"]) for row in self.tab()["configurations"]]
+
+    def flight(self, flight_id):
+        flights = self.client.get(f"{APP}/flight-configurations").json["flights"]
+        found = next(flight for flight in flights if flight["flight_id"] == flight_id)
+        return found["configuration_id"], found["source"], found["unknown"]
+
+    def test_the_last_answer_before_the_takeoff_counts(self):
+        a, b = self.add_configuration("A", []).json["id"], self.add_configuration("Big  one").json["id"]
+        self.answer(1, (1, "A: Two"), (9, " big ONE : other text"), (11, "A: Two"))
+        self.answer(2, (11, "A: Two"))
+        self.answer(3, (1, "A"), (2, ""))
+        self.assertEqual([self.flight(number) for number in (1, 2, 3)],
+                         [(b, "checklist", None), (None, None, None), (a, "checklist", None)])
+        self.assertEqual(self.rows(), [(a, 1), (b, 1), (None, 1)])
+        self.assertEqual(self.hardware_of(1), {"Battery": "4x", "Mass": "22.6 kg"})
+
+    def test_each_flight_of_a_log_has_the_answer_before_its_own_takeoff(self):
+        a, b = self.add_configuration("A").json["id"], self.add_configuration("B").json["id"]
+        self.con.execute("INSERT INTO flights(id,aircraft_id,idx,duration_s,takeoff_time_s,takeoff_utc,project_id,"
+                         "landed,has_gps_position) VALUES (9,1,2,600,2000,'2026-10-01T10:33:20Z',1,1,0)")
+        self.answer(1, (1, "A"), (1500, "B"))
+        self.assertEqual((self.flight(1)[0], self.flight(9)[0]), (a, b))
+
+    def test_by_hand_goes_before_the_checklist_also_when_set_to_none(self):
+        a, b = self.add_configuration("A").json["id"], self.add_configuration("B").json["id"]
+        self.answer(1, (1, "A"))
+        self.set_on([1], b)
+        self.assertEqual(self.flight(1), (b, "hand", None))
+        self.set_on([1], None)
+        self.assertEqual(self.flight(1), (None, "hand", None))
+        self.assertEqual(self.hardware_of(1), {})
+        kept = self.ns["snapshot_flight_edits"](self.con, 1)
+        self.con.execute("UPDATE flights SET configuration_parts=NULL")
+        self.ns["assign_log_flights"](self.con, 1, kept)
+        self.con.commit()
+        self.assertEqual(self.flight(1), (None, "hand", None))
+        self.assertEqual(self.set_on([1], "checklist").status_code, 200)
+        self.assertEqual(self.flight(1), (a, "checklist", None))
+        self.assertEqual(self.set_on([1], "checklist", [("Mass", "1")]).status_code, 400)
+
+    def test_an_unknown_one_has_its_own_line_until_it_is_added(self):
+        self.answer(1, (1, "B7: Four"))
+        self.answer(2, (1, "b7"))
+        self.assertEqual([flights for _, flights in self.rows()], [2, 1])
+        self.assertEqual(self.rows()[0][0].split(":")[0].casefold(), "b7")
+        self.assertEqual(self.flight(2), (None, "checklist", "b7"))
+        number = self.add_configuration("B7").json["id"]
+        self.assertEqual(self.rows(), [(number, 2), (None, 1)])
+        self.assertEqual(self.client.delete(f"/api/drone-configurations/{number}").status_code, 409)
+
+    def test_other_items_and_other_autopilots_do_not_count(self):
+        self.add_configuration("A")
+        self.answer(1, (1, "A"), item="configuration file")
+        self.answer(2, (1, "A"))
+        self.con.execute("UPDATE logs SET parser_name=? WHERE id=2", (mav_parse.PARSER_NAME,))
+        self.con.commit()
+        self.assertEqual((self.flight(1)[1], self.flight(2)[1]), (None, None))

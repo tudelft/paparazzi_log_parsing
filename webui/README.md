@@ -145,6 +145,17 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
     For an aircraft that switches between setups, **Add configuration** names one (such as `B: Four batteries`) with
     the parts and values that differ, for example battery, mass or CG. **Set on flights** gives it to several flights
     at once, with other values for those flights when needed; the table shows the flights and time of each.
+  - **Configuration from the PprzGCS checklist**: add this line to the `<checklist>` of the airframe, with your own
+    configurations, and choose one before each takeoff:
+
+    ```xml
+    <item name="configuration" type="choice" values="A: Two batteries|B: Four batteries">Configuration</item>
+    ```
+
+    Leave out `remember="true"`, so that it is asked every time. The last answer before a takeoff counts, also in logs
+    already uploaded, unless the configuration was set by hand; the flight page shows which of the two it was. Only the
+    name before the colon has to match. One that the aircraft does not have yet shows as **Unknown configuration**;
+    **Add** it and its flights follow. To undo one set by hand, choose **Automatic (from the checklist)**.
   - **Documents**: files of this aircraft, such as its manual or insurance, with an optional expiry date.
 - **People:** admins add and edit accounts, aliases, qualifications and API keys from the People table or a person's
   page (⋯ for password, merge or removal), and link unknown crew names under **Unlinked crew names**. Logs match

@@ -131,8 +131,8 @@ def drone_configuration(drone_id):
     con = web.conn()
     drone = shared.visible_drone(con, drone_id)
     flights = shared.flights_of(drone_id)
-    configurations, chosen = named.of_drone(con, drone_id), named.chosen_of(con, drone_id)
-    choices = [(flight, named.chosen_for(flight, chosen)) for flight in flights]
+    configurations = named.of_drone(con, drone_id)
+    choices = list(zip(flights, named.choices_for(con, configurations, flights)))
     entries = [(flight, named.parts_of(choice, configurations)) for flight, choice in choices]
     counted, parts = flown(entries), part_rows(con, drone_id)
     known = {part.casefold() for part in parts}
@@ -149,15 +149,16 @@ def of_flight(con, entry):
     parts = part_rows(con, entry["drone_id"]) if takeoff and entry.get("drone_id") else {}
     fitted = {part: fitted_at(rows, takeoff) for part, rows in parts.items()}
     hardware = {part.casefold(): dict(part=part, value=row["value"]) for part, row in fitted.items() if row}
-    choice = {}
+    named_payload = {}
     if entry.get("drone_id"):
         configurations = named.of_drone(con, entry["drone_id"])
-        chosen = named.chosen_for(entry, named.chosen_of(con, entry["drone_id"]))
+        chosen = named.choices_for(con, configurations, [entry])[0]
         hardware.update(named.parts_of(chosen, configurations))
-        choice = dict(named=configurations.get(chosen[0]), choices=[
-            {key: row[key] for key in ("id", "name", "description")} for row in configurations.values()])
+        choices = [{key: row[key] for key in ("id", "name", "description")} for row in configurations.values()]
+        named_payload = dict(named=configurations.get(chosen.configuration_id), source=chosen.source,
+                             unknown=chosen.unknown, choices=choices)
     software = flown_with(entry, software_of(con, [source["flight_id"] for source in entry.get("sources") or []]))
-    return {**choice, "hardware": list(hardware.values()),
+    return {**named_payload, "hardware": list(hardware.values()),
             "software": [dict(item=label, value=software[key]) for key, label in SOFTWARE if software[key]]}
 
 

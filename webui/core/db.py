@@ -337,7 +337,8 @@ CREATE TABLE IF NOT EXISTS flights (
                                        -- the GPS one in the logbook, and a track without GPS is drawn from it; NULL: from
                                        -- GPS, else the project's default location; kept across a re-parse
     configuration_id INTEGER REFERENCES drone_configurations(id) ON DELETE SET NULL,  -- set by hand; kept across a re-parse
-    configuration_parts TEXT           -- JSON as drone_configurations.parts: other values on this flight alone
+    configuration_parts TEXT           -- JSON as drone_configurations.parts: other values on this flight alone; [] without
+                                       -- configuration_id: set by hand to none (NULL: not set by hand)
 );
 CREATE TABLE IF NOT EXISTS setting_changes (
     id INTEGER PRIMARY KEY,
