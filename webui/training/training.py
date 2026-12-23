@@ -17,9 +17,10 @@ import uuid
 import zipfile
 from pathlib import Path
 
-from flask import abort, g, jsonify, request, send_file, send_from_directory
+from flask import abort, g, jsonify, request, send_file
 from werkzeug.utils import secure_filename
 
+import web
 from core import db
 from core.db import utc_now
 from core import mail
@@ -1030,7 +1031,7 @@ def register(app, connection, root, require_session):
     @app.get("/training")
     def training_page():
         require_enabled()
-        return send_from_directory(Path(__file__).parent.parent / "static", "training.html")
+        return web.send_page("training.html")
 
     @app.get("/api/trainings")
     def list_trainings():

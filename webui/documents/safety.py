@@ -24,9 +24,10 @@ import uuid
 from urllib.parse import quote
 from pathlib import Path
 
-from flask import Response, abort, g, jsonify, request, send_from_directory
+from flask import Response, abort, g, jsonify, request
 from werkzeug.http import dump_options_header
 
+import web
 from core import db
 from core.db import utc_now
 from core import mail
@@ -127,7 +128,7 @@ def notice_text(rid, fields, reporter, sketch_name):
     return "\n".join(lines)
 
 
-def register(app, connection, root, pages_dir, require_session):
+def register(app, connection, root, require_session):
     app.config["SAFETY_DIR"] = Path(root) / "safety"
 
     def folder():
@@ -154,7 +155,7 @@ def register(app, connection, root, pages_dir, require_session):
     def safety_page():
         if not enabled():
             abort(404)
-        return send_from_directory(pages_dir, "safety.html")
+        return web.send_page("safety.html")
 
     def emergency_row(cid):
         row = cid.execute("SELECT e.*, (SELECT {} FROM users u WHERE u.id=e.uploaded_by) AS uploader"
@@ -184,7 +185,7 @@ def register(app, connection, root, pages_dir, require_session):
     @app.get("/safety/emergency")
     def emergency_page():
         signed_in()
-        return send_from_directory(pages_dir, "safety_emergency.html")
+        return web.send_page("safety_emergency.html")
 
     @app.get("/safety/emergency/file")
     def emergency_file():

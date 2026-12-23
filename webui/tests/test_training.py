@@ -93,8 +93,7 @@ class TrainingTests(AppTests):
             self.assertFalse(self.client.get("/api/me").json["training"])
 
     def test_page_loads_every_training_script(self):
-        with self.client.get("/training") as response:
-            loaded = re.findall(r'src="/(training-[\w-]+\.js)"', response.get_data(as_text=True))
+        loaded = re.findall(r'src="/(training-[\w-]+\.js)"', (web.PAGES_DIR / "training.html").read_text())
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("training-*.js"))
         self.assertEqual(sorted(loaded), on_disk)
         for name in loaded:

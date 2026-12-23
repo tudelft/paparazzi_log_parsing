@@ -9,7 +9,7 @@ import math
 import os
 import re
 
-from flask import Response, abort, g, jsonify, request, send_from_directory
+from flask import Response, abort, g, jsonify, request
 
 
 from catalogs import categories
@@ -434,4 +434,4 @@ def places_csv_template():
 
 @routes.get("/locations")
 def locations_page():
-    return send_from_directory(web.PAGES_DIR, "locations.html")
+    return web.send_page("locations.html")

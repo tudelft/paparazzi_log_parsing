@@ -694,8 +694,7 @@ class QualificationTests(AppTests):
         self.assertIsNone(person["qualifications"])
 
     def test_people_page_loads_every_people_script(self):
-        with self.client.get("/people") as response:
-            loaded = re.findall(r'src="/(people-[\w-]+\.js)"', response.get_data(as_text=True))
+        loaded = re.findall(r'src="/(people-[\w-]+\.js)"', (web.PAGES_DIR / "people.html").read_text())
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("people-*.js"))
         self.assertEqual(sorted(loaded), on_disk)
         for name in loaded:
@@ -704,9 +703,8 @@ class QualificationTests(AppTests):
 
     def test_pages_with_the_panel_load_every_qualification_script(self):
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("qualification-*.js"))
-        for page in ("/people", "/account"):
-            with self.client.get(page) as response:
-                loaded = re.findall(r'src="/(qualification(?:s|-[\w-]+)\.js)"', response.get_data(as_text=True))
+        for page in ("people.html", "account.html"):
+            loaded = re.findall(r'src="/(qualification(?:s|-[\w-]+)\.js)"', (web.PAGES_DIR / page).read_text())
             self.assertEqual(loaded[-1], "qualifications.js", page)  # it joins the parts, so it comes last
             self.assertEqual(sorted(loaded[:-1]), on_disk, page)
         with self.client.get("/edit-person.js") as response:  # the person page loads them when needed
@@ -733,11 +731,11 @@ class QualificationTests(AppTests):
         with self.client.get("/people/2") as response:
             pilot = response.get_data(as_text=True)
         self.assertIn('id="directorySearch"', people)  # the People table's search
-        self.assertIn('src="/person-dialog.js"', people)  # the Edit person dialog, shared with the person page
+        self.assertIn('src="/person-dialog.js"', (web.PAGES_DIR / "people.html").read_text())  # the Edit person dialog, shared with the person page
         with self.client.get("/person-panel.js") as response:
             self.assertEqual(response.headers["Cache-Control"], "no-cache")
             self.assertIn('id="personTabs"', response.get_data(as_text=True))
-        self.assertIn('src="/edit-dialogs.js"', pilot)
+        self.assertIn('src="/edit-dialogs.js"', (web.PAGES_DIR / "detail.html").read_text())
         with self.client.get("/edit-dialogs.js") as response:  # one of the edit-*.js
             self.assertEqual(response.headers["Cache-Control"], "no-cache")
             self.assertIn("personPage", response.get_data(as_text=True))
@@ -745,7 +743,7 @@ class QualificationTests(AppTests):
         self.assertIn('id="typeSettings"', people)
         self.assertIn('id="typeDialog"', people)  # one type is edited in a dialog; the order is saved after a drag
         self.assertIn('Internal', people)
-        self.assertIn('src="/people-page.js"', people)
+        self.assertIn('src="/people-page.js"', (web.PAGES_DIR / "people.html").read_text())
         with self.client.get("/people-type-order.js") as response:  # one of the people-*.js
             self.assertEqual(response.headers["Cache-Control"], "no-cache")
             self.assertIn("/api/admin/qualification-types", response.get_data(as_text=True))
@@ -755,7 +753,7 @@ class QualificationTests(AppTests):
         self.assertIn('class="section-heading"', people)
         self.assertIn("<summary>Help</summary>", people)
         self.assertIn('id="myQualifications"', account)
-        self.assertIn('src="/qualifications.js"', account)
+        self.assertIn('src="/qualifications.js"', (web.PAGES_DIR / "account.html").read_text())
         self.assertNotIn('submitQualification', pilot)
         self.assertNotIn('qualificationHistory', pilot)
         self.assertNotIn('saveQualificationType', pilot)

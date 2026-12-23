@@ -6,7 +6,7 @@ from datetime import datetime
 import json
 import re
 
-from flask import abort, current_app, g, jsonify, request, send_from_directory
+from flask import abort, current_app, g, jsonify, request
 
 from catalogs import categories
 from catalogs import choices
@@ -29,7 +29,7 @@ routes = web.Routes()
 @routes.get("/")
 @routes.get("/logbook")
 def logbook_page():
-    return send_from_directory(web.PAGES_DIR, "logbook.html")
+    return web.send_page("logbook.html")
 
 
 @routes.get("/people/<int:item_id>")
@@ -37,7 +37,7 @@ def logbook_page():
 @routes.get("/projects/<int:item_id>")
 @routes.get("/locations/<int:item_id>")
 def detail_page(item_id):
-    return send_from_directory(web.PAGES_DIR, "detail.html")
+    return web.send_page("detail.html")
 
 
 def flight_pic_id(con, flight_id, resolve):

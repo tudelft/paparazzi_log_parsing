@@ -943,7 +943,7 @@ def no_cache_pages(resp):
                           "/model-editor.js") or request.path.startswith(
             ("/media-", "/flight-", "/person-", "/people-", "/edit-", "/training-", "/qualification-", "/logbook-",
              "/logs-", "/aircraft-", "/detail-", "/fleet-", "/home-", "/account-",
-             "/locations-", "/projects-", "/documents-")):
+             "/locations-", "/projects-", "/documents-", "/page-scripts/")):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -3907,10 +3907,10 @@ qualifications.register(app, lambda: conn(), STORAGE_DIR, session_required,
                         queue_items=lambda con, user: MODULES.collect("approval_queue", con, user))
 tags.register(app, lambda: conn(), db.write_lock, admin_required)
 training.register(app, lambda: conn(), DATA_DIR, session_required)
-profiles.register(app, lambda: conn(), session_required, now, PAGES_DIR)
+profiles.register(app, lambda: conn(), session_required, now)
 welcome.register(app, lambda: conn(), session_required, now, PAGES_DIR)
-documents.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR)
-safety.register(app, lambda: conn(), STORAGE_DIR, PAGES_DIR, session_required)
+documents.register(app, lambda: conn(), STORAGE_DIR)
+safety.register(app, lambda: conn(), STORAGE_DIR, session_required)
 uas_zones.register(app, lambda: conn(), admin_required)
 accounts.routes.register(app)
 admin.routes.register(app)

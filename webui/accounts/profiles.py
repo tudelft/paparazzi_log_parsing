@@ -11,8 +11,9 @@ import datetime
 import io
 import re
 
-from flask import abort, g, jsonify, request, send_from_directory
+from flask import abort, g, jsonify, request
 
+import web
 from core.config import env_bool
 
 ROLES = (  # name, can supervise, needs a supervisor, end date at most this many years ahead, may be indefinite
@@ -525,7 +526,7 @@ def students_of(con, user_id):
                 (user_id,))]
 
 
-def register(app, connection, require_session, now, pages_dir):
+def register(app, connection, require_session, now):
     def con():
         return connection()
 
@@ -533,7 +534,7 @@ def register(app, connection, require_session, now, pages_dir):
     def profile_page():
         if not enabled():
             abort(404)
-        return send_from_directory(pages_dir, "profile.html")
+        return web.send_page("profile.html")
 
     def signed_in():
         require_session()

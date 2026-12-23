@@ -6,10 +6,11 @@ app.py adds the routes (web.Routes).
 import json
 import os
 
-from flask import Response, g, jsonify, request, send_from_directory
+from flask import Response, abort, g, jsonify, request, send_from_directory
 
 from core import branding
 from core import mail
+from core import page_scripts
 from accounts import profiles
 import web
 from accounts.accounts import user_public
@@ -51,6 +52,17 @@ def theme_js():
     scripts = json.dumps(web.MODULES.scripts()).replace("<", "\\u003c")  # page scripts of modules (theme-modules.js loads them)
     resp = Response(f"window.SITE = {site};\nwindow.MODULE_SCRIPTS = {scripts};\n{theme_source()}", mimetype="text/javascript")
     resp.add_etag()  # with Cache-Control: no-cache the browser asks again and gets 304 while unchanged
+    return resp.make_conditional(request)
+
+
+@routes.get("/page-scripts/<page>-<int:number>.js")
+def page_script(page, number):
+    """The script files of a page that follow each other in its HTML, as one script (web.send_page)."""
+    source = page_scripts.group_source(web.PAGES_DIR, page, number)
+    if source is None:
+        abort(404)
+    resp = Response(source, mimetype="text/javascript")
+    resp.add_etag()  # as for /theme.js: 304 while unchanged
     return resp.make_conditional(request)
 
 

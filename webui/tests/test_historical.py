@@ -154,8 +154,7 @@ class HistoricalTests(AppTests):
         self.assertIn("can_upload", self.client.get("/api/me").json)
 
     def test_page_loads_every_logbook_script(self):
-        with self.client.get("/") as response:
-            loaded = re.findall(r'src="/(logbook-[\w-]+\.js)"', response.get_data(as_text=True))
+        loaded = re.findall(r'src="/(logbook-[\w-]+\.js)"', (web.PAGES_DIR / "logbook.html").read_text())
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("logbook-*.js"))
         self.assertEqual(sorted(loaded), on_disk)
         self.assertEqual((loaded[0], loaded[-1]), ("logbook-state.js", "logbook-page.js"))
@@ -165,8 +164,7 @@ class HistoricalTests(AppTests):
                 self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
     def test_page_loads_every_logs_script(self):
-        with self.client.get("/logs") as response:
-            loaded = re.findall(r'src="/(logs-[\w-]+\.js)"', response.get_data(as_text=True))
+        loaded = re.findall(r'src="/(logs-[\w-]+\.js)"', (web.PAGES_DIR / "index.html").read_text())
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("logs-*.js"))
         self.assertEqual(sorted(loaded), on_disk)
         self.assertEqual((loaded[0], loaded[-1]), ("logs-state.js", "logs-page.js"))
@@ -176,8 +174,7 @@ class HistoricalTests(AppTests):
                 self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
     def test_page_loads_every_detail_script(self):
-        with self.client.get("/projects/1") as response:
-            loaded = re.findall(r'src="/(detail-[\w-]+\.js)"', response.get_data(as_text=True))
+        loaded = re.findall(r'src="/(detail-[\w-]+\.js)"', (web.PAGES_DIR / "detail.html").read_text())
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("detail-*.js"))
         self.assertEqual(sorted(loaded), on_disk)
         self.assertEqual((loaded[0], loaded[-1]), ("detail-state.js", "detail-page.js"))
@@ -187,8 +184,7 @@ class HistoricalTests(AppTests):
                 self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
     def test_page_loads_every_fleet_script(self):
-        with self.client.get("/aircraft") as response:
-            loaded = re.findall(r'src="/(fleet-[\w-]+\.js)"', response.get_data(as_text=True))
+        loaded = re.findall(r'src="/(fleet-[\w-]+\.js)"', (web.PAGES_DIR / "aircraft.html").read_text())
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("fleet-*.js"))
         self.assertEqual(sorted(loaded), on_disk)
         self.assertEqual((loaded[0], loaded[-1]), ("fleet-state.js", "fleet-page.js"))
@@ -198,8 +194,7 @@ class HistoricalTests(AppTests):
                 self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
     def test_page_loads_every_home_script(self):
-        with self.client.get("/home") as response:
-            loaded = re.findall(r'src="/(home-[\w-]+\.js)"', response.get_data(as_text=True))
+        loaded = re.findall(r'src="/(home-[\w-]+\.js)"', (web.PAGES_DIR / "home.html").read_text())
         on_disk = sorted(path.name for path in web.PAGES_DIR.glob("home-*.js"))
         self.assertEqual(sorted(loaded), on_disk)
         self.assertEqual((loaded[0], loaded[-1]), ("home-state.js", "home-page.js"))

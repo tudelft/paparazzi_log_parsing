@@ -10,7 +10,7 @@ import re
 import secrets
 import sqlite3
 
-from flask import g, jsonify, request, send_from_directory
+from flask import g, jsonify, request
 
 from core import branding
 from core import config
@@ -109,7 +109,7 @@ def people_with_logs(con):
 
 @routes.get("/people")
 def people_page():
-    return send_from_directory(web.PAGES_DIR, "people.html")
+    return web.send_page("people.html")
 
 
 def issue_setup_token(con, user_id):

@@ -14,7 +14,7 @@ import threading
 import time
 import uuid
 
-from flask import Response, abort, current_app, g, jsonify, request, send_from_directory, stream_with_context
+from flask import Response, abort, current_app, g, jsonify, request, stream_with_context
 
 from logbook import attachments
 from logbook import chunked
@@ -497,7 +497,7 @@ def deleted_log_snapshot(con, log_id):
 
 @routes.get("/logs")
 def index():
-    return send_from_directory(web.PAGES_DIR, "index.html")
+    return web.send_page("index.html")
 
 
 @routes.get("/api/status")

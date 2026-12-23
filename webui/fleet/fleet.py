@@ -12,7 +12,7 @@ import math
 import re
 import sqlite3
 
-from flask import Response, abort, g, jsonify, request, send_from_directory
+from flask import Response, abort, g, jsonify, request
 
 from core import db
 from fleet import aircraft_shared
@@ -239,7 +239,7 @@ def fill_drone_defaults(con, drone_id):
 
 @routes.get("/aircraft")
 def aircraft_page():
-    return send_from_directory(web.PAGES_DIR, "aircraft.html")
+    return web.send_page("aircraft.html")
 
 
 def _group_unlinked_by_board(entries):

@@ -5,7 +5,7 @@ app.py adds the routes (web.Routes).
 import csv
 import sqlite3
 
-from flask import Response, abort, g, jsonify, request, send_from_directory
+from flask import Response, abort, g, jsonify, request
 
 from catalogs import categories
 from core import db
@@ -19,7 +19,7 @@ routes = web.Routes()
 
 @routes.get("/projects")
 def projects_page():
-    return send_from_directory(web.PAGES_DIR, "projects.html")
+    return web.send_page("projects.html")
 
 
 ACCESS_ROLES = {"view": "See logs", "add": "Add logs", "edit": "See, add and edit", "full": "See, add, edit and delete",
