@@ -1679,6 +1679,8 @@ their own qualifications, logs and bookings. Trainings (`/api/trainings`), the u
 (`/api/documents`) and, for admins, the approval queue (`/api/admin/qualification-pending`) come from their own
 endpoints; `theme-early-requests.js` starts `/api/trainings` next to `/api/home` (when trainings are on, as last seen in the
 browser), and `/api/documents` is asked for only when Your qualifications or Documents is on; each once. Empty cards are hidden.
+The scripts are `static/home-*.js`, one per feature, in the order `home.html` lists them: `home-state.js` (what the
+others share) first, `home-page.js` (loading and drawing) last.
 
 **Cards and Customize.** The messages and Needs your attention are always at the top. The other cards (`HOME_CARDS` in
 `overview.py`) come in the user's order: **Customize** (next to the greeting, for everyone) ticks and drags them and saves
