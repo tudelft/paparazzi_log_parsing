@@ -311,13 +311,14 @@ class Core:
             g.audit_recorded = True
 
     def mail_kind(self, kind, label, help_text, modes=("immediate", "daily", "off"), default="immediate",
-                  admin=False, visible=None, after=None, group=None):
+                  admin=False, visible=None, after=None, group=None, short=None):
         """A kind of notification mail people choose how to receive (My account), listed after the kind `after`
-        in its group: "you" (default), "decisions" (something waits for their decision), "admin" (default for
-        admin=True) or a name of the module's own. visible(user, con) may hide it from someone. Mails of it are
+        in its group: "flights", "bookings", "people" (qualifications and aircraft), "other" (default), "admin"
+        (default for admin=True) or a name of the module's own. short: a few words shown after the label, with
+        help_text on hover. visible(user, con) may hide it from someone. Mails of it are
         sent while the module is loaded."""
         from core import mail
-        mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after, group)
+        mail.add_kind(kind, (label, help_text, tuple(modes), default, bool(admin)), visible, after, group, short)
 
     def notify(self, user_id, kind, subject, text, path=None, key=None):
         """Queue a mail of one of the module's kinds (mail_kind) to one person, in the caller's transaction (commit it
