@@ -3602,8 +3602,8 @@ particular aircraft.
 A recording under a shared name that is not linked to an aircraft takes the aircraft of the other recording of
 the same flight (e.g. its GCS log) in the logbook, and its project too: the combined entry shows the project of
 any recording that has one, and the stored project of the unlinked recording is filled from its best-overlapping
-linked recording of another log type (so its log, and its files, follow the project). A split decision or a
-project set by hand (including "No project") is kept. Existing recordings are filled at the next start.
+linked recording of another log type (so its log, and its files, follow the project), unless their autopilot board IDs show two different boards. A split
+decision or a project set by hand (including "No project") is kept. Existing recordings are filled at the next start.
 
 Removing an aircraft alias recomputes only the logged names that used that alias
 (including embedded board-ID matches), without relearning aliases during the operation.

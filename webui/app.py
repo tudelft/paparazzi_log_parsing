@@ -1816,10 +1816,17 @@ def redo_undated_projects(con, drone_id=None, log_id=None):
                 (drone_id, log_id))
 
 
+def different_boards(uid, other):
+    """Two autopilot board IDs that cannot be one board. A missing ID says nothing, nor does a 64-bit MAVLink uid
+    next to a 96-bit ID (one board can have both)."""
+    return bool(uid and other) and len(uid) == len(other) and uid.lower() != other.lower()
+
+
 def paired_flight_project(con, f):
     """Project of the linked recording of the same flight, for a recording under a shared (ambiguous) airframe name
     that is not linked to an aircraft itself: the logbook takes its aircraft from that partner (merge_sources),
-    so its project, and the log's project for access, follow it too. A split decision keeps them apart."""
+    so its project, and the log's project for access, follow it too. A split decision keeps them apart, and so do two
+    different autopilot boards: that is another aircraft flying at the same time."""
     if f["drone_id"] or not con.execute("SELECT 1 FROM ambiguous_drone_names WHERE name=TRIM(?) COLLATE NOCASE",
                                         (f["name"] or "",)).fetchone():
         return None
@@ -1830,12 +1837,14 @@ def paired_flight_project(con, f):
     end = _ts(shift_iso(f["landing_utc"], days)) or start + (f["duration_s"] or 0)
     best = None
     for other in con.execute(
-            "SELECT f.id, f.idx, a.ac_id, a.log_id, f.project_id, f.takeoff_utc, f.landing_utc, f.duration_s,"
+            "SELECT f.id, f.idx, a.ac_id, a.log_id, a.mcu_uid, f.project_id, f.takeoff_utc, f.landing_utc, f.duration_s,"
             " l.start_utc, l.date_override"
             " FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
             " WHERE a.drone_id IS NOT NULL AND f.project_id IS NOT NULL AND a.log_id!=? AND l.log_type!=?"
             " AND f.takeoff_utc BETWEEN ? AND ?",
             (f["log_id"], f["log_type"], shift_iso(f["takeoff_utc"], days - 1), shift_iso(f["takeoff_utc"], days + 1))):
+        if different_boards(f["mcu_uid"], other["mcu_uid"]):
+            continue
         g_days = clock_shift_days(other["start_utc"], other["date_override"])
         g_start = _ts(shift_iso(other["takeoff_utc"], g_days))
         if g_start is None:
@@ -1862,8 +1871,8 @@ def assign_log_flights(con, log_id, kept=None):
         return
     for f in con.execute(
             "SELECT f.id, f.idx, f.project_id, f.project_source, f.takeoff_utc, f.landing_utc, f.duration_s, a.ac_id,"
-            " a.drone_id, a.pic, a.gcs, a.name, a.log_id, l.log_type, l.uploaded_by, l.start_utc AS log_start_utc,"
-            " l.date_override"
+            " a.drone_id, a.pic, a.gcs, a.name, a.mcu_uid, a.log_id, l.log_type, l.uploaded_by,"
+            " l.start_utc AS log_start_utc, l.date_override"
             " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id"
             " WHERE a.log_id=?", (log_id,)):
         restore = kept.get((f["ac_id"], f["idx"])) or {}
