@@ -1,6 +1,7 @@
 // The flight on the Overview: its entries in the technical log of the aircraft, and the hardware and software it flew
 // with (from the aircraft's Configuration tab).
-// From flight-*.js: D, flightId, kv(), EditFlight, FlightChanges. From aircraft-log-entry.js: LogEntry. From theme.js: esc().
+// From flight-*.js: D, flightId, kv(), EditFlight, FlightChanges. From aircraft-log-entry.js: LogEntry.
+// From aircraft-part-value.js: PartValue. From theme.js: esc().
 window.FlightTechnicalLog = (() => {
   const aircraftUrl = query => `/aircraft/${D.entry.drone_id}?${query}`;
 
@@ -35,7 +36,8 @@ window.FlightTechnicalLog = (() => {
     const heading = D.entry.drone_id
       ? `<a href="${esc(aircraftUrl('tab=configuration'))}" title="All changes of this aircraft">Configuration</a>`
       : 'Configuration';
-    const rows = [...hardware.map(({part, value}) => [part, value]), ...software.map(({item, value}) => [item, value])];
+    const rows = [...hardware.map(row => [row.part, PartValue.text(row)]),
+      ...software.map(({item, value}) => [item, value])];
     const namedRow = hasNamed
       ? EditFlight.rowHtml('configuration', 'Configuration', namedHtml(D.configuration)) : '';
     return `<div><h3>${heading}</h3><div class="kv">${namedRow}

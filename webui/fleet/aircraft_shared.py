@@ -13,6 +13,7 @@ import web
 
 FOLDER = "aircraft-files"
 MAX_FILENAME = 160
+MAX_AMOUNT = 999
 
 
 class AircraftError(ValueError):
@@ -93,6 +94,20 @@ def text_field(raw, label, limit, required=True):
     if len(text) > limit:
         raise AircraftError(f"{label} can be at most {limit} characters.")
     return text
+
+
+def amount_field(raw):
+    """How many of a part, 1 when left empty."""
+    if raw in (None, ""):
+        return 1
+    if type(raw) is not int or not 1 <= raw <= MAX_AMOUNT:
+        raise AircraftError(f"The amount must be a whole number from 1 to {MAX_AMOUNT}.")
+    return raw
+
+
+def amount_text(value, amount):
+    """What is fitted as text: "8× Hitech servo"; the amount only when there is more than one."""
+    return f"{amount}× {value}" if amount > 1 else value
 
 
 def date_field(raw, label, past=False):

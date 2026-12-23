@@ -2,6 +2,7 @@
 // row shows what it was before; the parts are put in another order by their handle.
 // From aircraft-named-configurations.js: NamedConfigurations.
 // From aircraft-software.js: AircraftSoftware. From aircraft-part-dialogs.js: PartDialogs.
+// From aircraft-part-value.js: PartValue.
 // From detail-format.js: DetailFormat. From training-drag.js: TrainingDrag.
 // From theme.js: esc(), Times, viewState.
 window.AircraftConfiguration = (() => {
@@ -35,12 +36,12 @@ window.AircraftConfiguration = (() => {
   function historyHtml(row) {
     const button = configuration.can_change ? `<button type="button" class="sec" data-correct="${row.id}"
       title="Correct a mistake in this line">Edit</button>` : '';
-    return `<tr><td title="${esc(row.value)}">${valueHtml(row)}</td><td>${esc(periodText(row))}</td>
+    return `<tr><td title="${esc(PartValue.text(row))}">${valueHtml(row)}</td><td>${esc(periodText(row))}</td>
       <td class="num">${flightCount(row)}</td><td class="num">${timeText(row)}</td>
       <td class="row-edit">${button}</td></tr>`;
   }
 
-  const totalHtml = total => `<tr><td title="${esc(total.value)}">${esc(total.value)}</td>
+  const totalHtml = total => `<tr><td title="${esc(PartValue.text(total))}">${esc(PartValue.text(total))}</td>
     <td>${total.periods || 'By configuration'}</td>
     <td class="num">${flightCount(total)}</td><td class="num">${timeText(total)}</td><td></td></tr>`;
 
@@ -48,16 +49,16 @@ window.AircraftConfiguration = (() => {
   function totalsHtml({history, by_configuration: configured = []}) {
     const totals = new Map();
     for (const row of history.filter(({value}) => value)) {
-      const key = row.value.toLowerCase();
-      const total = totals.get(key) || {value: row.value, periods: 0, flights: 0, duration_s: 0};
+      const key = PartValue.text(row).toLowerCase();
+      const total = totals.get(key) || {value: row.value, amount: row.amount, periods: 0, flights: 0, duration_s: 0};
       total.periods += 1;
       total.flights += row.flights;
       total.duration_s += row.duration_s;
       totals.set(key, total);
     }
     for (const row of configured) {
-      const key = row.value.toLowerCase();
-      const total = totals.get(key) || {value: row.value, periods: 0, flights: 0, duration_s: 0};
+      const key = PartValue.text(row).toLowerCase();
+      const total = totals.get(key) || {value: row.value, amount: row.amount, periods: 0, flights: 0, duration_s: 0};
       total.flights += row.flights;
       total.duration_s += row.duration_s;
       totals.set(key, total);
@@ -102,7 +103,7 @@ window.AircraftConfiguration = (() => {
     const handle = isHardware && canOrder() ? handleHtml(name) : '';
     return `<tbody data-id="${index}"><tr data-item="${esc(name)}" tabindex="0" aria-expanded="${isExpanded}">
       <td title="${esc(name)}">${handle}${esc(name)}${earlier}</td>
-      <td title="${esc(current.value)}">${isHardware ? valueHtml(current)
+      <td title="${esc(PartValue.text(current))}">${isHardware ? valueHtml(current)
         : AircraftSoftware.valueHtml(item, current)}</td>
       <td title="${esc(Times.dateTime(current.since))}">${esc(Times.date(current.since))}</td>
       <td class="num">${flightCount(current)}</td>

@@ -167,9 +167,25 @@ class ConfigurationTests(TechnicalLogCase):
         self.assertEqual(self.log()["entries"][0]["text"], "Motors: MN3108 replaced by MN4006. Bearing worn")
         entry = dict(drone_id=1, takeoff_utc="2026-10-01T10:00:10Z", sources=[{"flight_id": 1}])
         flown = configuration.of_flight(self.con, entry)
-        self.assertEqual(flown["hardware"], [{"part": "Motors", "value": "MN3108"}])
+        self.assertEqual(flown["hardware"], [{"part": "Motors", "value": "MN3108", "amount": 1}])
         self.assertEqual({s["item"]: s["value"] for s in flown["software"]},
                          {"Airframe": "Quad", "Autopilot version": "v6.4-1-gabc1234", "Flight plan": "Field"})
+
+    def test_a_part_has_an_amount(self):
+        self.change("MN3108", "2026-01-01", amount=4)
+        self.change("MN3108", "2026-02-01", amount=8, log=True)
+        self.change("MN4006", "2026-03-01", log=True)
+        self.assertEqual({entry["text"] for entry in self.log()["entries"]},
+                         {"Motors: 4× MN3108 replaced by 8× MN3108.", "Motors: 8× MN3108 replaced by MN4006."})
+        history = self.configuration()["hardware"][0]["history"]
+        self.assertEqual([row["amount"] for row in history], [1, 8, 4])
+        line = f"/api/drone-parts/{history[1]['id']}"
+        self.client.put(line, json={"value": "MN3110", "fitted_on": "2026-02-01"})  # the amount stays
+        self.assertEqual(self.configuration()["hardware"][0]["history"][1]["amount"], 8)
+        self.client.put(line, json={"value": "MN3110", "amount": None, "fitted_on": "2026-02-01"})
+        self.assertEqual(self.configuration()["hardware"][0]["history"][1]["amount"], 1)
+        for wrong in (0, -1, 1000, 1.5, "4", True):
+            self.assertEqual(self.change("MN3108", "2026-04-01", amount=wrong).status_code, 400, wrong)
 
     def test_parts_show_in_the_order_set_by_hand(self):
         def names():

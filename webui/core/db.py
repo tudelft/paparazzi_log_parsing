@@ -640,6 +640,7 @@ CREATE TABLE IF NOT EXISTS drone_parts (  -- fleet/configuration.py: the hardwar
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
     part TEXT NOT NULL COLLATE NOCASE, -- e.g. Motors
     value TEXT NOT NULL,               -- what was fitted; empty: removed
+    amount INTEGER NOT NULL DEFAULT 1, -- how many of it
     fitted_on TEXT,                    -- YYYY-MM-DD (from its start) or a UTC time, YYYY-MM-DDTHH:MM:SSZ; NULL = from the start
     entry_id INTEGER REFERENCES technical_log(id) ON DELETE SET NULL,  -- its technical log entry
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -657,7 +658,7 @@ CREATE TABLE IF NOT EXISTS drone_configurations (  -- fleet/named_configurations
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
     name TEXT NOT NULL COLLATE NOCASE, -- short, e.g. B; without : and |
     description TEXT NOT NULL,         -- e.g. Four batteries
-    parts TEXT NOT NULL,               -- JSON list of {part, value}: only what differs between configurations
+    parts TEXT NOT NULL,               -- JSON list of {part, value, amount when not 1}: what differs between them
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     UNIQUE(drone_id, name)
@@ -1326,6 +1327,8 @@ def init(path):
         con.execute("ALTER TABLE flights ADD COLUMN configuration_id INTEGER"
                     " REFERENCES drone_configurations(id) ON DELETE SET NULL")
         con.execute("ALTER TABLE flights ADD COLUMN configuration_parts TEXT")
+    if "amount" not in {r[1] for r in con.execute("PRAGMA table_info(drone_parts)")}:
+        con.execute("ALTER TABLE drone_parts ADD COLUMN amount INTEGER NOT NULL DEFAULT 1")
     pcols = {r[1] for r in con.execute("PRAGMA table_info(projects)")}
     for col in ("description", "archived_at"):
         if col not in pcols:
