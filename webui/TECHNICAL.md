@@ -1754,9 +1754,11 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   resolves it; an editor of the aircraft can give back the earlier status with that entry. A changed status writes
   its own entry. A re-parse keeps the links to flights. Entries are kept as in [Retention](#retention): earlier, only an administrator deletes one, with a
   reason, and an aircraft with kept entries cannot be deleted.
-- **Configuration**: hardware is `drone_parts`, one row per value of a part with the date it was fitted (empty: from
-  the start). A value counts until the next date, so rows may be added or corrected in the past in any order, and
-  flights follow. Software comes from the logs (`autopilot_versions`, `airframe_name` and `flight_plan_name` of
+- **Configuration**: hardware is `drone_parts`, one row per value of a part with the day or UTC time it was fitted
+  (empty: from the start; a day counts from 00:00 UTC). A value counts for takeoffs until the next row, so rows may be added or corrected in the past in any order, and
+  flights follow. The dialog fills in the time from a flight of that day (its takeoff, to the minute). A day alone is
+  refused when the part has a change with a time on that day. `PUT /api/drones/<id>/parts` `{part, name}` renames a
+  part in its whole history. Software comes from the logs (`autopilot_versions`, `airframe_name` and `flight_plan_name` of
   `aircraft`; filled once for older logs from their stored configuration). The flight page shows both
   (`configuration` of the flight detail).
 - **Documents** (`drone_documents`): a title, a file and an optional last valid day.
