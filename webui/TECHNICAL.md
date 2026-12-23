@@ -1826,9 +1826,9 @@ A failed part shows its error at the field and the dialog stays open with what w
 *Delete aircraft…*; admins have the same items in a **⋯** after each row's Edit button.
 Admins have **Add aircraft** and **Manage ▾** (Import CSV…, Download CSV template, Mark a name as shared…), and the
 tabs **Unlinked names** (when there are any, also with `HIDE_UNLINKED_AIRCRAFT`) and **Shared names** (one row per name with its recordings, boards and aircraft; a click opens its
-boards below it, `sname=` in the URL, with *Remove ambiguous status…* at the bottom): tick names,
-boards or recordings and use **Link to aircraft…** in the selection bar (the dialog lists every aircraft, including
-Discard; a single folder candidate is preselected; when the ticked rows are of one autopilot family, the aircraft
+boards below it, `sname=` in the URL, with *Remove ambiguous status…* at the bottom): tick names
+(also on several pages, `upage=` in the URL), boards or recordings and use **Link to aircraft…** in the selection bar
+(the dialog's list is searched by name or serial and has every aircraft except Discard, unless that is the suggested one; a single folder candidate is preselected; when the ticked rows are of one autopilot family, the aircraft
 that fly it come first, then those without logs, then the others: `autopilots` per aircraft, unlinked name and
 shared-name recording in `GET /api/drones`). Pending requests show **Approve**/**Reject…** to who may decide
 and **Withdraw** to the requester. Dialogs close with Cancel, Close or Escape.

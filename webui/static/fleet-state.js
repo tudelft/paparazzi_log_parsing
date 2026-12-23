@@ -13,6 +13,7 @@ window.FleetState = (() => {
     // In the page's URL, see fleet-page.js
     tab: 'fleet',  // or 'unlinked', 'shared'
     page: 0,  // from 0; from 1 in the URL
+    unlinkedPage: 0,  // of Unlinked names, also from 0
     pageSize: 20,
     sortKey: 'serial',  // see fleet-columns.js
     isDescending: true,

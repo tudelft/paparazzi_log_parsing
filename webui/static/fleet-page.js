@@ -104,6 +104,7 @@ window.FleetPage = (() => {
   });
 
   $('unlinkedQ').oninput = () => afterTyping(() => {
+    state.unlinkedPage = 0;
     state.saveUrl();
     FleetUnlinked.render();
   });
@@ -140,6 +141,7 @@ window.FleetPage = (() => {
     state.pageSize = viewState.rowSize(params.get('size'));
     FleetTabs.restore(params.get('tab'));
     $('unlinkedQ').value = params.get('uq') || '';
+    state.unlinkedPage = viewState.integer(params.get('upage'), 1) - 1;
     state.openSharedName = params.get('sname') || '';
   }
 
@@ -153,6 +155,7 @@ window.FleetPage = (() => {
     viewState.set(params, 'size', state.pageSize, 20);
     viewState.set(params, 'tab', state.tab, 'fleet');
     viewState.set(params, 'uq', $('unlinkedQ').value);
+    viewState.set(params, 'upage', state.unlinkedPage + 1, 1);
     viewState.set(params, 'sname', state.tab === 'shared' ? state.openSharedName : '');
   }
 
