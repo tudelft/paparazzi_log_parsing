@@ -84,28 +84,6 @@ window.LogsActions = (() => {
     }
   }
 
-  const FIRMWARE_COMMITS = 'Find firmware commits';
-
-  async function retryFirmwareCommits() {
-    const isSure = await LogsAskDialog.ask({
-      title: FIRMWARE_COMMITS,
-      text: 'Look up the firmware commits that were not found before again on GitHub? The logs are not re-parsed. '
-        + 'This runs in the background and can take a while.',
-      okLabel: 'Find',
-    });
-    if (!isSure) return;
-    try {
-      const response = await fetch('/api/retry-firmware-commits', {method: 'POST'});
-      const result = await response.json();
-      if (!response.ok) throw new Error(result.error || 'The server refused it.');
-      LogsAskDialog.tell(FIRMWARE_COMMITS, result.logs ? `Looking up the commits of ${result.logs} log${result.logs === 1 ? '' : 's'}.`
-        : 'No logs with a missing firmware commit.');
-    } catch (error) {
-      LogsAskDialog.tell(FIRMWARE_COMMITS, `Could not look up the commits: ${error.message}`);
-    }
-  }
-
-  $('retryFirmwareCommits').onclick = retryFirmwareCommits;
   $('reparseAll').onclick = reparseOutdated;
   $('reparseUnknownDates').onclick = reparseUnknownDates;
 
