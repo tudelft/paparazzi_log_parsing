@@ -3981,6 +3981,9 @@ default.
    (`button.primary`) **Save** with Cancel. Save sends only what changed, through the existing endpoints, shows an
    error at each field that failed and stays open then. Clicking an editable value (or its label) opens the same
    dialog at that field; links in values stay links.
+   Save stays in view in a long dialog: `theme.css` keeps the last row of a `dialog.entry-dialog` form at the bottom,
+   so put the submit button there. Long optional fields are folded with `EditFrame.foldHtml`, with what is set beside
+   the title (Aliases, Project history, External booking); a field that fails or gets the focus unfolds them.
 3. Rare or destructive actions of the item (re-parse, delete, discard, merge, reset, …) are in one small **⋯** next
    to the Edit button, shown only when the user may do one of them, each with a small confirmation dialog.
 4. Lists and tables: tick rows for the **selection bar** (as on the Logbook) for changes to one or more rows. A row may

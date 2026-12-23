@@ -40,7 +40,7 @@
      Time and Edit are as wide as their widest value and the name gets the rest; a phone leaves Time out (in the
      tooltip of Flights) */
   .place-list { border:1px solid var(--line); border-radius:6px; overflow:hidden; display:grid; column-gap:10px;
-    grid-template-columns:minmax(0,1fr) auto auto; }
+    grid-template-columns:minmax(0,1fr) auto auto; align-content:start; /* few rows keep their height */ }
   .place-list.with-edit { grid-template-columns:minmax(0,1fr) auto auto auto; }
   .place-list > * { grid-column:1 / -1; }
   .place-row, .place-head { display:grid; grid-template-columns:subgrid; align-items:baseline; padding:7px 10px; }
@@ -331,7 +331,8 @@ function placePageSize() {
   if (matchMedia('(max-width: 820px)').matches) return 12;
   // measured from the rendered list when there is one (row, header and pager heights), else estimated
   const side = document.querySelector('.places-side');
-  const row = document.querySelector('.place-row')?.getBoundingClientRect().height || 36;
+  const rowBorder = 1;  // the first row, measured here, is the only one without it
+  const row = (document.querySelector('.place-row')?.getBoundingClientRect().height || 35) + rowBorder;
   const head = document.querySelector('.place-head')?.getBoundingClientRect().height || 30;
   const pager = 44;
   return Math.max(5, Math.floor((side.clientHeight - pager - head - 2) / row));

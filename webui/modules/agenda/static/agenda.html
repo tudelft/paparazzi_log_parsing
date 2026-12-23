@@ -319,8 +319,6 @@
         <label class="field">Goal<textarea name="goal" maxlength="500" placeholder="What you fly and why"></textarea></label>
         <p class="op-note" id="planBooking" hidden></p>
         <p class="mute" id="planRule" style="margin:0;font-size:12px"></p>
-        <p class="dialog-error" id="planError" role="alert"></p>
-        <div class="row"><button type="submit" class="primary" id="planOk">Book</button> <button type="button" class="sec" onclick="$('planDialog').close()">Cancel</button></div>
       </div>
       <div>
         <section class="op-sec"><h3>Flight area and ground risk buffer <small>1:1</small></h3>
@@ -338,6 +336,8 @@
           <label class="field" style="margin-top:6px">Reference or remark (optional)<input name="notam_reference" maxlength="200"></label></section>
       </div>
     </div>
+    <p class="dialog-error" id="planError" role="alert"></p>
+    <div class="row"><button type="submit" class="primary" id="planOk">Book</button> <button type="button" class="sec" onclick="$('planDialog').close()">Cancel</button></div>
   </form>
 </dialog>
 <dialog class="entry-dialog op-wide" id="slotDialog" aria-labelledby="slotTitle" style="width:min(880px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
