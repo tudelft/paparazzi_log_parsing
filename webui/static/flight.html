@@ -376,10 +376,12 @@
   .summary-groups .kv { grid-template-columns:max-content minmax(0, 1fr); }
   .summary-groups .kv > * { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .changed-mark { padding:0 6px; border-radius:4px; background:var(--warnbg); color:var(--warn); font-size:12px; white-space:nowrap; }
-  .summary-body { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:20px; }
+  /* The map takes the width that the text does not need */
+  .summary-body { display:grid; grid-template-columns:minmax(0, 1fr) clamp(340px, 100vw - 1160px, 760px); gap:20px; }
   .summary-body:has(.summary-map a[hidden]) { grid-template-columns:minmax(0, 1fr); }  /* no path, no map */
   .summary-map a, #overviewMap { display:block; height:100%; min-height:200px; border-radius:6px; }
   #overviewMap { border:1px solid var(--line); cursor:pointer; }
+  @media (min-width:1700px) { .summary-map a, #overviewMap { min-height:340px; } }
   @media (max-width:1100px) { .summary-body { grid-template-columns:minmax(0, 1fr); } .summary-map a, #overviewMap { height:220px; } }
   .comment-block { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
   .status-line { margin-top:10px; font-size:13px; color:var(--mute); }
