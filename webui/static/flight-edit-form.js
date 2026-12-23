@@ -43,6 +43,12 @@ window.EditForm = (() => {
     return user?.source === 'edit' || user?.source === 'alias' ? String(user.id) : '';
   }
 
+  // A configuration number, 'none' (set by hand to none) or 'checklist' (not set by hand)
+  function configurationStart({named, source} = {}) {
+    if (source !== 'hand') return 'checklist';
+    return named ? String(named.id) : 'none';
+  }
+
   function startValues(entry) {
     const isConfirmed = entry.preflight === 'confirmed';
     return {
@@ -61,7 +67,7 @@ window.EditForm = (() => {
       special: isConfirmed ? entry.preflight_special || '' : '',
       tags: (entry.tags || []).join('\n'),
       location: String(D.location?.place_id ?? ''),
-      configuration: String(D.configuration?.named?.id ?? ''),
+      configuration: configurationStart(D.configuration),
     };
   }
 
@@ -190,9 +196,12 @@ window.EditForm = (() => {
   }
 
   function configurationHtml() {
+    const {named, source, unknown, choices: configurations} = D.configuration;
     const label = ({name, description}) => description ? `${name}: ${description}` : name;
-    return selectHtml('configuration',
-      [['', 'Not set'], ...D.configuration.choices.map(choice => [choice.id, label(choice)])],
+    const answer = unknown || (named ? label(named) : 'none');
+    const automatic = `Automatic (from the checklist${source === 'hand' ? '' : `: ${answer}`})`;
+    return selectHtml('configuration', [['checklist', automatic],
+      ...configurations.map(configuration => [configuration.id, label(configuration)]), ['none', 'Not set']],
       'From the Configuration tab of the aircraft, where one flight can also have other values');
   }
 

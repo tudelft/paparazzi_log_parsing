@@ -91,7 +91,11 @@ window.EditFlight = (() => {
     return {completed: EditForm.value('preflight') === '1', special: EditForm.value('special')};
   }
 
-  const configurationBody = () => ({flight_ids: [Number(flightId)], configuration_id: idOf('configuration')});
+  function configurationBody() {
+    const chosen = EditForm.value('configuration');
+    const byName = {checklist: 'checklist', none: null};
+    return {flight_ids: [Number(flightId)], configuration_id: chosen in byName ? byName[chosen] : Number(chosen)};
+  }
 
   // [fields, name in the error, send]; the aircraft last, as it decides the project and more
   function requests(changed) {

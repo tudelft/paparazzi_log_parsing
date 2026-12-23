@@ -1,20 +1,25 @@
 """Named configurations of an aircraft (drone_configurations): a short name, a description and any lines of a part and
-its value ("Battery": "2x 6S", "Mass": "18.2 kg"). A flight can have one, with other values for that flight alone. What
-it lists goes before the parts fitted by date (configuration.py)."""
+its value ("Battery": "2x 6S", "Mass": "18.2 kg"). A flight can have one: set by hand, with other values for that flight
+alone when needed, else the answer in its PprzGCS checklist. What it lists goes before the parts fitted by date
+(configuration.py)."""
 import json
 import re
+from typing import NamedTuple
 
 from flask import abort, g, jsonify, request
 
 from core import db
 from fleet import aircraft_shared as shared
 from fleet.aircraft_shared import AircraftError, answers_errors
+from logbook import mav_parse
 import web
 
 routes = web.Routes()
 MAX_LINES = 40
 MAX_FLIGHTS = 1000
 NOT_IN_NAME = re.compile(r"[|:]")  # separators of the choices in a PprzGCS checklist
+CHECKLIST_ITEM = "configuration"  # its name in the checklist: the log has "[PFC] configuration: B: Four batteries"
+NO_PARTS = "[]"  # flights.configuration_parts of a flight set by hand to no configuration; NULL: not set by hand
 
 
 # ---- Reading
@@ -29,38 +34,99 @@ def of_drone(con, drone_id):
     return {row["id"]: payload(row) for row in rows}
 
 
-def chosen_of(con, drone_id):
-    """{flight number: (configuration id, its own parts)} of the recordings with a configuration of this aircraft; one
-    of another aircraft, from before the flight was linked to this one, does not count."""
-    rows = con.execute("SELECT f.id, f.configuration_id, f.configuration_parts FROM flights f"
-                       " JOIN drone_configurations c ON c.id=f.configuration_id WHERE c.drone_id=?", (drone_id,))
-    return {row["id"]: (row["configuration_id"], json.loads(row["configuration_parts"] or "[]")) for row in rows}
+class Choice(NamedTuple):
+    """The configuration of a flight."""
+    configuration_id: int | None = None
+    parts: list = []  # other values on this flight alone
+    source: str | None = None  # "hand", "checklist" or None: never set
+    unknown: str | None = None  # the checklist's answer, when the aircraft has no configuration of that name
 
 
-def chosen_for(entry, chosen):
-    """(configuration id, own parts) of a logbook entry: from the first of its recordings that has one."""
-    found = (chosen.get(source["flight_id"]) for source in entry.get("sources") or [])
-    return next((choice for choice in found if choice), (None, []))
+def name_key(text):
+    """A configuration name to compare: the part before the colon, without case and extra spaces."""
+    return " ".join(text.split(":", 1)[0].split()).casefold()
+
+
+def checklist_answer(checks, takeoff_time_s):
+    """The last answer before a takeoff ("B: Four batteries"), or None. checks: aircraft.preflight_checks as JSON."""
+    answer = None
+    for check in json.loads(checks):
+        item, _, value = (check.get("text") or "").partition(":")
+        is_answer = item.strip().casefold() == CHECKLIST_ITEM and name_key(value)
+        if is_answer and check.get("time_s") is not None and check["time_s"] <= takeoff_time_s:
+            answer = " ".join(value.split())
+    return answer
+
+
+def choice_of(row, named, by_name):
+    """The Choice of one recording. One of another aircraft, set before the flight was linked to this one, does not
+    count."""
+    if row["configuration_id"] in named:
+        return Choice(row["configuration_id"], json.loads(row["configuration_parts"] or NO_PARTS), "hand")
+    if row["configuration_id"] is None and row["configuration_parts"] == NO_PARTS:
+        return Choice(source="hand")
+    answer = checklist_answer(row["checks"], row["takeoff_time_s"]) if row["checks"] else None
+    if answer is None:
+        return Choice()
+    configuration_id = by_name.get(name_key(answer))
+    return Choice(configuration_id, source="checklist", unknown=answer if configuration_id is None else None)
+
+
+def choices_of(con, named, flight_ids):
+    """{flight number: Choice} of recordings. named: the configurations of their aircraft (of_drone)."""
+    by_name = {name_key(row["name"]): key for key, row in named.items()}
+    rows = con.execute(
+        "SELECT f.id, f.configuration_id, f.configuration_parts, f.takeoff_time_s,"
+        " CASE WHEN f.takeoff_time_s IS NOT NULL AND a.preflight_checks LIKE ?"
+        "  AND COALESCE(l.parser_name, '') NOT IN (?,?) THEN a.preflight_checks END AS checks"
+        " FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
+        " WHERE f.id IN (SELECT value FROM json_each(?))",
+        (f"%{CHECKLIST_ITEM}%", mav_parse.PARSER_NAME, mav_parse.BLACKBOX_PARSER_NAME, json.dumps(flight_ids)))
+    return {row["id"]: choice_of(row, named, by_name) for row in rows}
+
+
+def recordings_of(entry):
+    return [source["flight_id"] for source in entry.get("sources") or []]
+
+
+def choices_for(con, named, entries):
+    """The Choice of each logbook entry: from the first of its recordings set by hand, else the first with an answer in
+    its checklist."""
+    choices = choices_of(con, named, [number for entry in entries for number in recordings_of(entry)])
+
+    def choice_for(entry):
+        found = [choices[number] for number in recordings_of(entry) if number in choices]
+        by_source = {choice.source: choice for choice in reversed(found)}
+        return by_source.get("hand") or by_source.get("checklist") or Choice()
+
+    return [choice_for(entry) for entry in entries]
 
 
 def parts_of(choice, named):
     """{part in lower case: {part, value}} a flight flew with by its configuration, its own values first."""
-    configuration_id, own = choice
-    if configuration_id is None:
+    if choice.configuration_id is None:
         return {}
-    return {line["part"].casefold(): line for line in [*named[configuration_id]["parts"], *own]}
+    return {line["part"].casefold(): line for line in [*named[choice.configuration_id]["parts"], *choice.parts]}
 
 
 def totals(named, flights):
-    """The configurations with their flights, then the flights without one (id None). flights: [(entry, choice)]."""
-    rows = {key: dict(row, flights=0, duration_s=0, last=None) for key, row in named.items()}
-    rows[None] = dict(id=None, flights=0, duration_s=0, last=None)
-    for entry, (configuration_id, _) in flights:
-        row = rows[configuration_id]
+    """The configurations with their flights, then the unknown ones in the checklists (id None, unknown), then the
+    flights without one (id None). flights: [(entry, Choice)]."""
+    def empty(**fields):
+        return dict(**fields, flights=0, duration_s=0, last=None)
+
+    rows = {key: empty(**row) for key, row in named.items()}
+    unknown, not_set = {}, empty(id=None)
+    for entry, choice in flights:
+        if choice.unknown:
+            row = unknown.setdefault(name_key(choice.unknown), empty(id=None, unknown=choice.unknown))
+        else:
+            row = rows.get(choice.configuration_id, not_set)
         row["flights"] += entry.get("flight_count") or 1
         row["duration_s"] += entry.get("duration_s") or 0
         row["last"] = max(row["last"] or "", entry.get("takeoff_utc") or "") or None
-    return [row for key, row in rows.items() if key is not None or named and row["flights"]]
+    found = [*rows.values(), *(unknown[key] for key in sorted(unknown))]
+    return found + [not_set] if found and not_set["flights"] else found
 
 
 # ---- Changing configurations
@@ -131,13 +197,15 @@ def change_configuration(configuration_id):
 @routes.delete("/api/drone-configurations/<int:configuration_id>")
 @answers_errors
 def delete_configuration(configuration_id):
-    """Only one that no flight of the aircraft has."""
+    """Only one that no flight of the aircraft has, by hand or by its checklist."""
     con = web.conn()
     row = configuration_to_change(con, configuration_id)
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
-        if con.execute("SELECT 1 FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.configuration_id=?"
-                       " AND a.drone_id=?", (configuration_id, row["drone_id"])).fetchone():
+        flight_ids = [flight["id"] for flight in con.execute(
+            "SELECT f.id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE a.drone_id=?", (row["drone_id"],))]
+        choices = choices_of(con, of_drone(con, row["drone_id"]), flight_ids)
+        if any(choice.configuration_id == configuration_id for choice in choices.values()):
             raise AircraftError("Flights have this configuration: set another one on them first.", 409)
         con.execute("UPDATE flights SET configuration_id=NULL, configuration_parts=NULL WHERE configuration_id=?",
                     (configuration_id,))
@@ -166,7 +234,9 @@ def rename_in_parts(con, drone_id, part, name):
 
 def lists_part(con, drone_id, part):
     lines = [line for row in of_drone(con, drone_id).values() for line in row["parts"]]
-    lines += [line for _, own in chosen_of(con, drone_id).values() for line in own]
+    for row in con.execute("SELECT f.configuration_parts FROM flights f JOIN drone_configurations c"
+                           " ON c.id=f.configuration_id WHERE c.drone_id=?", (drone_id,)):
+        lines += json.loads(row["configuration_parts"] or NO_PARTS)
     return any(line["part"].casefold() == part.casefold() for line in lines)
 
 
@@ -177,23 +247,19 @@ def flight_configurations(drone_id):
     """The logged flights to set a configuration on, newest first."""
     con = web.conn()
     shared.visible_drone(con, drone_id)
-    chosen = chosen_of(con, drone_id)
-    flights = []
-    for entry in shared.flights_of(drone_id):
-        if not entry.get("sources"):
-            continue
-        configuration_id, own = chosen_for(entry, chosen)
-        flights.append(dict(flight_id=entry["sources"][0]["flight_id"], takeoff_utc=entry.get("takeoff_utc"),
-                            duration_s=entry.get("duration_s"), goal=entry.get("goal"), parts=own,
-                            configuration_id=configuration_id, can_edit=bool(entry.get("can_edit_comment"))))
+    entries = [entry for entry in shared.flights_of(drone_id) if entry.get("sources")]
+    choices = choices_for(con, of_drone(con, drone_id), entries)
+    flights = [dict(flight_id=entry["sources"][0]["flight_id"], takeoff_utc=entry.get("takeoff_utc"),
+                    duration_s=entry.get("duration_s"), goal=entry.get("goal"), **choice._asdict(),
+                    can_edit=bool(entry.get("can_edit_comment"))) for entry, choice in zip(entries, choices)]
     return jsonify(flights=sorted(flights, key=lambda flight: flight["takeoff_utc"] or "", reverse=True))
 
 
 @routes.put("/api/drones/<int:drone_id>/flight-configurations")
 @answers_errors
 def set_flight_configurations(drone_id):
-    """{flight_ids, configuration_id (null: none), parts: other values on these flights alone}. Set on every recording
-    of a flight."""
+    """{flight_ids, configuration_id (null: none; "checklist": no longer by hand, so as in their checklist), parts:
+    other values on these flights alone}. Set on every recording of a flight."""
     web.session_required()
     con = web.conn()
     shared.visible_drone(con, drone_id)
@@ -205,14 +271,19 @@ def set_flight_configurations(drone_id):
         raise AircraftError(f"At most {MAX_FLIGHTS} flights at once.")
     recordings = {}
     for entry in shared.flights_of(drone_id):
-        numbers = [source["flight_id"] for source in entry.get("sources") or []]
+        numbers = recordings_of(entry)
         recordings.update({number: numbers for number in numbers})
     if any(number not in recordings for number in flight_ids):
         raise AircraftError("This aircraft has no such flight.", 404)
     numbers = sorted({number for flight_id in flight_ids for number in recordings[flight_id]})
     parts = parts_field(body.get("parts"))
-    if configuration_id is None and parts != "[]":
+    by_checklist = configuration_id == "checklist"
+    if by_checklist:
+        configuration_id = None
+    if configuration_id is None and parts != NO_PARTS:
         raise AircraftError("Choose a configuration for the other values.")
+    is_none_by_hand = configuration_id is None and not by_checklist
+    stored_parts = parts if parts != NO_PARTS or is_none_by_hand else None
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
         if configuration_id is not None and (type(configuration_id) is not int
@@ -222,5 +293,5 @@ def set_flight_configurations(drone_id):
             if web.app_py.visible_editable_flight(con, number)[1]:
                 raise AircraftError("You may not change all of these flights.", 403)
             con.execute("UPDATE flights SET configuration_id=?, configuration_parts=? WHERE id=?",
-                        (configuration_id, None if parts == "[]" else parts, number))
+                        (configuration_id, stored_parts, number))
     return jsonify(ok=True)

@@ -47,16 +47,23 @@ window.ConfigurationDialogs = (() => {
 
   const NOT_SET = '<span class="mute">Not set</span>';
 
+  const SOURCES = {hand: ' <span class="mute">(by hand)</span>', checklist: ' <span class="mute">(checklist)</span>'};
+
+  function currentHtml({configuration_id: id, parts, source, unknown}, names) {
+    let name = NOT_SET;
+    if (id) name = esc(names.get(id)) + (parts.length ? ' *' : '');
+    if (unknown) name = `Unknown: ${esc(unknown.split(':')[0])}`;
+    return name + (SOURCES[source] || '');
+  }
+
   const flightHtml = (flight, names) => {
     const start = flight.takeoff_utc ? Times.time(flight.takeoff_utc) : 'No time';
-    const other = flight.parts.length ? ' *' : '';
-    const current = names.get(flight.configuration_id);
     const title = flight.parts.map(({part, value}) => `${part}: ${value}`).join('\n');
     return `<label class="check-field"${flight.can_edit ? '' : ' title="You may not change this flight"'}>
       <input type="checkbox" name="flight" value="${flight.flight_id}"${flight.can_edit ? '' : ' disabled'}>
       <span>${esc(start)}</span><span class="mute">${esc(DetailFormat.duration(flight.duration_s) || '')}</span>
       <span class="flight-goal">${esc(flight.goal || '')}</span>
-      <span title="${esc(title)}">${current ? esc(current) + other : NOT_SET}</span></label>`;
+      <span title="${esc(title)}">${currentHtml(flight, names)}</span></label>`;
   };
 
   function flightsHtml(flights, configurations) {
@@ -90,6 +97,12 @@ window.ConfigurationDialogs = (() => {
     document.getElementById('setCount').textContent = total ? `${total} chosen` : '';
   }
 
+  // As the server takes it: a number, null (none) or 'checklist'
+  function chosenConfiguration() {
+    const value = fieldValue('configuration');
+    return value === 'checklist' ? value : Number(value) || null;
+  }
+
   // ---- The dialogs, for the configurations as they are now
 
   function of(page, configurations, partNames) {
@@ -109,7 +122,7 @@ window.ConfigurationDialogs = (() => {
       const {id, name = '', description = '', parts = []} = row;
       EditFrame.open({
         title: id ? `Edit configuration ${name}` : 'Add configuration',
-        what: id ? 'Also changes it for the flights that have it.'
+        what: id ? 'Also changes it for the flights that have it. The checklist finds it by its name.'
           : 'List only what differs between your configurations; the other parts stay in Hardware.',
         focus: 'name',
         fields: `<div class="edit-grid">
@@ -141,7 +154,8 @@ window.ConfigurationDialogs = (() => {
         title: 'Set on flights',
         fields: `<div class="edit-grid">
           ${field('configuration', 'Configuration', `<select name="configuration">${options}
-            <option value="">Not set</option></select>`, true)}
+            <option value="">Not set</option>
+            <option value="checklist">Automatic (from the checklist)</option></select>`, true)}
           <div class="field wide"><span>Flights <span class="mute" id="setCount"></span></span>
             <div id="setFlights">${flightsHtml(flights, configurations)}</div></div>
           ${linesHtml('Different on these flights only (optional)', [], partNames, false)}</div>`,
@@ -152,7 +166,7 @@ window.ConfigurationDialogs = (() => {
         },
         save: errorAt => save('PUT', `/api/drones/${page.id}/flight-configurations`, {
           flight_ids: chosenFlights(),
-          configuration_id: Number(fieldValue('configuration')) || null,
+          configuration_id: chosenConfiguration(),
           parts: readLines(),
         }, errorAt('form')),
       });
