@@ -697,3 +697,27 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 /* the foot of a list: Rows per page and the pages (viewState.rowsPager in theme.js) */
 .rows-pager { display:flex; justify-content:flex-end; align-items:center; gap:8px; flex-wrap:wrap; margin-top:10px; }
 .rows-pager[hidden] { display:none; }
+
+/* the technical log, configuration and documents of an aircraft (aircraft-*.js) and its issues on other pages */
+.issue-tag { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; font-weight:400; white-space:nowrap; }
+.issue-tag.err { background:var(--groundbg); color:var(--err); }
+.issue-tag.warn { background:var(--uncertainbg); color:var(--warn); }
+.issue-tag.ok { background:var(--chip); color:var(--mute); }
+.aircraft-table { table-layout:fixed; }
+.aircraft-table td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+.aircraft-table tr[tabindex] { cursor:pointer; }
+.aircraft-table .log-details > td { white-space:normal; padding:8px 12px 12px 24px; background:var(--detail); }
+.aircraft-table .history-table tr:last-child td { border-bottom:0; }
+.log-text { white-space:pre-line; overflow-wrap:anywhere; margin-bottom:8px; }
+.log-lines { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 12px; font-size:13px; }
+.log-lines > span { overflow-wrap:anywhere; }
+.log-details .row { margin-top:10px; }
+.log-line { display:inline-block; max-width:220px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom; }
+dialog.entry-dialog .check-field { display:flex; align-items:center; gap:6px; font-size:14px; padding:2px 0; }
+@media (max-width:760px) {
+  .aircraft-table { table-layout:auto; }  /* fixed would keep room for the hidden columns */
+  .aircraft-table col { width:auto !important; }
+  .aircraft-table td[title] { white-space:normal; overflow-wrap:break-word; }  /* the texts; dates stay whole */
+  .aircraft-table .log-by, .aircraft-table .log-files { display:none; }
+}
+@media (max-width:560px) { .aircraft-table .log-flight { display:none; } }

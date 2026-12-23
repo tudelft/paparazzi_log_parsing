@@ -54,6 +54,8 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 
 - **Overview** shows the aircraft, crew, project, operator and category, the weather and the software version.
   **Edit flight** changes them in one dialog (click a value to open it at that field); **⋯** re-parses or deletes the log.
+  **Configuration** lists the parts and software the aircraft flew with; **⋯ → Add to technical log…** writes down
+  what happened to the aircraft on this flight.
 - **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (1×–30×), **Follow**, the time slider and the
   flight modes. **View ▾** sets how much of the path shows (all, or only around the time shown), the flight plan,
   model, ground, buildings and events (which kinds, and from which message level); **+ Add chart** chooses what is
@@ -132,6 +134,14 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
 - **Aircraft:** project members can **Request aircraft**; a project manager or admin approves it. Managers and the
   aircraft's manager edit status, user and comments; admins link unknown log names under **Unlinked names**, mark
   generic names **ambiguous**, and discard or delete aircraft (⋯).
+- **Aircraft page** ([details](TECHNICAL.md#technical-log)), for the aircraft's editors and its pilots:
+  - **Technical log**: **Add entry** for anything found, done or changed, with photos or files. Tick **Open issue** when
+    something still has to be solved, and that it grounds the aircraft when it may not fly: its status is then
+    Maintenance, until a later entry resolves the issue and an editor sets it back. The Aircraft list shows ⚠ with the number of open issues.
+  - **Configuration**: the parts fitted by date and, from the logs, the airframe, autopilot version and flight plan.
+    **Change part** for a new part. For the past, click a part and choose **Add earlier part** or **Edit** a line:
+    flights from those dates then show it.
+  - **Documents**: files of this aircraft, such as its manual or insurance, with an optional expiry date.
 - **People:** admins add and edit accounts, aliases, qualifications and API keys from the People table or a person's
   page (⋯ for password, merge or removal), and link unknown crew names under **Unlinked crew names**. Logs match
   display names or aliases, never usernames. Admins can **View as** a person

@@ -79,7 +79,10 @@ from accounts import admin
 from catalogs import catalogs
 from logbook import downloads
 from logbook import flight_plots, message_series
+from fleet import aircraft_documents
+from fleet import configuration
 from fleet import fleet
+from fleet import technical_log
 from logbook import flights
 from logbook import home
 from logbook import incomplete
@@ -332,12 +335,14 @@ def parse_log(log_id):
                 old_paths = con.execute("SELECT paths_file FROM logs WHERE id=?", (log_id,)).fetchone()[0]
                 kept = snapshot_flight_edits(con, log_id)
                 kept_files = attachments.snapshot(con, log_id)
+                kept_entries = technical_log.snapshot(con, log_id)
                 db.store_parsed(con, log_id, doc, paths_rel)
                 mark_default_names_shared(con, log_id)  # "ArduPilot-1" never links by name
                 link_log_aircraft(con, log_id)
                 assign_log_flights(con, log_id, kept)
                 assign_paired_logs(con, log_id)
                 attachments.restore(con, log_id, kept_files)
+                technical_log.restore(con, log_id, kept_entries)
                 con.execute("UPDATE logs SET status='done', error=NULL, parsed_at=?, parse_seconds=? WHERE id=?",
                             (now(), round(seconds, 3), log_id))
                 date_from_name(con, log_id)
@@ -492,6 +497,11 @@ def compress_old_messages():
             app.logger.warning("compressed the messages of %d aircraft; run VACUUM once to return the space", n)
     except Exception:
         app.logger.exception("compressing older messages failed; they stay readable uncompressed")
+    try:
+        if n := db.fill_config_names(DB_PATH):
+            app.logger.warning("read the airframe and flight plan names of %d aircraft", n)
+    except Exception:
+        app.logger.exception("reading airframe and flight plan names failed; it runs again at the next start")
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -878,7 +888,7 @@ def no_cache_pages(resp):
                           "/model3d.js", "/world3d.js", "/two-screens.js", "/messages-edit.js",
                           "/model-editor.js") or request.path.startswith(
             ("/media-", "/flight-", "/person-", "/people-", "/edit-", "/training-", "/qualification-", "/logbook-",
-             "/logs-")):
+             "/logs-", "/aircraft-")):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -1999,7 +2009,7 @@ def drone_payload(con, d):
             "bought_on": d["bought_on"], "inventory_project": d["inventory_project"],
             "comments": d["comments"], "model_3d": d["model_3d"], "model": fleet.model_payload(d), "aliases": aliases, "log_count": n,
             "record_count": records,
-            "boards": board_payload(con, d["id"])}
+            "boards": board_payload(con, d["id"]), **technical_log.open_issues(con, d["id"])}
 
 
 def hide_other_projects(item, mine):
@@ -3776,6 +3786,9 @@ people.routes.register(app)
 projects.routes.register(app)
 places.routes.register(app)
 fleet.routes.register(app)
+technical_log.routes.register(app)
+configuration.routes.register(app)
+aircraft_documents.routes.register(app)
 catalogs.routes.register(app)
 world.routes.register(app)
 chunked.routes.register(app)

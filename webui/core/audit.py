@@ -279,7 +279,7 @@ def entries(con, area="", person=None, query="", period="90d", stamp_now=None, o
         sql = "SELECT * FROM deleted_records WHERE 1=1"
         args = []
         if area == "aircraft":
-            sql += " AND kind='aircraft'"
+            sql += " AND kind IN ('aircraft','technical_log')"
         elif area == "logs":
             sql += " AND kind IN ('log','paper')"
         if since:
@@ -291,7 +291,8 @@ def entries(con, area="", person=None, query="", period="90d", stamp_now=None, o
         for r in con.execute(sql, args):
             rows.append(dict(source="deleted", seq=r["id"], at=r["deleted_at"], who=r["deleted_by_name"], as_user=None,
                              area="deletions", action={"log": "Deleted log", "paper": "Deleted paper record",
-                                                       "aircraft": "Deleted aircraft"}.get(r["kind"], "Deleted"),
+                                                       "aircraft": "Deleted aircraft",
+                                                       "technical_log": "Deleted technical log entry"}.get(r["kind"], "Deleted"),
                              method="DELETE", target=r["label"], target_kind=r["kind"], target_id=r["record_id"],
                              reason=r["reason"], snapshot=json.loads(r["snapshot_json"])))
     if area in ("", "qualifications", "people"):

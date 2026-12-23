@@ -3,9 +3,11 @@ from core import countries
 from logbook import gps_quality
 import datetime
 import gzip
+import html
 import json
 import logging
 import math
+import re
 import sqlite3
 import statistics
 import threading
@@ -291,7 +293,9 @@ CREATE TABLE IF NOT EXISTS aircraft (
     info_messages_gz BLOB,             -- gzip JSON list of the log's text messages (see info_messages())
     simulation TEXT,                   -- JSON detection/evidence; NULL = not assessed
     config_gz BLOB,                    -- gzip JSON: flight_plan, settings, xml, waypoint_moves, nav_origins
-    mcu_uid TEXT                       -- autopilot board unique ID (hex) from AUTOPILOT_VERSION, parser 1.9.0+
+    mcu_uid TEXT,                      -- autopilot board unique ID (hex) from AUTOPILOT_VERSION, parser 1.9.0+
+    airframe_name TEXT,                -- names in the airframe and flight plan of config_gz (config_names);
+    flight_plan_name TEXT              -- '' = none, NULL = not read yet (fill_config_names)
 );
 CREATE TABLE IF NOT EXISTS flights (
     id INTEGER PRIMARY KEY,
@@ -587,9 +591,61 @@ CREATE TABLE IF NOT EXISTS tags (  -- tags.py: tags of logbook entries, one list
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS technical_log (  -- fleet/technical_log.py: what was done to or found on an aircraft
+    id INTEGER PRIMARY KEY,
+    drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
+    date TEXT NOT NULL,                -- YYYY-MM-DD
+    text TEXT NOT NULL,
+    flight_id INTEGER REFERENCES flights(id) ON DELETE SET NULL,  -- kept across re-parse (technical_log.restore)
+    is_issue INTEGER NOT NULL DEFAULT 0 CHECK(is_issue IN (0,1)),  -- open until an entry resolves it
+    grounds INTEGER NOT NULL DEFAULT 0 CHECK(grounds IN (0,1)),    -- grounded until resolved
+    resolves_id INTEGER UNIQUE REFERENCES technical_log(id) ON DELETE SET NULL,  -- the issue this entry resolves
+    status_from TEXT, status_to TEXT,  -- the aircraft's status changed with this entry
+    automatic INTEGER NOT NULL DEFAULT 0 CHECK(automatic IN (0,1)),  -- made by a status change
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_by_name TEXT NOT NULL,     -- kept when the account is deleted
+    created_at TEXT NOT NULL,
+    edited_by_name TEXT, edited_at TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_technical_log_drone ON technical_log(drone_id, date);
+CREATE INDEX IF NOT EXISTS ix_technical_log_flight ON technical_log(flight_id);
+CREATE TABLE IF NOT EXISTS technical_log_files (
+    id INTEGER PRIMARY KEY,
+    entry_id INTEGER NOT NULL REFERENCES technical_log(id) ON DELETE CASCADE,
+    filename TEXT NOT NULL,
+    stored_path TEXT NOT NULL,         -- under LOG_DIR/aircraft-files
+    compressed INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    uploaded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_technical_log_files_entry ON technical_log_files(entry_id);
+CREATE TABLE IF NOT EXISTS drone_parts (  -- fleet/configuration.py: the hardware of an aircraft over time
+    id INTEGER PRIMARY KEY,
+    drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
+    part TEXT NOT NULL COLLATE NOCASE, -- e.g. Motors
+    value TEXT NOT NULL,               -- what was fitted; empty: removed
+    fitted_on TEXT,                    -- YYYY-MM-DD; NULL = from the start
+    entry_id INTEGER REFERENCES technical_log(id) ON DELETE SET NULL,  -- its technical log entry
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_drone_parts_drone ON drone_parts(drone_id, part, fitted_on);
+CREATE TABLE IF NOT EXISTS drone_documents (  -- fleet/aircraft_documents.py: manuals, insurance, registration
+    id INTEGER PRIMARY KEY,
+    drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
+    title TEXT NOT NULL,
+    valid_until TEXT,                  -- YYYY-MM-DD
+    filename TEXT NOT NULL,
+    stored_path TEXT NOT NULL,         -- under LOG_DIR/aircraft-files
+    compressed INTEGER NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    uploaded_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    uploaded_at TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_drone_documents_drone ON drone_documents(drone_id);
 CREATE TABLE IF NOT EXISTS deleted_records (  -- retention.py: logs and paper records deleted within the retention period; aircraft deleted by an administrator
     id INTEGER PRIMARY KEY AUTOINCREMENT,
-    kind TEXT NOT NULL CHECK(kind IN ('log','paper','aircraft')),
+    kind TEXT NOT NULL CHECK(kind IN ('log','paper','aircraft','technical_log')),
     record_id INTEGER NOT NULL,
     label TEXT NOT NULL,
     snapshot_json TEXT NOT NULL,        -- the record as it was (log: its flights too), for an audit
@@ -1323,6 +1379,9 @@ def init(path):
     acols = {r["name"] for r in con.execute("PRAGMA table_info(aircraft)")}
     if acols and "info_messages_gz" not in acols:
         con.execute("ALTER TABLE aircraft ADD COLUMN info_messages_gz BLOB")
+    for column in ("airframe_name", "flight_plan_name"):
+        if acols and column not in acols:
+            con.execute(f"ALTER TABLE aircraft ADD COLUMN {column} TEXT")
     if pcols and "draw_json" not in pcols:
         con.execute("ALTER TABLE training_progress ADD COLUMN draw_json TEXT")
     if pcols and "read_at" not in pcols:
@@ -1372,6 +1431,8 @@ def init(path):
             con.execute(f"ALTER TABLE places ADD COLUMN {column} {ddl}")
     # Deleted aircraft are recorded too (admin_delete_drone): older databases only allow logs and paper records
     widen_check(con, "deleted_records", "CHECK(kind IN ('log','paper'))", "CHECK(kind IN ('log','paper','aircraft'))")
+    widen_check(con, "deleted_records", "CHECK(kind IN ('log','paper','aircraft'))",
+                "CHECK(kind IN ('log','paper','aircraft','technical_log'))")
     upcols = {r["name"] for r in con.execute("PRAGMA table_info(user_profiles)")}
     if upcols and "to_confirm" not in upcols:
         con.execute("ALTER TABLE user_profiles ADD COLUMN to_confirm INTEGER NOT NULL DEFAULT 0 CHECK(to_confirm IN (0,1))")
@@ -1407,11 +1468,13 @@ LOGBOOK_UNRELATED = {
     # files and bookkeeping: shown on their own pages, not in the logbook read model
     "attachments", "attachment_links", "attachment_media", "camera_origin", "setting_changes", "flight_plots", "flight_plot_sets",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
+    "technical_log", "technical_log_files", "drone_parts", "drone_documents",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the
 # logbook cache each time. Modules add theirs (core.logbook_unrelated).
 LOGBOOK_UNRELATED_COLUMNS = {
     "users": {"last_login", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
+    "aircraft": {"airframe_name", "flight_plan_name"},
 }
 
 
@@ -1494,6 +1557,37 @@ def compress_info_messages(path, batch=50, pause=0.05):
             packed = [(pack(json.loads(text)), rid) for rid, text in rows]
             with write_lock:
                 con.executemany("UPDATE aircraft SET info_messages_gz=?, info_messages=NULL WHERE id=?", packed)
+                con.commit()
+            done += len(rows)
+            time.sleep(pause)
+    finally:
+        con.close()
+    return done
+
+
+CONFIG_NAME = {tag: re.compile(rf"<{tag}\b[^>]*?\bname\s*=\s*[\"']([^\"']*)", re.IGNORECASE)
+               for tag in ("airframe", "flight_plan")}
+
+
+def config_names(config):
+    """(airframe name, flight plan name) in the XML of an aircraft's config; '' for one that is not there."""
+    xml = (config or {}).get("xml") or {}
+    found = [CONFIG_NAME[tag].search(xml.get(tag) or "") for tag in ("airframe", "flight_plan")]
+    return tuple(html.unescape(match.group(1)).strip()[:200] if match else "" for match in found)
+
+
+def fill_config_names(path, batch=50, pause=0.05):
+    """Read the names of the airframe and flight plan of logs parsed before they were stored, a batch at a time (run
+    in the background after an update). Returns the rows filled."""
+    con = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
+    con.execute("PRAGMA busy_timeout=%d" % BUSY_TIMEOUT_MS)
+    done = 0
+    try:
+        while rows := con.execute("SELECT id, config_gz FROM aircraft WHERE airframe_name IS NULL LIMIT ?",
+                                  (batch,)).fetchall():
+            names = [(*config_names(unpack(blob)), rid) for rid, blob in rows]
+            with write_lock:
+                con.executemany("UPDATE aircraft SET airframe_name=?, flight_plan_name=? WHERE id=?", names)
                 con.commit()
             done += len(rows)
             time.sleep(pause)
@@ -1589,13 +1683,13 @@ def store_parsed(con, log_id, doc, paths_file):
         cur = con.execute(
             "INSERT INTO aircraft (log_id, ac_id, name, pic, pac, gcs, goal, autopilot_versions, first_utc, last_utc,"
             " num_flights, total_flight_time_s, total_flight_distance_m, preflight_checks, info_messages_gz, config_gz, simulation,"
-            " mcu_uid) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " mcu_uid, airframe_name, flight_plan_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (log_id, ac.get("ac_id"), ac.get("name"), m.get("pic"), m.get("pac"), m.get("gcs"), m.get("goal"),
              json.dumps(ac.get("autopilot_versions", [])), span.get("first_utc"), span.get("last_utc"),
              summ.get("num_flights"), summ.get("total_flight_time_s"), summ.get("total_flight_distance_m"),
              json.dumps(ac.get("preflight_checks", [])), pack(ac.get("info_messages", [])), pack(config),
              json.dumps(ac["simulation"]) if ac.get("simulation") is not None else None,
-             ac.get("mcu_uid") or board_id(lg.get("timing"), ac.get("ac_id"))),  # mav_parse gives it directly
+             ac.get("mcu_uid") or board_id(lg.get("timing"), ac.get("ac_id")), *config_names(config)),  # mav_parse gives it directly
         )
         ac_pk = cur.lastrowid
         for f in ac.get("flights", []):
