@@ -40,7 +40,7 @@ Keys made on the account page are revoked there.
 
 **The logbook** (`ml.logbook()`, as MATLAB's `pprz_logbook`) is a list of dicts, one per flight, newest first:
 `flight` (the number for `fetch`), `date` (takeoff, UTC `datetime`; `None` when unknown), `date_ok` (`False` when
-the log's clock was not set and no date was entered), `aircraft`, `duration_min`, `pic`, `project`, `goal`, `verdict`,
+the log's clock was not set and no date was entered), `aircraft`, `duration_min`, `pic`, `project`, `goal`, `comment`, `verdict`,
 `simulation` (`True` for a simulated flight), `log` and `tags` (list of names). It holds the flights the parser judged real; `all=True` adds uncertain and ground
 records. `tags="sim-study-3"` (or a list) keeps only flights with any of them; a flight with a tag that is hidden by
 default (set by admins) is only listed when that tag is asked for. Paper records are left out. `pandas.DataFrame(rows)` makes a table of it.
@@ -57,6 +57,12 @@ whole and untouched, one path per log. One never changes (it is named by its SHA
 download). For both, `force=True` downloads again; without a connection or when the server fails (HTTP 5xx) the
 cached copies are used, with a warning.
 
+Both print the logbook comments of the flights you asked for (with `scope="all"` or `"log"`, of every flight in those
+logs), also when the files were cached: `Flight 1234: comment: other propellers`. They go to stderr, so the command
+line's stdout holds only the paths; a `Client(..., quiet=True)` does not print them. A flight that the logbook does not
+list (a hidden one) is named. A client reads the logbook at most once a minute for this, unless a flight is not in it
+yet, and not when it had to use the cached copies.
+
 **Uploads** pair a `.data` with the `.log` next to it (whichever of the two you pass). A log already on the server
 is skipped. `name="Hex 1/LOG00030.BFL"` sets the stored name of a single file, which can link it to a fleet
 aircraft. With `wait=True` each call returns once the server has parsed the log, else as soon as it accepted it.
@@ -66,7 +72,7 @@ aircraft. With `wait=True` each call returns once the server has parsed the log,
 
 ```sh
 mavlab-logbook-client --server logs.example.org status                       # signs in if needed; user, key and cache
-mavlab-logbook-client --server logs.example.org logbook                      # tab-separated flights; --all
+mavlab-logbook-client --server logs.example.org logbook                      # tab-separated flights with comments; --all
 mavlab-logbook-client --server logs.example.org fetch 1234 1240               # prints the .mat paths; --scope flight
 mavlab-logbook-client --server logs.example.org fetch-raw 1234 1240           # prints the paths of the original logs
 mavlab-logbook-client --server logs.example.org upload flight.data LOG00030.BFL --wait

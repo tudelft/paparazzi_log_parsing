@@ -45,12 +45,12 @@ def main(argv=None):
             print(f"Cache: {settings.cache_dir()}")
         elif a.command == "logbook":
             columns = ("flight", "date", "date_ok", "aircraft", "duration_min", "pic", "project", "goal", "verdict",
-                       "simulation", "log")
+                       "simulation", "log", "comment")
             print("\t".join(columns))
             for r in client.logbook(all=a.all):
                 r["date"] = r["date"].strftime("%Y-%m-%d %H:%M:%S") if r["date"] else ""
                 r["duration_min"] = f"{r['duration_min']:.1f}" if r["duration_min"] is not None else ""
-                print("\t".join("" if r[c] is None else str(r[c]).replace("\t", " ") for c in columns))
+                print("\t".join("" if r[c] is None else " ".join(str(r[c]).split()) for c in columns))
         elif a.command == "fetch":
             for path in client.fetch(a.flights, scope=a.scope, force=a.force):
                 print(path)
