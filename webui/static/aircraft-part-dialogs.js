@@ -1,13 +1,19 @@
 // The dialogs of the hardware of an aircraft (aircraft-configuration.js): change, correct, rename and delete a part. A
 // part is fitted on a day, or at a time: that of a flight, or one typed in.
-// From edit-*.js: EditFrame, EditServer. From aircraft-log-entry.js: LogEntry. From theme.js: esc(), Times.
+// From edit-*.js: EditFrame, EditServer. From aircraft-part-value.js: PartValue. From theme.js: esc(), Times.
 window.PartDialogs = (() => {
   const momentText = (moment, empty) => moment ? Times.dateTime(moment) : empty;
   const periodText = row => `${momentText(row.since, 'start')} – ${momentText(row.until, 'now')}`;
-  const valueHtml = row => row.value ? esc(row.value) : '<span class="mute">Removed</span>';
+  const valueHtml = row => row.value ? esc(PartValue.text(row)) : '<span class="mute">Removed</span>';
 
   const field = (name, label, control, isWide) => EditFrame.fieldHtml(name, label, control, isWide);
   const fieldValue = name => EditFrame.control(name)?.value.trim() || '';
+
+  const valueFieldsHtml = ({value = '', amount = 1} = {}) => `<div class="wide amount-line">
+    ${field('amount', 'Amount', PartValue.amountInputHtml('name="amount"', amount))}
+    ${field('value', 'Fitted', `<input name="value" maxlength="200" value="${esc(value)}">`)}</div>`;
+
+  const readAmount = () => PartValue.readAmount(EditFrame.control('amount'));
 
   // ---- When it was fitted
 
@@ -71,9 +77,12 @@ window.PartDialogs = (() => {
       if (event.target.name === 'note' && event.target.value) EditFrame.control('log').checked = true;
       if (!['part', 'fitted_on', 'fitted_at', 'flight'].includes(event.target.name)) return;
       const current = currentOf(fieldValue('part'));
+      if (event.target.name === 'part') EditFrame.control('amount').value = current?.amount || 1;
       const isReplacing = Boolean(current) && readMoment() >= (current.since || '0');
       EditFrame.control('log').checked = isReplacing;
-      EditFrame.control('value').placeholder = isReplacing ? `Now ${current.value || 'removed'}; empty: removed` : '';
+      EditFrame.control('value').placeholder = isReplacing
+        ? `Now ${PartValue.text(current) || 'removed'}; empty: removed`
+        : '';
     }
 
     function titleOf(earlierPart) {
@@ -93,7 +102,7 @@ window.PartDialogs = (() => {
             value="${esc(earlierPart)}" placeholder="Motors, battery, camera…">
             <datalist id="partNames">${names}</datalist>`)}
           ${momentFieldsHtml('Fitted on (empty: from the start)', earlierPart ? '' : Times.today())}
-          ${field('value', 'Fitted', '<input name="value" maxlength="200">', true)}
+          ${valueFieldsHtml({amount: currentOf(earlierPart)?.amount})}
           ${field('note', 'Note for the technical log', '<input name="note" maxlength="1000">', true)}
           <label class="check-field wide"><input type="checkbox" name="log"> Add to the technical log</label></div>`,
         attach() {
@@ -103,6 +112,7 @@ window.PartDialogs = (() => {
         save: errorAt => save('POST', `/api/drones/${page.id}/parts`, {
           part: fieldValue('part'),
           value: fieldValue('value'),
+          amount: readAmount(),
           fitted_on: readMoment(),
           note: fieldValue('note'),
           log: EditFrame.control('log').checked,
@@ -125,7 +135,7 @@ window.PartDialogs = (() => {
         what: 'Corrects this line; use Change part when something else was fitted.',
         fields: `<div class="edit-grid">
           ${momentFieldsHtml('Fitted on (empty: from the start)', row.since)}
-          ${field('value', 'Fitted', `<input name="value" maxlength="200" value="${esc(row.value)}">`, true)}</div>`,
+          ${valueFieldsHtml(row)}</div>`,
         focus: 'value',
         attach() {
           showFlights(flights);
@@ -134,6 +144,7 @@ window.PartDialogs = (() => {
         remove: () => askDelete(item.part, row),
         save: errorAt => save('PUT', `/api/drone-parts/${id}`, {
           value: fieldValue('value'),
+          amount: readAmount(),
           fitted_on: readMoment(),
         }, errorAt('form')),
       });

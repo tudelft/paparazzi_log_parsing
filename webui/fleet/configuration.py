@@ -49,12 +49,15 @@ def flown(entries):
 
 
 def set_value(part, rows, takeoff, parts):
-    """The value a flight's configuration gives a part, or None when it says nothing else than the part's history."""
+    """(value, amount) a flight's configuration gives a part, or None when it says nothing else than the part's
+    history."""
     line = parts.get(part.casefold())
     if line is None:
         return None
     fitted = fitted_at(rows, takeoff) if takeoff else None
-    return None if fitted and fitted["value"].casefold() == line["value"].casefold() else line["value"]
+    given = line["value"], line.get("amount", 1)
+    is_as_fitted = fitted and (fitted["value"].casefold(), fitted["amount"]) == (given[0].casefold(), given[1])
+    return None if is_as_fitted else given
 
 
 def part_payload(part, rows, entries):
@@ -62,9 +65,11 @@ def part_payload(part, rows, entries):
     fitted at its takeoff (history)."""
     history, flights, by_configuration = [], [], {}
     for takeoff, count, seconds, parts in entries:
-        value = set_value(part, rows, takeoff, parts)
-        if value is not None:
-            total = by_configuration.setdefault(value.casefold(), dict(value=value, flights=0, duration_s=0))
+        given = set_value(part, rows, takeoff, parts)
+        if given is not None:
+            value, amount = given
+            total = by_configuration.setdefault((value.casefold(), amount),
+                                                dict(value=value, amount=amount, flights=0, duration_s=0))
             total["flights"] += count
             total["duration_s"] += seconds
         elif takeoff:
@@ -74,7 +79,7 @@ def part_payload(part, rows, entries):
         end = (following["fitted_on"] or "")[:SECOND] if following else None
         during = [(count, seconds) for takeoff, count, seconds in flights
                   if start <= takeoff and (end is None or takeoff < end)]
-        history.append(dict(id=row["id"], value=row["value"], since=row["fitted_on"],
+        history.append(dict(id=row["id"], value=row["value"], amount=row["amount"], since=row["fitted_on"],
                             until=following["fitted_on"] if following else None, entry_id=row["entry_id"],
                             flights=sum(count for count, _ in during), duration_s=sum(s for _, s in during)))
     return dict(part=part, history=history[::-1], by_configuration=list(by_configuration.values()))
@@ -104,7 +109,8 @@ def of_flight(con, entry):
     takeoff = entry.get("takeoff_utc") or ""
     parts = part_rows(con, entry["drone_id"]) if takeoff and entry.get("drone_id") else {}
     fitted = {part: fitted_at(rows, takeoff) for part, rows in parts.items()}
-    hardware = {part.casefold(): dict(part=part, value=row["value"]) for part, row in fitted.items() if row}
+    hardware = {part.casefold(): dict(part=part, value=row["value"], amount=row["amount"])
+                for part, row in fitted.items() if row}
     named_payload = {}
     order = []
     if entry.get("drone_id"):
@@ -141,8 +147,9 @@ def moment_field(raw):
 
 
 def part_fields(body):
-    return (shared.text_field(body.get("value"), "What is fitted", 200, required=False),
-            moment_field(body.get("fitted_on")))
+    """(value, amount, when fitted)"""
+    value = shared.text_field(body.get("value"), "What is fitted", 200, required=False)
+    return value, shared.amount_field(body.get("amount")) if value else 1, moment_field(body.get("fitted_on"))
 
 
 def check_order(rows, moment):
@@ -169,13 +176,13 @@ def log_text(part, old, new, note):
 @routes.post("/api/drones/<int:drone_id>/parts")
 @answers_errors
 def change_part(drone_id):
-    """{part, value (empty: removed), fitted_on, note, log: also write it in the technical log}. fitted_on: a day
+    """{part, value (empty: removed), amount, fitted_on, note, log: also in the technical log}. fitted_on: a day
     or a time, also before the values already entered; empty: from the start."""
     con = web.conn()
     shared.drone_to_change(con, drone_id, shared.can_add)
     body = request.get_json(silent=True) or {}
     part = shared.text_field(body.get("part"), "The part", 60)
-    value, moment = part_fields(body)
+    value, amount, moment = part_fields(body)
     note = shared.text_field(body.get("note"), "The note", 1000, required=False)
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
@@ -188,11 +195,13 @@ def change_part(drone_id):
         check_order(rows, moment)
         entry_id = None
         if body.get("log"):
-            text = log_text(part, old and old["value"], value, note)
+            text = log_text(part, old and shared.amount_text(old["value"], old["amount"]),
+                            shared.amount_text(value, amount), note)
             entry_id = technical_log.insert_entry(con, drone_id, (moment or date.today().isoformat())[:10], text)
-        con.execute("INSERT INTO drone_parts(drone_id,part,value,fitted_on,entry_id,created_by,created_at)"
-                    " VALUES (?,?,?,?,?,?,?)",
-                    (drone_id, rows[-1]["part"] if rows else part, value, moment, entry_id, g.user["id"], web.now()))
+        con.execute("INSERT INTO drone_parts(drone_id,part,value,amount,fitted_on,entry_id,created_by,created_at)"
+                    " VALUES (?,?,?,?,?,?,?,?)",
+                    (drone_id, rows[-1]["part"] if rows else part, value, amount, moment, entry_id, g.user["id"],
+                     web.now()))
     return jsonify(ok=True), 201
 
 
@@ -207,17 +216,19 @@ def part_to_change(con, part_id):
 @routes.put("/api/drone-parts/<int:part_id>")
 @answers_errors
 def correct_part(part_id):
-    """Correct what was entered: {value, fitted_on}."""
+    """Correct what was entered: {value, amount (as it was when left out), fitted_on}."""
     con = web.conn()
     row = part_to_change(con, part_id)
-    value, moment = part_fields(request.get_json(silent=True) or {})
+    body = request.get_json(silent=True) or {}
+    value, amount, moment = part_fields({"amount": row["amount"], **body})
     if not value and row["value"]:
         raise AircraftError("Enter what is fitted; Change part removes it.")
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
         others = [other for other in rows_of(con, row["drone_id"], row["part"]) if other["id"] != part_id]
         check_order(others, moment)
-        con.execute("UPDATE drone_parts SET value=?, fitted_on=? WHERE id=?", (value, moment, part_id))
+        con.execute("UPDATE drone_parts SET value=?, amount=?, fitted_on=? WHERE id=?",
+                    (value, amount, moment, part_id))
     return jsonify(ok=True)
 
 

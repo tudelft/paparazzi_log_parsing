@@ -1813,7 +1813,8 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   resolves it; an editor of the aircraft can give back the earlier status with that entry. A changed status writes
   its own entry. A re-parse keeps the links to flights. Entries are kept as in [Retention](#retention): earlier, only an administrator deletes one, with a
   reason, and an aircraft with kept entries cannot be deleted.
-- **Configuration**: hardware is `drone_parts`, one row per value of a part with the day or UTC time it was fitted
+- **Configuration**: hardware is `drone_parts`, one row per value of a part with its `amount` (1 to 999; shown only
+  above 1) and the day or UTC time it was fitted
   (empty: from the start; a day counts from 00:00 UTC). A value counts for takeoffs until the next row, so rows may be added or corrected in the past in any order, and
   flights follow. The dialog fills in the time from a flight of that day (its takeoff, to the minute). A day alone is
   refused when the part has a change with a time on that day. `PUT /api/drones/<id>/parts` `{part, name}` renames a
@@ -1831,8 +1832,8 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   version runs from its first to its last takeoff (`since`, `until`) and lists its flights (`flight_ids`), which the
   page shows from the flights it already has.
 - **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,
-  without `:` and `|`), a description and any lines of a part and its value; nothing in the lines is special, so mass and
-  centre of gravity are lines too. A flight has at most one: by hand, else from its checklist, else
+  without `:` and `|`), a description and any lines of a part, its value and its `amount` (stored when
+  not 1); nothing in the lines is special, so mass and centre of gravity are lines too. A flight has at most one: by hand, else from its checklist, else
   none (**Not set**: only the parts by date). By hand is `flights.configuration_id`, set on all its recordings by who may edit the flight, with optional other values for that flight alone (`configuration_parts`); both
   are kept across a re-parse. For that flight its values go before the parts fitted by date, also in the totals of a
   part. A configuration of another aircraft (from before the flight was linked to this one) does not count. One that

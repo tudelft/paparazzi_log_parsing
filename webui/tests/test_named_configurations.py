@@ -42,7 +42,7 @@ class NamedConfigurationTests(NamedConfigurationCase):
                          [(number, 2, 1200), (None, 1, 600)])
         parts = {part["part"]: part for part in self.tab()["hardware"]}
         self.assertEqual(parts["Battery"]["history"][0]["flights"], 1)
-        self.assertEqual(parts["Battery"]["by_configuration"], [dict(value="4x", flights=2, duration_s=1200)])
+        self.assertEqual(parts["Battery"]["by_configuration"], [dict(value="4x", amount=1, flights=2, duration_s=1200)])
         self.assertEqual({row["value"]: row["flights"] for row in next(
             part for name, part in parts.items() if name.casefold() == "mass")["by_configuration"]},
             {"22.6 kg": 1, "24 kg": 1})
@@ -56,6 +56,23 @@ class NamedConfigurationTests(NamedConfigurationCase):
         self.set_on([1], self.add_configuration().json["id"])
         battery = next(part for part in self.tab()["hardware"] if part["part"] == "Battery")
         self.assertEqual((battery["history"][0]["flights"], battery["by_configuration"]), (3, []))
+
+    def test_the_amount_of_a_line_counts(self):
+        self.client.post(f"{APP}/parts", json=dict(part="Battery", value="6S", amount=2, fitted_on="2026-09-01"))
+        lines = [dict(part="Battery", value="6S", amount=4), dict(part="Mass", value="23 kg", amount=1)]
+        added = self.client.post(f"{APP}/configurations", json=dict(name="B", parts=lines))
+        self.assertEqual(self.tab()["configurations"][0]["parts"], [lines[0], dict(part="Mass", value="23 kg")])
+        self.set_on([1], added.json["id"])
+        battery = next(part for part in self.tab()["hardware"] if part["part"] == "Battery")
+        self.assertEqual([(row["value"], row["amount"], row["flights"]) for row in battery["by_configuration"]],
+                         [("6S", 4, 1)])
+        lines[0]["amount"] = 2  # as fitted by date
+        self.client.put(f"/api/drone-configurations/{added.json['id']}", json=dict(name="B", parts=lines))
+        battery = next(part for part in self.tab()["hardware"] if part["part"] == "Battery")
+        self.assertEqual((battery["history"][0]["flights"], battery["by_configuration"]), (3, []))
+        lines[0]["amount"] = 0
+        wrong = self.client.post(f"{APP}/configurations", json=dict(name="C", parts=lines))
+        self.assertEqual(wrong.status_code, 400)
 
     def test_names_and_lines_are_checked(self):
         number = self.add_configuration().json["id"]

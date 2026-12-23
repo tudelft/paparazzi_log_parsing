@@ -741,7 +741,8 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .software-text .added { background:var(--okbg); }
 .software-text .removed { background:var(--errbg); }
 .software-text .place { color:var(--mute); }
-.part-line { display:grid; grid-template-columns:1fr 2fr; gap:8px; margin-bottom:6px; }
+.amount-line { display:grid; grid-template-columns:84px 1fr; gap:10px; }
+.part-line { display:grid; grid-template-columns:1fr 84px 2fr; gap:8px; margin-bottom:6px; }
 .part-line input { min-width:0; width:100%; }
 #setFlights { max-height:36vh; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:4px 10px; }
 #setFlights fieldset { border:0; margin:0; padding:4px 0; min-width:0; }
