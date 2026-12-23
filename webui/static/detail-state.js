@@ -10,7 +10,6 @@ window.DetailState = (() => {
   const state = {
     kind,  // 'people', 'aircraft', 'projects' or 'locations'
     itemId: Number(id),
-    me: null,  // the account, from /api/me
     // GET /api/detail/<kind>/<id>: {item, flights, logs, all}; `all`: an administrator, who sees everything
     data: null,
     operators: [],  // for the details of a location

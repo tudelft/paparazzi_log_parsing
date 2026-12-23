@@ -34,7 +34,7 @@ window.DetailMap = (() => {
       const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
       if (!spots.has(key)) spots.set(key, {lat, lon, place: flight.takeoff_place, count: 0, seconds: 0});
       const spot = spots.get(key);
-      spot.count += 1;
+      spot.count += flight.flight_count || 1;  // a paper record can join several logged flights
       spot.seconds += flight.duration_s || 0;
     }
     return [...spots.values()];
