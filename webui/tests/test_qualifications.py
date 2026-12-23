@@ -1499,8 +1499,8 @@ class ReadEvidenceTests(AppTests):
         self.assertEqual(dates("gültig bis 12. März 2026; geldig tot 12 mrt 2027"),
                          [("2026-03-12", "valid_until"), ("2027-03-12", "valid_until")])
         # the Dutch RDW certificate (pdftotext): labels first, then the values
-        self.assertEqual(dates("Registratienummer (Identification number)\nDatum geldig t/m (Expiration date)\nFreek\n"
-                               "NLD-RP-asn5j5gak852\nvan Tienen\n20.11.2031"), [("2031-11-20", "valid_until")])
+        self.assertEqual(dates("Registratienummer (Identification number)\nDatum geldig t/m (Expiration date)\nTest\n"
+                               "NLD-RP-0123456789ab\nvan der Pilot\n17.05.2030"), [("2030-05-17", "valid_until")])
         self.assertEqual(dates("geldig tot en met 01-02-2030"), [("2030-02-01", "valid_until")])
         # other languages
         self.assertEqual(dates("Válido hasta: 1 de mayo de 2030"), [("2030-05-01", "valid_until")])
