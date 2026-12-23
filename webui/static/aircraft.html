@@ -80,6 +80,14 @@
   #requestsBox td { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; padding:4px 8px; color:var(--mute); }
   #requestsBox td.actions { overflow:visible; }
   #requestsBox h3 { font-size:13px; margin:0 0 4px; color:var(--mute); }
+  @media (max-width:1000px) {  /* the buttons need more than their column: beside the name, the details on a line below */
+    #requestsBox :is(table, tbody) { display:block; }
+    #requestsBox tr { display:flex; flex-wrap:wrap; align-items:center; gap:2px 12px; padding:6px 0; border-bottom:1px solid var(--line); }
+    #requestsBox td { border:0; padding:0; max-width:100%; order:2; }
+    #requestsBox td:first-child { flex:1 0 calc(100% - 180px); max-width:calc(100% - 180px); order:0; }
+    #requestsBox td.actions { min-width:168px; margin-left:auto; text-align:right; order:1; }
+    #requestsBox td:empty:not(.actions) { display:none; }
+  }
   .badge.pending { background:var(--chip); color:var(--mute); border:1px dashed var(--mute); }
   .card:has(#colMenu) { overflow:visible; }  /* the Columns menu may reach below a short list */
   .col-menu { position:relative; }

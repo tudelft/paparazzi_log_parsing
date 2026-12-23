@@ -41,23 +41,47 @@ window.FleetPage = (() => {
 
   // ---- Loading
 
+  let isListLoaded = false;
+
+  // The answer of the server; otherwise an error with the reason
+  async function read(url) {
+    const response = await fetch(url);
+    if (response.ok) return response.json();
+    const answer = await response.json().catch(() => ({}));
+    throw new Error(answer.error || `server error ${response.status}`);
+  }
+
+  // When it fails, what is already on screen stays
   async function load() {
-    const response = await fetch('/api/drones');
-    if (!response.ok) {
-      $('err').textContent = 'Could not load aircraft.';
+    try {
+      state.data = await read('/api/drones');
+    } catch (error) {
+      const what = isListLoaded
+        ? 'Could not load the aircraft again, the list may show old values (reload the page)'
+        : 'Could not load the aircraft (reload to try again)';
+      state.showError('list', `${what}: ${error.message}`);
       return;
     }
-    state.data = await response.json();
+    isListLoaded = true;
+    state.showError('list', '');
     FleetAddDialog.fillProjects();
     render();
   }
 
+  // Without the account the aircraft are still shown, without what only administrators may do
+  async function loadAccount() {
+    try {
+      const {user} = await read('/api/me');
+      state.me = user;
+      $('who').textContent = user.display_name + (user.is_admin ? ' (admin)' : '');
+      $('fleetHint').textContent = user.is_admin ? ADMIN_HELP : USER_HELP;
+    } catch (error) {
+      state.showError('account', `Could not load your account (reload the page): ${error.message}`);
+    }
+  }
+
   async function start() {
-    const response = await fetch('/api/me');
-    const {user} = await response.json();
-    state.me = user;
-    $('who').textContent = user.display_name + (user.is_admin ? ' (admin)' : '');
-    $('fleetHint').textContent = user.is_admin ? ADMIN_HELP : USER_HELP;
+    await loadAccount();
     FleetPeople.load();
     load();
   }
@@ -102,9 +126,14 @@ window.FleetPage = (() => {
     if (id) location.replace(`/aircraft/${id}`);
   }
 
+  function restoreStatus(status) {
+    const statuses = [...$('statusFilter').options].map(option => option.value);
+    $('statusFilter').value = statuses.includes(status) ? status : '';
+  }
+
   function restore(params) {
     $('q').value = params.get('q') || '';
-    $('statusFilter').value = params.get('status') || '';
+    restoreStatus(params.get('status'));
     for (const [param, id] of Object.entries(TICK_BOXES)) $(id).checked = params.get(param) === '1';
     FleetColumns.restore(params.get('sort'));
     state.page = viewState.integer(params.get('page'), 1) - 1;
