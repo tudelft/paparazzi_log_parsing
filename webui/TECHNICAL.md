@@ -1815,7 +1815,7 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   its own entry. A re-parse keeps the links to flights. Entries are kept as in [Retention](#retention): earlier, only an administrator deletes one, with a
   reason, and an aircraft with kept entries cannot be deleted.
 - **Configuration**: hardware is `drone_parts`, one row per value of a part with its `amount` (1 to 999; shown only
-  above 1), an optional `arrangement` (such as 12S2P; its field shows from an amount of 2) and the day or UTC time it was fitted
+  above 1), an optional `arrangement` (such as 12S2P) and the day or UTC time it was fitted
   (empty: from the start; a day counts from 00:00 UTC). A value counts for takeoffs until the next row, so rows may be added or corrected in the past in any order, and
   flights follow. The dialog fills in the time from a flight of that day (its takeoff, to the minute). A day alone is
   refused when the part has a change with a time on that day. `PUT /api/drones/<id>/parts` `{part, name}` renames a

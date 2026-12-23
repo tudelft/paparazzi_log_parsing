@@ -13,7 +13,7 @@ window.ConfigurationDialogs = (() => {
 
   function lineHtml({part = '', value = '', amount = '', arrangement = ''} = {}, index = PLACEHOLDERS.length) {
     const [partHint = 'Part', valueHint = 'Value', amountHint = 'Amount'] = PLACEHOLDERS[index] || [];
-    return `<div class="part-line ${PartValue.arrangementClass({amount, arrangement})}">
+    return `<div class="part-line">
       <input data-part list="partNames" maxlength="60" autocomplete="off" aria-label="Part"
         value="${esc(part)}" placeholder="${partHint}">
       ${PartValue.amountInputHtml(`data-amount aria-label="Amount" placeholder="${amountHint}"`, amount)}
@@ -45,9 +45,7 @@ window.ConfigurationDialogs = (() => {
 
   function attachLines() {
     const lines = document.getElementById('partLines');
-    lines.oninput = event => {
-      const line = event.target.closest('.part-line');
-      PartValue.showArrangement(line, readLine(line));
+    lines.oninput = () => {
       const isFull = [...lines.lastElementChild.querySelectorAll('input')].some(input => input.value);
       if (isFull) lines.insertAdjacentHTML('beforeend', lineHtml());
     };

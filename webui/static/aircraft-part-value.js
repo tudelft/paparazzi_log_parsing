@@ -16,14 +16,7 @@ window.PartValue = (() => {
 
   const arrangementInputHtml = (attributes, arrangement = '') =>
     `<input ${attributes} maxlength="60" autocomplete="off" value="${esc(arrangement)}"
-      title="How they are connected or placed, such as 12S2P or 2 front, 2 rear (optional)">`;
+      title="How it is connected or placed, such as 12S2P or 2 front, 2 rear (optional)">`;
 
-  // The class of an element with these fields: one of something has no arrangement to ask for, unless it was entered
-  const arrangementClass = ({amount, arrangement}) => amount > 1 || arrangement ? 'has-arrangement' : '';
-
-  function showArrangement(element, line) {
-    element.classList.toggle('has-arrangement', Boolean(arrangementClass(line)));
-  }
-
-  return {amountInputHtml, arrangementClass, arrangementInputHtml, readAmount, showArrangement, text};
+  return {amountInputHtml, arrangementInputHtml, readAmount, text};
 })();
