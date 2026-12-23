@@ -135,15 +135,14 @@
   .mapCard { display:flex; flex-direction:column; }
   #map { flex:1; min-height:340px; border-radius:6px; border:1px solid var(--line); }
   select { font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--txt); }
-  .chartWrap { overflow-x:auto; }
   .months { display:flex; align-items:flex-end; gap:3px; height:150px; padding-top:6px; }
-  .months .m { flex:1 0 14px; max-width:64px; min-width:0; display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
+  .months .m { flex:1 1 0; max-width:64px; min-width:0; display:flex; flex-direction:column; justify-content:flex-end; height:100%; }
   .months .m i { display:block; background:var(--acc); border-radius:3px 3px 0 0; min-height:1px; }
   .months .m.empty i { background:var(--sec); }
   .monthAxis { display:flex; gap:3px; font-size:11px; color:var(--mute); overflow:hidden; }
-  .monthAxis span { flex:1 0 14px; max-width:64px; text-align:left; white-space:nowrap; overflow:visible; }
-  .months.dense, .monthAxis.dense { gap:1px; }
-  .months.dense .m, .monthAxis.dense span { flex:1 0 2px; }
+  .monthAxis span { flex:1 1 0; min-width:0; max-width:64px; text-align:left; white-space:nowrap; overflow:visible; }
+  .months.dense, .monthAxis.dense { gap:0; }  /* years of days: less than a pixel per bar, still all in the card */
+  .months.dense .m:not(.empty) i { min-width:2px; }
   .tag { display:inline-block; padding:0 8px; border-radius:10px; font-size:12px; background:var(--chip); }
   .tag.uncertain { background:var(--uncertainbg); color:var(--warn); } .tag.ground { background:var(--groundbg); color:var(--err); }
   button { font:inherit; background:var(--sec); color:var(--txt); border:0; border-radius:6px; padding:6px 12px; cursor:pointer; }
@@ -194,10 +193,10 @@
         </select></label>
         <span class="mute" id="rangeSum"></span>
       </div>
-      <div class="chartWrap"><div id="chart">
+      <div id="chart">
         <div class="months" id="months"></div>
         <div class="monthAxis" id="monthAxis"></div>
-      </div></div>
+      </div>
     </section>
 
     <div class="grid3" id="breakdowns"></div>
