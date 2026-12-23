@@ -1,6 +1,7 @@
 // The Unlinked names tab (administrators): names in logs that belong to no aircraft yet. The key of a tick is
 // the board of the entry, as the server has one entry per board; else its name.
-// From fleet-state.js: FleetState, $. From fleet-ticks.js: FleetTicks. From the theme: esc.
+// From fleet-state.js: FleetState, $. From fleet-ticks.js: FleetTicks. From fleet-page.js: FleetPage.
+// From the theme: esc, viewState.
 window.FleetUnlinked = (() => {
   const state = FleetState;
   const HEADERS = ['Name in log', 'Board id', 'Seen', 'Upload folder', 'Folder hint'];
@@ -33,11 +34,30 @@ window.FleetUnlinked = (() => {
       <td class="mute">${hintHtml(entry.candidates || [])}</td></tr>`;
   }
 
+  function paintPager(total) {
+    const lastPage = Math.max(0, Math.ceil(total / state.pageSize) - 1);
+    state.unlinkedPage = Math.min(state.unlinkedPage, lastPage);
+    const showPage = page => {
+      state.unlinkedPage = page;
+      state.saveUrl(true);
+      render();
+    };
+    const showRows = pageSize => {
+      Object.assign(state, {pageSize, page: 0, unlinkedPage: 0});
+      state.saveUrl(true);
+      FleetPage.render();
+    };
+    window.viewState.rowsPager($('unlinkedPages'), state.unlinkedPage, state.pageSize, total, showPage, showRows);
+  }
+
   function render() {
     const entries = state.data.unlinked;
     const search = $('unlinkedQ').value.trim().toLowerCase();
     FleetTicks.forgetMissing('unlinked', entryOf);
-    const rows = entries.filter(entry => matches(entry, search)).map(rowHtml).join('');
+    const shown = entries.filter(entry => matches(entry, search));
+    paintPager(shown.length);
+    const start = state.unlinkedPage * state.pageSize;
+    const rows = shown.slice(start, start + state.pageSize).map(rowHtml).join('');
     $('unlinkedCount').textContent = String(entries.length);
     $('unlinkedHead').innerHTML =
       `<tr><th class="chk"></th>${HEADERS.map(header => `<th>${header}</th>`).join('')}</tr>`;

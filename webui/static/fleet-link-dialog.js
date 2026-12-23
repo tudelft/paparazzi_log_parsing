@@ -1,7 +1,8 @@
 // Link to aircraft…: links what is ticked under Unlinked names (the names become aliases, their boards are linked too)
 // or Shared names (boards, and recordings without one).
 // From fleet-state.js: FleetState, $. From fleet-ticks.js: FleetTicks. From fleet-unlinked.js: FleetUnlinked.
-// From fleet-shared.js: FleetShared. From fleet-page.js: FleetPage. From the theme: esc, actDialog.
+// From fleet-shared.js: FleetShared. From fleet-aircraft-picker.js: FleetAircraftPicker. From fleet-page.js: FleetPage.
+// From the theme: esc, actDialog.
 window.FleetLinkDialog = (() => {
   const state = FleetState;
 
@@ -30,11 +31,10 @@ window.FleetLinkDialog = (() => {
       .sort((a, b) => a.name.localeCompare(b.name, undefined, {numeric: true}));
   }
 
-  function optionHtml(aircraft, suggested) {
+  function toOption(aircraft) {
     const serial = aircraft.unique_id ? ` (${aircraft.unique_id})` : '';
     const discarded = aircraft.status === 'Discard' ? ' · Discard' : '';
-    const selected = aircraft.id === suggested ? ' selected' : '';
-    return `<option value="${aircraft.id}"${selected}>${esc(aircraft.name + serial)}${discarded}</option>`;
+    return {id: aircraft.id, text: aircraft.name + serial + discarded};
   }
 
   // Aircraft do not switch autopilots: those that fly this one come first, then those without logs yet, then the others
@@ -48,12 +48,13 @@ window.FleetLinkDialog = (() => {
     ].filter(([, group]) => group.length);
   }
 
-  function aircraftOptionsHtml(suggested, autopilot) {
-    const optionsHtml = list => list.map(aircraft => optionHtml(aircraft, suggested)).join('');
+  // The groups of the picker; a recording without a board can also go back to automatic (id null)
+  function optionGroups(suggested, autopilot, isChoiceNeeded) {
     const offered = offeredAircraft(suggested);
-    if (!autopilot) return optionsHtml(offered);
-    const groupHtml = ([label, group]) => `<optgroup label="${esc(label)}">${optionsHtml(group)}</optgroup>`;
-    return groupedByAutopilot(offered, autopilot).map(groupHtml).join('');
+    const grouped = autopilot ? groupedByAutopilot(offered, autopilot) : [['', offered]];
+    const groups = grouped.map(([label, group]) => ({label, options: group.map(toOption)}));
+    if (isChoiceNeeded) return groups;
+    return [{label: '', options: [{id: null, text: 'Automatic / unresolved (recordings without a board)'}]}, ...groups];
   }
 
   // ---- The dialog
@@ -67,15 +68,13 @@ window.FleetLinkDialog = (() => {
     const effect = isUnlinked ? 'The names become aliases; their board IDs link to the aircraft too.'
       : 'A board links every recording on it, now and in later uploads.';
     const autopilot = commonAutopilot(kind, keys);
-    const isChoiceNeeded = keys.every(key => needsAircraft(kind, key));
-    const noAircraft = isChoiceNeeded ? 'Choose aircraft' : 'Automatic / unresolved (recordings without a board)';
-    const options = aircraftOptionsHtml(suggestedId(kind, keys), autopilot);
     const orderNote = autopilot ? `<p class="mute" style="margin:0">${esc(autopilot)} logs: aircraft that fly
       ${esc(autopilot)} are listed first.</p>` : '';
     return `<p style="margin:0">${keys.length} ticked ${word}. ${effect}</p>
-      <label class="field">Aircraft<select name="drone">
-        <option value="">${noAircraft}</option>${options}</select></label>
-      ${orderNote}`;
+      <div class="field"><span>Aircraft</span><div id="linkAircraft"></div></div>
+      ${orderNote}
+      <div id="linkProgress" class="link-progress" role="status" hidden><progress></progress>
+        <span class="mute"></span></div>`;
   }
 
   // ---- The requests that link a ticked row: {method, url, body}, still without the aircraft
@@ -98,9 +97,22 @@ window.FleetLinkDialog = (() => {
     return {method: 'PUT', url: `/api/admin/logs/${logId}/aircraft/${idInLog}`, body: {}};
   }
 
+  // doneCount of total requests are done; one request has no steps to show, so its bar only moves
+  function showProgress(text, doneCount, total) {
+    const box = $('linkProgress');
+    const bar = box.querySelector('progress');
+    box.hidden = false;
+    box.querySelector('span').textContent = text;
+    if (total > 1) Object.assign(bar, {max: total, value: doneCount});
+    else bar.removeAttribute('value');
+  }
+
   // One after the other; the first refusal stops. What is linked leaves the list, so Link again does only the rest.
   async function linkAll(links, aircraftId, errorElement) {
+    const total = links.length;
     while (links.length) {
+      const doneCount = total - links.length;
+      showProgress(total > 1 ? `Linking ${doneCount + 1} of ${total}…` : 'Linking…', doneCount, total);
       const {method, url, body} = links[0];
       if (!await state.send(method, url, {drone_id: aircraftId, ...body}, errorElement)) return false;
       links.shift();
@@ -113,17 +125,34 @@ window.FleetLinkDialog = (() => {
     if (!keys.length) return;
     // Made now: the dialog links what was ticked when it opened, also when the list changes behind it
     const links = keys.flatMap(kind === 'unlinked' ? unlinkedLinks : sharedLink);
-    actDialog('Link to aircraft', dialogHtml(kind, keys), 'Link', async errorElement => {
-      const chosen = $('actBody').querySelector('[name=drone]').value;
-      if (!chosen && keys.some(key => needsAircraft(kind, key))) {
+    const isChoiceNeeded = keys.some(key => needsAircraft(kind, key));
+    let picker = null;
+
+    async function link(errorElement) {
+      const aircraftId = picker.value();
+      if (aircraftId === undefined || (aircraftId === null && isChoiceNeeded)) {
         errorElement.textContent = 'Choose an aircraft.';
         return false;
       }
-      const isLinked = await linkAll(links, chosen ? Number(chosen) : null, errorElement);
+      errorElement.textContent = '';
+      picker.setDisabled(true);
+      const isLinked = await linkAll(links, aircraftId, errorElement);
       if (isLinked) FleetTicks.forget(kind);
+      showProgress('Updating the list…');
       await FleetPage.load();
+      $('linkProgress').hidden = true;
+      picker.setDisabled(false);
       return isLinked;
+    }
+
+    actDialog('Link to aircraft', dialogHtml(kind, keys), 'Link', link);
+    const suggested = suggestedId(kind, keys);
+    picker = FleetAircraftPicker.create($('linkAircraft'), {
+      groups: optionGroups(suggested, commonAutopilot(kind, keys), isChoiceNeeded),
+      chosenId: suggested ?? (isChoiceNeeded ? undefined : null),
+      placeholder: 'Search name or serial…',
     });
+    $('linkAircraft').querySelector('input').focus();
   }
 
   return {open};

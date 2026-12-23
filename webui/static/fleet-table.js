@@ -122,7 +122,7 @@ window.FleetTable = (() => {
       render();
     };
     const showRows = pageSize => {
-      Object.assign(state, {pageSize, page: 0});
+      Object.assign(state, {pageSize, page: 0, unlinkedPage: 0});
       state.saveUrl(true);
       FleetPage.render();
     };

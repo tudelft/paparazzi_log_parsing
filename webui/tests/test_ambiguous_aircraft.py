@@ -45,6 +45,27 @@ class AmbiguousAircraftTests(AppTests):
         self.assertEqual(calls, [1])
         self.assertEqual(self.con.execute("SELECT drone_id FROM aircraft WHERE id=1").fetchone()[0], 2)
 
+    def test_linking_a_name_builds_the_name_map_and_folder_matches_once_for_all_logs(self):
+        for i in range(100, 120):  # each links to drone 1 by its name, or is only looked up by its folder
+            self.con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by)"
+                             " VALUES (?,?,?,?,'done','now',1)", (i, f"Somewhere/log{i}.data", f"{i:064x}", f"x/{i}"))
+            self.con.execute("INSERT INTO aircraft(id,log_id,ac_id,name) VALUES (?,?,1,?)",
+                             (i, i, "New name" if i % 2 else "Never linked"))
+        self.con.commit()
+        calls = []
+
+        def counting(name):
+            original = self.ns[name]
+            return lambda *args: calls.append(name) or original(*args)
+
+        names = ("drone_name_map", "matching_drones_for_folder")
+        with patch.dict(self.ns, {name: counting(name) for name in names}):
+            response = self.client.post("/api/admin/drone-aliases", json={"alias": "New name", "drone_id": 1})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual(self.con.execute("SELECT COUNT(*) FROM aircraft WHERE id>=100 AND drone_id=1").fetchone()[0], 10)
+        self.assertEqual(calls.count("drone_name_map"), 1)
+        self.assertEqual(calls.count("matching_drones_for_folder"), 1)
+
     def test_detail_save_relinks_only_after_a_rename_and_builds_the_name_map_once(self):
         def counting(name):  # a function of fleet.py, or one still in app.py
             moved = hasattr(fleet, name)

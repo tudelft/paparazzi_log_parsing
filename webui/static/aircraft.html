@@ -89,6 +89,17 @@
     #requestsBox td:empty:not(.actions) { display:none; }
   }
   .badge.pending { background:var(--chip); color:var(--mute); border:1px dashed var(--mute); }
+  .card:has(> .sel-bar) { overflow:clip; }  /* hidden would keep the selection bar from sticking to the screen */
+  .aircraft-picker input { width:100%; }
+  .aircraft-options { position:fixed; z-index:10; overflow:auto; padding:4px; background:var(--card); color:var(--txt);
+    border:1px solid var(--line); border-radius:6px; box-shadow:0 8px 24px rgba(0,0,0,.2); font-size:14px; }
+  .aircraft-options[hidden] { display:none; }
+  .aircraft-options .group { padding:6px 8px 2px; color:var(--mute); font-size:12px; }
+  .aircraft-options [role=option] { padding:4px 8px; border-radius:4px; cursor:pointer; }
+  .aircraft-options [role=option]:is(.on, :hover) { background:var(--hover); }
+  .aircraft-options [aria-selected=true] { font-weight:600; }
+  .link-progress { margin-top:10px; }
+  .link-progress progress { width:100%; }
   .card:has(#colMenu) { overflow:visible; }  /* the Columns menu may reach below a short list */
   .col-menu { position:relative; }
   .col-menu form { position:absolute; top:calc(100% + 6px); left:0; z-index:1000; min-width:180px; padding:10px 12px;
@@ -146,6 +157,7 @@
       <input type="search" id="unlinkedQ" placeholder="Find name in log" aria-label="Find unlinked name">
       <details><summary>Help</summary><p>Paparazzi logs usually already have the fleet name. PX4 and Blackbox logs do not: they show the airframe type plus the flight-controller id (for example <code>quad_x 00500040</code>) or a filename such as <code>LOG00030</code>. Tick names and link them once to the real aircraft; later logs from the same board attach automatically. The dropped folder name is a hint, including a parent folder above dated subfolders, and is never used when more than one aircraft could match.</p></details></div>
     <div class="scroll"><table><thead id="unlinkedHead"></thead><tbody id="unlinked"></tbody></table></div>
+    <div id="unlinkedPages"></div>
     <div id="unlinkedBar" class="sel-bar" hidden role="region" aria-label="Ticked names">
       <strong id="unlinkedSelCount"></strong>
       <button type="button" onclick="FleetLinkDialog.open('unlinked')">Link to aircraft…</button>
@@ -253,6 +265,7 @@
 <script src="/fleet-ticks.js"></script>
 <script src="/fleet-unlinked.js"></script>
 <script src="/fleet-shared.js"></script>
+<script src="/fleet-aircraft-picker.js"></script>
 <script src="/fleet-link-dialog.js"></script>
 <script src="/fleet-tabs.js"></script>
 <script src="/fleet-page.js"></script>

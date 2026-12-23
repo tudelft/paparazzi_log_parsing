@@ -1406,20 +1406,24 @@ def drone_autopilot_counts(con):
     return out
 
 
-def guess_drone_from_log_path(con, log_name, autopilot=None, autopilots=None):
+def guess_drone_from_log_path(con, log_name, autopilot=None, families_of=None, folder_hits=None):
     """If a folder in the upload path uniquely matches one fleet aircraft, use that.
 
     PX4 and Blackbox logs often lack a fleet nickname; the dropped folder is named after the aircraft
     even when the files sit in dated subfolders. The deepest folder is tried first, so a person or project
     folder above it does not win. Only a unique match links, so 'Quadrotor' does not steal every quad.
-    With the log's autopilot family and {drone id: families it flies}, an aircraft that only flies another
+    With the log's autopilot family and families_of(drone id) (the families it flies), an aircraft that only flies another
     autopilot is no match (aircraft do not switch autopilots; one without logs yet still is): it is not guessed
-    alone, and among several matches the only one that fits wins.
+    alone, and among several matches the only one that fits wins. folder_hits, a dict, keeps the matches of each
+    folder for the next log of a caller that relinks many.
     """
+    folder_hits = {} if folder_hits is None else folder_hits
     for folder in reversed(log_folder_labels(log_name)):
-        hits = matching_drones_for_folder(con, folder)
-        if autopilot and autopilots is not None:
-            hits = [h for h in hits if not autopilots.get(h["id"]) or autopilot in autopilots[h["id"]]]
+        if folder not in folder_hits:
+            folder_hits[folder] = matching_drones_for_folder(con, folder)
+        hits = folder_hits[folder]
+        if autopilot and families_of is not None:
+            hits = [h for h in hits if autopilot in (families_of(h["id"]) or (autopilot,))]
         if len(hits) == 1:
             return hits[0]
     return None
@@ -1495,9 +1499,11 @@ def mark_default_names_shared(con, log_id=None):
 
 
 def remember_drone_log_identity(con, drone_id, logged_name, log_name=None):
-    """After a PX4/ArduPilot log is linked, remember the logged name and board id as aliases (not a file name)."""
+    """After a PX4/ArduPilot log is linked, remember the logged name and board id as aliases (not a file name).
+    Returns the aliases that are new."""
+    added = []
     if is_file_name(logged_name, log_name):
-        return
+        return added
     labels = [(logged_name or "").strip()]
     labels.extend(identity_tokens(logged_name))
     for label in labels:
@@ -1511,8 +1517,10 @@ def remember_drone_log_identity(con, drone_id, logged_name, log_name=None):
             continue
         try:
             con.execute("INSERT INTO drone_aliases (drone_id, alias) VALUES (?,?)", (drone_id, label))
+            added.append(label)
         except sqlite3.IntegrityError:
             pass
+    return added
 
 
 def name_taken(con, name, drone_id=None):
@@ -1593,15 +1601,13 @@ def link_log_aircraft(con, log_id, *, logged_name=None, ac_id=None, remember_ide
                     if cache is not None:
                         cache["autopilots"] = counts
             # what each aircraft flies, without this log itself (an earlier wrong link must not confirm itself)
-            autopilots = None if counts is None else {
-                drone: {f for f, n in c.items() if n - (f == autopilot and drone == a["drone_id"]) > 0}
-                for drone, c in counts.items()}
-            d = guess_drone_from_log_path(con, log_name, autopilot, autopilots)
+            def families_of(drone, counts=counts or {}, autopilot=autopilot, linked=a["drone_id"]):
+                return {f for f, n in counts.get(drone, {}).items() if n - (f == autopilot and drone == linked) > 0}
+            folder_hits = None if cache is None else cache.setdefault("folder_hits", {})
+            d = guess_drone_from_log_path(con, log_name, autopilot, families_of, folder_hits)
         if d is not None and not ambiguous and not override and remember_identity:
-            remember_drone_log_identity(con, d["id"], a["name"], log_name)
-            drones, names = drone_name_map(con)
-            if cache is not None:
-                cache["names"] = drones, names
+            for alias in remember_drone_log_identity(con, d["id"], a["name"], log_name):
+                names[alias.casefold()] = d["id"]  # also in the cache: rebuilding the map per log is slow
         new_id = d["id"] if d else None
         if new_id != a["drone_id"]:
             con.execute("UPDATE aircraft SET drone_id=? WHERE id=?", (new_id, a["id"]))
@@ -1760,7 +1766,7 @@ def only_project_of_drone(con, drone_id):
     return None
 
 
-def pick_flight_project(con, row, resolve):
+def pick_flight_project(con, row):
     """(project, source): the aircraft timeline on the takeoff day, or for a flight without a usable date the
     aircraft's only, open-ended project ('timeline_undated', redone when a date is set or the timeline changes).
     People are not used to guess the project."""
@@ -1828,7 +1834,6 @@ def paired_flight_project(con, f):
 def assign_log_flights(con, log_id, kept=None):
     """Fill empty flight projects, restoring kept values from a re-parse first."""
     kept = kept or {}
-    resolve = person_resolver(con)
     log = con.execute("SELECT uploaded_by, project_id, upload_tags FROM logs WHERE id=?", (log_id,)).fetchone()
     if log is None:
         return
@@ -1863,7 +1868,7 @@ def assign_log_flights(con, log_id, kept=None):
             continue
         if f["project_id"]:
             continue
-        pid, source = pick_flight_project(con, f, resolve)
+        pid, source = pick_flight_project(con, f)
         if not pid:
             pid, source = paired_flight_project(con, f), "timeline"
         if pid:
