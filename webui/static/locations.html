@@ -40,7 +40,7 @@
      Time and Edit are as wide as their widest value and the name gets the rest; a phone leaves Time out (in the
      tooltip of Flights) */
   .place-list { border:1px solid var(--line); border-radius:6px; overflow:hidden; display:grid; column-gap:10px;
-    grid-template-columns:minmax(0,1fr) auto auto; }
+    grid-template-columns:minmax(0,1fr) auto auto; align-content:start; /* few rows keep their height */ }
   .place-list.with-edit { grid-template-columns:minmax(0,1fr) auto auto auto; }
   .place-list > * { grid-column:1 / -1; }
   .place-row, .place-head { display:grid; grid-template-columns:subgrid; align-items:baseline; padding:7px 10px; }

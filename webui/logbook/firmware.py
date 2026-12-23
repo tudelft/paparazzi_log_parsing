@@ -23,6 +23,7 @@ logger = logging.getLogger(__name__)
 _lock = threading.Lock()
 _search_paused_until = 0  # GitHub allows few searches a minute; a pause of the search leaves the direct lookups going
 UPSTREAM = "paparazzi/paparazzi"
+MAX_SEARCH_WAITS = 5  # in a row without an answer: then a round stops waiting for the search
 PAUSING = ("github_access_or_rate_limit", "github_unavailable", "github_error")  # no lookups at all for a while
 
 
@@ -66,17 +67,16 @@ def request_json(path, token):
         if exc.code == 404 or (exc.code == 409 and "is empty" in github_message(exc)):  # a repository without commits
             return None
         if exc.code in (403, 429):
-            delay = 300
             reset = exc.headers.get("X-RateLimit-Reset", "")
             retry = exc.headers.get("Retry-After", "")
             if (exc.code == 403 and not retry and exc.headers.get("X-RateLimit-Remaining") != "0"
                     and "rate limit" not in github_message(exc).lower()):  # the secondary limit has no header
                 raise LookupError("github_access_denied",
                                   "GitHub denied access to a repository; check the token's access and retry later.") from exc
-            if reset.isdigit():
-                delay = max(delay, int(reset) - int(time.time()) + 1)
-            if retry.isdigit():
-                delay = max(delay, int(retry))
+            waits = [int(retry)] if retry.isdigit() else []
+            if reset.isdigit() and exc.headers.get("X-RateLimit-Remaining") == "0":
+                waits.append(int(reset) - int(time.time()) + 1)
+            delay = max(60, *waits) if waits else 300  # the search limit is per minute
             raise LookupError("github_access_or_rate_limit",
                               "GitHub denied access or rate-limited firmware lookups; check token access and retry later.",
                               min(delay, 86400)) from exc
@@ -132,7 +132,7 @@ def search_public(revision, token):
     global _search_paused_until
     if time.time() < _search_paused_until:
         raise LookupError("search_rate_limited", "GitHub commit search is rate-limited; retry later.",
-                          max(60, _search_paused_until - time.time()))
+                          _search_paused_until - time.time())
     query = urlencode({"q": f"hash:{revision} is:public", "per_page": 100})
     try:
         search = request_json("/search/commits?" + query, token)
@@ -212,7 +212,9 @@ def lookup(revision, extra, token, repository_tokens=None):
     if result:
         return result
     if failures:
-        raise failures[0]
+        limited = [exc for exc in failures if exc.resolution == "search_rate_limited"]
+        # A round waits for the search limit, so that counts before a configured repository that failed
+        raise limited[0] if limited and failures[0].resolution not in PAUSING else failures[0]
     return {"resolution": "revision_unresolved",
             "lookup_warning": "Firmware revision was not found. Private repositories may be inaccessible; check configured repositories/token and retry."}
 
@@ -326,10 +328,32 @@ def unresolved(timing):
     return [v for v in (timing or {}).get("firmware") or [] if v.get("revision") and v.get("resolution") != "resolved"]
 
 
-def retry_stored(con, log_ids, progress=lambda *counts: None, **lookup_options):
+class SearchWaiter:
+    """Looks up commits and waits while GitHub limits the search, instead of skipping the search. waiting(True) is
+    called before a wait and waiting(False) after it."""
+
+    def __init__(self, waiting):
+        self.waiting = waiting
+        self.waits = 0  # in a row, without an answer
+
+    def resolve(self, con, revision, **lookup_options):
+        result = resolve(con, revision, **lookup_options)
+        while result["resolution"] == "search_rate_limited" and self.waits < MAX_SEARCH_WAITS:
+            self.waits += 1
+            self.waiting(True)
+            time.sleep(max(0, _search_paused_until - time.time()) + 1)  # the stored miss expires with the pause
+            self.waiting(False)
+            result = resolve(con, revision, **lookup_options)
+        if result["resolution"] != "search_rate_limited":
+            self.waits = 0
+        return result
+
+
+def retry_stored(con, log_ids, progress=lambda *counts: None, waiting=lambda is_waiting: None, **lookup_options):
     """Look up the unresolved commits of parsed logs again, without parsing them. Dates are not estimated here: that
     needs a re-parse. progress(done, found, unanswered) is called before each log and at the end; unanswered are logs
-    GitHub gave no complete answer for. Returns how many logs got a commit."""
+    GitHub gave no complete answer for. For waiting, see SearchWaiter. Returns how many logs got a commit."""
+    waiter = SearchWaiter(waiting)
     updated = unanswered = 0
     for done, log_id in enumerate(log_ids):
         progress(done, updated, unanswered)
@@ -339,7 +363,7 @@ def retry_stored(con, log_ids, progress=lambda *counts: None, **lookup_options):
         if not versions:
             continue
         for version in versions:
-            result = resolve(con, version["revision"], **lookup_options)
+            result = waiter.resolve(con, version["revision"], **lookup_options)
             version.pop("lookup_warning", None)
             version.update(result)
         note_commit_dates(timing, row["start_utc"])

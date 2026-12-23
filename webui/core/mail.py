@@ -32,8 +32,8 @@ KINDS = {
     "requests": ("Aircraft requests", "When your aircraft request is approved or rejected, and (project managers) new "
                  "requests to decide.", ("immediate", "daily", "off"), "immediate", False),
     "preflight": ("Pre-flight reminders", "Flights of the last 30 days where you are PIC or uploaded the log and no "
-                  "pre-flight inspection is recorded, or the PIC had no valid qualification that day: the morning after the flight, the "
-                  "next morning, then every 3 days while any is open. Cannot be turned off.",
+                  "pre-flight inspection is recorded, the PIC had no valid qualification that day, or an aircraft flown outdoors is "
+                  "not in the fleet list: the morning after the flight, the next morning, then every 3 days while any is open. Cannot be turned off.",
                   ("daily", "immediate"), "daily", False),
     "incomplete": ("Incomplete flights", "Flights you uploaded without a date or location: the morning after the "
                    "upload, then weekly while any is open.", ("daily", "immediate", "off"), "daily", False),
@@ -47,9 +47,24 @@ KINDS = {
                     ("off", "immediate", "daily"), "off", True),
 }
 MODE_LABELS = {"immediate": "Immediately", "daily": "Daily summary", "off": "Off"}
-# My account lists the kinds in these groups; a module may name its own group (shown by that name, before admin)
-GROUPS = {"you": "About you", "decisions": "Decisions waiting for you", "admin": "For administrators"}
-GROUP = {"requests": "decisions"}  # kind: group; else "admin" for admin-only kinds and "you" for the rest
+# My account lists the kinds by topic; a module may name its own group (shown by that name, before other and admin)
+GROUPS = {"flights": "Your flights", "bookings": "Bookings", "people": "Qualifications and aircraft", "other": "Other",
+          "admin": "Administrators"}
+# kind: group; else "admin" for admin-only kinds and "other" for the rest
+GROUP = {"preflight": "flights", "incomplete": "flights", "expiry": "people", "reviews": "people", "requests": "people"}
+FORMER_GROUPS = ("you", "decisions")  # groups modules could name before the topics: listed as if they named none
+# kind: a few words shown after its label on My account, with the help on hover; a kind without them shows its help
+SHORT = {
+    "expiry": "30 and 7 days before the end date",
+    "reviews": "Approved or not",
+    "requests": "To decide, and the answer to yours",
+    "preflight": "No pre-flight inspection, PIC not qualified or aircraft not registered",
+    "incomplete": "No date or location",
+    "expiry_all": "Copy of everyone's reminders",
+    "admin": "Qualifications to approve, logs that could not be read",
+    "safety": "Each new report",
+    "access_copy": "Copy of the request mails",
+}
 REMIND_DAYS = (30, 7)
 MAX_ATTEMPTS = 5
 POLL_SECONDS = 15
@@ -77,10 +92,12 @@ def shared_admin_box():
 VISIBLE = {}  # kind: visible(user, con) for kinds of modules that only some people choose (add_kind)
 
 
-def add_kind(kind, spec, visible=None, after=None, group=None):
+def add_kind(kind, spec, visible=None, after=None, group=None, short=None):
     """A kind of a module (modules.Core.mail_kind): spec as in KINDS; placed after the kind `after` (else at the end);
-    group: one of GROUPS or a name of the module's own (default as in GROUP)."""
+    group: one of GROUPS or a name of the module's own (default as in GROUP); short: as in SHORT."""
     global KINDS
+    if short:
+        SHORT[kind] = short
     if group:
         GROUP[kind] = group
     items = [(k, v) for k, v in KINDS.items() if k != kind]
@@ -102,15 +119,19 @@ def kinds_for(user, con=None):
 
 def preferences(con, user):
     chosen = {r["kind"]: r["mode"] for r in con.execute("SELECT kind, mode FROM mail_prefs WHERE user_id=?", (user["id"],))}
-    kinds = [{"kind": k, "label": KINDS[k][0], "help": KINDS[k][1], "modes": list(KINDS[k][2]),
+    kinds = [{"kind": k, "label": KINDS[k][0], "help": KINDS[k][1], "short": SHORT.get(k), "modes": list(KINDS[k][2]),
               "mode": chosen.get(k) if chosen.get(k) in KINDS[k][2] else KINDS[k][3], "group": group_of(k)}
              for k in kinds_for(user, con)]
-    order = ["you", "decisions"] + list(dict.fromkeys(k["group"] for k in kinds if k["group"] not in GROUPS)) + ["admin"]
+    own = dict.fromkeys(k["group"] for k in kinds if k["group"] not in GROUPS)
+    order = ["flights", "bookings", "people", *own, "other", "admin"]
     return sorted(kinds, key=lambda k: order.index(k["group"]))  # stable: KINDS order within a group
 
 
 def group_of(kind):
-    return GROUP.get(kind) or ("admin" if KINDS[kind][4] else "you")
+    group = GROUP.get(kind)
+    if group and group not in FORMER_GROUPS:
+        return group
+    return "admin" if KINDS[kind][4] else "other"
 
 
 def set_preferences(con, user, choices):

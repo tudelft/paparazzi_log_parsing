@@ -299,7 +299,9 @@ chart data: earlier versions also listed downsampled topics and message types, a
 acknowledgements as messages. Mode changes come from the path; PX4 parameter changes after start and ArduPilot `PARM`
 are setting changes. Re-parse outdated logs to update existing PX4, ArduPilot and tlog flights.
 In a tlog only the heartbeats of the autopilot (component 1) of the recorded vehicle say when it is armed, not those of
-the ground station; tlogs parsed before that are parsed again once at startup (`requeue_tlogs`).
+the ground station; a tlog in which it was never armed has no flights, and one without its heartbeats is one recording.
+Tlogs parsed before that are parsed again once at startup (`requeue_tlogs`, `requeue_unarmed_tlogs`; the second skips
+logs with an edited flight).
 
 **PX4 navigation and flight boundaries.** MAV reader 1.0.3 uses `vehicle_land_detected`
 airborne intervals intersected with arming when both are available. An armed ground recording
@@ -576,13 +578,14 @@ repositories with **Contents: read**; organization policy may require approval. 
 but have lower rate limits. Tokens are hidden by `check-config`, excluded from API responses/logs/cache,
 and sent only to `api.github.com`; redirects are not followed. Restart the app after config changes.
 Successful resolutions persist indefinitely, also when the repositories or token change; misses expire after an
-hour, lookup errors after five minutes (or GitHub's longer rate-limit delay). The cache scope of a miss includes a
+hour, lookup errors after five minutes (for a rate limit, when GitHub says it ends, at least a minute). The cache scope of a miss includes a
 repository/token configuration fingerprint, never plaintext tokens. Rate-limit/network failures temporarily pause
 further requests across hashes; a rate-limited search only pauses the search.
 Logs → **Manage ▾** → **Find firmware commits…** (administrators, `POST /api/retry-firmware-commits`) forgets the
 misses and looks up the unresolved commits of parsed logs again in the background, newest flight date first (unknown dates last), without re-parsing.
 The dialog (`logs-firmware-commits.js`) shows the progress and result (`GET` on the same path; kept in memory, so a restart of
-the server ends the round: start it again). It does not estimate dates; for that use **Re-parse unknown dates** afterwards.
+the server ends the round: start it again). When GitHub limits the search, the round waits until the limit ends and
+searches again; after five waits in a row without an answer it goes on without waiting. It does not estimate dates; for that use **Re-parse unknown dates** afterwards.
 Parsing still completes with explicit warnings, retaining unknown dates when no
 estimate can be supported. After fixing configuration or waiting for cache expiry, use the individual
 log's **Re-parse** action to retry, or as an administrator use **Re-parse unknown dates**
@@ -780,6 +783,30 @@ email (`/?incomplete=all`, optional like `?preflight=`). It saves with `PUT /api
 `PUT /api/logbook/records` per location. The reminder email (kind `incomplete`, default daily summary;
 `incomplete.queue_reminders` in the daily mail run) goes to the uploaders only, not the PIC: from the day after the
 upload (UTC), when a flight was not in an earlier reminder or the last one is at least `REMIND_EVERY` (7) days old.
+
+#### Flights without a registered aircraft
+
+An aircraft flown outdoors needs a serial number, so it must be in the fleet list. `logbook/unregistered.py` gives each
+logbook row `unregistered`: `outdoor` for a real flight of one of our own operators from 2020-12-31 on, without a fleet
+aircraft and with a category other than indoor; `unknown` when it has no category (no usable date); else empty. Not
+counted: simulations, ground tests, uncertain flights, entries hidden by a tag, and flights without GPS or a location,
+which [count as indoor](#operation-category-per-flight). The Logbook and the flight page mark them like a PIC who is not qualified.
+
+The PIC and the uploaders who may change the flight are asked for `REMIND_DAYS` (30) days after the flight (after the upload
+when its date is unknown), also with `LOGDB_HIDE_UNLINKED_AIRCRAFT` (`GET /api/unregistered-flights`; `?overdue=1`,
+administrators only: everyone's still open after `ADMIN_DAYS`, 14). `static/unregistered.js` shows the notice above the Logbook
+(**Register…**) and the dialog **Register the aircraft**, also opened by `/?unregistered=<flight>`, `all` or `overdue`
+(optional, as `?preflight=`). Per flight:
+
+- a fleet aircraft: `PUT /api/flights/<id>/aircraft`. With `same_board` false (the dialog's default) the autopilot board
+  is not learned, so no other recording follows (`log_aircraft_links.learn_board`). The name in the log never becomes an
+  alias this way: names such as MAVLink-1 are on many aircraft.
+- a new aircraft: `POST /api/drone-requests` with `flight_ids` (and `same_board`). The recordings are kept in
+  `drone_request_recordings` and linked when the request is approved; until the decision their flights are not asked about.
+- flown indoors: sets the category (`PUT /api/logbook/records`).
+
+The reminder is a part of the pre-flight email, on the same days (`<user>:preflight:aircraft<flight>`). Home shows
+`unregistered` (your own) and, for administrators, `unregistered_overdue`. Uploads are never blocked.
 
 **Additional files.** Use the **Files** tab on a flight, **Additional files** on a paper record,
 or **Additional files** in an expanded upload. Photos, videos, wind-tunnel measurements, offboard
@@ -1702,7 +1729,7 @@ into rows of 12 columns (small a third, Recent flights and Latest media half; on
 stretches each row to the full width, so a card without content leaves no gap; on a phone each card is full width.
 
 - **Needs your attention:** expired training passes; own approved qualification types (not internal ones) whose newest
-  validity ends within 30 days or ended at most 60 days ago; [incomplete flights](#incomplete-flights); own uploads
+  validity ends within 30 days or ended at most 60 days ago; [incomplete flights](#incomplete-flights); [aircraft to register](#flights-without-a-registered-aircraft); own uploads
   that failed (undated logs without flights are not counted); open review cases;
   for admins, training passes and qualifications to approve, and flights with a [category to check](#qualifications-of-the-pic).
 - **Flying:** with **Only mine** (on by default) real flights (no detected simulation, not judged ground/uncertain) where the user is PIC, including
@@ -2585,7 +2612,7 @@ name, a button for the link, the footer with a link to the email settings) with 
 |---|---|---|---|
 | Account | everyone | immediately (fixed) | the one-time link to set a password, when an admin ticks **Email the sign-in link** (Add user, New setup link) |
 | Expiry reminders | everyone | immediately | 30 and 7 days before an approved qualification ends (not when a newer approved or pending one of the type runs longer) and before the profile's expected end date (with person profiles on; it links to Request extension… of the trainings that offer one) |
-| Pre-flight reminders | everyone | daily summary (no Off) | flights of the last 30 days without a pre-flight inspection, or whose PIC had no valid qualification, where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
+| Pre-flight reminders | everyone | daily summary (no Off) | flights of the last 30 days without a pre-flight inspection, whose PIC had no valid qualification or whose aircraft [is not registered](#flights-without-a-registered-aircraft), where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
 | Bookings | everyone | immediately | own new booking; someone else changed or removed yours; a new or moved booking overlaps yours |
 | Aircraft requests | everyone | immediately | your aircraft request was approved or rejected (with the reason); project managers: a new request for their project |
 | Others' expiry reminders | admins | off | a copy of everyone's expiry reminders |
@@ -2594,7 +2621,9 @@ name, a button for the link, the footer with a link to the email settings) with 
 | Training access requests | admins | off | a copy of each training access request mail (see [Training questionnaires](#training-questionnaires)) |
 
 Each person chooses **Immediately**, **Daily summary** or **Off** per kind under **My account**, tab **Email** (`GET/PUT
-/api/account/email`, table `mail_prefs`; a saved choice the kind does not offer counts as its default); admins can send themselves a test mail there. When `LOGDB_MAIL_ADMIN_TO`
+/api/account/email`, table `mail_prefs`; a saved choice the kind does not offer counts as its default); admins can send themselves a test mail there.
+The tab (`static/account-email.js`) is one list by topic (`mail.GROUPS`, `mail.GROUP`) with a column per choice; a few words after each
+name say what it is about (`mail.SHORT`), with the whole help on hover. When `LOGDB_MAIL_ADMIN_TO`
 is set, administrator notices go only to that shared mailbox (no greeting, no per-person choice) instead of each
 admin.
 
@@ -3160,7 +3189,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   administrators only; `visible(user, con)` shows it only to the people it returns true for (a module's own role; an
   exception hides it). `/api/me` returns the entries the user may see as `module_nav`; `theme-remembered.js` keeps them like the
   other feature switches.
-- `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account. `core.notify(user_id,
+- `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account, with the topic it
+  is listed under (`group`) and a few words of explanation (`short`). `core.notify(user_id,
   kind, subject, text, path=None, key=None)` queues a mail of such a kind to one person in the caller's transaction
   (commit under `write_lock`). Mail policy: mail the person whose access changes; mail all holders of a role only for
   a request waiting in a queue; the history stays in the app.
@@ -3576,6 +3606,10 @@ Unknown quality, ties, modest improvements and short dense fragments leave SD pr
 This changes source selection, not grouping, simulation separation, identity or crew precedence.
 The selected source supplies the default flight ID/link, track, replay and distance; all originals
 remain available under **Log sources and upload details**, with an explanation when GCS wins.
+When the leading recording did not see the landing, or stops more than a minute early and has less than 80% of the
+flight time of another recording that did (e.g. its storage was full), the landing, duration and distances come from
+that other recording. This is not done when the aircraft flew again meanwhile: then a ground station recorded
+several flights in one go.
 Explicitly opening another source still shows that recording's path and measurements; its summary
 remains the merged default-source summary.
 
@@ -3651,6 +3685,12 @@ aircraft still cannot merge. Identity is inherited only in the merged read model
 explanation on the flight page; no inferred global alias or permanent SD assignment is created.
 With `HIDE_UNLINKED_AIRCRAFT=1`, uniquely resolved merged flights remain visible and standalone
 unresolved recordings remain hidden from overviews.
+
+Recordings with the same autopilot board ID (`aircraft.mcu_uid`) at the same time are one flight, also when their
+names are shared and the board is not linked to an aircraft (e.g. a ground station's `.tlog` and the drone's own
+`.bin`). The combined flight then stays without an aircraft until the board or one of the recordings is linked.
+Simulated flights (their ID is that of the PC), boards excluded under **Shared names** and recordings a person
+split are not combined this way.
 
 The shared-name panel also lists recordings, with an explicit per-log aircraft selector.
 Those assignments are stored by log and autopilot ID, survive reparsing, and take precedence
@@ -3947,6 +3987,9 @@ default.
    (`button.primary`) **Save** with Cancel. Save sends only what changed, through the existing endpoints, shows an
    error at each field that failed and stays open then. Clicking an editable value (or its label) opens the same
    dialog at that field; links in values stay links.
+   Save stays in view in a long dialog: `theme.css` keeps the last row of a `dialog.entry-dialog` form at the bottom,
+   so put the submit button there. Long optional fields are folded with `EditFrame.foldHtml`, with what is set beside
+   the title (Aliases, Project history, External booking); a field that fails or gets the focus unfolds them.
 3. Rare or destructive actions of the item (re-parse, delete, discard, merge, reset, …) are in one small **⋯** next
    to the Edit button, shown only when the user may do one of them, each with a small confirmation dialog.
 4. Lists and tables: tick rows for the **selection bar** (as on the Logbook) for changes to one or more rows. A row may

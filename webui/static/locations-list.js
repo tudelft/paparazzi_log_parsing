@@ -37,13 +37,14 @@ window.LocationsList = (() => {
   const MIN_ROWS = 5;
   const PAGER_HEIGHT_PX = 44;
   const BORDERS_PX = 2;
+  const ROW_BORDER_PX = 1;  // the first row, measured here, is the only one without it
 
   // Measured from the rows on screen, or estimated when there are none yet
   function pageSize() {
     if (matchMedia('(max-width: 820px)').matches) return PHONE_ROWS;
     const heightOf = (selector, estimate) =>
       document.querySelector(selector)?.getBoundingClientRect().height || estimate;
-    const rowHeight = heightOf('.place-row', 36);
+    const rowHeight = heightOf('.place-row', 35) + ROW_BORDER_PX;
     const headHeight = heightOf('.place-head', 30);
     const freeHeight = document.querySelector('.places-side').clientHeight - PAGER_HEIGHT_PX - headHeight - BORDERS_PX;
     return Math.max(MIN_ROWS, Math.floor(freeHeight / rowHeight));

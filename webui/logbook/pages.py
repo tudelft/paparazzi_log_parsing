@@ -152,6 +152,12 @@ def logs_js(part):
     return send_from_directory(web.PAGES_DIR, f"logs-{part}.js")
 
 
+@routes.get("/account-<part>.js")
+def account_js(part):
+    """The parts of My account; account.html loads them."""
+    return send_from_directory(web.PAGES_DIR, f"account-{part}.js")
+
+
 @routes.get("/home-<part>.js")
 def home_js(part):
     """The parts of the Home page; home.html lists them in order."""
@@ -202,6 +208,11 @@ def upload_js():
 @routes.get("/preflight.js")
 def preflight_js():
     return send_from_directory(web.PAGES_DIR, "preflight.js")
+
+
+@routes.get("/unregistered.js")
+def unregistered_js():
+    return send_from_directory(web.PAGES_DIR, "unregistered.js")
 
 
 @routes.get("/incomplete.js")

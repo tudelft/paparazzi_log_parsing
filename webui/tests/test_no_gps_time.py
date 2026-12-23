@@ -91,6 +91,9 @@ class RequeueTlogsTests(AppTests):
         self.con.execute("INSERT INTO flights(id,aircraft_id,idx) VALUES (11,2,1)")
         self.assertEqual(self.ns["requeue_tlogs"](self.con), 0)  # once
         self.assertEqual(ids(), [5, 9, 10, 11])
+        self.assertEqual(self.ns["requeue_unarmed_tlogs"](self.con), 1)  # not log 3, with an edited flight
+        self.assertEqual([r[0] for r in self.con.execute("SELECT id FROM logs WHERE status='queued'")], [2])
+        self.assertEqual(ids(), [5, 9, 10, 11])
 
 
 if __name__ == "__main__":

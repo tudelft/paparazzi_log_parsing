@@ -68,12 +68,11 @@
   }
 
   const bookingHtml = () => `
-        <fieldset id="placeBookingField" hidden
-          style="border:1px solid var(--line);border-radius:8px;padding:8px 10px;display:grid;gap:8px;margin:0">
-          <legend style="font-size:12px;color:var(--mute)">External booking</legend>
-          ${modeHtml()}${COMMON_HTML}${MAIL_HTML}
-          ${providers().map(provider => provider.fields).join('')}
-        </fieldset>`;
+        <div id="placeBookingField" hidden>${EditFrame.foldHtml('External booking', '', `
+          <div style="display:grid;gap:8px">
+            ${modeHtml()}${COMMON_HTML}${MAIL_HTML}
+            ${providers().map(provider => provider.fields).join('')}
+          </div>`)}</div>`;
 
   Modules.on('locations.fields', () => BOOKABLE_HTML + bookingHtml() + HEIGHT_HTML);
 
@@ -92,6 +91,8 @@
   // Never bookable indoors
   Modules.on('locations.sync', () => {
     const mode = $('placeBookingMode').value;
+    const modeText = $('placeBookingMode').selectedOptions[0]?.text || '';
+    $('placeBookingField').querySelector('[data-fold-note]').textContent = `· ${modeText}`;
     const mayBook = hasOperations() && !$('placeIndoor').checked;
     const isBookable = mayBook && $('placeBookable').checked;
     $('placeBookableField').hidden = !mayBook;

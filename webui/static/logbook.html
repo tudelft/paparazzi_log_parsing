@@ -10,6 +10,7 @@
 <script src="/attachments.js"></script>
 <script src="/preflight.js"></script>
 <script src="/incomplete.js"></script>
+<script src="/unregistered.js"></script>
 <script src="/table-columns.js"></script>
 <link rel="stylesheet" href="/theme.css">
 <style>
@@ -35,14 +36,14 @@
   @media (max-width:600px) {
     #colButton, #colForm { display:none; }
     .scroll table.log { width:100%; min-width:0; table-layout:fixed; }
-    table.log tr > :not(.exp, .detail, [data-col="Date (UTC)"], [data-col="Duration"], [data-col="Aircraft"], [data-col="PIC"]) { display:none; }
-    table.log td { max-width:none; }
-    table.log th { overflow:hidden; text-overflow:ellipsis; }
-    table.log thead th.exp { width:24px; } table.log thead th[data-col="Date (UTC)"] { width:104px; }
-    table.log thead th[data-col="Duration"] { width:86px; } table.log thead th[data-col="PIC"] { width:22%; }
+    .scroll table.log tr > :not(.exp, .detail, [data-col="Date (UTC)"], [data-col="Duration"], [data-col="Aircraft"], [data-col="PIC"]) { display:none; }
+    .scroll table.log td { max-width:none; }
+    .scroll table.log th { overflow:hidden; text-overflow:ellipsis; }
+    .scroll table.log thead th.exp { width:24px; } .scroll table.log thead th[data-col="Date (UTC)"] { width:104px; }
+    .scroll table.log thead th[data-col="Duration"] { width:86px; } .scroll table.log thead th[data-col="PIC"] { width:22%; }
   }
   @media (max-width:420px) {  /* a phone held upright: the PIC too is left out, so the aircraft stays readable */
-    table.log tr > [data-col="PIC"] { display:none; }
+    .scroll table.log tr > [data-col="PIC"] { display:none; }
   }
   button:disabled { opacity:.5; cursor:default; }
   select { font:inherit; padding:4px 8px; border:1px solid var(--line); border-radius:6px; }
@@ -171,6 +172,7 @@
 <main>
   <div id="parseNotice" class="parse-notice" role="status" hidden></div>
   <div id="incompleteNotice" class="parse-notice" role="status" hidden></div>
+  <div id="unregisteredNotice" class="parse-notice" role="status" hidden></div>
   <div id="preflightNotice" class="parse-notice" role="status" hidden></div>
   <div id="overdueNotice" class="parse-notice" role="status" hidden><strong>Flights still without a pre-flight inspection 14 days after the flight</strong>
     <span>(up to 30 days old)</span><button type="button" id="overdueOff" style="margin-left:auto">Show all</button></div>

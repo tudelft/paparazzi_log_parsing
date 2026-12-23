@@ -9,7 +9,7 @@ window.LogsAskDialog = (() => {
     $('askOk').hidden = !okLabel;
     $('askOk').textContent = okLabel;
     $('askOk').className = isDanger ? 'danger' : 'primary';
-    $('askCancel').textContent = okLabel ? 'Cancel' : 'Close';
+    $('askCancel').hidden = !okLabel;  // a message has the Close at the top
     $('askDialog').returnValue = '';
     $('askDialog').showModal();
   }

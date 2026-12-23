@@ -87,6 +87,7 @@ from fleet import technical_log
 from logbook import flights
 from logbook import home
 from logbook import incomplete
+from logbook import unregistered
 from logbook import logbook
 from logbook import logs
 from logbook import overview
@@ -422,6 +423,17 @@ def requeue_no_gps_logs(con):
                        " WHERE status='done' AND instr(name, '_no_GPS') > 0")
 
 
+# Logs with a flight that anyone edited or that has a file or technical log entry
+LOGS_WITH_EDITED_FLIGHTS = (
+    "SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
+    " WHERE f.hidden=1 OR f.project_source='manual' OR f.preflight_at IS NOT NULL"
+    " OR COALESCE(f.comment, f.pic_user_id, f.pac_user_id, f.gcs_user_id, f.operator_id, f.category,"
+    " f.authorisation_id, f.verdict_override, f.goal_override, f.preflight_by, f.preflight_special, f.tags,"
+    " f.track_origin_place_id, f.configuration_id, f.configuration_parts) IS NOT NULL"
+    " OR EXISTS (SELECT 1 FROM attachment_links t WHERE t.flight_id=f.id)"
+    " OR EXISTS (SELECT 1 FROM technical_log t WHERE t.flight_id=f.id)")
+
+
 def requeue_tlogs(con):
     """Once: re-parse the MAVLink .tlog files. The ground station's heartbeats used to count as the vehicle's, which
     split one flight into hundreds. Only these logs: a new mav-log version would also mark PX4 and ArduPilot logs.
@@ -434,14 +446,15 @@ def requeue_tlogs(con):
         con.execute(
             "DELETE FROM flights WHERE aircraft_id IN (SELECT a.id FROM aircraft a JOIN logs l ON l.id=a.log_id"
             " WHERE l.status='queued' AND l.log_type='mavlink_tlog' AND l.id NOT IN ("
-            "SELECT a.log_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id"
-            " WHERE f.hidden=1 OR f.project_source='manual' OR f.preflight_at IS NOT NULL"
-            " OR COALESCE(f.comment, f.pic_user_id, f.pac_user_id, f.gcs_user_id, f.operator_id, f.category,"
-            " f.authorisation_id, f.verdict_override, f.goal_override, f.preflight_by, f.preflight_special, f.tags,"
-            " f.track_origin_place_id, f.configuration_id, f.configuration_parts) IS NOT NULL"
-            " OR EXISTS (SELECT 1 FROM attachment_links t WHERE t.flight_id=f.id)"
-            " OR EXISTS (SELECT 1 FROM technical_log t WHERE t.flight_id=f.id)))")
+            + LOGS_WITH_EDITED_FLIGHTS + "))")
     return queued
+
+
+def requeue_unarmed_tlogs(con):
+    """Once: re-parse the .tlog files again, as a recording in which the vehicle was never armed used to be a flight.
+    Not when a flight of the log was edited: that would be lost with the flight. The other flights keep their numbers."""
+    return db.run_once(con, "reparse_tlog_never_armed", "UPDATE logs SET status='queued'"
+                       " WHERE status='done' AND log_type='mavlink_tlog' AND id NOT IN (" + LOGS_WITH_EDITED_FLIGHTS + ")")
 
 
 def migrate_modules(con):
@@ -500,6 +513,7 @@ def start_workers():
         app.logger.warning("merged %d duplicate attachment(s)", merged)
     requeue_no_gps_logs(con)
     requeue_tlogs(con)
+    requeue_unarmed_tlogs(con)
     con.execute("UPDATE logs SET status='queued' WHERE status IN ('queued', 'parsing')")
     con.execute("UPDATE ingest SET status='accepted' WHERE status='hashing'")
     con.commit()
@@ -922,11 +936,12 @@ def no_cache_pages(resp):
     if resp.mimetype == "text/html":
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
-                          "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/incomplete.js", "/download.js", "/area_editor.js", "/uas_zones.js",
+                          "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/incomplete.js", "/unregistered.js", "/download.js", "/area_editor.js", "/uas_zones.js",
                           "/model3d.js", "/world3d.js", "/two-screens.js", "/messages-edit.js",
                           "/model-editor.js") or request.path.startswith(
             ("/media-", "/flight-", "/person-", "/people-", "/edit-", "/training-", "/qualification-", "/logbook-",
-             "/logs-", "/aircraft-", "/detail-", "/fleet-", "/home-", "/locations-")):
+             "/logs-", "/aircraft-", "/detail-", "/fleet-", "/home-", "/account-",
+             "/locations-")):
         # kept, but checked on every page load (ETag / Last-Modified: 304 when unchanged), so a release shows at once
         resp.headers["Cache-Control"] = "no-cache"
     return resp
@@ -1596,21 +1611,22 @@ def link_log_aircraft(con, log_id, *, logged_name=None, ac_id=None, remember_ide
     if ac_id is not None:
         where += " AND ac_id=?"
         params.append(ac_id)
-    learned = []
+    learned = {}  # board: its other recordings may give the aircraft their name (not when a person linked it by hand)
     for a in con.execute(f"SELECT id, name, ac_id, drone_id, mcu_uid, simulation FROM aircraft WHERE {where}",
                          params).fetchall():
-        override = con.execute("SELECT drone_id FROM log_aircraft_links WHERE log_id=? AND ac_id=?",
+        override = con.execute("SELECT drone_id, learn_board FROM log_aircraft_links WHERE log_id=? AND ac_id=?",
                                (log_id, a["ac_id"])).fetchone()
         key = (a["name"] or "").strip().casefold()
         ambiguous = key in names and names[key] is None
         # The autopilot board ID (parser 1.9.0+) identifies the hardware; not in simulation (a PC machine ID).
         board = a["mcu_uid"] if a["mcu_uid"] and not (json.loads(a["simulation"] or "{}") or {}).get("detected") else None
         d = drones.get(override["drone_id"]) if override else resolve_drone(names, drones, a["name"])
-        if board and d is not None and boards.get(board, 0) == 0:  # learn it from a hand link or a clear name
+        may_learn = not override or override["learn_board"]
+        if board and d is not None and may_learn and boards.get(board, 0) == 0:  # from a hand link or a clear name
             boards[board] = d["id"]
             con.execute("INSERT OR IGNORE INTO drone_boards (mcu_uid, drone_id, source, created_at) VALUES (?,?,?,?)",
                         (board, d["id"], "manual" if override else "auto", now()))
-            learned.append(board)
+            learned[board] = remember_identity and not override
         if d is None and board and boards.get(board):
             d = drones.get(boards[board])  # an ambiguous or unknown name on a known board
         if d is None and not ambiguous:
@@ -1634,10 +1650,10 @@ def link_log_aircraft(con, log_id, *, logged_name=None, ac_id=None, remember_ide
         new_id = d["id"] if d else None
         if new_id != a["drone_id"]:
             con.execute("UPDATE aircraft SET drone_id=? WHERE id=?", (new_id, a["id"]))
-    for board in learned:  # earlier recordings of this board that no name could place
+    for board, remember in learned.items():  # earlier recordings of this board that no name could place
         for r in con.execute("SELECT DISTINCT log_id FROM aircraft WHERE mcu_uid=? AND drone_id IS NULL AND log_id!=?",
                              (board, log_id)).fetchall():
-            link_log_aircraft(con, r["log_id"], cache=cache)
+            link_log_aircraft(con, r["log_id"], remember_identity=remember, cache=cache)
 
 
 def board_map(con):
@@ -2580,6 +2596,12 @@ def _same_aircraft(a, b):
     return _km(a["lat"], a["lon"], b["lat"], b["lon"]) <= 2
 
 
+def _same_board(a, b):
+    """The same autopilot recorded both. The board ID of a simulation is that of the PC, which can run several."""
+    return bool(a.get("board") and a["board"] == b.get("board")
+                and not any((f.get("simulation") or {}).get("detected") for f in (a, b)))
+
+
 def _km(lat1, lon1, lat2, lon2):
     dx = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
     return 6371 * math.hypot(dx, math.radians(lat2 - lat1))
@@ -2626,12 +2648,31 @@ def better_gcs_track(onboard, candidate):
             and quality["max_gap_s"] <= base["max_gap_s"])
 
 
+def stopped_early(lead, other):
+    """The lead recording misses the last part of the flight (e.g. full storage), which the other one has."""
+    duration, longer = lead["duration_s"] or 0, other["duration_s"] or 0
+    return bool(other["landed"]) and longer - duration > 60 and duration < 0.8 * longer
+
+
+def _flown_again(lead, other, groups):
+    """Another flight of the aircraft was recorded after the lead's landing and before the other's: then the other
+    is one ground station recording of several flights, not a longer recording of this one."""
+    landing, last = _ts(lead["landing_utc"]), _ts(other["landing_utc"])
+    if landing is None or last is None:
+        return True
+    return any(landing <= start < last
+               and (f["drone_id"] == lead["drone_id"] if lead["drone_id"] is not None
+                    else f["aircraft"] == lead["aircraft"] or _same_board(f, lead))
+               for group in groups if all(f is not lead for f in group["flights"])
+               for f in group["flights"] if (start := _ts(f["takeoff_utc"])) is not None)
+
+
 def merge_sources(flights, decisions=None):
     """Merge the same flight recorded by an onboard SD log and a ground station (GCS) log into one entry.
 
-    Two flights are the same when they belong to the same aircraft and their takeoff-landing intervals overlap
-    (with a small slack) and they come from different logs; two recordings of the same type must really overlap
-    (_same_type_overlap). Each recording joins its best-matching partner.
+    Two flights are the same when they belong to the same aircraft (or have the same autopilot board), their
+    takeoff-landing intervals overlap (with a small slack) and they come from different logs; two recordings of the
+    same type must really overlap (_same_type_overlap). Each recording joins its best-matching partner.
 
     `decisions` maps frozenset({flight_id, flight_id}) to True (a person joined them) or False (split): joins are
     applied first, whatever the timing or names; a split pair never ends up in one group. The onboard log normally provides the flight data; the people and
@@ -2642,6 +2683,11 @@ def merge_sources(flights, decisions=None):
     decisions = decisions or {}
     joined = {fid for pair, same in decisions.items() if same for fid in pair}
     items, ambiguous, groups = [], [], []
+
+    def is_unresolved(f):
+        """A shared name says nothing about the aircraft: only the board or a linked recording does."""
+        return f.get("aircraft_ambiguous") and f["drone_id"] is None and f["flight_id"] not in joined
+
     for f in flights:
         f["log_type"] = _type_of(f)
         start = _ts(f["takeoff_utc"])
@@ -2651,8 +2697,8 @@ def merge_sources(flights, decisions=None):
         # An estimated date, or a takeoff on an unset clock (1980, no date entered), is meaningless for matching.
         if (f.get("date_estimated") or undated_takeoff(f)) and f["flight_id"] not in joined:
             groups.append({**ident, "start": start, "end": end, "logs": {f["log_id"]}, "flights": [f], "spans": []})
-        elif f.get("aircraft_ambiguous") and f["drone_id"] is None and f["flight_id"] not in joined:
-            ambiguous.append((f, start, end, ident))
+        elif is_unresolved(f) and (start is None or not f.get("board")):
+            ambiguous.append((f, start, end, ident, None))
         elif start is None:
             groups.append({**ident, "start": None, "end": None, "logs": {f["log_id"]}, "flights": [f], "spans": []})
         else:
@@ -2671,7 +2717,8 @@ def merge_sources(flights, decisions=None):
                     or None not in (f["drone_id"], other["drone_id"]) and f["drone_id"] != other["drone_id"]
                     or f["log_type"] == other["log_type"]
                     and not _same_type_overlap(start, end, other_start, other_end)
-                    or not _same_aircraft(other_ident, ident)):
+                    or not _same_board(other, f)
+                    and (is_unresolved(other) or is_unresolved(f) or not _same_aircraft(other_ident, ident))):
                 continue
             edges.append((_interval_match_rank(start, end, other_start, other_end), k, i))
         active.append(i)
@@ -2706,12 +2753,16 @@ def merge_sources(flights, decisions=None):
         del members[b]
     for indexes in members.values():
         indexes.sort()
+        if all(is_unresolved(items[m][0]) for m in indexes):  # a linked recording may still say which aircraft
+            ambiguous.extend((*items[m], indexes[0]) for m in indexes)
+            continue
         first = items[indexes[0]]
         groups.append({**first[3], "start": min(items[m][1] for m in indexes), "end": max(items[m][2] for m in indexes),
                        "logs": {items[m][0]["log_id"] for m in indexes}, "flights": [items[m][0] for m in indexes],
                        "spans": [(items[m][0]["log_type"], items[m][1], items[m][2]) for m in indexes]})
 
-    for f, start, end, ident in ambiguous:
+    board_groups = {}  # recordings of one flight by the same board, without a linked recording
+    for f, start, end, ident, board_group in ambiguous:
         candidates = []
         if f["log_type"] == "onboard_sd" and start is not None and valid_gps_location(ident["lat"], ident["lon"]):
             for group in groups:
@@ -2754,10 +2805,19 @@ def merge_sources(flights, decisions=None):
             home["flights"].append(f)
             home["logs"].add(f["log_id"])
             home.setdefault("spans", []).append((f["log_type"], start, end))
+        elif board_group in board_groups:
+            home = board_groups[board_group]
+            home["start"], home["end"] = min(home["start"], start), max(home["end"], end)
+            home["logs"].add(f["log_id"])
+            home["flights"].append(f)
+            home["spans"].append((f["log_type"], start, end))
         else:
             # Unresolved generic names must not acquire identity through another generic recording.
-            groups.append({**ident, "start": start, "end": end, "logs": {f["log_id"]}, "flights": [f],
-                           "spans": [(f["log_type"], start, end)] if start is not None else []})
+            home = {**ident, "start": start, "end": end, "logs": {f["log_id"]}, "flights": [f],
+                    "spans": [(f["log_type"], start, end)] if start is not None else []}
+            groups.append(home)
+            if board_group is not None:
+                board_groups[board_group] = home
 
     out = []
     for group in groups:
@@ -2773,6 +2833,7 @@ def merge_sources(flights, decisions=None):
                                (o["track_quality"]["last_s"] - o["track_quality"]["first_s"]))
                 fl = [selected] + [o for o in fl if o is not selected]
         main = dict(fl[0])
+        main.pop("board", None)  # only for the matching above
         main["source_selection_reason"] = (
             "GCS selected: substantially denser or previously missing GPS track, covering at least 90% of the SD flight."
             if selected else None)
@@ -2793,8 +2854,12 @@ def merge_sources(flights, decisions=None):
             donor = next((o for o in original_order if effective_flight_project(o) is not None), None)
             if donor is not None:
                 main["project_id"] = effective_flight_project(donor)
-        if not main["landed"] and selected is None:
-            donor = next((o for o in fl[1:] if o["landed"]), None)
+        if selected is None:
+            if main["landed"]:
+                longer = [o for o in fl[1:] if stopped_early(fl[0], o) and not _flown_again(fl[0], o, groups)]
+                donor = max(longer, key=lambda o: o["duration_s"], default=None)
+            else:
+                donor = next((o for o in fl[1:] if o["landed"]), None)
             if donor:
                 for k in ("landing_utc", "landing_lat", "landing_lon", "landing_voltage_v", "landing",
                           "duration_s", "distance_m", "from_takeoff_m", "max_from_takeoff_m", "landed"):
@@ -3103,6 +3168,9 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         " d.unique_id AS aircraft_uid, a.drone_id, a.pic, a.pac, a.gcs, COALESCE(f.goal_override, a.goal) AS goal,"
         " a.goal AS goal_logged,"
         " EXISTS(SELECT 1 FROM ambiguous_drone_names n WHERE n.name=TRIM(a.name) COLLATE NOCASE) AS aircraft_ambiguous,"
+        # not a board excluded under Shared names
+        " CASE WHEN NOT EXISTS(SELECT 1 FROM drone_boards b WHERE b.mcu_uid=a.mcu_uid AND b.drone_id IS NULL)"
+        " THEN LOWER(a.mcu_uid) END AS board,"
         " COALESCE(f.verdict_override, f.verdict) AS verdict, f.verdict AS verdict_auto, f.verdict_override,"
         " f.assessment_json, f.takeoff_voltage_v, f.landing_voltage_v, f.num_points, f.takeoff_json, f.landing_json,"
         " f.preflight_by, f.preflight_at, f.preflight_special, f.tags, f.track_origin_place_id, l.parser_name,"
@@ -3195,6 +3263,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
     tags.apply(out, {fid: tags.ids_of(r["tags"]) for fid, r in source_rows.items()},
                {r["id"]: tags.ids_of(r["tags"]) for r in con.execute("SELECT id, tags FROM flight_records WHERE tags IS NOT NULL")},
                tags.names(con))
+    unregistered.apply(out)
     out.sort(key=lambda r: (r.get("takeoff_utc") or ((r.get("date_override") or "") + "T00:00:00Z"),
                             r.get("flight_id") or r["manual_id"], r["source_type"]),
              reverse=True)
@@ -3362,8 +3431,9 @@ def pic_mail_part(entries):
 
 
 def queue_preflight_reminders(con, today=None):
-    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection and of flights whose
-    PIC had no valid qualification that day, in one mail listing them all with a link each to put it right: the morning
+    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection, of flights whose PIC
+    had no valid qualification that day and of outdoor flights whose aircraft is not in the fleet list
+    (unregistered.py), in one mail listing them all with a link each to put it right: the morning
     after a flight, again the next morning, then every PREFLIGHT_REMIND_AGAIN days while any stays open, until the
     flight is PREFLIGHT_REMIND_DAYS days old."""
     today = today or datetime.now(timezone.utc).date()
@@ -3379,20 +3449,25 @@ def queue_preflight_reminders(con, today=None):
     admin = next((u for u in users.values() if u["is_admin"]), None)
     if admin is None:
         return
-    entries, wrong_pic = seen_by(admin, lambda: (preflight_open(con), preflight_open(con, wanted=lambda r: r.get("pic_check"))))
+    entries, wrong_pic, no_aircraft = seen_by(admin, lambda: (
+        preflight_open(con), preflight_open(con, wanted=lambda r: r.get("pic_check")), unregistered.open_entries(con)))
+    entries_of_all = entries + wrong_pic + [(r, uploaders) for r, _, uploaders in no_aircraft]
     flagged = {r["flight_id"] for r, _ in wrong_pic}
-    concerned = ({(r.get("pic_user") or {}).get("id") for r, _ in entries + wrong_pic}
-                 | {u for _, up in entries + wrong_pic for u in up})
+    concerned = ({(r.get("pic_user") or {}).get("id") for r, _ in entries_of_all}
+                 | {u for _, up in entries_of_all for u in up})
     oldest = (today - timedelta(days=PREFLIGHT_REMIND_DAYS)).isoformat()
     is_due = lambda e: oldest <= (e["takeoff_utc"] or "")[:10] < today.isoformat()  # noqa: E731
     sent = lambda key: con.execute("SELECT 1 FROM mail_sent_keys WHERE key=?", (key,)).fetchone()  # noqa: E731
     for uid in sorted(u for u in concerned if u in users):
-        missing, pics = seen_by(users[uid], lambda: (preflight_missing(con), pic_to_check(con, flagged)))
+        missing, pics, aircraft = seen_by(users[uid], lambda: (
+            preflight_missing(con), pic_to_check(con, flagged), unregistered.missing(con)))
         missing, pics = list(filter(is_due, missing)), list(filter(is_due, pics))
-        if not missing and not pics:
+        aircraft = [e for e in aircraft if oldest <= e["day"] < today.isoformat()]
+        if not missing and not pics and not aircraft:
             continue
         # one key per flight and question: its first reminder; + ":2" after it: its second
-        keys = ([f"{uid}:preflight:f{e['flight_id']}" for e in missing] + [f"{uid}:preflight:pic{e['flight_id']}" for e in pics])
+        keys = ([f"{uid}:preflight:f{e['flight_id']}" for e in missing] + [f"{uid}:preflight:pic{e['flight_id']}" for e in pics]
+                + [f"{uid}:preflight:aircraft{e['flight_id']}" for e in aircraft])
         new = [key for key in keys if not sent(key)]
         second = [f"{key}:2" for key in keys if key not in new and not sent(f"{key}:2")]
         last = con.execute("SELECT MAX(substr(key, -10)) FROM mail_sent_keys WHERE key LIKE ?",
@@ -3400,11 +3475,13 @@ def queue_preflight_reminders(con, today=None):
         again = last is None or last <= (today - timedelta(days=PREFLIGHT_REMIND_AGAIN)).isoformat()
         if not new and not second and not again:
             continue
-        n, m = len(missing), len(pics)
+        n, m, k = len(missing), len(pics), len(aircraft)
         subject = " · ".join(filter(None, (n and f"Pre-flight inspection not recorded: {n} flight{'s' * (n != 1)}",
-                                           m and f"PIC to check: {m} flight{'s' * (m != 1)}")))
+                                           m and f"PIC to check: {m} flight{'s' * (m != 1)}",
+                                           k and f"Aircraft not registered: {k} flight{'s' * (k != 1)}")))
         parts = [preflight_mail_part(missing) + f"\n\n{mail.link('/?preflight=all')}"] if missing else []
         parts += [pic_mail_part(pics)] if pics else []
+        parts += [unregistered.mail_part(aircraft)] if aircraft else []
         if mail.notify(con, uid, "preflight", subject, "\n\n".join(parts), key=f"preflight:day:{today.isoformat()}"):
             con.executemany("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
                             [(key, mail.now()) for key in new + second])
@@ -3853,6 +3930,7 @@ records.routes.register(app)
 downloads.routes.register(app)
 overview.routes.register(app)
 incomplete.routes.register(app)
+unregistered.routes.register(app)
 flights.routes.register(app)
 message_series.routes.register(app)
 flight_plots.routes.register(app)

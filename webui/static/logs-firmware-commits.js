@@ -15,9 +15,10 @@ window.LogsFirmwareCommits = (() => {
     return answer;
   }
 
-  function statusText({running, failed, done, total, found, unanswered}) {
+  function statusText({running, failed, done, total, found, unanswered, waiting}) {
     if (running) {
-      return `Checked ${done} of ${logs(total)}, commits found for ${found}. This can take a while. You can close this: `
+      const waitingText = waiting ? ' Now waiting for GitHub\'s limit on searches.' : '';
+      return `Checked ${done} of ${logs(total)}, commits found for ${found}.${waitingText} This can take a while. You can close this: `
         + 'it goes on in the background, and Find firmware commits… shows the progress again.';
     }
     if (failed) return `Stopped by an error after ${done} of ${logs(total)}; commits found for ${found}. Try again later.`;
