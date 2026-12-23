@@ -39,7 +39,7 @@ class DroneProjectStartTests(AppTests):
     def flight(self, day):
         self.con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by,log_type,start_utc)"
                          " VALUES(1,'a.data','s','a.gz','done','now',2,'gcs',?)", (f"{day}T09:00:00.000Z",))
-        self.con.execute("INSERT INTO aircraft(id,log_id,name,ac_id) VALUES(1,1,'Cargo1',5)")
+        self.con.execute("INSERT INTO aircraft(id,log_id,name,ac_id) VALUES(1,1,'Quad1',5)")
         self.con.execute("INSERT INTO flights(id,aircraft_id,idx,takeoff_utc) VALUES(1,1,0,?)",
                          (f"{day}T09:05:00.000Z",))
         self.con.commit()
@@ -47,7 +47,7 @@ class DroneProjectStartTests(AppTests):
     def test_a_new_aircraft_covers_earlier_logs(self):
         self.flight("2024-10-02")
         self.sign_in(1)
-        response = self.client.post("/api/admin/drones", json=dict(name="Cargo1", default_project_id=1, manager_id=1))
+        response = self.client.post("/api/admin/drones", json=dict(name="Quad1", default_project_id=1, manager_id=1))
         self.assertEqual(response.status_code, 200, response.json)
         drone = response.json["id"]
         self.assertEqual(tuple(self.con.execute("SELECT project_id, start_date, end_date FROM drone_projects"
