@@ -25,9 +25,16 @@ window.FleetTicks = (() => {
     FleetPage.render();
   }
 
+  // After a load: without the ticks whose row is gone. isInList(key) tells whether it is still there.
+  function forgetMissing(kind, isInList) {
+    for (const key of ticked[kind]) {
+      if (!isInList(key)) ticked[kind].delete(key);
+    }
+  }
+
   const cellHtml = (kind, key, label) => `<td class="chk"><input type="checkbox" aria-label="Select ${esc(label)}"
     ${ticked[kind].has(key) ? 'checked' : ''} data-key="${esc(key)}"
     onchange="FleetTicks.set('${kind}', this.dataset.key, this.checked)"></td>`;
 
-  return {cellHtml, clear, forget, keys: kind => [...ticked[kind]], paintBars, set};
+  return {cellHtml, clear, forget, forgetMissing, keys: kind => [...ticked[kind]], paintBars, set};
 })();

@@ -78,35 +78,32 @@ window.FleetLinkDialog = (() => {
       ${orderNote}`;
   }
 
-  // ---- Linking: one request after the other; the first refusal stops
+  // ---- The requests that link a ticked row: {method, url, body}, still without the aircraft
 
-  async function linkUnlinked(key, aircraftId, errorElement) {
+  const boardLink = board => ({method: 'PUT', url: '/api/admin/drone-boards', body: {mcu_uid: board}});
+
+  function unlinkedLinks(key) {
     const entry = FleetUnlinked.entryOf(key);
     const names = entry.names?.length ? entry.names : [entry.name];
-    for (const alias of names) {
-      const body = {drone_id: aircraftId, alias};
-      if (!await state.send('POST', '/api/admin/drone-aliases', body, errorElement)) return false;
-    }
-    for (const board of entry.board_ids || []) {  // so the link holds even if a name is later marked ambiguous
-      if (!await linkBoard(board, aircraftId, errorElement)) return false;
-    }
-    return true;
+    return [
+      ...names.map(alias => ({method: 'POST', url: '/api/admin/drone-aliases', body: {alias}})),
+      ...(entry.board_ids || []).map(boardLink),  // so the link holds even if a name is later marked ambiguous
+    ];
   }
 
-  const linkBoard = (board, aircraftId, errorElement) =>
-    state.send('PUT', '/api/admin/drone-boards', {mcu_uid: board, drone_id: aircraftId}, errorElement);
-
-  function linkShared(key, aircraftId, errorElement) {
+  function sharedLink(key) {
     const board = FleetShared.boardOf(key);
-    if (board) return linkBoard(board, aircraftId, errorElement);
+    if (board) return boardLink(board);
     const {logId, aircraftId: idInLog} = FleetShared.logOf(key);
-    return state.send('PUT', `/api/admin/logs/${logId}/aircraft/${idInLog}`, {drone_id: aircraftId}, errorElement);
+    return {method: 'PUT', url: `/api/admin/logs/${logId}/aircraft/${idInLog}`, body: {}};
   }
 
-  async function linkAll(kind, keys, aircraftId, errorElement) {
-    const link = kind === 'unlinked' ? linkUnlinked : linkShared;
-    for (const key of keys) {
-      if (!await link(key, aircraftId, errorElement)) return false;
+  // One after the other; the first refusal stops. What is linked leaves the list, so Link again does only the rest.
+  async function linkAll(links, aircraftId, errorElement) {
+    while (links.length) {
+      const {method, url, body} = links[0];
+      if (!await state.send(method, url, {drone_id: aircraftId, ...body}, errorElement)) return false;
+      links.shift();
     }
     return true;
   }
@@ -114,13 +111,15 @@ window.FleetLinkDialog = (() => {
   function open(kind) {
     const keys = FleetTicks.keys(kind);
     if (!keys.length) return;
+    // Made now: the dialog links what was ticked when it opened, also when the list changes behind it
+    const links = keys.flatMap(kind === 'unlinked' ? unlinkedLinks : sharedLink);
     actDialog('Link to aircraft', dialogHtml(kind, keys), 'Link', async errorElement => {
       const chosen = $('actBody').querySelector('[name=drone]').value;
       if (!chosen && keys.some(key => needsAircraft(kind, key))) {
         errorElement.textContent = 'Choose an aircraft.';
         return false;
       }
-      const isLinked = await linkAll(kind, keys, chosen ? Number(chosen) : null, errorElement);
+      const isLinked = await linkAll(links, chosen ? Number(chosen) : null, errorElement);
       if (isLinked) FleetTicks.forget(kind);
       await FleetPage.load();
       return isLinked;

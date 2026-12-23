@@ -15,7 +15,7 @@ window.FleetRequests = (() => {
       return `<button type="button" onclick="FleetRequests.approve(${id})">Approve</button>
         <button type="button" class="sec" onclick="FleetRequests.openReject(${id})">Reject…</button>`;
     }
-    if (requesterId !== state.me.id) return '';
+    if (requesterId !== state.me?.id) return '';
     return `<button type="button" class="sec" onclick="FleetRequests.withdraw(${id})">Withdraw</button>`;
   }
 
@@ -55,15 +55,14 @@ window.FleetRequests = (() => {
 
   async function submit(event) {
     event.preventDefault();
-    const response = await state.sendJson('POST', REQUESTS_URL, {
+    const request = {
       project_id: Number($('reqProject').value),
       name: $('reqName').value,
       comments: $('reqComments').value,
-    });
-    if (!response.ok) {
-      $('requestError').textContent = await state.refusal(response, 'Could not send the request.');
-      return;
-    }
+    };
+    const isSent = await state.sendForm($('requestForm'), 'POST', REQUESTS_URL, request, $('requestError'),
+      'Could not send the request.');
+    if (!isSent) return;
     $('requestDialog').close();
     await FleetPage.load();
   }

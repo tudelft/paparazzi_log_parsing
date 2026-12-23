@@ -60,6 +60,12 @@ window.FleetShared = (() => {
 
   const isLinkable = ({board, recordings}) => !!board || recordings[0].ac_id != null;
 
+  // Also of the names that are closed
+  function forgetMissingTicks(items) {
+    const keys = new Set(items.flatMap(groupsOf).filter(isLinkable).map(keyOf));
+    FleetTicks.forgetMissing('shared', key => keys.has(key));
+  }
+
   // Who linked the only aircraft of a group
   function linkedBy({board, recordings}) {
     if (recordings.every(recording => recording.manual)) return 'by hand';
@@ -159,6 +165,7 @@ window.FleetShared = (() => {
   function render() {
     const items = state.data.ambiguous || [];
     const excluded = state.data.excluded_boards || [];
+    forgetMissingTicks(items);
     $('sharedCount').textContent = String(items.length);
     $('ambiguousNames').innerHTML = items.length ? listHtml(items)
       : '<p class="mute">No shared names marked ambiguous.</p>';

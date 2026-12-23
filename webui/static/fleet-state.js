@@ -35,11 +35,41 @@ window.FleetState = (() => {
     return answer.error || fallback;
   }
 
+  const pageErrors = new Map();  // what went wrong on the page itself ('account', 'list', 'action'): its text
+
+  // '' when it works after all
+  function showError(source, text) {
+    pageErrors.set(source, text);
+    $('err').textContent = [...pageErrors.values()].filter(Boolean).join(' · ');
+  }
+
+  // Why the server did not make a change; '' when it did
+  async function errorOf(method, url, body, fallback) {
+    try {
+      const response = await sendJson(method, url, body);
+      return response.ok ? '' : await refusal(response, fallback);
+    } catch (error) {
+      return `Could not reach the server: ${error.message}`;
+    }
+  }
+
   // Sends one change; true when the server accepted it. The error goes to errorElement (of a dialog), or to the page.
-  async function send(method, url, body, errorElement = $('err')) {
-    const response = await sendJson(method, url, body);
-    errorElement.textContent = response.ok ? '' : await refusal(response, 'failed');
-    return response.ok;
+  async function send(method, url, body, errorElement, fallback = 'failed') {
+    const error = await errorOf(method, url, body, fallback);
+    if (errorElement) errorElement.textContent = error;
+    else showError('action', error);
+    return !error;
+  }
+
+  // Sends the change of a dialog's form; a second click or Enter meanwhile does nothing
+  async function sendForm(form, ...change) {
+    const button = form.querySelector('[type=submit]');
+    button.disabled = true;
+    try {
+      return await send(...change);
+    } finally {
+      button.disabled = false;
+    }
   }
 
   async function sendAndReload(method, url, body, errorElement) {
@@ -48,5 +78,5 @@ window.FleetState = (() => {
     return isAccepted;
   }
 
-  return Object.assign(state, {isAdmin, refusal, saveUrl, send, sendAndReload, sendJson});
+  return Object.assign(state, {isAdmin, saveUrl, send, sendAndReload, sendForm, showError});
 })();

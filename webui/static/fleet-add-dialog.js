@@ -47,17 +47,11 @@ window.FleetAddDialog = (() => {
     event.preventDefault();
     const aircraft = filledIn();
     if (!aircraft.name) return;
-    try {
-      const response = await state.sendJson('POST', '/api/admin/drones', aircraft);
-      if (!response.ok) {
-        $('addAircraftError').textContent = (await response.json()).error || 'Could not add aircraft';
-        return;
-      }
-      closeEmpty();
-      await FleetPage.load();
-    } catch (error) {
-      $('addAircraftError').textContent = `Could not add aircraft: ${error.message}`;
-    }
+    const isAdded = await state.sendForm($('add'), 'POST', '/api/admin/drones', aircraft, $('addAircraftError'),
+      'Could not add aircraft');
+    if (!isAdded) return;
+    closeEmpty();
+    await FleetPage.load();
   }
 
   return {fillProjects, open, submit};
