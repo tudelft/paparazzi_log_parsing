@@ -422,6 +422,13 @@ def requeue_no_gps_logs(con):
                        " WHERE status='done' AND instr(name, '_no_GPS') > 0")
 
 
+def requeue_tlogs(con):
+    """Once: re-parse the MAVLink .tlog files. The ground station's heartbeats used to count as the vehicle's, which
+    split one flight into hundreds. Only these logs: a new mav-log version would also mark PX4 and ArduPilot logs."""
+    return db.run_once(con, "reparse_tlog_heartbeats", "UPDATE logs SET status='queued'"
+                       " WHERE status='done' AND log_type='mavlink_tlog'")
+
+
 def migrate_modules(con):
     """The schema steps of the modules; tables they created get the logbook's triggers (db.init made them before)."""
     if MODULES.migrate(con, db.write_lock):
@@ -477,6 +484,7 @@ def start_workers():
     if merged := attachments.merge_duplicates(con, STORAGE_DIR):
         app.logger.warning("merged %d duplicate attachment(s)", merged)
     requeue_no_gps_logs(con)
+    requeue_tlogs(con)
     con.execute("UPDATE logs SET status='queued' WHERE status IN ('queued', 'parsing')")
     con.execute("UPDATE ingest SET status='accepted' WHERE status='hashing'")
     con.commit()
@@ -3076,9 +3084,10 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         " f.preflight_by, f.preflight_at, f.preflight_special, f.tags, f.track_origin_place_id, l.parser_name,"
         " COALESCE(a.preflight_checks, '[]') NOT IN ('', '[]') AS has_pfc,"
         # the last answer to the checklist item "special" (special conditions of the location, airspace or weather)
+        " CASE WHEN a.preflight_checks LIKE '%special:%' THEN"  # few have one; reading every checklist took over a second
         " (SELECT json_extract(j.value, '$.text') FROM json_each(CASE WHEN json_valid(a.preflight_checks)"
         "  THEN a.preflight_checks ELSE '[]' END) j WHERE json_extract(j.value, '$.text') LIKE 'special:%'"
-        "  ORDER BY CAST(j.key AS INTEGER) DESC LIMIT 1) AS pfc_special,"
+        "  ORDER BY CAST(j.key AS INTEGER) DESC LIMIT 1) END AS pfc_special,"
         " f.link_json, l.id AS log_id, l.name AS log_name, l.size_bytes, l.log_type, l.uploaded_by, l.uploaded_at, l.sha256, l.log_path IS NOT NULL AS has_log,"
         " l.project_id AS log_project_id, l.start_utc AS log_start_utc, l.date_override, l.date_estimated,"
         " (SELECT username FROM users u WHERE u.id = l.uploaded_by) AS uploaded_by_name"

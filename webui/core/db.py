@@ -1491,6 +1491,7 @@ LOGBOOK_UNRELATED = {
 # logbook cache each time. Modules add theirs (core.logbook_unrelated).
 LOGBOOK_UNRELATED_COLUMNS = {
     "users": {"last_login", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
+    "logs": {"timing"},  # clock evidence and firmware commits; "Find firmware commits" writes it log after log
     "aircraft": {"airframe_name", "flight_plan_name"},
     "flights": {"configuration_id", "configuration_parts"},
 }

@@ -1342,7 +1342,7 @@ def _parse_tlog(path, digest, size, path_rate):
 
     mlog = mavutil.mavlink_connection(str(path), robust_parsing=True)
     samples_map = {}
-    armed_series = []
+    armed_by_system = {}  # system ID -> [(t, armed)], its changes only
     info_messages = []
     preflight = []
     versions = []
@@ -1350,7 +1350,6 @@ def _parse_tlog(path, digest, size, path_rate):
     t_first = None
     t_last = 0.0
     sysid = 1
-    prev_armed = None
     tlog_quality = None  # of the latest GPS_RAW_INT
     vision_times = []
     boards = {}  # system ID -> flight-controller ID (boot STATUSTEXT or AUTOPILOT_VERSION); 96-bit beats 64-bit uid
@@ -1414,11 +1413,13 @@ def _parse_tlog(path, digest, size, path_rate):
                 preflight.append({"time_s": _num(t_rel, 3) or 0, "utc": _utc(epoch(t_rel)), "text": text})
             continue
         if name == "HEARTBEAT":
-            base = int(getattr(m, "base_mode", 0) or 0)
-            on = bool(base & 128)
-            if prev_armed is None or on != prev_armed:
-                armed_series.append((t_rel, on))
-                prev_armed = on
+            # Only the autopilot tells whether the vehicle is armed: the ground station's own heartbeat (QGroundControl's
+            # always says armed) comes every second too, and each change would start another flight.
+            if from_autopilot:
+                on = bool(int(getattr(m, "base_mode", 0) or 0) & 128)
+                changes = armed_by_system.setdefault(src, [])
+                if not changes or on != changes[-1][1]:
+                    changes.append((t_rel, on))
             continue
         if name in ("GPS_RAW_INT", "GLOBAL_POSITION_INT"):
             raw_gps = name == "GPS_RAW_INT"
@@ -1486,7 +1487,7 @@ def _parse_tlog(path, digest, size, path_rate):
     for t, row in sorted(samples_map.items()):
         latest.update(row)
         samples.append((t, dict(latest)))
-    flights = _split_flights(samples, armed_series, t0_epoch, path_rate)
+    flights = _split_flights(samples, armed_by_system.get(sysid, []), t0_epoch, path_rate)
     _mark_external_positioning(flights, vision_times, "MAVLink external vision")
     info_messages.sort(key=lambda m: m["time_s"])
     return _document(path, digest, size, LOG_TLOG, "MAVLink tlog", path_rate, t0_epoch, t_first, t_last,

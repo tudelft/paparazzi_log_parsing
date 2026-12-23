@@ -298,6 +298,8 @@ chart data: earlier versions also listed downsampled topics and message types, a
 `vehicle_status` changes, ArduPilot `ERR`/`EV`/`CMD`/`MAV`/`MODE`/`ARM`/`PARM` and MAVLink heartbeats, commands and
 acknowledgements as messages. Mode changes come from the path; PX4 parameter changes after start and ArduPilot `PARM`
 are setting changes. Re-parse outdated logs to update existing PX4, ArduPilot and tlog flights.
+In a tlog only the heartbeats of the autopilot (component 1) of the recorded vehicle say when it is armed, not those of
+the ground station; tlogs parsed before that are parsed again once at startup (`requeue_tlogs`).
 
 **PX4 navigation and flight boundaries.** MAV reader 1.0.3 uses `vehicle_land_detected`
 airborne intervals intersected with arming when both are available. An armed ground recording
@@ -438,7 +440,7 @@ read model (`logbook_rows`). Building it takes about a second per few thousand f
 per user and request options and rebuilt only after a committed write it may show, or at the start of a new UTC
 day. Triggers raise a counter (`logbook_version`, recreated at every start) on writes to every table except those
 in `db.LOGBOOK_UNRELATED` (API keys, sign-in and upload bookkeeping, caches, training, bookings, documents, profiles) and
-`users.last_login`, so those no longer empty the cache; a table missing from that list only costs a refresh. Requests
+the columns in `db.LOGBOOK_UNRELATED_COLUMNS` (sign-ins, `logs.timing` with the firmware commits), so those no longer empty the cache; a table missing from that list only costs a refresh. Requests
 that need the same read model at once (the Logbook and its incomplete and pre-flight notices) wait for one build
 instead of each building it. The finished
 logbook and statistics responses (`logbook_response`) are kept the same way, and callers that only read the rows use
