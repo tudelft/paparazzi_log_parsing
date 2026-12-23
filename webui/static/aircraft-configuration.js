@@ -1,8 +1,9 @@
 // The Configuration tab of an aircraft: its hardware, entered by hand, and its software, from the logs. A click on a
 // row shows what it was before; the parts are put in another order by their handle.
 // From aircraft-named-configurations.js: NamedConfigurations.
-// From aircraft-part-dialogs.js: PartDialogs. From detail-format.js: DetailFormat.
-// From training-drag.js: TrainingDrag. From theme.js: esc(), Times, viewState.
+// From aircraft-software.js: AircraftSoftware. From aircraft-part-dialogs.js: PartDialogs.
+// From detail-format.js: DetailFormat. From training-drag.js: TrainingDrag.
+// From theme.js: esc(), Times, viewState.
 window.AircraftConfiguration = (() => {
   const historyHeadHtml = (value, periods) => `
     <colgroup><col><col style="width:270px"><col style="width:64px"><col style="width:76px"><col style="width:64px">
@@ -31,9 +32,8 @@ window.AircraftConfiguration = (() => {
   const logLink = row => row.entry_id
     ? `<a href="?tab=technical-log&amp;entry=${row.entry_id}">Entry</a>` : '';
 
-  function historyHtml(row, isHardware) {
-    const canCorrect = isHardware && configuration.can_change;
-    const button = canCorrect ? `<button type="button" class="sec" data-correct="${row.id}"
+  function historyHtml(row) {
+    const button = configuration.can_change ? `<button type="button" class="sec" data-correct="${row.id}"
       title="Correct a mistake in this line">Edit</button>` : '';
     return `<tr><td title="${esc(row.value)}">${valueHtml(row)}</td><td>${esc(periodText(row))}</td>
       <td class="num">${flightCount(row)}</td><td class="num">${timeText(row)}</td>
@@ -73,12 +73,13 @@ window.AircraftConfiguration = (() => {
     <button type="button" class="sec" data-earlier>Add earlier part</button>
     <button type="button" class="sec" data-rename>Rename part</button></div>` : '';
 
-  const historyTableHtml = (history, isHardware) => `<table class="aircraft-table history-table">
+  const historyTableHtml = (item, isHardware) => `<table class="aircraft-table history-table">
     ${historyHeadHtml('History', 'Period')}
-    <tbody>${history.map(row => historyHtml(row, isHardware)).join('')}</tbody></table>`;
+    <tbody>${isHardware ? item.history.map(historyHtml).join('') : AircraftSoftware.historyHtml(item, timeText)}
+    </tbody></table>`;
 
   const historyRowHtml = (item, isHardware) => `<tr class="log-details"><td colspan="5">
-    ${item.history.length ? historyTableHtml(item.history, isHardware) : ''}
+    ${item.history.length ? historyTableHtml(item, isHardware) : ''}
     ${totalsHtml(item)}${historyButtons(isHardware)}</td></tr>`;
 
   // A part that only named configurations have
@@ -101,7 +102,8 @@ window.AircraftConfiguration = (() => {
     const handle = isHardware && canOrder() ? handleHtml(name) : '';
     return `<tbody data-id="${index}"><tr data-item="${esc(name)}" tabindex="0" aria-expanded="${isExpanded}">
       <td title="${esc(name)}">${handle}${esc(name)}${earlier}</td>
-      <td title="${esc(current.value)}">${valueHtml(current)}</td>
+      <td title="${esc(current.value)}">${isHardware ? valueHtml(current)
+        : AircraftSoftware.valueHtml(item, current)}</td>
       <td title="${esc(Times.dateTime(current.since))}">${esc(Times.date(current.since))}</td>
       <td class="num">${flightCount(current)}</td>
       <td class="log-by">${isHardware ? logLink(current) : ''}</td>
@@ -177,6 +179,7 @@ window.AircraftConfiguration = (() => {
 
   function toggle(name) {
     openKey = openKey === name ? '' : name;
+    AircraftSoftware.close();
     window.viewState.save();
     render();
   }
@@ -184,6 +187,7 @@ window.AircraftConfiguration = (() => {
   function onClick(event) {
     if (event.target.closest('.drag-handle')) return;
     if (NamedConfigurations.onClick(event, page, configuration)) return;
+    if (AircraftSoftware.onClick(event, render)) return;
     const correct = event.target.closest('[data-correct]');
     if (correct) dialogs().openCorrection(Number(correct.dataset.correct));
     else if (event.target.closest('[data-earlier]')) dialogs().openChange(openKey);
@@ -223,9 +227,13 @@ window.AircraftConfiguration = (() => {
 
   function readUrl(params) {
     openKey = params.get('part') || '';
+    AircraftSoftware.readUrl(params);
   }
 
-  const writeUrl = params => window.viewState.set(params, 'part', openKey);
+  function writeUrl(params) {
+    window.viewState.set(params, 'part', openKey);
+    AircraftSoftware.writeUrl(params);
+  }
 
   return {load, readUrl, render, setup, tab, writeUrl};
 })();
