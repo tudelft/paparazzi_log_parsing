@@ -15,11 +15,16 @@ window.HomeState = (() => {
     data: null,  // from /api/home
     place: null,  // id of the place of the weather card
     homeAnswer,
+    optionReverted: () => {},  // set by home-page.js: draws the cards again
   };
 
-  const showError = error => {
-    $('err').textContent = error.message;
-  };
+  const pageErrors = new Map();  // what could not be done -> its message
+
+  // '' when it works after all
+  function showError(source, text) {
+    pageErrors.set(source, text);
+    $('err').textContent = [...pageErrors.values()].filter(Boolean).join(' · ');
+  }
 
   const sendJson = (method, url, body) => api(url, {
     method,
@@ -27,15 +32,42 @@ window.HomeState = (() => {
     body: JSON.stringify(body),
   });
 
-  // An Only mine choice is saved for the account at once
-  async function saveOption(key, value) {
+  // ---- The choices of the cards, saved for the account
+
+  let lastSave = Promise.resolve();
+
+  // One after the other, so the server keeps the last choice
+  function saveCards(change) {
+    const answer = lastSave.then(() => sendJson('PUT', '/api/home/cards', change));
+    lastSave = answer.catch(() => {});
+    return answer;
+  }
+
+  const savedOptions = {};  // what the server has of the options changed here
+  const lastChanges = {};  // of each option, to know whether it was changed again meanwhile
+
+  const setOption = (key, value) => {
     state.data.cards = {...state.data.cards, [key]: value};
+  };
+
+  // An Only mine choice is saved at once (also those of modules); it goes back when that fails
+  async function saveOption(key, value) {
+    if (!(key in savedOptions)) savedOptions[key] = state.data.cards[key];
+    const change = {key, value};
+    lastChanges[key] = change;
+    setOption(key, value);
+    let errorText = '';
     try {
-      const answer = await sendJson('PUT', '/api/home/cards', {[key]: value});
-      state.data.cards = answer.cards;
+      await saveCards({[key]: value});
+      savedOptions[key] = value;
     } catch (error) {
-      showError(error);
+      errorText = `Could not save your choice: ${error.message}`;
     }
+    if (lastChanges[key] !== change) return;
+    showError('option', errorText);
+    if (!errorText) return;
+    setOption(key, savedOptions[key]);
+    state.optionReverted();
   }
 
   // A parameter of the page's URL, so Back returns to the same view; left out without a value
@@ -47,19 +79,30 @@ window.HomeState = (() => {
   }
 
   // Trainings and documents are asked for once (theme-early-requests.js starts the trainings next to /api/home) and
-  // shared by the cards
-  let trainingsAnswer = null;
-  let documentsAnswer = null;
+  // shared by the cards. null when that fails: the page says so, and the next one to need them asks again.
+  function askedOnce(url, name) {
+    let answer = null;
 
-  function trainings() {
-    trainingsAnswer = trainingsAnswer || api('/api/trainings');
-    return trainingsAnswer;
+    async function ask() {
+      try {
+        const data = await api(url);
+        showError(name, '');
+        return data;
+      } catch (error) {
+        answer = null;
+        showError(name, `Could not load the ${name} (reload to try again): ${error.message}`);
+        return null;
+      }
+    }
+
+    return () => {
+      answer = answer || ask();
+      return answer;
+    };
   }
 
-  function documents() {
-    documentsAnswer = documentsAnswer || api('/api/documents');
-    return documentsAnswer;
-  }
+  const trainings = askedOnce('/api/trainings', 'trainings');
+  const documents = askedOnce('/api/documents', 'documents');
 
-  return Object.assign(state, {documents, saveInUrl, saveOption, sendJson, showError, trainings});
+  return Object.assign(state, {documents, saveCards, saveInUrl, saveOption, sendJson, showError, trainings});
 })();

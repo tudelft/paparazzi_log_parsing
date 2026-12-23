@@ -1684,7 +1684,7 @@ The scripts are `static/home-*.js`, one per feature, in the order `home.html` li
 others share) first, `home-page.js` (loading and drawing) last.
 
 **Cards and Customize.** The messages and Needs your attention are always at the top. The other cards (`HOME_CARDS` in
-`overview.py`) come in the user's order: **Customize** (next to the greeting, for everyone) ticks and drags them and saves
+`overview.py`) come in the user's order: **Customize** (next to the greeting, for everyone) ticks and orders them (dragging, or the arrow keys on ↕) and saves
 `{order, off}` in `users.home_cards` (`PUT /api/home/cards`; `{"default": true}` clears it; `/api/home` returns
 `cards`, with cards added in a later release appended, off when off by default). By default only Flying, Coming up,
 Today, Recent flights, Latest media and Your projects are on; the other cards are added with Customize. **Empty logbook:**

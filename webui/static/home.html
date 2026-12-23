@@ -49,9 +49,10 @@
   .list .soon { color:var(--warn); font-weight:600; }
   .list .bad { color:var(--err); font-weight:600; }
   .list a { color:var(--acc); text-decoration:none; } .list a:hover { text-decoration:underline; }
+  #customizeBtn:disabled { opacity:.5; cursor:default; }
   #customizeList li { cursor:default; } #customizeList li.dragging { opacity:.45; }
   #customizeList label { display:flex; gap:8px; align-items:center; flex:1; font-size:14px; color:var(--txt); }
-  #customizeList .drag-handle { cursor:grab; background:var(--sec); color:var(--txt); border:0; border-radius:6px; padding:2px 8px; }
+  #customizeList .drag-handle { cursor:grab; touch-action:none; background:var(--sec); color:var(--txt); border:0; border-radius:6px; padding:2px 8px; }
   .empty { color:var(--mute); font-size:13px; }
   .ellipsis { white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0; }
 
@@ -180,7 +181,7 @@
 <main>
   <div id="err"></div>
   <div class="hello"><h2 id="hello">Welcome</h2><span class="mute" id="helloSub"></span>
-    <button type="button" class="sec" id="customizeBtn" style="margin-left:auto" title="Choose and order the cards on this page">Customize</button>
+    <button type="button" class="sec" id="customizeBtn" disabled style="margin-left:auto" title="Choose and order the cards on this page">Customize</button>
     <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
       <div class="menu-pop" id="manageMenu" role="menu" hidden>
         <button type="button" class="ext-item" role="menuitem" data-me="welcome" title="The welcome message at the top of everyone's Home page">Edit welcome message…</button>
@@ -235,7 +236,7 @@
 <dialog class="entry-dialog" id="customizeDialog" aria-labelledby="customizeTitle" style="width:min(440px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="customizeTitle">Customize Home</h2><button type="button" onclick="$('customizeDialog').close()">Close</button></div>
   <form id="customizeForm">
-    <p class="mute" style="margin:0 0 8px">Tick the cards you want and drag ↕ to order them. Cards with nothing to show stay hidden. The messages and Needs your attention are always at the top. Saved for your account, on every device.</p>
+    <p class="mute" style="margin:0 0 8px">Tick the cards you want and drag ↕ to order them (or focus ↕ and use the arrow keys). Cards with nothing to show stay hidden. The messages and Needs your attention are always at the top. Saved for your account, on every device.</p>
     <ul class="list" id="customizeList"></ul>
     <p class="dialog-error" id="customizeError" role="alert"></p>
     <div class="row" style="display:flex;gap:8px;margin-top:12px"><button type="submit" class="primary">Save</button>
@@ -243,6 +244,7 @@
       <button type="button" class="sec" id="customizeDefault" style="margin-left:auto" title="All cards in the standard order">Default</button></div>
   </form>
 </dialog>
+<script src="/training-drag.js"></script>
 <script src="/home-state.js"></script>
 <script src="/home-format.js"></script>
 <script src="/home-cards.js"></script>

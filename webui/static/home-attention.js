@@ -22,7 +22,7 @@ window.HomeAttention = (() => {
 
   async function addExpiredTrainings(add) {
     if (!state.flags.training) return;
-    const answer = await state.trainings().catch(() => null);
+    const answer = await state.trainings();
     for (const training of answer?.trainings || []) {
       if (!training.expired_pass || training.passed_at || training.awaiting_approval) continue;
       const detail = 'Take it again to renew the qualification';

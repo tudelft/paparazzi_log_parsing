@@ -3,7 +3,7 @@
 // From home-state.js: HomeState, $. From home-format.js: HomeFormat. From the theme: esc.
 window.HomeFlying = (() => {
   const state = HomeState;
-  const {hoursText, monthName, plural, thisYear} = HomeFormat;
+  const {hoursText, monthName, plural} = HomeFormat;
 
   function sinceText({last_day: lastDay, days_since: days}) {
     if (lastDay == null) return '–';
@@ -15,6 +15,7 @@ window.HomeFlying = (() => {
 
   function tilesHtml(flying, isMine) {
     const pilots = flying.pilots_90d;
+    const year = flying.months.at(-1).month.slice(0, 4);  // the server's year (UTC), of its counts
     const lastFlight = (isMine ? 'Last flight as PIC: ' : 'Last flight: ') + esc(flying.last_day);
     const pilotsHover = isMine ? '' : `${plural(pilots || 0, 'pilot')} (PIC) in the last 90 days`;
     const pilotsText = isMine || !pilots ? '' : ` · ${plural(pilots, 'pilot')}`;
@@ -22,8 +23,8 @@ window.HomeFlying = (() => {
       ${tileHtml(sinceText(flying), `since ${isMine ? 'your' : 'the'} last flight`,
         flying.last_day ? lastFlight : 'No flights yet')}
       ${tileHtml(flying.flights_90d, `flights in the last 90 days${pilotsText}`, pilotsHover)}
-      ${tileHtml(flying.flights_year, `flights in ${thisYear()}`)}
-      ${tileHtml(hoursText(flying.seconds_year), `flight time in ${thisYear()}`)}
+      ${tileHtml(flying.flights_year, `flights in ${year}`)}
+      ${tileHtml(hoursText(flying.seconds_year), `flight time in ${year}`)}
     </div>`;
   }
 

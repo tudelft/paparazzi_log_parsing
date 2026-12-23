@@ -2,7 +2,7 @@
 // (data.messages: id, kind, version, title, html, dismissible, until, actions; the server builds and escapes html).
 // Dismissing is per message and version; a new version shows again. A notice that cannot be closed has no ✕.
 // Administrators edit them in dialogs on this page (messages-edit.js).
-// From home-state.js: HomeState, $. From the theme: api, esc. From messages-edit.js: MessagesEdit.
+// From home-state.js: HomeState, $. From the theme: api, closeMenus, esc. From messages-edit.js: MessagesEdit.
 window.HomeMessages = (() => {
   const state = HomeState;
 
@@ -37,7 +37,7 @@ window.HomeMessages = (() => {
   // data-me: the function of MessagesEdit
   function editItemsHtml(message) {
     const notice = noticeId(message);
-    if (!notice) {
+    if (message.kind === 'welcome') {
       return `
         <button type="button" class="ext-item" role="menuitem" data-me="welcome">Edit welcome message…</button>`;
     }
@@ -55,6 +55,9 @@ window.HomeMessages = (() => {
       <div class="menu-pop" role="menu" hidden>${editItemsHtml(message)}</div></span>`;
   }
 
+  // The message of a module cannot be edited here
+  const canEdit = ({kind}) => !!state.me?.is_admin && kind !== 'module';
+
   function closeHtml({title}) {
     return `<button type="button" class="close" aria-label="Dismiss ${esc(title)}" title="Dismiss">✕</button>`;
   }
@@ -67,7 +70,7 @@ window.HomeMessages = (() => {
       <div class="body">${html}</div>
       ${canDismiss && kind === 'welcome' ? GOT_IT : ''}
       ${actionsHtml(message.actions)}
-      ${state.me?.is_admin ? moreMenuHtml(message) : ''}
+      ${canEdit(message) ? moreMenuHtml(message) : ''}
       ${canDismiss ? closeHtml(message) : ''}</section>`;
   }
 
@@ -79,29 +82,26 @@ window.HomeMessages = (() => {
 
   function toggleMenu(button) {
     const menu = button.nextElementSibling;
-    menu.hidden = !menu.hidden;
-    button.setAttribute('aria-expanded', String(!menu.hidden));
-  }
-
-  function closeMenusExcept(openButton) {
-    for (const menu of document.querySelectorAll('.msg-more .menu-pop')) {
-      const button = menu.previousElementSibling;
-      if (button === openButton) continue;
-      menu.hidden = true;
-      button.setAttribute('aria-expanded', 'false');
-    }
+    const isOpening = menu.hidden;
+    closeMenus();
+    menu.hidden = !isOpening;
+    button.setAttribute('aria-expanded', String(isOpening));
   }
 
   // An item of ⋯ or of Manage ▾
-  function runMenuItem(item) {
-    item.closest('.menu-pop').hidden = true;
+  async function runMenuItem(item) {
+    closeMenus();
     const id = item.dataset.notice ? Number(item.dataset.notice) : undefined;
-    MessagesEdit[item.dataset.me](id).catch(state.showError);
+    try {
+      await MessagesEdit[item.dataset.me](id);
+      state.showError('messages', '');
+    } catch (error) {
+      state.showError('messages', `Could not open the message: ${error.message}`);
+    }
   }
 
   document.addEventListener('click', ({target}) => {
     const button = target.closest('.msg-more > button');
-    closeMenusExcept(button);
     if (button) {
       toggleMenu(button);
       return;
@@ -117,8 +117,9 @@ window.HomeMessages = (() => {
     try {
       state.data.messages = (await api('/api/home/messages')).messages;
       paint();
+      state.showError('messages', '');
     } catch (error) {
-      state.showError(error);
+      state.showError('messages', `Could not load the messages again (reload the page): ${error.message}`);
     }
   };
 
@@ -130,8 +131,9 @@ window.HomeMessages = (() => {
       await state.sendJson('POST', '/api/home/messages/dismiss', {id, version: Number(version)});
       state.data.messages = state.data.messages.filter(message => message.id !== id);
       card.remove();
+      state.showError('messages', '');
     } catch (error) {
-      state.showError(error);
+      state.showError('messages', `Could not hide the message: ${error.message}`);
       button.disabled = false;
     }
   }
