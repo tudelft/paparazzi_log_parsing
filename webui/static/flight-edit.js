@@ -30,6 +30,7 @@ window.EditFlight = (() => {
       special: canPreflight,
       tags: canComment,
       location: canComment && !!D.location,
+      configuration: canComment && !!D.configuration?.choices?.length,
     };
   }
 
@@ -90,6 +91,8 @@ window.EditFlight = (() => {
     return {completed: EditForm.value('preflight') === '1', special: EditForm.value('special')};
   }
 
+  const configurationBody = () => ({flight_ids: [Number(flightId)], configuration_id: idOf('configuration')});
+
   // [fields, name in the error, send]; the aircraft last, as it decides the project and more
   function requests(changed) {
     const {value} = EditForm;
@@ -100,6 +103,8 @@ window.EditFlight = (() => {
       [['comment'], 'comment', toFlights('comment', {comment: value('comment')})],
       [['tags'], 'tags', toFlights('tags', {tags: value('tags') ? value('tags').split('\n') : []})],
       [['location'], 'location', toFlights('location', {place_id: idOf('location')})],
+      [['configuration'], 'configuration',
+        toUrl(`/api/drones/${D.entry.drone_id}/flight-configurations`, configurationBody())],
       [roles, 'crew', toUrl('/api/flights/crew', crewBody(changedRoles))],
       [['project'], 'project', toFlights('project', {project_id: idOf('project')})],
       [['operator'], 'operator', toRecords({operator_id: idOf('operator')})],

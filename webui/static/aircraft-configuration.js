@@ -1,5 +1,6 @@
 // The Configuration tab of an aircraft: its hardware, entered by hand, and its software, from the logs. A click on a
 // row shows what it was before.
+// From aircraft-named-configurations.js: NamedConfigurations.
 // From aircraft-part-dialogs.js: PartDialogs. From detail-format.js: DetailFormat.
 // From theme.js: esc(), Times, viewState.
 window.AircraftConfiguration = (() => {
@@ -37,11 +38,12 @@ window.AircraftConfiguration = (() => {
       <td class="row-edit">${button}</td></tr>`;
   }
 
-  const totalHtml = total => `<tr><td title="${esc(total.value)}">${esc(total.value)}</td><td>${total.periods}</td>
+  const totalHtml = total => `<tr><td title="${esc(total.value)}">${esc(total.value)}</td>
+    <td>${total.periods || 'By configuration'}</td>
     <td class="num">${flightCount(total)}</td><td class="num">${timeText(total)}</td><td></td></tr>`;
 
-  // The flights of each value over all its periods, when one came back after another
-  function totalsHtml(history) {
+  // The flights of each value over all its periods and named configurations, when it has more than one of those
+  function totalsHtml({history, by_configuration: configured = []}) {
     const totals = new Map();
     for (const row of history.filter(({value}) => value)) {
       const key = row.value.toLowerCase();
@@ -51,8 +53,15 @@ window.AircraftConfiguration = (() => {
       total.duration_s += row.duration_s;
       totals.set(key, total);
     }
+    for (const row of configured) {
+      const key = row.value.toLowerCase();
+      const total = totals.get(key) || {value: row.value, periods: 0, flights: 0, duration_s: 0};
+      total.flights += row.flights;
+      total.duration_s += row.duration_s;
+      totals.set(key, total);
+    }
     const rows = [...totals.values()].sort((a, b) => b.flights - a.flights);
-    if (!rows.some(({periods}) => periods > 1)) return '';
+    if (!configured.length && !rows.some(({periods}) => periods > 1)) return '';
     return `<table class="aircraft-table history-table part-totals">${historyHeadHtml('Total', 'Periods')}
       <tbody>${rows.map(totalHtml).join('')}</tbody></table>`;
   }
@@ -62,13 +71,23 @@ window.AircraftConfiguration = (() => {
     <button type="button" class="sec" data-earlier>Add earlier part</button>
     <button type="button" class="sec" data-rename>Rename part</button></div>` : '';
 
-  const historyRowHtml = (history, isHardware) => `<tr class="log-details"><td colspan="5">
-    <table class="aircraft-table history-table">${historyHeadHtml('History', 'Period')}
-      <tbody>${history.map(row => historyHtml(row, isHardware)).join('')}</tbody></table>
-    ${totalsHtml(history)}${historyButtons(isHardware)}</td></tr>`;
+  const historyTableHtml = (history, isHardware) => `<table class="aircraft-table history-table">
+    ${historyHeadHtml('History', 'Period')}
+    <tbody>${history.map(row => historyHtml(row, isHardware)).join('')}</tbody></table>`;
 
-  function rowHtml(name, history, isHardware) {
-    const [current] = history;
+  const historyRowHtml = (item, isHardware) => `<tr class="log-details"><td colspan="5">
+    ${item.history.length ? historyTableHtml(item.history, isHardware) : ''}
+    ${totalsHtml(item)}${historyButtons(isHardware)}</td></tr>`;
+
+  // A part that only named configurations have
+  function configuredPart({by_configuration: configured}) {
+    const sum = key => configured.reduce((total, row) => total + row[key], 0);
+    return {value: 'By configuration', since: null, flights: sum('flights'), duration_s: sum('duration_s')};
+  }
+
+  function rowHtml(name, item, isHardware) {
+    const {history} = item;
+    const current = history[0] || configuredPart(item);
     const isExpanded = openKey === name;
     const earlier = history.length > 1 ? ` <span class="mute">+${history.length - 1}</span>` : '';
     return `<tr data-item="${esc(name)}" tabindex="0" aria-expanded="${isExpanded}">
@@ -77,7 +96,7 @@ window.AircraftConfiguration = (() => {
       <td title="${esc(Times.dateTime(current.since))}">${esc(Times.date(current.since))}</td>
       <td class="num">${flightCount(current)}</td>
       <td class="log-by">${isHardware ? logLink(current) : ''}</td>
-    </tr>${isExpanded ? historyRowHtml(history, isHardware) : ''}`;
+    </tr>${isExpanded ? historyRowHtml(item, isHardware) : ''}`;
   }
 
   function tableHtml(names, rows, emptyText) {
@@ -93,11 +112,13 @@ window.AircraftConfiguration = (() => {
   function render() {
     if (!configuration) return;
     const {hardware, software, can_change: canChange} = configuration;
-    const parts = hardware.map(item => rowHtml(item.part, item.history, true));
-    const items = software.map(item => rowHtml(item.item, item.history, false));
+    const parts = hardware.map(item => rowHtml(item.part, item, true));
+    const items = software.map(item => rowHtml(item.item, item, false));
     const button = canChange ? `<button type="button" class="primary" data-change style="margin-left:auto">
       ${hardware.length ? 'Change part' : 'Add part'}</button>` : '';
-    pane.innerHTML = `<div class="bar" style="margin-bottom:8px"><h2 style="margin:0">Hardware</h2>
+    const named = NamedConfigurations.html(configuration, timeText);
+    const top = named ? '20px' : 0;
+    pane.innerHTML = `${named}<div class="bar" style="margin:${top} 0 8px"><h2 style="margin:0">Hardware</h2>
         <span class="mute">entered by hand</span>${button}</div>
       ${tableHtml(['Part', 'Fitted now', 'Log'], parts, 'No parts entered yet.')}
       <div class="bar" style="margin:20px 0 8px"><h2 style="margin:0">Software</h2>
@@ -122,6 +143,7 @@ window.AircraftConfiguration = (() => {
   }
 
   function onClick(event) {
+    if (NamedConfigurations.onClick(event, page, configuration)) return;
     const correct = event.target.closest('[data-correct]');
     if (correct) dialogs().openCorrection(Number(correct.dataset.correct));
     else if (event.target.closest('[data-earlier]')) dialogs().openChange(openKey);

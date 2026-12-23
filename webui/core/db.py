@@ -333,9 +333,11 @@ CREATE TABLE IF NOT EXISTS flights (
     preflight_at TEXT,                 -- when confirmed; NULL = not confirmed (a checklist in the log needs none)
     preflight_special TEXT,            -- special conditions noted with the confirmation (the log's own: checklist "special")
     tags TEXT,                         -- JSON list of tags.id (tags.py); kept across a re-parse
-    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL  -- location set by hand (Edit flight): replaces
+    track_origin_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL,  -- location set by hand (Edit flight): replaces
                                        -- the GPS one in the logbook, and a track without GPS is drawn from it; NULL: from
                                        -- GPS, else the project's default location; kept across a re-parse
+    configuration_id INTEGER REFERENCES drone_configurations(id) ON DELETE SET NULL,  -- set by hand; kept across a re-parse
+    configuration_parts TEXT           -- JSON as drone_configurations.parts: other values on this flight alone
 );
 CREATE TABLE IF NOT EXISTS setting_changes (
     id INTEGER PRIMARY KEY,
@@ -630,6 +632,16 @@ CREATE TABLE IF NOT EXISTS drone_parts (  -- fleet/configuration.py: the hardwar
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_drone_parts_drone ON drone_parts(drone_id, part, fitted_on);
+CREATE TABLE IF NOT EXISTS drone_configurations (  -- fleet/named_configurations.py
+    id INTEGER PRIMARY KEY,
+    drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
+    name TEXT NOT NULL COLLATE NOCASE, -- short, e.g. B; without : and |
+    description TEXT NOT NULL,         -- e.g. Four batteries
+    parts TEXT NOT NULL,               -- JSON list of {part, value}: only what differs between configurations
+    created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE(drone_id, name)
+);
 CREATE TABLE IF NOT EXISTS drone_documents (  -- fleet/aircraft_documents.py: manuals, insurance, registration
     id INTEGER PRIMARY KEY,
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
@@ -1285,6 +1297,10 @@ def init(path):
         if "track_origin_place_id" not in {r[1] for r in con.execute(f"PRAGMA table_info({table})")}:
             con.execute(f"ALTER TABLE {table} ADD COLUMN track_origin_place_id INTEGER"
                         " REFERENCES places(id) ON DELETE SET NULL")
+    if "configuration_id" not in fcols:
+        con.execute("ALTER TABLE flights ADD COLUMN configuration_id INTEGER"
+                    " REFERENCES drone_configurations(id) ON DELETE SET NULL")
+        con.execute("ALTER TABLE flights ADD COLUMN configuration_parts TEXT")
     pcols = {r[1] for r in con.execute("PRAGMA table_info(projects)")}
     for col in ("description", "archived_at"):
         if col not in pcols:
@@ -1468,13 +1484,14 @@ LOGBOOK_UNRELATED = {
     # files and bookkeeping: shown on their own pages, not in the logbook read model
     "attachments", "attachment_links", "attachment_media", "camera_origin", "setting_changes", "flight_plots", "flight_plot_sets",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
-    "technical_log", "technical_log_files", "drone_parts", "drone_documents",
+    "technical_log", "technical_log_files", "drone_parts", "drone_configurations", "drone_documents",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the
 # logbook cache each time. Modules add theirs (core.logbook_unrelated).
 LOGBOOK_UNRELATED_COLUMNS = {
     "users": {"last_login", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
     "aircraft": {"airframe_name", "flight_plan_name"},
+    "flights": {"configuration_id", "configuration_parts"},
 }
 
 

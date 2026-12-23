@@ -1765,9 +1765,16 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   (empty: from the start; a day counts from 00:00 UTC). A value counts for takeoffs until the next row, so rows may be added or corrected in the past in any order, and
   flights follow. The dialog fills in the time from a flight of that day (its takeoff, to the minute). A day alone is
   refused when the part has a change with a time on that day. `PUT /api/drones/<id>/parts` `{part, name}` renames a
-  part in its whole history. Software comes from the logs (`autopilot_versions`, `airframe_name` and `flight_plan_name` of
+  part in its whole history and in the named configurations. Software comes from the logs (`autopilot_versions`, `airframe_name` and `flight_plan_name` of
   `aircraft`; filled once for older logs from their stored configuration). The flight page shows both
   (`configuration` of the flight detail).
+- **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,
+  without `:` and `|`), a description and any lines of a part and its value; nothing in the lines is special, so mass and
+  centre of gravity are lines too. A flight has at most one (`flights.configuration_id`), set by hand on all its
+  recordings by who may edit the flight, with optional other values for that flight alone (`configuration_parts`); both
+  are kept across a re-parse. For that flight its values go before the parts fitted by date, also in the totals of a
+  part. A configuration of another aircraft (from before the flight was linked to this one) does not count. One that
+  flights have cannot be deleted (409). Paper records have none and count as **Not set**.
 - **Documents** (`drone_documents`): a title, a file and an optional last valid day.
 
 <a id="aircraft-3d-model"></a>**3D model.** Built-in quad or plane, Auto (guessed per flight from the airspeed), or an

@@ -1140,6 +1140,7 @@ def admin_delete_drone(drone_id):
                                                        (drone_id,))]
     snapshot = dict(drone=dict(row), aliases=rows("drone_aliases"), boards=rows("drone_boards"),
                     projects=rows("drone_projects"), technical_log=rows("technical_log"), parts=rows("drone_parts"),
+                    configurations=rows("drone_configurations"),
                     documents=rows("drone_documents"))
     files = [r[0] for r in con.execute(
         "SELECT f.stored_path FROM technical_log_files f JOIN technical_log e ON e.id=f.entry_id WHERE e.drone_id=?",
