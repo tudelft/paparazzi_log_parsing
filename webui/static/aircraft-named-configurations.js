@@ -1,8 +1,9 @@
 // The named configurations on the Configuration tab of an aircraft (aircraft-configuration.js): what each has, and its
 // flights and time.
-// From aircraft-configuration-dialogs.js: ConfigurationDialogs. From theme.js: esc(), Times.
+// From aircraft-configuration-dialogs.js: ConfigurationDialogs. From aircraft-part-value.js: PartValue.
+// From theme.js: esc(), Times.
 window.NamedConfigurations = (() => {
-  const partsText = parts => parts.map(({part, value}) => `${part} ${value}`).join(' · ');
+  const partsText = parts => parts.map(line => `${line.part} ${PartValue.text(line)}`).join(' · ');
 
   // The checklist's "B7: Four batteries" as the start of a new configuration
   function ofAnswer(answer) {
