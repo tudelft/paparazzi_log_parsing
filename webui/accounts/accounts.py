@@ -495,6 +495,17 @@ def revoke_all_keys():
     return jsonify(revoked=cur.rowcount)
 
 
+@routes.post("/api/keys/revoke-this")
+def revoke_this_key():
+    """Revoke the API key this request is made with: the sign-out of a script, for a key with any scope."""
+    if not g.via_key:
+        return jsonify(error="this revokes the API key of the request; use the account page in a browser"), 400
+    con = web.conn()
+    con.execute("DELETE FROM api_keys WHERE id=?", (g.user["key_id"],))
+    con.commit()
+    return jsonify(revoked=1)
+
+
 MAX_KEYS = 20
 
 
@@ -504,8 +515,9 @@ def drop_expired_keys(con, user_id):
 
 # Browser login for scripts (RFC 8628 device authorization): the client gets a secret device code it polls with and
 # a short user code it shows; the user opens /cli-login?code=<user code> in a signed-in browser, compares the code
-# and approves. The next poll then receives a new full-access API key that expires after CLI_KEY_DAYS. The device
+# and approves. The next poll then receives a new API key that expires after CLI_KEY_DAYS. The device
 # code never appears in a URL, so browser history and server logs cannot be used to collect the key.
+# The key gets scopes.LOGIN_SCOPES, or only the module key scope the client asked for (LOGDB_KEY_SCOPES, modules).
 CLI_LOGIN_SECONDS, CLI_POLL_SECONDS, CLI_KEY_DAYS = 600, 5, 7
 CLI_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ"  # no vowels (no words), no look-alike digits
 
@@ -523,23 +535,35 @@ def cli_error(code, description, status=400):
     return jsonify(error=code, error_description=description), status
 
 
+def no_role_for(con, scope, user_id):
+    """Why this person cannot get a key with the scope a script asked for (None: the usual scopes), or None."""
+    if scope is None or web.MODULES.may_have_key_scope(con, user_id, scope):
+        return None
+    return f"your account does not have the admin role for {scope}"
+
+
 @routes.post("/api/cli-login")
 def cli_login_start():
-    """Start a browser login for a script; the client shows user_code and opens verification_uri_complete."""
+    """Start a browser login for a script; the client shows user_code and opens verification_uri_complete. scope
+    (optional): one module key scope, which is then all the key may do."""
     if too_many_failures(f"cli|{request.remote_addr}"):
         return cli_error("slow_down", "too many logins from this address, try again in a few minutes", 429)
     note_failure(f"cli|{request.remote_addr}")  # counts every start: at most MAX_FAILURES per window and address
     body = request.get_json(silent=True) or request.form
     client = " ".join(str(body.get("client") or "script").split())[:80] or "script"
+    scope = body.get("scope") or None
+    if scope is not None and (not isinstance(scope, str) or scope not in web.MODULES.key_scopes):
+        return cli_error("invalid_scope", "unknown scope; leave it out for the usual scopes")
     con = web.conn()
     con.execute("DELETE FROM cli_logins WHERE expires_at <= ?", (web.now(),))
     device_code = secrets.token_urlsafe(32)
     for _ in range(5):
         user_code = normal_user_code("".join(secrets.choice(CLI_CODE_ALPHABET) for _ in range(8)))
         try:
-            con.execute("INSERT INTO cli_logins (device_hash, user_code, client, address, created_at, expires_at)"
-                        " VALUES (?,?,?,?,?,?)", (hashlib.sha256(device_code.encode()).hexdigest(), user_code,
-                                                  client, request.remote_addr, web.now(), iso_in(CLI_LOGIN_SECONDS)))
+            con.execute("INSERT INTO cli_logins (device_hash, user_code, client, address, created_at, expires_at, scope)"
+                        " VALUES (?,?,?,?,?,?,?)", (hashlib.sha256(device_code.encode()).hexdigest(), user_code,
+                                                  client, request.remote_addr, web.now(), iso_in(CLI_LOGIN_SECONDS),
+                                                  scope))
             break
         except sqlite3.IntegrityError:
             continue
@@ -581,6 +605,9 @@ def cli_login_token():
                        (row["user_id"],)).fetchone()
     if user is None:
         return cli_error("access_denied", "the approving account is disabled")
+    refused = no_role_for(con, row["scope"], user["id"])  # the role may be gone since the approval
+    if refused:
+        return cli_error("access_denied", refused)
     # claim the approved login first, so two polls at the same moment cannot both receive a key
     if con.execute("UPDATE cli_logins SET status='used' WHERE id=? AND status='approved'",
                    (row["id"],)).rowcount != 1:
@@ -597,7 +624,7 @@ def cli_login_token():
     expires = iso_in(CLI_KEY_DAYS * 86400)
     con.execute("INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at, read_only, expires_at, scopes)"
                 " VALUES (?,?,?,?,?,0,?,?)", (user["id"], name, hashlib.sha256(key.encode()).hexdigest(), key[:10],
-                                              web.now(), expires, " ".join(scopes.LOGIN_SCOPES)))
+                                              web.now(), expires, row["scope"] or " ".join(scopes.LOGIN_SCOPES)))
     con.commit()
     return jsonify(access_token=key, token_type="Bearer", expires_in=CLI_KEY_DAYS * 86400, expires_at=expires,
                    user=user_public(user))
@@ -628,7 +655,9 @@ def cli_login_info(user_code):
     age = datetime.now(timezone.utc) - datetime.fromisoformat(row["created_at"][:-1]).replace(tzinfo=timezone.utc)
     return jsonify(user_code=row["user_code"], client=row["client"], address=row["address"],
                    created_at=row["created_at"], age_s=max(0, int(age.total_seconds())),
-                   expires_at=row["expires_at"], key_days=CLI_KEY_DAYS)
+                   expires_at=row["expires_at"], key_days=CLI_KEY_DAYS, scope=row["scope"],
+                   does=web.MODULES.key_scopes.get(row["scope"], {}).get("does"),  # in words, for a module key scope
+                   refused=no_role_for(web.conn(), row["scope"], g.user["id"]))
 
 
 @routes.post("/api/cli-login/<user_code>")
@@ -641,6 +670,9 @@ def cli_login_decide(user_code):
         return jsonify(error="approve must be true or false"), 400
     con = web.conn()
     row = pending_cli_login(con, user_code)
+    refused = no_role_for(con, row["scope"], g.user["id"]) if body["approve"] else None
+    if refused:
+        return jsonify(error=refused), 403
     con.execute("UPDATE cli_logins SET status=?, user_id=? WHERE id=? AND status='pending'",
                 ("approved" if body["approve"] else "denied", g.user["id"], row["id"]))
     con.commit()

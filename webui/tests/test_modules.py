@@ -268,6 +268,18 @@ class RegistryTests(unittest.TestCase):
             registry.load(Flask(__name__), ["example_module"], conn=lambda: None, write_lock=None, now=lambda: "now",
                           require_session=lambda: None, require_admin=lambda: None, logbook_rows=lambda: [])
 
+    def test_key_scopes_belong_to_a_role_of_the_module(self):
+        def declared(**attrs):
+            return modules.declared_key_scopes(type("P", (), {"LOGDB_SCOPES": ["servers"], **attrs}), "p")
+        self.assertEqual(declared(), {})
+        self.assertEqual(declared(LOGDB_KEY_SCOPES={"servers:queue": "read the queue"}), {"servers:queue": "read the queue"})
+        for wrong in (["servers:queue"], {"other:queue": "x"}, {"servers": "x"}, {"servers:queue": ""}, {5: "x"}):
+            with self.subTest(wrong=wrong), self.assertRaises(modules.ModuleError):
+                declared(LOGDB_KEY_SCOPES=wrong)
+        core = modules.Core(modules.Registry(), modules.Module("p", None), dict(conn=None, write_lock=None, now=None))
+        with self.assertRaisesRegex(modules.ModuleError, "LOGDB_KEY_SCOPES"):
+            core.key_route("view", "servers:queue")
+
     def test_missing_module_stops_the_start_and_is_reported(self):
         with self.assertRaisesRegex(modules.ModuleError, "cannot import"):
             self.load(Flask(__name__), "no_such_module")

@@ -3,6 +3,7 @@ from flask import jsonify, request
 
 LOGDB_API = 1
 LOGDB_SCOPES = ["example"]  # an admin role of this module, granted by an administrator (Module admins)
+LOGDB_KEY_SCOPES = {"example:queue": "read and answer the example queue"}  # API keys for holders of that role
 AUDIT = []  # the module's own audit rows (a real module keeps them in a table)
 
 
@@ -52,6 +53,11 @@ def register(core):
     def scoped():
         core.require_scope("example")
         return jsonify(ok=True)
+
+    @bp.route("/api/example/queue", methods=["GET", "POST"])
+    def queue():  # for scripts: only a key with the scope example:queue
+        return jsonify(user=core.user()["id"], role=core.has_scope("example"))
+    core.key_route("queue", "example:queue")
 
     @bp.get("/example/step")
     def step():  # part of filling in the profile (Core.profile_step)
