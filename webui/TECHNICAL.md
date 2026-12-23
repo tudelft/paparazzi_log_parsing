@@ -2621,7 +2621,9 @@ name, a button for the link, the footer with a link to the email settings) with 
 | Training access requests | admins | off | a copy of each training access request mail (see [Training questionnaires](#training-questionnaires)) |
 
 Each person chooses **Immediately**, **Daily summary** or **Off** per kind under **My account**, tab **Email** (`GET/PUT
-/api/account/email`, table `mail_prefs`; a saved choice the kind does not offer counts as its default); admins can send themselves a test mail there. When `LOGDB_MAIL_ADMIN_TO`
+/api/account/email`, table `mail_prefs`; a saved choice the kind does not offer counts as its default); admins can send themselves a test mail there.
+The tab (`static/account-email.js`) is one list by topic (`mail.GROUPS`, `mail.GROUP`) with a column per choice; a few words after each
+name say what it is about (`mail.SHORT`), with the whole help on hover. When `LOGDB_MAIL_ADMIN_TO`
 is set, administrator notices go only to that shared mailbox (no greeting, no per-person choice) instead of each
 admin.
 
@@ -3187,7 +3189,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   administrators only; `visible(user, con)` shows it only to the people it returns true for (a module's own role; an
   exception hides it). `/api/me` returns the entries the user may see as `module_nav`; `theme-remembered.js` keeps them like the
   other feature switches.
-- `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account. `core.notify(user_id,
+- `core.mail_kind(...)`: a kind of notification mail people choose how to receive on My account, with the topic it
+  is listed under (`group`) and a few words of explanation (`short`). `core.notify(user_id,
   kind, subject, text, path=None, key=None)` queues a mail of such a kind to one person in the caller's transaction
   (commit under `write_lock`). Mail policy: mail the person whose access changes; mail all holders of a role only for
   a request waiting in a queue; the history stays in the app.
@@ -3676,6 +3679,12 @@ aircraft still cannot merge. Identity is inherited only in the merged read model
 explanation on the flight page; no inferred global alias or permanent SD assignment is created.
 With `HIDE_UNLINKED_AIRCRAFT=1`, uniquely resolved merged flights remain visible and standalone
 unresolved recordings remain hidden from overviews.
+
+Recordings with the same autopilot board ID (`aircraft.mcu_uid`) at the same time are one flight, also when their
+names are shared and the board is not linked to an aircraft (e.g. a ground station's `.tlog` and the drone's own
+`.bin`). The combined flight then stays without an aircraft until the board or one of the recordings is linked.
+Simulated flights (their ID is that of the PC), boards excluded under **Shared names** and recordings a person
+split are not combined this way.
 
 The shared-name panel also lists recordings, with an explicit per-log aircraft selector.
 Those assignments are stored by log and autopilot ID, survive reparsing, and take precedence

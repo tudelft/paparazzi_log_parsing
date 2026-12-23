@@ -50,12 +50,14 @@ def register(core):
     core.on("approval_history", history.items)
 
     core.mail_kind("bookings", "Bookings", "When you book, and when someone else changes or removes your booking.",
-                   after="expiry")
+                   after="expiry", group="bookings", short="Booked, changed or removed")
     core.mail_kind("booking_overlaps", "Overlapping bookings", "When someone else books during one of your bookings.",
-                   modes=("off", "immediate", "daily"), default="off", after="bookings")
+                   modes=("off", "immediate", "daily"), default="off", after="bookings",
+                   group="bookings", short="Someone books during your booking")
     core.mail_kind("booking_requests", "Booking approvals", "Agendas that need approval: whether your booking is "
                    "approved or not (with the reason), and (administrators and approvers) new requests to decide.",
-                   after="bookings", group="decisions")
+                   after="booking_overlaps", group="bookings", short="To decide, and the answer to yours")
     core.mail_kind("operations", "Outdoor flights", "Outdoor flight slots where you are PIC or crew: when you are "
                    "added or removed, a team joins or leaves, the time changes, the location is booked or the slot "
-                   "is cancelled.", after="booking_requests", visible=lambda user, con=None: operations.enabled())
+                   "is cancelled.", after="booking_requests", group="flights",
+                   short="Slots where you are PIC or crew", visible=lambda user, con=None: operations.enabled())
