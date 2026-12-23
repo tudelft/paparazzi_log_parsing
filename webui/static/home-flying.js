@@ -1,37 +1,67 @@
-// Your flying (as PIC) and All flying (every flight you may see, your projects): the same tiles and chart.
-// Flying: your own flights as PIC, or (Only mine unticked) every flight in your projects; the choice is saved for the
-// account (flying_mine).
-function paintFlying() {
-  const mine = data.cards?.flying_mine !== false;
-  $('flyingMine').checked = mine;
-  $('flyingScope').textContent = mine ? 'as PIC' : data.user.is_admin ? 'all projects' : 'your projects';
-  $('flying').innerHTML = flyingHTML(mine ? data.flying : data.all_flying, mine);
-}
-// An Only mine choice is saved for the account at once (PUT /api/home/cards).
-async function saveOption(key, value) {
-  data.cards = {...data.cards, [key]: value};
-  try {
-    const d = await api('/api/home/cards', {method: 'PUT', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({[key]: value})});
-    data.cards = d.cards;
-  } catch (e) { $('err').textContent = e.message; }
-}
-$('flyingMine').onchange = () => { if (!data) return; saveOption('flying_mine', $('flyingMine').checked); paintFlying(); };
-function flyingHTML(f, mine) {
-  const since = f.last_day == null ? '–' : f.days_since === 0 ? 'Today' : plural(f.days_since, 'day');
-  const max = Math.max(1, ...f.months.map(m => m.flights));
-  const label = m => `${MONTHS[+m.month.slice(5) - 1]} ${m.month.slice(0, 4)}: ${plural(m.flights, 'flight')}`;
-  const first = f.months[0].month, last = f.months[f.months.length - 1].month;
-  return `<div class="tiles">
-      <div class="tile" title="${f.last_day ? (mine ? 'Last flight as PIC: ' : 'Last flight: ') + esc(f.last_day) : 'No flights yet'}"><div class="v">${since}</div><div class="l">since ${mine ? 'your' : 'the'} last flight</div></div>
-      <div class="tile"${mine ? '' : ` title="${plural(f.pilots_90d || 0, 'pilot')} (PIC) in the last 90 days"`}><div class="v">${f.flights_90d}</div><div class="l">flights in the last 90 days${mine || !f.pilots_90d ? '' : ` · ${plural(f.pilots_90d, 'pilot')}`}</div></div>
-      <div class="tile"><div class="v">${f.flights_year}</div><div class="l">flights in ${Times.today().slice(0, 4)}</div></div>
-      <div class="tile"><div class="v">${hm(f.seconds_year)}</div><div class="l">flight time in ${Times.today().slice(0, 4)}</div></div>
-    </div>
-    <div class="spark"><div class="l"><span>Flights per month${mine ? ' as PIC' : ''}</span><span>${MONTHS[+first.slice(5) - 1]} – ${MONTHS[+last.slice(5) - 1]}</span></div>
-      <div class="bars">${f.months.map((m, i) => `<span class="${m.flights ? '' : 'zero'}${i === f.months.length - 1 ? ' now' : ''}" style="height:${Math.round(100 * m.flights / max)}%" title="${esc(label(m))}"></span>`).join('')}</div></div>`;
-}
+// The Flying card of the Home page: your own flights as PIC or, with Only mine unticked, every flight you may see
+// (your projects). The choice is saved for the account (flying_mine).
+// From home-state.js: HomeState, $. From home-format.js: HomeFormat. From the theme: esc.
+window.HomeFlying = (() => {
+  const state = HomeState;
+  const {hoursText, monthName, plural, thisYear} = HomeFormat;
 
-function dateBox(text) {
-  const d = new Date(text.slice(0, 10) + 'T12:00:00');
-  return `<span class="date"><small>${DAYS[d.getDay()]}</small><b>${d.getDate()}</b></span>`;
-}
+  function sinceText({last_day: lastDay, days_since: days}) {
+    if (lastDay == null) return '–';
+    return days === 0 ? 'Today' : plural(days, 'day');
+  }
+
+  const tileHtml = (value, label, hover = '') =>
+    `<div class="tile"${hover && ` title="${hover}"`}><div class="v">${value}</div><div class="l">${label}</div></div>`;
+
+  function tilesHtml(flying, isMine) {
+    const pilots = flying.pilots_90d;
+    const lastFlight = (isMine ? 'Last flight as PIC: ' : 'Last flight: ') + esc(flying.last_day);
+    const pilotsHover = isMine ? '' : `${plural(pilots || 0, 'pilot')} (PIC) in the last 90 days`;
+    const pilotsText = isMine || !pilots ? '' : ` · ${plural(pilots, 'pilot')}`;
+    return `<div class="tiles">
+      ${tileHtml(sinceText(flying), `since ${isMine ? 'your' : 'the'} last flight`,
+        flying.last_day ? lastFlight : 'No flights yet')}
+      ${tileHtml(flying.flights_90d, `flights in the last 90 days${pilotsText}`, pilotsHover)}
+      ${tileHtml(flying.flights_year, `flights in ${thisYear()}`)}
+      ${tileHtml(hoursText(flying.seconds_year), `flight time in ${thisYear()}`)}
+    </div>`;
+  }
+
+  function barHtml({month, flights}, isLast, most) {
+    const label = `${monthName(month)} ${month.slice(0, 4)}: ${plural(flights, 'flight')}`;
+    const height = Math.round(100 * flights / most);
+    return `<span class="${flights ? '' : 'zero'}${isLast ? ' now' : ''}" style="height:${height}%"
+      title="${esc(label)}"></span>`;
+  }
+
+  function chartHtml({months}, isMine) {
+    const most = Math.max(1, ...months.map(({flights}) => flights));
+    const last = months.length - 1;
+    const period = `${monthName(months[0].month)} – ${monthName(months[last].month)}`;
+    return `<div class="spark">
+      <div class="l"><span>Flights per month${isMine ? ' as PIC' : ''}</span><span>${period}</span></div>
+      <div class="bars">${months.map((month, index) => barHtml(month, index === last, most)).join('')}</div></div>`;
+  }
+
+  function scopeText(isMine) {
+    if (isMine) return 'as PIC';
+    return state.data.user.is_admin ? 'all projects' : 'your projects';
+  }
+
+  function paint() {
+    const {data} = state;
+    const isMine = data.cards?.flying_mine !== false;
+    const flying = isMine ? data.flying : data.all_flying;
+    $('flyingMine').checked = isMine;
+    $('flyingScope').textContent = scopeText(isMine);
+    $('flying').innerHTML = tilesHtml(flying, isMine) + chartHtml(flying, isMine);
+  }
+
+  $('flyingMine').onchange = () => {
+    if (!state.data) return;
+    state.saveOption('flying_mine', $('flyingMine').checked);
+    paint();
+  };
+
+  return {paint};
+})();

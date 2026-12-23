@@ -1,42 +1,81 @@
-// /api/home is asked for at once, next to /api/me (not after it)
-const homeData = api('/api/home');
-homeData.catch(() => {});
-async function load() {
-  try {
-    data = await homeData;
-  } catch (e) { $('err').textContent = e.message; return; }
-  const hour = new Date().getHours();
-  $('hello').textContent = `${hour < 12 ? 'Good morning' : hour < 18 ? 'Good afternoon' : 'Good evening'}, ${data.user.display_name.split(' ')[0]}`;
-  const sub = Times.format(new Date(), {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
-  $('helloSub').textContent = sub;
-  $('helloSub').title = sub;
-  const wanted = +new URLSearchParams(location.search).get('place');
-  place = data.places.some(p => p.id === wanted) ? wanted : data.place_id;
-  paintMessages();
-  paintFlying();
-  paintModuleCards();
-  paintRecent();
-  paintMedia();
-  paintToday();
-  paintWeather();
-  paintAircraft();
-  paintProjects();
-  layout();
-  paintTodo().catch(e => { $('err').textContent = e.message; });
-  paintQualifications();
-  paintTraining();
-  paintDocuments();
-}
-window.addEventListener('popstate', () => {
-  if (!data) return;
-  const wanted = +new URLSearchParams(location.search).get('place');
-  place = data.places.some(p => p.id === wanted) ? wanted : data.place_id;
-  paintWeather();
-});
-fetch('/api/me').then(r => r.json()).then(d => {
-  me = d.user;
-  flags = d;
-  $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
-  $('manageWrap').hidden = !d.user.is_admin;  // admins: the welcome message and notices of this page
-  load();
-}).catch(e => { $('err').textContent = e.message; });
+// The Home page itself: loads the account and /api/home, greets the user and draws the cards. Last of the home-*.js
+// files. From the other files: what they draw. From the theme: Times.
+(() => {
+  const state = HomeState;
+
+  function partOfDay() {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'morning';
+    return hour < 18 ? 'afternoon' : 'evening';
+  }
+
+  function paintGreeting() {
+    const firstName = state.data.user.display_name.split(' ')[0];
+    const today = Times.format(new Date(), {weekday: 'long', day: 'numeric', month: 'long', year: 'numeric'});
+    $('hello').textContent = `Good ${partOfDay()}, ${firstName}`;
+    $('helloSub').textContent = today;
+    $('helloSub').title = today;
+  }
+
+  // With what /api/home gave
+  function paintCards() {
+    HomeMessages.paint();
+    HomeFlying.paint();
+    HomeCards.paintModuleCards();
+    HomeRecent.paint();
+    HomeMedia.paint();
+    HomeWeather.paintToday();
+    HomeWeather.paint();
+    HomeLists.paintAircraft();
+    HomeLists.paintProjects();
+    HomeCards.layout();
+  }
+
+  // Each with its own requests; the page does not wait for them
+  function paintLater() {
+    HomeAttention.paint().catch(state.showError);
+    HomeLists.paintQualifications();
+    HomeLists.paintTraining();
+    HomeLists.paintDocuments();
+  }
+
+  async function load() {
+    try {
+      state.data = await state.homeAnswer;
+    } catch (error) {
+      state.showError(error);
+      return;
+    }
+    paintGreeting();
+    HomeWeather.readPlace();
+    paintCards();
+    paintLater();
+  }
+
+  function useAccount(account) {
+    const {user} = account;
+    state.me = user;
+    state.flags = account;
+    $('who').textContent = user.display_name + (user.is_admin ? ' (admin)' : '');
+    $('manageWrap').hidden = !user.is_admin;
+  }
+
+  async function start() {
+    try {
+      const response = await fetch('/api/me');
+      useAccount(await response.json());
+    } catch (error) {
+      state.showError(error);
+      return;
+    }
+    load();
+  }
+
+  window.addEventListener('popstate', () => {
+    if (!state.data) return;
+    HomeWeather.readPlace();
+    HomeWeather.paint();
+  });
+
+  start();
+})();

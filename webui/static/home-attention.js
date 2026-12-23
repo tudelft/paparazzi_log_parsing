@@ -1,46 +1,130 @@
-// ---- Needs your attention: built from /api/home plus the trainings and (admins) the approval queue ----
-async function paintTodo() {
-  const items = [];
-  const add = (kind, n, title, detail, href) => items.push({kind, n, title, detail, href});
-  for (const q of data.qualifications) {
-    if (q.days < 0) add('err', 1, `${q.name} expired`, `Valid until ${q.valid_until} · upload the renewal`, '/account?tab=qualifications');
-    else add('', 1, `${q.name} expires in ${plural(q.days, 'day')}`, `Valid until ${q.valid_until} · upload the renewal`, '/account?tab=qualifications');
+// Needs your attention, at the top of the Home page: from /api/home, the trainings, for administrators the approval
+// queue, and what modules add (page hook home.attention).
+// From home-state.js: HomeState, $. From home-format.js: HomeFormat. From the theme: api, esc, Modules.
+window.HomeAttention = (() => {
+  const state = HomeState;
+  const {plural} = HomeFormat;
+
+  const QUEUE = 'Admin · approval queue';
+  const QUEUE_URL = '/people?tab=approvals';
+
+  // ---- What there is to do. `add(kind, count, title, detail, href)` adds a line; kind: 'err' (red), 'info' (blue)
+  // or '' (orange)
+
+  function addQualifications(add) {
+    for (const {name, days, valid_until: until} of state.data.qualifications) {
+      const isExpired = days < 0;
+      const title = isExpired ? `${name} expired` : `${name} expires in ${plural(days, 'day')}`;
+      const detail = `Valid until ${until} · upload the renewal`;
+      add(isExpired ? 'err' : '', 1, title, detail, '/account?tab=qualifications');
+    }
   }
-  if (flags.training) {
-    const t = await trainingsData().catch(() => null);
-    for (const x of (t?.trainings || []).filter(x => x.expired_pass && !x.passed_at && !x.awaiting_approval))
-      add('err', 1, `Training expired: ${x.name}`, 'Take it again to renew the qualification', `/training?id=${x.id}`);
+
+  async function addExpiredTrainings(add) {
+    if (!state.flags.training) return;
+    const answer = await state.trainings().catch(() => null);
+    for (const training of answer?.trainings || []) {
+      if (!training.expired_pass || training.passed_at || training.awaiting_approval) continue;
+      const detail = 'Take it again to renew the qualification';
+      add('err', 1, `Training expired: ${training.name}`, detail, `/training?id=${training.id}`);
+    }
   }
-  if (data.logs.failed) add('', data.logs.failed, plural(data.logs.failed, 'log') + ' could not be read', 'Your uploads · see the error', '/logs?status=errors');
-  const open = data.incomplete;
-  if (open?.flights) add('', open.flights, plural(open.flights, 'flight') + ' to complete',
-    [open.date && `${open.date} without date`, open.location && `${open.location} without location`].filter(Boolean).join(' · '), '/?incomplete=all');
-  if (data.preflight) add('', data.preflight, plural(data.preflight, 'flight') + ' to confirm pre-flight',
-    'As PIC or uploader · with the LMRA', '/?preflight=all');
-  const late = data.preflight_overdue;  // administrators: still no pre-flight inspection 14 days after the flight
-  if (late?.flights) add('err', late.flights, plural(late.flights, 'flight') + ' without pre-flight',
-    `Over ${late.days} days · ${late.names.join(', ')}`, '/?preflight_overdue=1');
-  if (data.category_check) add('err', data.category_check, plural(data.category_check, 'flight') + ' to check',
-    'Last 30 days · PIC or authorisation', '/?period=30d&nonflights=0&category=check');
-  if (data.review) add('info', data.review, plural(data.review, 'case') + ' to review', 'Paper records next to logs', '/review');
-  if (me.is_admin) {
+
+  function addIncomplete(add) {
+    const {incomplete} = state.data;
+    if (!incomplete?.flights) return;
+    const missing = [
+      incomplete.date && `${incomplete.date} without date`,
+      incomplete.location && `${incomplete.location} without location`,
+    ];
+    const title = plural(incomplete.flights, 'flight') + ' to complete';
+    add('', incomplete.flights, title, missing.filter(Boolean).join(' · '), '/?incomplete=all');
+  }
+
+  // For administrators: still no pre-flight inspection some days after the flight
+  function addOverduePreflight(add) {
+    const {preflight_overdue: overdue} = state.data;
+    if (!overdue?.flights) return;
+    const title = plural(overdue.flights, 'flight') + ' without pre-flight';
+    const detail = `Over ${overdue.days} days · ${overdue.names.join(', ')}`;
+    add('err', overdue.flights, title, detail, '/?preflight_overdue=1');
+  }
+
+  function addFlights(add) {
+    const {logs, preflight, category_check: toCheck, review} = state.data;
+    if (logs.failed) {
+      const title = plural(logs.failed, 'log') + ' could not be read';
+      add('', logs.failed, title, 'Your uploads · see the error', '/logs?status=errors');
+    }
+    addIncomplete(add);
+    if (preflight) {
+      const title = plural(preflight, 'flight') + ' to confirm pre-flight';
+      add('', preflight, title, 'As PIC or uploader · with the LMRA', '/?preflight=all');
+    }
+    addOverduePreflight(add);
+    if (toCheck) {
+      const url = '/?period=30d&nonflights=0&category=check';
+      add('err', toCheck, plural(toCheck, 'flight') + ' to check', 'Last 30 days · PIC or authorisation', url);
+    }
+    if (review) add('info', review, plural(review, 'case') + ' to review', 'Paper records next to logs', '/review');
+  }
+
+  async function addApprovals(add) {
+    if (!state.me.is_admin) return;
     const pending = await api('/api/admin/qualification-pending').catch(() => null);
-    const subs = pending?.submissions || [];
-    const passes = subs.filter(s => s.training_id).length, other = subs.length - passes;
-    if (passes) add('info', passes, plural(passes, 'training pass', 'training passes') + ' to approve', 'Admin · approval queue', '/people?tab=approvals');
-    if (other) add('info', other, plural(other, 'qualification') + ' to review', 'Admin · approval queue', '/people?tab=approvals');
-    const ext = flags.training ? await api('/api/admin/extension-pending').catch(() => null) : null;
-    const extensions = (ext?.extensions || []).length;
-    if (extensions) add('info', extensions, plural(extensions, 'access extension') + ' to approve', 'Admin · approval queue', '/people?tab=approvals&kind=extension');
+    const submissions = pending?.submissions || [];
+    const passes = submissions.filter(submission => submission.training_id).length;
+    const others = submissions.length - passes;
+    if (passes) {
+      add('info', passes, plural(passes, 'training pass', 'training passes') + ' to approve', QUEUE, QUEUE_URL);
+    }
+    if (others) add('info', others, plural(others, 'qualification') + ' to review', QUEUE, QUEUE_URL);
+
+    if (!state.flags.training) return;
+    const waiting = await api('/api/admin/extension-pending').catch(() => null);
+    const extensions = (waiting?.extensions || []).length;
+    if (!extensions) return;
+    const title = plural(extensions, 'access extension') + ' to approve';
+    add('info', extensions, title, QUEUE, QUEUE_URL + '&kind=extension');
   }
-  await Promise.all(Modules.call('home.attention', {data, me, flags, add, api, plural}));  // e.g. the agenda's approvals
-  // The count is already shown in front: leave it out of the title (the hover text keeps it)
-  const cardTitle = ({n, title}) => {
-    const text = title.startsWith(`${n} `) ? title.slice(`${n} `.length) : title;
+
+  // E.g. the agenda's approvals
+  async function addFromModules(add) {
+    const {data, me, flags} = state;
+    await Promise.all(Modules.call('home.attention', {data, me, flags, add, api, plural}));
+  }
+
+  // ---- Drawing
+
+  // The count is already shown in front: left out of the title (the hover text keeps it)
+  function titleWithoutCount({count, title}) {
+    const start = `${count} `;
+    const text = title.startsWith(start) ? title.slice(start.length) : title;
     return text.charAt(0).toUpperCase() + text.slice(1);
-  };
-  $('todoCard').hidden = !items.length;
-  $('todoCount').textContent = items.length || '';
-  $('todo').innerHTML = items.map(i => `<a class="${i.kind}" href="${esc(i.href)}" title="${esc(i.title + ' · ' + i.detail)}">
-    <span class="n">${i.n}</span><span class="tx"><div class="t ellipsis">${esc(cardTitle(i))}</div><div class="d ellipsis">${esc(i.detail)}</div></span></a>`).join('');
-}
+  }
+
+  function itemHtml(item) {
+    const {kind, count, title, detail, href} = item;
+    return `<a class="${kind}" href="${esc(href)}" title="${esc(title + ' · ' + detail)}">
+      <span class="n">${count}</span>
+      <span class="tx">
+        <div class="t ellipsis">${esc(titleWithoutCount(item))}</div>
+        <div class="d ellipsis">${esc(detail)}</div>
+      </span></a>`;
+  }
+
+  async function paint() {
+    const items = [];
+    const add = (kind, count, title, detail, href) => items.push({kind, count, title, detail, href});
+    addQualifications(add);
+    await addExpiredTrainings(add);
+    addFlights(add);
+    await addApprovals(add);
+    await addFromModules(add);
+    $('todoCard').hidden = !items.length;
+    $('todoCount').textContent = items.length || '';
+    $('todo').innerHTML = items.map(itemHtml).join('');
+  }
+
+  return {paint};
+})();

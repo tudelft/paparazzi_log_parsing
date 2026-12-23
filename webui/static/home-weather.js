@@ -1,43 +1,107 @@
-// ---- Today: weather at the chosen place (?place= in the URL; the default comes from My account) ----
-const WMO = [[0, '☀️', 'Clear'], [2, '⛅', 'Partly cloudy'], [3, '☁️', 'Overcast'], [48, '🌫️', 'Fog'], [57, '🌦️', 'Drizzle'],
-  [67, '🌧️', 'Rain'], [77, '🌨️', 'Snow'], [82, '🌧️', 'Showers'], [86, '🌨️', 'Snow showers'], [99, '⛈️', 'Thunderstorm']];
-const sky = code => WMO.find(([max]) => code <= max) || [0, '', ''];
-const compass = deg => deg == null ? '' : ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'][Math.round(deg / 45) % 8];
-const round = v => v == null ? '–' : Math.round(v);
-async function paintWeather() {
-  $('weatherCard').hidden = !data.places.length;
-  if (!data.places.length) return;
-  $('placeSelect').innerHTML = data.places.map(p => `<option value="${p.id}">${esc(p.name)}</option>`).join('');
-  $('placeSelect').value = String(place);
-  $('placeSelect').title = 'Weather location; the default is set in My account';
-  $('weather').innerHTML = '<span class="empty">Loading the forecast…</span>';
-  const asked = place;
-  try {
-    const w = await api('/api/home/weather?place=' + place);
-    if (asked !== place) return;
-    const now = w.hours[0];
-    if (!now) throw new Error('No forecast for the coming hours.');
-    const [, icon, text] = sky(now.weather_code);
-    $('weather').innerHTML = `<div class="wx"><span class="icon" aria-hidden="true">${icon}</span>
-        <div class="grow"><div class="temp">${round(now.temperature_c)}°</div>
-        <div class="det ellipsis" title="${esc(text)} · wind ${compass(now.wind_from_deg)} ${round(now.wind_speed_ms)} m/s, gusts ${round(now.wind_gusts_ms)} · ${now.precipitation_mm ?? 0} mm">${esc(text)} · wind ${compass(now.wind_from_deg)} ${round(now.wind_speed_ms)} m/s, gusts ${round(now.wind_gusts_ms)}</div></div></div>
-      <div class="hours">${w.hours.map(h => `<div title="${esc(h.time.slice(11, 16))}: ${esc(sky(h.weather_code)[2])}, ${round(h.temperature_c)}°, wind ${compass(h.wind_from_deg)} ${round(h.wind_speed_ms)} m/s, gusts ${round(h.wind_gusts_ms)} m/s, ${h.precipitation_mm ?? 0} mm">
-        ${esc(h.time.slice(11, 13))}<b>${round(h.wind_speed_ms)}</b><span class="g">${round(h.wind_gusts_ms)} m/s</span></div>`).join('')}</div>
-      <div class="today">Hourly wind and gusts (m/s), forecast by Open-Meteo</div>`;
-  } catch (e) {
-    if (asked === place) $('weather').innerHTML = `<p class="empty">${esc(e.message)}</p>`;
+// The Today card of the Home page: the forecast at the chosen place (?place= in the URL; the default comes from My
+// account), with a line below it from modules (page hook home.today).
+// From home-state.js: HomeState, $. From the theme: api, esc, Modules.
+window.HomeWeather = (() => {
+  const state = HomeState;
+
+  // WMO weather codes, each line up to and including its code
+  const SKIES = [
+    {upTo: 0, icon: '☀️', name: 'Clear'},
+    {upTo: 2, icon: '⛅', name: 'Partly cloudy'},
+    {upTo: 3, icon: '☁️', name: 'Overcast'},
+    {upTo: 48, icon: '🌫️', name: 'Fog'},
+    {upTo: 57, icon: '🌦️', name: 'Drizzle'},
+    {upTo: 67, icon: '🌧️', name: 'Rain'},
+    {upTo: 77, icon: '🌨️', name: 'Snow'},
+    {upTo: 82, icon: '🌧️', name: 'Showers'},
+    {upTo: 86, icon: '🌨️', name: 'Snow showers'},
+    {upTo: 99, icon: '⛈️', name: 'Thunderstorm'},
+  ];
+  const DIRECTIONS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW'];
+
+  const skyOf = code => SKIES.find(({upTo}) => code <= upTo) || {icon: '', name: ''};
+  const direction = degrees => (degrees == null ? '' : DIRECTIONS[Math.round(degrees / 45) % DIRECTIONS.length]);
+  const rounded = value => (value == null ? '–' : Math.round(value));
+
+  // ---- The place
+
+  const defaultPlace = () => state.data.place_id;
+
+  function readPlace() {
+    const asked = Number(new URLSearchParams(location.search).get('place'));
+    state.place = state.data.places.some(({id}) => id === asked) ? asked : defaultPlace();
   }
-}
-// A line below the weather from modules (page hook home.today: text), e.g. the agenda's bookings of today.
-function paintToday() {
-  const text = Modules.call('home.today', data).filter(Boolean).join(' · ');
-  $('flyingToday').hidden = !text;
-  $('flyingToday').innerHTML = `<div class="ellipsis" title="${esc(text)}">${esc(text)}</div>`;
-}
-$('placeSelect').onchange = () => {
-  place = +$('placeSelect').value;
-  const p = new URLSearchParams(location.search);
-  if (place === data.place_id) p.delete('place'); else p.set('place', place);
-  history.replaceState(history.state, '', location.pathname + (p.size ? '?' + p : ''));
-  paintWeather();
-};
+
+  function paintPlaces() {
+    const select = $('placeSelect');
+    select.innerHTML = state.data.places.map(({id, name}) => `<option value="${id}">${esc(name)}</option>`).join('');
+    select.value = String(state.place);
+    select.title = 'Weather location; the default is set in My account';
+  }
+
+  // ---- The forecast
+
+  const windText = hour => `wind ${direction(hour.wind_from_deg)} ${rounded(hour.wind_speed_ms)} m/s`;
+  const rainText = hour => `${hour.precipitation_mm ?? 0} mm`;
+
+  function nowHtml(hour) {
+    const {icon, name} = skyOf(hour.weather_code);
+    const text = `${esc(name)} · ${windText(hour)}, gusts ${rounded(hour.wind_gusts_ms)}`;
+    return `<div class="wx"><span class="icon" aria-hidden="true">${icon}</span>
+      <div class="grow"><div class="temp">${rounded(hour.temperature_c)}°</div>
+        <div class="det ellipsis" title="${text} · ${rainText(hour)}">${text}</div></div></div>`;
+  }
+
+  function hourHtml(hour) {
+    const clock = esc(hour.time.slice(11, 16));
+    const gusts = `${rounded(hour.wind_gusts_ms)} m/s`;
+    const hover = `${clock}: ${esc(skyOf(hour.weather_code).name)}, ${rounded(hour.temperature_c)}°, `
+      + `${windText(hour)}, gusts ${gusts}, ${rainText(hour)}`;
+    return `<div title="${hover}">
+      ${clock.slice(0, 2)}<b>${rounded(hour.wind_speed_ms)}</b><span class="g">${gusts}</span></div>`;
+  }
+
+  function forecastHtml(hours) {
+    return `${nowHtml(hours[0])}
+      <div class="hours">${hours.map(hourHtml).join('')}</div>
+      <div class="today">Hourly wind and gusts (m/s), forecast by Open-Meteo</div>`;
+  }
+
+  async function paintForecast() {
+    const asked = state.place;
+    const isStillAsked = () => asked === state.place;  // not when another place was chosen meanwhile
+    $('weather').innerHTML = '<span class="empty">Loading the forecast…</span>';
+    try {
+      const {hours} = await api('/api/home/weather?place=' + asked);
+      if (!isStillAsked()) return;
+      if (!hours[0]) throw new Error('No forecast for the coming hours.');
+      $('weather').innerHTML = forecastHtml(hours);
+    } catch (error) {
+      if (isStillAsked()) $('weather').innerHTML = `<p class="empty">${esc(error.message)}</p>`;
+    }
+  }
+
+  function paint() {
+    const hasPlaces = state.data.places.length > 0;
+    $('weatherCard').hidden = !hasPlaces;
+    if (!hasPlaces) return;
+    paintPlaces();
+    paintForecast();
+  }
+
+  // ---- Below the forecast, e.g. the agenda's bookings of today
+
+  function paintToday() {
+    const text = Modules.call('home.today', state.data).filter(Boolean).join(' · ');
+    $('flyingToday').hidden = !text;
+    $('flyingToday').innerHTML = `<div class="ellipsis" title="${esc(text)}">${esc(text)}</div>`;
+  }
+
+  $('placeSelect').onchange = () => {
+    state.place = Number($('placeSelect').value);
+    state.saveInUrl('place', state.place === defaultPlace() ? '' : state.place);
+    paint();
+  };
+
+  return {paint, paintToday, readPlace};
+})();
