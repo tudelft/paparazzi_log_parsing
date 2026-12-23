@@ -164,6 +164,12 @@ def fleet_js(part):
     return send_from_directory(web.PAGES_DIR, f"fleet-{part}.js")
 
 
+@routes.get("/locations-<part>.js")
+def locations_js(part):
+    """The parts of the Locations page; locations.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"locations-{part}.js")
+
+
 @routes.get("/training-<part>.js")
 def training_js(part):
     """The parts of the Training page; training.html lists them in order."""
