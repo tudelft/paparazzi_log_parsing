@@ -11,7 +11,7 @@ window.SiteNav = (() => {
   const LINE = null;
   const LOGBOOK = {href: '/', label: 'Logbook'};
   const PROJECTS = {href: '/projects', label: 'Projects'};
-  // The reference lists above the line, the rest below it; isShown: not always there
+  // Reference lists, flight data and the system, a line between them; isShown: not always there
   const DIRECTORY = [
     {href: '/people', label: 'People'},
     {href: '/aircraft', label: 'Aircraft'},
@@ -22,6 +22,7 @@ window.SiteNav = (() => {
     {...LOGBOOK, isShown: () => !Remembered.hasLogbook()},  // else a tab
     {href: '/logs', label: 'Logs'},
     {href: '/stats', label: 'Statistics'},
+    LINE,
     {href: '/audit', label: 'Audit log', isShown: () => Remembered.isAdmin()},
   ];
 
@@ -57,10 +58,11 @@ window.SiteNav = (() => {
     return tabs;
   }
 
-  // Module entries come after the built-in reference lists
+  // Module entries (servers, GitHub) start the last group, which has no line when it is empty
   function directoryItems() {
     const items = DIRECTORY.filter(item => !item?.isShown || item.isShown());
-    items.splice(items.indexOf(LINE), 0, ...moduleItems('directory'));
+    items.splice(items.lastIndexOf(LINE) + 1, 0, ...moduleItems('directory'));
+    if (items[items.length - 1] === LINE) items.pop();
     return items;
   }
 
