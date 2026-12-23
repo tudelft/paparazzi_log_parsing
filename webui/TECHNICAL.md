@@ -558,22 +558,29 @@ committer dates, author dates and explicit resolution failures in the log's timi
 to GitHub, **never telemetry, flight locations or log contents**. Set it to `0` to disable network lookups
 and automatic week estimates. No local Git mirrors or extra installer dependencies are needed.
 
-Resolution order is persistent SQLite cache, direct lookup in `paparazzi/paparazzi`, global public
-commit search by hash, then direct lookups in `LOGDB_FIRMWARE_GITHUB_REPOS` (comma-separated
-`owner/repository` names). Global search only accepts commits from the Paparazzi fork network and
-rejects ambiguous abbreviated hashes and incomplete search results. Search covers default branches;
-configured repositories can be **public or private**, and direct hash lookup covers their non-default
-branches too. The server stops at the first resolved commit; no enumeration of all forks is needed.
+Resolution order is persistent SQLite cache, direct lookup in `paparazzi/paparazzi`, direct lookups in
+`LOGDB_FIRMWARE_GITHUB_REPOS` (comma-separated `owner/repository` names, in that order), then global public commit
+search by hash. A repository or search that fails does not stop the others; its error only counts when the commit is
+found nowhere. Global search only accepts commits from the Paparazzi fork network and rejects ambiguous abbreviated
+hashes and incomplete search results. Search covers default branches; configured repositories can be **public or
+private**, and direct hash lookup covers their non-default branches too. The server stops at the first resolved
+commit; no enumeration of all forks is needed. *Autopilot software* on the flight page names the repository and links to the
+commit there; without a resolved commit it has no link and says so.
 
-For private repositories, configure `LOGDB_FIRMWARE_GITHUB_TOKEN` in the protected server config
-file (never in a URL or browser). A fine-grained token needs access to the selected repositories with
-**Contents: read**; organization policy may require approval. Public lookups work without a token but
-have lower rate limits. Tokens are hidden by `check-config`, excluded from API responses/logs/cache,
+For private repositories, a module can give a token per repository (hook `repository_tokens`; the private `github`
+module does so for its organisation with a GitHub App). For others, configure `LOGDB_FIRMWARE_GITHUB_TOKEN` in the
+protected server config file (never in a URL or browser). A fine-grained token needs access to the selected
+repositories with **Contents: read**; organization policy may require approval. Public lookups work without a token
+but have lower rate limits. Tokens are hidden by `check-config`, excluded from API responses/logs/cache,
 and sent only to `api.github.com`; redirects are not followed. Restart the app after config changes.
-Successful resolutions persist indefinitely; misses expire after an hour, lookup errors after five
-minutes (or GitHub's longer rate-limit delay). Cache scopes include repository/token configuration
-fingerprints, never plaintext tokens. Rate-limit/network failures temporarily pause further requests
-across hashes. Parsing still completes with explicit warnings, retaining unknown dates when no
+Successful resolutions persist indefinitely, also when the repositories or token change; misses expire after an
+hour, lookup errors after five minutes (or GitHub's longer rate-limit delay). The cache scope of a miss includes a
+repository/token configuration fingerprint, never plaintext tokens. Rate-limit/network failures temporarily pause
+further requests across hashes; a rate-limited search only pauses the search.
+Logs → **Manage ▾** → **Find firmware commits…** (administrators, `POST /api/retry-firmware-commits`) forgets the
+misses and looks up the unresolved commits of parsed logs again in the background, without re-parsing. It does not
+estimate dates; for that use **Re-parse unknown dates** afterwards.
+Parsing still completes with explicit warnings, retaining unknown dates when no
 estimate can be supported. After fixing configuration or waiting for cache expiry, use the individual
 log's **Re-parse** action to retry, or as an administrator use **Re-parse unknown dates**
 on the Logs page. This queues completed logs with missing or implausible dates even when
@@ -1892,7 +1899,7 @@ outdated); the **outdated** / **date unknown** badges filter the list (`/api/log
 log** (one dialog: the project for admins, `PUT /api/logs/<id>/project`; the calendar date for who may set it on a log
 without a confirmed date, `PUT /api/logs/<id>/date`; only changes are sent; a click on the Project or Calendar date row
 opens it there) and **⋯** (Re-parse for anyone who can see the log, Delete log… with `can_delete`). Admins have
-**Manage ▾** with Re-parse outdated…, Re-parse unknown dates… and Review date suggestions (when there are any). An opened log lists its settings changes collapsed (the
+**Manage ▾** with Re-parse outdated…, Re-parse unknown dates…, Find firmware commits… and Review date suggestions (when there are any). An opened log lists its settings changes collapsed (the
 count and how many in flight); opened, 50 rows and **Show all**.
 Confirmations and messages are small dialogs. The list polls `/api/logs` every 3 s while logs are queued, parsed or
 fingerprinted and every 30 s otherwise (not while the tab is hidden, a dialog is open or the pointer is on an opened
@@ -3148,6 +3155,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   and category), `logbook_pics` (the PIC of a flight's planned slot), `flight` (the flight page), `media`, `media_flight`,
   `media_sync` and `media_changed` (videos and photos: what is shown of them, a change of their time before it is saved,
   and that there is something new), `server` and `activity` (Statistics, Server tab) and
+  `repository_tokens` (`(repositories)`: tokens that read their commits, for the firmware lookup),
   `approval_history` (People, approval queue: decided items), `booking_provider` (`(desk)`: where locations of Outdoor
   operations are booked, see [Booking providers](#outdoor-operations)) and `approval_queue` (`(con, user)`: waiting items this
   administrator may see, e.g. only for holders of a scope; dicts with `key` (unique in the module), `kind` (lower-case

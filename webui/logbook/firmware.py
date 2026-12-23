@@ -21,7 +21,9 @@ LEAPS = (362793600, 394329600, 425865600, 489024000, 567993600, 631152000,
          915148800, 1136073600, 1230768000, 1341100800, 1435708800, 1483228800)
 logger = logging.getLogger(__name__)
 _lock = threading.Lock()
+_search_paused_until = 0  # GitHub allows few searches a minute; a pause of the search leaves the direct lookups going
 UPSTREAM = "paparazzi/paparazzi"
+PAUSING = ("github_access_or_rate_limit", "github_unavailable", "github_error")  # no lookups at all for a while
 
 
 class LookupError(Exception):
@@ -67,6 +69,9 @@ def request_json(path, token):
             delay = 300
             reset = exc.headers.get("X-RateLimit-Reset", "")
             retry = exc.headers.get("Retry-After", "")
+            if exc.code == 403 and not retry and exc.headers.get("X-RateLimit-Remaining") != "0":
+                raise LookupError("github_access_denied",
+                                  "GitHub denied access to a repository; check the token's access and retry later.") from exc
             if reset.isdigit():
                 delay = max(delay, int(reset) - int(time.time()) + 1)
             if retry.isdigit():
@@ -75,12 +80,22 @@ def request_json(path, token):
                               "GitHub denied access or rate-limited firmware lookups; check token access and retry later.",
                               min(delay, 86400)) from exc
         if exc.code == 422:
+            if is_unknown_commit(exc):
+                return None
             raise LookupError("revision_ambiguous", "GitHub could not uniquely resolve the revision.") from exc
         raise LookupError("github_error", f"GitHub firmware lookup returned HTTP {exc.code}; retry later.") from exc
     except (URLError, TimeoutError, OSError) as exc:
         raise LookupError("github_unavailable", "Could not reach GitHub for firmware metadata; retry later.") from exc
     except (ValueError, UnicodeError) as exc:
         raise LookupError("invalid_response", "GitHub returned invalid firmware metadata.") from exc
+
+
+def is_unknown_commit(error):
+    """GitHub answers 422, not 404, for a hash that is not in a repository it may read."""
+    try:
+        return json.loads(error.read(10_000))["message"].startswith("No commit found")
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        return False
 
 
 def commit_metadata(data, revision, repository):
@@ -96,15 +111,26 @@ def commit_metadata(data, revision, repository):
         raise LookupError("invalid_metadata", "GitHub returned incomplete or inconsistent commit metadata.") from exc
 
 
-def lookup(revision, extra, token):
-    def direct(repository):
-        data = request_json(f"/repos/{repository}/commits/{revision}", token)
-        return commit_metadata(data, revision, repository) if data is not None else None
+def commit_in(repository, revision, token):
+    data = request_json(f"/repos/{repository}/commits/{revision}", token)
+    return commit_metadata(data, revision, repository) if data is not None else None
 
-    result = direct(UPSTREAM)
-    if result:
-        return result
-    search = request_json("/search/commits?" + urlencode({"q": f"hash:{revision} is:public", "per_page": 100}), token)
+
+def search_public(revision, token):
+    """The commit in a public fork of Paparazzi, found by GitHub's commit search (default branches only)."""
+    global _search_paused_until
+    if time.time() < _search_paused_until:
+        raise LookupError("search_rate_limited", "GitHub commit search is rate-limited; retry later.",
+                          max(60, _search_paused_until - time.time()))
+    query = urlencode({"q": f"hash:{revision} is:public", "per_page": 100})
+    try:
+        search = request_json("/search/commits?" + query, token)
+    except LookupError as exc:
+        if exc.resolution != "github_access_or_rate_limit":
+            raise
+        _search_paused_until = time.time() + exc.retry_after
+        raise LookupError("search_rate_limited", "GitHub commit search is rate-limited; retry later.",
+                          exc.retry_after) from exc
     if (not isinstance(search, dict) or not isinstance(search.get("items"), list)
             or type(search.get("total_count")) is not int or type(search.get("incomplete_results")) is not bool):
         raise LookupError("invalid_response", "GitHub returned an invalid commit search response.")
@@ -133,13 +159,42 @@ def lookup(revision, extra, token):
         repo = request_json(f"/repos/{name}", token)
         source = repo.get("source") if isinstance(repo, dict) else None
         if isinstance(source, dict) and source.get("full_name") == UPSTREAM:
-            result = direct(name)
+            result = commit_in(name, revision, token)
             if result:
                 return result
+    return None
+
+
+def lookup(revision, extra, token, repository_tokens=None):
+    """Look in Paparazzi, the configured repositories and then public forks. One that fails does not stop the others;
+    its error is only raised when the commit is found nowhere. repository_tokens(names) gives {name: token} for the
+    configured repositories that need another token than the general one."""
+    failures = []
+
+    def attempt(find, *args):
+        try:
+            return find(*args)
+        except LookupError as exc:
+            if exc.resolution == "github_unavailable":  # the others would only time out as well
+                raise
+            if exc.resolution in PAUSING and args[0] != UPSTREAM:  # only this place fails: no pause for the others
+                exc.resolution = "repository_unavailable"
+            failures.append(exc)
+            return None
+
+    result = attempt(commit_in, UPSTREAM, revision, token)
+    if result:
+        return result
+    tokens = repository_tokens(extra) if repository_tokens and extra else {}
     for name in extra:
-        result = direct(name)
+        result = attempt(commit_in, name, revision, tokens.get(name) or token)
         if result:
             return result
+    result = attempt(search_public, revision, token)
+    if result:
+        return result
+    if failures:
+        raise failures[0]
     return {"resolution": "revision_unresolved",
             "lookup_warning": "Firmware revision was not found. Private repositories may be inaccessible; check configured repositories/token and retry."}
 
@@ -155,8 +210,16 @@ def epoch(value):
     return instant.timestamp()
 
 
-def resolve(con, revision, extra_repositories="", token=None, enabled=True):
-    """Persist immutable successes and short-lived failures without storing credentials."""
+def forget_misses(con):
+    """Try every unresolved revision again, except while GitHub asks to wait."""
+    with db.write_lock:
+        con.execute("DELETE FROM firmware_cache WHERE expires_at IS NOT NULL AND cache_key NOT LIKE '%/backoff'")
+        con.commit()
+
+
+def resolve(con, revision, extra_repositories="", token=None, enabled=True, repository_tokens=None):
+    """Persist immutable successes and short-lived failures without storing credentials. A success stays valid when
+    the repositories or token change; a failure does not."""
     if not revision or not re.fullmatch(r"[0-9a-fA-F]{7,40}", revision):
         return {"resolution": "revision_missing"}
     if not enabled:
@@ -168,6 +231,7 @@ def resolve(con, revision, extra_repositories="", token=None, enabled=True):
         return {"resolution": "configuration_error", "lookup_warning": str(exc)}
     scope = hashlib.sha256(json.dumps([extra, token or ""]).encode()).hexdigest()
     key = scope + "/" + revision.lower()
+    found = "commit/" + revision.lower()
     backoff = scope + "/backoff"
 
     def cached(cache_key):
@@ -183,21 +247,24 @@ def resolve(con, revision, extra_repositories="", token=None, enabled=True):
         db.retry_locked(write, con)
 
     with _lock:
-        result = cached(key) or cached(backoff)
+        result = cached(found) or cached(key) or cached(backoff)
         if result is not None:
             return result
         ttl = 3600
         try:
-            result = lookup(revision.lower(), extra, token)
+            result = lookup(revision.lower(), extra, token, repository_tokens)
         except LookupError as exc:
             logger.warning("Firmware revision %s: %s", revision, exc)
             result = {"resolution": exc.resolution, "lookup_warning": str(exc)}
             ttl = exc.retry_after
-            if exc.resolution in ("github_access_or_rate_limit", "github_unavailable", "github_error"):
+            if exc.resolution in PAUSING:
                 save(backoff, result, time.time() + ttl)
         if result["resolution"] == "revision_unresolved":
             logger.warning("Firmware revision %s: %s", revision, result["lookup_warning"])
-        save(key, result, None if result["resolution"] == "resolved" else time.time() + ttl)
+        if result["resolution"] == "resolved":
+            save(found, result, None)
+        else:
+            save(key, result, time.time() + ttl)
         return result
 
 
@@ -220,7 +287,54 @@ def set_absolute_times(obj, start):
             set_absolute_times(value, start)
 
 
-def enrich(doc, con, extra_repositories="", token=None, enabled=True):
+def note_commit_dates(timing, start):
+    """Mark a recorded date before the firmware's latest commit; gives that commit's time, None without one."""
+    commits = [epoch(v["committed_at"]) for v in timing["firmware"] if v.get("resolution") == "resolved"]
+    reasons = timing.setdefault("reasons", [])
+    if not commits:
+        return None
+    latest = max(commits)
+    if start and epoch(start) < latest - 86400:
+        if "recorded_date_predates_firmware" not in reasons:
+            reasons.append("recorded_date_predates_firmware")
+        timing["firmware_warning"] = "Recorded date predates the firmware commit; commit dates are supporting evidence only."
+        if timing.get("status") != "unknown":
+            timing["status"] = "conflicting"
+    return latest
+
+
+def unresolved(timing):
+    """The versions with a hash whose commit was not found (or not looked up)."""
+    return [v for v in (timing or {}).get("firmware") or [] if v.get("revision") and v.get("resolution") != "resolved"]
+
+
+def retry_stored(con, log_ids, **lookup_options):
+    """Look up the unresolved commits of parsed logs again, without parsing them. Dates are not estimated here: that
+    needs a re-parse. Returns how many logs got a commit."""
+    updated = 0
+    for log_id in log_ids:
+        row = con.execute("SELECT timing, start_utc FROM logs WHERE id=? AND status='done'", (log_id,)).fetchone()
+        timing = json.loads(row["timing"]) if row and row["timing"] else None
+        versions = unresolved(timing)
+        if not versions:
+            continue
+        for version in versions:
+            result = resolve(con, version["revision"], **lookup_options)
+            version.pop("lookup_warning", None)
+            version.update(result)
+        note_commit_dates(timing, row["start_utc"])
+
+        def write(text=json.dumps(timing), before=row["timing"], log_id=log_id):
+            with db.write_lock:  # not over a parse that finished meanwhile
+                con.execute("UPDATE logs SET timing=? WHERE id=? AND status='done' AND timing=?", (text, log_id, before))
+                con.commit()
+
+        db.retry_locked(write, con)
+        updated += any(version["resolution"] == "resolved" for version in versions)
+    return updated
+
+
+def enrich(doc, con, extra_repositories="", token=None, enabled=True, repository_tokens=None):
     """Enrich parser diagnostics before paths and database rows are persisted."""
     log = doc.get("log", {})
     timing = log.get("timing")
@@ -228,20 +342,12 @@ def enrich(doc, con, extra_repositories="", token=None, enabled=True):
         return
     versions = timing["firmware"]
     for version in versions:
-        version.update(resolve(con, version.get("revision"), extra_repositories, token, enabled))
-    commits = [epoch(v["committed_at"]) for v in versions if v["resolution"] == "resolved"]
-    reasons = timing.setdefault("reasons", [])
-    if not commits:
-        return
-    latest = max(commits)
+        version.update(resolve(con, version.get("revision"), extra_repositories, token, enabled, repository_tokens))
     start = log.get("start_utc")
-    if start and epoch(start) < latest - 86400:
-        reasons.append("recorded_date_predates_firmware")
-        timing["firmware_warning"] = "Recorded date predates the firmware commit; commit dates are supporting evidence only."
-        if timing.get("status") != "unknown":
-            timing["status"] = "conflicting"
-    if timing.get("status") != "unknown":
+    latest = note_commit_dates(timing, start)
+    if latest is None or timing.get("status") != "unknown":
         return
+    reasons = timing["reasons"]
     evidence = timing.get("gps_evidence", [])
     usable = [e for e in evidence if e.get("week_zero_samples", 0) >= 3
               and e.get("week_zero_span_s", 0) >= 30

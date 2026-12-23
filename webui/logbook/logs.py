@@ -10,6 +10,7 @@ import json
 from pathlib import Path
 import posixpath
 import shutil
+import threading
 import time
 import uuid
 
@@ -18,6 +19,7 @@ from flask import Response, abort, current_app, g, jsonify, request, send_from_d
 from logbook import attachments
 from logbook import chunked
 from logbook import date_suggest
+from logbook import firmware
 from logbook import flights as flights_page
 from core import db
 from logbook import historical
@@ -834,6 +836,39 @@ def reparse_unknown_dates():
     for log_id in ids:
         web.app_py.jobs.put(log_id)
     return jsonify(queued=ids)
+
+
+_firmware_retry = threading.Lock()  # one round at a time
+
+
+@routes.post("/api/retry-firmware-commits")
+def retry_firmware_commits():
+    """Look up the firmware commits not found before again, in the background and without re-parsing."""
+    web.admin_required()
+    con = web.conn()
+    where, params = web.app_py.list_clause()
+    rows = con.execute(f"SELECT id, timing FROM logs WHERE {where} AND status='done'"
+                       " AND timing LIKE '%\"revision\"%' ORDER BY id DESC", params).fetchall()
+    ids = [row["id"] for row in rows if firmware.unresolved(json.loads(row["timing"]))]
+    if not ids:
+        return jsonify(logs=0)
+    if not _firmware_retry.acquire(blocking=False):
+        return jsonify(error="The firmware commits are already being looked up."), 409
+    logger = current_app.logger
+
+    def run():
+        try:
+            background = web.app_py.conn()
+            firmware.forget_misses(background)
+            found = firmware.retry_stored(background, ids, **web.app_py.firmware_lookup())
+            logger.info("firmware commits found for %d of %d logs", found, len(ids))
+        except Exception:  # noqa: BLE001
+            logger.exception("retry of the firmware commits")
+        finally:
+            _firmware_retry.release()
+
+    threading.Thread(target=run, daemon=True, name="firmware-commits").start()
+    return jsonify(logs=len(ids))
 
 
 @routes.post("/api/reparse-outdated")

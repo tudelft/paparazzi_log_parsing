@@ -318,8 +318,7 @@ def parse_log(log_id):
                 doc = json.load(f)
             os.remove(out_path)
             out_path = None
-        firmware.enrich(doc, con, env("FIRMWARE_GITHUB_REPOS"), env("FIRMWARE_GITHUB_TOKEN"),
-                        env_bool("FIRMWARE_GITHUB_ENABLED"))
+        firmware.enrich(doc, con, **firmware_lookup())
         seconds = time.time() - t0
         paths_rel = str(Path(row["data_path"]).parent / f"paths-{uuid.uuid4().hex[:12]}.json.gz")
         packed = db.pack(db.flight_paths(doc))
@@ -380,6 +379,21 @@ def parse_log(log_id):
             unpacked.cleanup()
         if out_path and os.path.exists(out_path):
             os.remove(out_path)
+
+
+def firmware_lookup():
+    """Where and how the firmware commits are looked up (the arguments of firmware.resolve)."""
+    return dict(extra_repositories=env("FIRMWARE_GITHUB_REPOS"), token=env("FIRMWARE_GITHUB_TOKEN"),
+                enabled=env_bool("FIRMWARE_GITHUB_ENABLED"), repository_tokens=module_repository_tokens)
+
+
+def module_repository_tokens(repositories):
+    """{repository: token} of the modules; a failing module only costs its private repositories."""
+    try:
+        return MODULES.extend("repository_tokens", repositories)
+    except Exception:  # noqa: BLE001
+        app.logger.exception("firmware lookup: tokens of the modules")
+        return {}
 
 
 def worker():

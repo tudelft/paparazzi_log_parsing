@@ -66,6 +66,8 @@ HOOKS = {
     "media_changed": "call",  # (): videos or photos are new, or their time or origin changed (wake background work)
     "booking_provider": "list",  # (desk): where locations of Outdoor operations are booked, each a desk.Provider
                                  #   (agenda/providers.py); only called while the agenda is loaded
+    "repository_tokens": "dict",  # (repositories): "owner/name" -> token that may read its commits, for those the
+                              #   module has access to (firmware lookup; called from the parsing threads)
     "audit": "list",          # (con, since, person): the module's own rows of the Audit log (Core.audit_area first),
                               #   each a dict: at, who, who_id, action and where known seq, target, detail, result
                               #   (ok, refused or failed); since is a UTC time or None, person a user id or None

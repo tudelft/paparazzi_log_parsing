@@ -78,7 +78,7 @@ SETTINGS = {
         "FIRMWARE_GITHUB_REPOS": ("", "Additional public/private GitHub owner/repository names, comma-separated; "
                                     "direct hash lookups also cover non-default branches"),
         "FIRMWARE_GITHUB_TOKEN": (None, "Server-side GitHub token with read access to configured private repositories; "
-                                      "optional for public lookups. Never put credentials in repository names"),
+                                      "optional for public lookups, and for repositories a module has access to. Never put credentials in repository names"),
         "WORKERS": ("1", "Logs parsed in parallel; increase only with sufficient RAM and local temporary disk"),
         "INGEST_WORKERS": ("1", "Background threads that hash, deduplicate and unzip uploads"),
         "EXPORT_WORKERS": ("1", "MATLAB exports converted at the same time (each uses a few CPU cores and local "

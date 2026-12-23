@@ -5,6 +5,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 import unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -76,8 +77,8 @@ class FirmwareEvidenceTests(unittest.TestCase):
             with patch.object(firmware, "lookup", return_value=METADATA) as lookup:
                 self.assertEqual(firmware.resolve(con, full[:10], "team/private", "test-token"), resolved)
                 lookup.assert_not_called()
-                firmware.resolve(con, full[:10], "team/private", "changed-token")
-                self.assertEqual(lookup.call_count, 1)
+                self.assertEqual(firmware.resolve(con, full[:10], "team/other", "changed-token"), resolved)
+                lookup.assert_not_called()
             stored = repr(con.execute("SELECT * FROM firmware_cache").fetchall())
             self.assertNotIn("test-token", stored)
             self.assertNotIn("changed-token", stored)
@@ -107,7 +108,7 @@ class FirmwareEvidenceTests(unittest.TestCase):
                 if path == f"/repos/team/public/commits/{full[:10]}":
                     return commit if target == "public" else None
                 if path == f"/repos/team/private/commits/{full[:10]}":
-                    return commit
+                    return commit if target == "private" else None
                 self.fail(path)
 
             with self.subTest(target=target), patch.object(firmware, "request_json", side_effect=request):
@@ -115,7 +116,68 @@ class FirmwareEvidenceTests(unittest.TestCase):
                 self.assertEqual(result["commit"], full)
                 self.assertEqual(result["repository"], {"upstream": "paparazzi/paparazzi", "global": "found/paparazzi",
                                                        "public": "team/public", "private": "team/private"}[target])
-                self.assertEqual(len(paths), {"upstream": 1, "global": 4, "public": 3, "private": 4}[target])
+                self.assertEqual(len(paths), {"upstream": 1, "global": 6, "public": 2, "private": 3}[target])
+
+    def test_a_failing_repository_does_not_stop_the_others(self):
+        full = "abcdef1234" + "a" * 30
+        commit = {"sha": full, "commit": {"committer": {"date": METADATA["committed_at"]},
+                                         "author": {"date": METADATA["authored_at"]}}}
+        used = {}
+
+        def request(path, token):
+            used[path.split("/commits")[0]] = token
+            if path.startswith("/repos/team/broken"):
+                raise firmware.LookupError("github_error", "HTTP 500")
+            return commit if path.startswith("/repos/team/private") and token == "module-token" else None
+
+        def tokens(names):
+            return {"team/private": "module-token"}
+
+        with patch.object(firmware, "request_json", side_effect=request):
+            result = firmware.lookup(full[:10], ["team/broken", "team/private"], "general", tokens)
+            self.assertEqual(result["repository"], "team/private")
+            self.assertEqual(used["/repos/team/broken"], "general")
+        with patch.object(firmware, "request_json", side_effect=[None, firmware.LookupError("github_error", "HTTP 500"),
+                                                                {"items": [], "total_count": 0,
+                                                                 "incomplete_results": False}]):
+            with self.assertRaises(firmware.LookupError) as error:
+                firmware.lookup(full[:10], ["team/broken"], None)
+            self.assertEqual(error.exception.resolution, "repository_unavailable")  # no pause for other hashes
+
+    def test_a_rate_limited_search_is_paused_but_direct_lookups_go_on(self):
+        self.addCleanup(setattr, firmware, "_search_paused_until", 0)
+        paths = []
+
+        def request(path, _token):
+            paths.append(path)
+            if path.startswith("/search"):
+                raise firmware.LookupError("github_access_or_rate_limit", "slow down", 300)
+
+        with patch.object(firmware, "request_json", side_effect=request):
+            for _ in range(2):
+                with self.assertRaises(firmware.LookupError) as error:
+                    firmware.lookup("abcdef1234", ["team/one"], None)
+                self.assertEqual(error.exception.resolution, "search_rate_limited")
+        self.assertEqual(sum(path.startswith("/search") for path in paths), 1)
+        self.assertEqual(len(paths), 5)
+
+    def test_an_unknown_hash_is_a_miss_and_not_an_ambiguous_one(self):
+        """GitHub answers 422 for a hash that is not in the repository."""
+        def answer(status, message, headers=None):
+            return HTTPError("https://api.github.com", status, "", headers or {},
+                             io.BytesIO(json.dumps({"message": message}).encode()))
+
+        with patch.object(firmware, "build_opener") as opener:
+            opener.return_value.open.side_effect = answer(422, "No commit found for SHA: abcdef1234")
+            self.assertIsNone(firmware.request_json("/repos/a/b/commits/abcdef1234", None))
+            for error, expected in ((answer(422, "Validation failed"), "revision_ambiguous"),
+                                    (answer(403, "Forbidden"), "github_access_denied"),
+                                    (answer(403, "limit", {"X-RateLimit-Remaining": "0"}),
+                                     "github_access_or_rate_limit")):
+                opener.return_value.open.side_effect = error
+                with self.subTest(expected=expected), self.assertRaises(firmware.LookupError) as raised:
+                    firmware.request_json("/repos/a/b/commits/abcdef1234", None)
+                self.assertEqual(raised.exception.resolution, expected)
 
     def test_search_ambiguity_incomplete_unrelated_and_malformed_responses(self):
         full = "abcdef1234" + "a" * 30
@@ -331,6 +393,37 @@ class UnknownDateReparseTests(AppTests):
 
 class StoredFirmwareTests(AppTests):
     insert_log = StoredClockTests.insert_log
+
+    def test_unresolved_commits_are_found_later_without_parsing(self):
+        doc = fixture(start=datetime(2024, 1, 1, tzinfo=timezone.utc))
+        missing = {"resolution": "revision_unresolved", "lookup_warning": "not found"}
+        with patch.object(firmware, "resolve", return_value=missing):
+            firmware.enrich(doc, None)
+        log_id = self.insert_log("later", doc)
+        start = self.con.execute("SELECT start_utc FROM logs WHERE id=?", (log_id,)).fetchone()[0]
+        self.assertEqual(self.client.post("/api/retry-firmware-commits").status_code, 403)
+        found = {**METADATA, "repository": "team/private"}
+        with patch.object(firmware, "resolve", return_value=found):
+            self.assertEqual(firmware.retry_stored(self.con, [log_id]), 1)
+        row = self.con.execute("SELECT * FROM logs WHERE id=?", (log_id,)).fetchone()
+        version = json.loads(row["timing"])["firmware"][0]
+        self.assertEqual((version["repository"], row["status"], row["start_utc"]), ("team/private", "done", start))
+        self.assertNotIn("lookup_warning", version)
+        self.sign_in(1)
+        self.assertEqual(self.client.post("/api/retry-firmware-commits").json, {"logs": 0})
+
+    def test_the_retry_runs_in_the_background_for_administrators(self):
+        doc = fixture()
+        with patch.object(firmware, "resolve", return_value={"resolution": "revision_unresolved"}):
+            firmware.enrich(doc, None)
+        log_id = self.insert_log("background", doc)
+        self.sign_in(1)
+        done = threading.Event()
+        with patch.object(firmware, "forget_misses"), patch.object(
+                firmware, "retry_stored", side_effect=lambda *a, **k: done.set() or 1) as retry:
+            self.assertEqual(self.client.post("/api/retry-firmware-commits").json, {"logs": 1})
+            self.assertTrue(done.wait(5))
+        self.assertEqual(retry.call_args.args[1], [log_id])
 
     def test_parse_pipeline_enriches_and_persists_without_workers(self):
         doc = fixture()
