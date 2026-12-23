@@ -721,6 +721,15 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .aircraft-table .log-details > td { white-space:normal; padding:8px 12px 12px 24px; background:var(--detail); }
 .aircraft-table .history-table tr:last-child td { border-bottom:0; }
 .aircraft-table .part-totals { margin-top:16px; }
+.aircraft-table .drag-handle { margin:0 6px 0 -4px; padding:2px 4px; border:0; border-radius:4px; background:none;
+  color:var(--mute); font:inherit; letter-spacing:-2px; cursor:grab; touch-action:none; }
+.aircraft-table .drag-handle:is(:hover, :focus-visible) { background:var(--sec); color:var(--txt); }
+.aircraft-table .dragging { background:var(--sec); }
+.aircraft-table .dragging .drag-handle { cursor:grabbing; }
+@media (hover:hover) {  /* a touch screen always shows it */
+  .aircraft-table tbody:not(:hover, :focus-within, .dragging) > tr > td > .drag-handle { opacity:0; }
+}
+@media (pointer:coarse) { .aircraft-table .drag-handle { padding:7px 10px; } }  /* a finger */
 .part-line { display:grid; grid-template-columns:1fr 2fr; gap:8px; margin-bottom:6px; }
 .part-line input { min-width:0; width:100%; }
 #setFlights { max-height:36vh; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:4px 10px; }

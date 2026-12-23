@@ -147,6 +147,7 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
     **Change part** for a new part. For the past, click a part and choose **Add earlier part** or **Edit** a line:
     flights from then on show it. For several changes in a day, add a time or choose the flight it was fitted for.
     A part that was fitted more than once also shows its total flights and time; **Rename part** is there too.
+    Drag a part by ⋮⋮ (or focus it and use ↑ ↓) to change the order, for everyone and also on the flight page.
     For an aircraft that switches between setups, **Add configuration** names one (such as `B: Four batteries`) with
     the parts and values that differ, for example battery, mass or CG. **Set on flights** gives it to several flights
     at once, with other values for those flights when needed; the table shows the flights and time of each.

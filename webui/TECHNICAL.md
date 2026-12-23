@@ -1817,7 +1817,8 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   (empty: from the start; a day counts from 00:00 UTC). A value counts for takeoffs until the next row, so rows may be added or corrected in the past in any order, and
   flights follow. The dialog fills in the time from a flight of that day (its takeoff, to the minute). A day alone is
   refused when the part has a change with a time on that day. `PUT /api/drones/<id>/parts` `{part, name}` renames a
-  part in its whole history and in the named configurations. Software comes from the logs (`autopilot_versions`, `airframe_name` and `flight_plan_name` of
+  part in its whole history and in the named configurations. `PUT /api/drones/<id>/part-order` `{parts: [names]}` sets
+  the order in which they show (`drone_part_order`); a part without a place in it, such as a new one, comes last. Software comes from the logs (`autopilot_versions`, `airframe_name` and `flight_plan_name` of
   `aircraft`; filled once for older logs from their stored configuration). The flight page shows both
   (`configuration` of the flight detail).
 - **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,

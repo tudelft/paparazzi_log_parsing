@@ -1149,6 +1149,7 @@ def admin_delete_drone(drone_id):
                                                        (drone_id,))]
     snapshot = dict(drone=dict(row), aliases=rows("drone_aliases"), boards=rows("drone_boards"),
                     projects=rows("drone_projects"), technical_log=rows("technical_log"), parts=rows("drone_parts"),
+                    part_order=rows("drone_part_order"),
                     configurations=rows("drone_configurations"),
                     documents=rows("drone_documents"))
     files = [r[0] for r in con.execute(

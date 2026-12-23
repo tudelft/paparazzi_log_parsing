@@ -171,6 +171,27 @@ class ConfigurationTests(TechnicalLogCase):
         self.assertEqual({s["item"]: s["value"] for s in flown["software"]},
                          {"Airframe": "Quad", "Autopilot version": "v6.4-1-gabc1234", "Flight plan": "Field"})
 
+    def test_parts_show_in_the_order_set_by_hand(self):
+        def names():
+            return [item["part"] for item in self.configuration()["hardware"]]
+
+        def order(*parts):
+            return self.client.put("/api/drones/1/part-order", json={"parts": parts}).status_code
+
+        for part in ("Battery", "Motors", "Servo"):
+            self.change("x", "2026-01-01", part=part)
+        self.assertEqual(names(), ["Battery", "Motors", "Servo"])
+        self.assertEqual(order("Servo", "battery", "Motors"), 200)
+        self.change("x", "2026-01-01", part="Antenna")
+        self.assertEqual(names(), ["Servo", "Battery", "Motors", "Antenna"])
+        entry = dict(drone_id=1, takeoff_utc="2026-03-01T10:00:10Z", sources=[])
+        self.assertEqual([item["part"] for item in configuration.of_flight(self.con, entry)["hardware"]], names())
+        self.client.put("/api/drones/1/parts", json={"part": "Servo", "name": "Wing servo"})
+        self.assertEqual(names(), ["Wing servo", "Battery", "Motors", "Antenna"])
+        self.assertEqual((order("Servo"), order("Motors", "motors"), order(1)), (409, 400, 400))
+        self.sign_in(3)  # view only
+        self.assertEqual(order("Motors"), 403)
+
     def test_the_past_can_be_filled_in_later(self):
         self.add_flight(1, "2026-10-01")
         self.change("MN4006", "2026-10-05")

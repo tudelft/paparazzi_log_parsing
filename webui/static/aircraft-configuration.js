@@ -1,8 +1,8 @@
 // The Configuration tab of an aircraft: its hardware, entered by hand, and its software, from the logs. A click on a
-// row shows what it was before.
+// row shows what it was before; the parts are put in another order by their handle.
 // From aircraft-named-configurations.js: NamedConfigurations.
 // From aircraft-part-dialogs.js: PartDialogs. From detail-format.js: DetailFormat.
-// From theme.js: esc(), Times, viewState.
+// From training-drag.js: TrainingDrag. From theme.js: esc(), Times, viewState.
 window.AircraftConfiguration = (() => {
   const historyHeadHtml = (value, periods) => `
     <colgroup><col><col style="width:270px"><col style="width:64px"><col style="width:76px"><col style="width:64px">
@@ -12,6 +12,8 @@ window.AircraftConfiguration = (() => {
   let page = null;  // {id, flights(), changed()} of the aircraft page
   let configuration = null;  // the answer of the server
   let openKey = '';  // the part or item whose history shows
+
+  let orderSaved = Promise.resolve();  // the last change of the order, so that the next one waits for it
 
   const HOUR_S = 3600;
 
@@ -85,45 +87,82 @@ window.AircraftConfiguration = (() => {
     return {value: 'By configuration', since: null, flights: sum('flights'), duration_s: sum('duration_s')};
   }
 
-  function rowHtml(name, item, isHardware) {
+  const canOrder = () => configuration.can_change && configuration.hardware.length > 1;
+
+  const handleHtml = name => `<button type="button" class="drag-handle"
+    aria-label="Move ${esc(name)}: drag, or use the arrow keys" title="Drag, or use ↑ and ↓">⋮⋮</button>`;
+
+  // index: its place in the list. Each has its own tbody, so that its history moves along with it
+  function rowHtml(name, item, isHardware, index) {
     const {history} = item;
     const current = history[0] || configuredPart(item);
     const isExpanded = openKey === name;
     const earlier = history.length > 1 ? ` <span class="mute">+${history.length - 1}</span>` : '';
-    return `<tr data-item="${esc(name)}" tabindex="0" aria-expanded="${isExpanded}">
-      <td title="${esc(name)}">${esc(name)}${earlier}</td>
+    const handle = isHardware && canOrder() ? handleHtml(name) : '';
+    return `<tbody data-id="${index}"><tr data-item="${esc(name)}" tabindex="0" aria-expanded="${isExpanded}">
+      <td title="${esc(name)}">${handle}${esc(name)}${earlier}</td>
       <td title="${esc(current.value)}">${valueHtml(current)}</td>
       <td title="${esc(Times.dateTime(current.since))}">${esc(Times.date(current.since))}</td>
       <td class="num">${flightCount(current)}</td>
       <td class="log-by">${isHardware ? logLink(current) : ''}</td>
-    </tr>${isExpanded ? historyRowHtml(item, isHardware) : ''}`;
+    </tr>${isExpanded ? historyRowHtml(item, isHardware) : ''}</tbody>`;
   }
 
-  function tableHtml(names, rows, emptyText) {
+  function tableHtml(id, names, rows, emptyText) {
     const [first, value, last] = names;
-    return `<table class="aircraft-table">
+    return `<table class="aircraft-table" id="${id}">
       <colgroup><col style="width:28%"><col><col style="width:100px"><col style="width:64px">
         <col class="log-by" style="width:110px"></colgroup>
       <thead><tr><th>${first}</th><th>${value}</th><th>Since</th><th class="num">Flights</th>
         <th class="log-by">${last}</th></tr></thead>
-      <tbody>${rows.join('') || `<tr><td colspan="5" class="mute">${emptyText}</td></tr>`}</tbody></table>`;
+      ${rows.join('') || `<tbody><tr><td colspan="5" class="mute">${emptyText}</td></tr></tbody>`}</table>`;
   }
 
   function render() {
     if (!configuration) return;
     const {hardware, software, can_change: canChange} = configuration;
-    const parts = hardware.map(item => rowHtml(item.part, item, true));
-    const items = software.map(item => rowHtml(item.item, item, false));
+    const parts = hardware.map((item, index) => rowHtml(item.part, item, true, index));
+    const items = software.map((item, index) => rowHtml(item.item, item, false, index));
     const button = canChange ? `<button type="button" class="primary" data-change style="margin-left:auto">
       ${hardware.length ? 'Change part' : 'Add part'}</button>` : '';
     const named = NamedConfigurations.html(configuration, timeText);
     const top = named ? '20px' : 0;
     pane.innerHTML = `${named}<div class="bar" style="margin:${top} 0 8px"><h2 style="margin:0">Hardware</h2>
-        <span class="mute">entered by hand</span>${button}</div>
-      ${tableHtml(['Part', 'Fitted now', 'Log'], parts, 'No parts entered yet.')}
+        <span class="mute">entered by hand</span>
+        <span class="dialog-error" id="partOrderError" role="alert"></span>${button}</div>
+      ${tableHtml('partsTable', ['Part', 'Fitted now', 'Log'], parts, 'No parts entered yet.')}
       <div class="bar" style="margin:20px 0 8px"><h2 style="margin:0">Software</h2>
         <span class="mute">from the logs</span></div>
-      ${tableHtml(['Item', 'Last flown', ''], items, 'No software in the logs of this aircraft.')}`;
+      ${tableHtml('softwareTable', ['Item', 'Last flown', ''], items, 'No software in the logs of this aircraft.')}`;
+    if (canOrder()) bindOrder();
+  }
+
+  // ---- The order: dragged by the handle, or moved with ↑ and ↓ when that has the focus
+
+  function bindOrder() {
+    TrainingDrag.bindSaved(document.getElementById('partsTable'), {
+      itemSelector: 'tbody[data-id]',
+      handleSelector: '.drag-handle',
+      save: saveOrder,
+    });
+  }
+
+  // Shows at once; when it could not be saved, the order of the server comes back with the reason
+  function saveOrder(places) {
+    const focused = document.activeElement.closest('.drag-handle')?.closest('tbody').querySelector('[data-item]');
+    const name = focused?.dataset.item;
+    configuration.hardware = places.map(place => configuration.hardware[place]);
+    const parts = configuration.hardware.map(({part}) => part);
+    render();
+    if (name) pane.querySelector(`#partsTable [data-item="${CSS.escape(name)}"] .drag-handle`).focus();
+    orderSaved = orderSaved.then(() => sendOrder(parts));
+  }
+
+  async function sendOrder(parts) {
+    const failure = document.createElement('span');
+    if (await EditServer.send('PUT', `/api/drones/${page.id}/part-order`, {parts}, failure)) return;
+    await load().catch(() => {});  // offline: what shows stays, with the reason
+    document.getElementById('partOrderError').textContent = `Order not saved: ${failure.textContent}`;
   }
 
   // ---- Events
@@ -143,6 +182,7 @@ window.AircraftConfiguration = (() => {
   }
 
   function onClick(event) {
+    if (event.target.closest('.drag-handle')) return;
     if (NamedConfigurations.onClick(event, page, configuration)) return;
     const correct = event.target.closest('[data-correct]');
     if (correct) dialogs().openCorrection(Number(correct.dataset.correct));
