@@ -106,6 +106,17 @@ class MergeIdentityTests(AppTests):
         self.assertEqual((merged["drone_id"], merged["aircraft"]), (1, "Fleet name"))
         self.assertTrue(merged["aircraft_identity_inferred"])
 
+    def test_a_ground_recording_goes_to_the_best_matching_unresolved_recording(self):
+        template = self.merge_fixture()
+        hop, flight = (self.merge_row(template, i, start, duration=duration, log_id=10, log_type="onboard_sd",
+                                      drone_id=None, aircraft_ambiguous=True)
+                       for i, start, duration in ((1, 0, 1), (2, 22, 197)))
+        ground = self.merge_row(template, 3, 22, duration=197, log_type="gcs", drone_id=1, aircraft_ambiguous=False)
+        for rows in ([hop, flight, ground], [flight, hop, ground]):
+            groups = self.ns["merge_sources"](deepcopy(rows))
+            self.assertEqual({frozenset(s["flight_id"] for s in g["sources"]) for g in groups},
+                             {frozenset({1}), frozenset({2, 3})})
+
     def test_landing_and_duration_come_from_the_recording_that_has_the_whole_flight(self):
         template = self.merge_fixture()
         onboard = self.merge_row(template, 1, 0, duration=300, log_type="ardupilot", landed=1)
