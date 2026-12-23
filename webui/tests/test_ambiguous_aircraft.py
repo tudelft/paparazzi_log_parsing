@@ -125,6 +125,19 @@ class AmbiguousAircraftTests(AppTests):
                          (2, "timeline"))  # and stored, so the SD files follow the project
         self.assertEqual(self.con.execute("SELECT project_id FROM logs WHERE id=1").fetchone()[0], 2)
 
+    def test_project_is_not_taken_from_a_recording_of_another_board(self):
+        long_id, other_id = "0011" * 6, "00AA" * 6
+        for mine, theirs, project in ((long_id, other_id, None), (long_id, long_id.upper(), 2), (long_id, None, 2),
+                                      ("0011" * 4, other_id, 2)):  # a 64-bit uid can be the same board
+            with self.subTest(mine=mine, theirs=theirs):
+                self.unassign()
+                self.con.execute("UPDATE aircraft SET mcu_uid=? WHERE log_id=1", (mine,))
+                self.con.execute("UPDATE aircraft SET mcu_uid=? WHERE log_id=2", (theirs,))
+                self.con.commit()
+                self.ns["assign_open_flights"](self.con)
+                self.assertEqual(self.con.execute("SELECT project_id FROM flights WHERE id=1").fetchone()[0], project)
+                self.assertEqual(self.con.execute("SELECT project_id FROM logs WHERE id=1").fetchone()[0], project)
+
     def test_split_or_manual_choices_keep_their_project(self):
         self.unassign()
         self.con.execute("INSERT INTO source_links(a_log_id,a_ac_id,a_idx,b_log_id,b_ac_id,b_idx,same,created_at)"
