@@ -1,6 +1,12 @@
+import hashlib
+import os
+import sqlite3
+import tempfile
+from pathlib import Path
 from unittest.mock import patch
 
 from accounts import accounts
+from core import db
 from .test_historical import AppTests
 
 
@@ -154,3 +160,121 @@ class CliLoginTests(AppTests):
         self.sign_in(4)  # not in the log's project
         self.assertEqual(self.client.get("/api/flights/7/files").status_code, 404)
         self.assertEqual(self.client.get("/api/flights/8/files").status_code, 404)
+
+
+class ModuleKeyScopeTests(CliLoginTests):
+    """A browser login that asks for the key scope of a module (LOGDB_KEY_SCOPES) gives a key for that alone."""
+
+    @classmethod
+    def setUpClass(cls):
+        folder = Path(__file__).resolve().parent / "fixtures" / "modules"
+        with patch.dict(os.environ, LOGDB_MODULES="example_module", LOGDB_MODULES_PATH=str(folder)):
+            super().setUpClass()
+
+    def setUp(self):
+        super().setUp()
+        self.ns["MODULES"].migrate(self.con)
+
+    def role(self, uid, holds=True):
+        if holds:
+            self.con.execute("INSERT INTO module_scopes(user_id, scope, granted_at) VALUES (?, 'example', 'now')", (uid,))
+        else:
+            self.con.execute("DELETE FROM module_scopes WHERE user_id=?", (uid,))
+        self.con.commit()
+
+    def ask(self, scope="example:queue"):
+        with self.client.session_transaction() as session:
+            session.clear()
+        return self.client.post("/api/cli-login", json={"client": "queue tool", "scope": scope})
+
+    def login(self, uid):
+        start = self.ask().json
+        self.sign_in(uid)
+        self.assertEqual(self.client.post("/api/cli-login/" + start["user_code"], json={"approve": True}).status_code, 200)
+        return self.key(self.poll(start["device_code"]).json["access_token"])
+
+    def key(self, token):
+        with self.client.session_transaction() as session:
+            session.clear()
+        return {"Authorization": "Bearer " + token}
+
+    def stored_key(self, uid, scopes, read_only=0):
+        token = f"logdb_t{uid}{read_only}{scopes}".replace(" ", "")
+        self.con.execute("INSERT INTO api_keys(user_id,name,key_hash,prefix,created_at,read_only,scopes)"
+                         " VALUES (?,'k',?,'logdb_t','now',?,?)",
+                         (uid, hashlib.sha256(token.encode()).hexdigest(), read_only, scopes))
+        self.con.commit()
+        return self.key(token)
+
+    def test_the_key_does_that_and_nothing_else(self):
+        self.role(2)
+        key = self.login(2)
+        for method in ("get", "post"):
+            r = getattr(self.client, method)("/api/example/queue", headers=key)
+            self.assertEqual((r.status_code, r.json), (200, {"user": 2, "role": False}))  # has_scope stays off for a key
+        for method, url in (("get", "/api/me"), ("get", "/api/example/notes"), ("get", "/api/example/scoped"),
+                            ("post", "/api/example/notes"), ("post", "/api/logs/check"), ("post", "/api/keys/revoke-all"),
+                            ("get", "/api/keys")):
+            with self.subTest(url=url, method=method):
+                self.assertEqual(getattr(self.client, method)(url, headers=key, json={}).status_code, 403)
+
+    def test_no_other_key_and_no_browser_reaches_the_route(self):
+        self.role(1)
+        for scopes, read_only in ((None, 0), (None, 1), ("read", 1), ("read logs:upload logs:edit", 0), ("admin", 0)):
+            with self.subTest(scopes=scopes, read_only=read_only):
+                key = self.stored_key(1, scopes, read_only)
+                self.assertEqual(self.client.get("/api/example/queue", headers=key).status_code, 403)
+        self.assertEqual(self.client.get("/api/example/queue").status_code, 401)
+        self.sign_in(1)
+        self.assertEqual(self.client.get("/api/example/queue").status_code, 403)
+
+    def test_only_with_the_role_checked_at_every_step(self):
+        start = self.ask().json
+        self.sign_in(1)  # an administrator without the role
+        info = self.client.get("/api/cli-login/" + start["user_code"]).json
+        self.assertEqual(info["does"], "read and answer the example queue")
+        self.assertIn("admin role", info["refused"])
+        url = "/api/cli-login/" + start["user_code"]
+        self.assertEqual(self.client.post(url, json={"approve": True}).status_code, 403)
+        self.role(1)
+        self.assertIsNone(self.client.get(url).json["refused"])
+        self.assertEqual(self.client.post(url, json={"approve": True}).status_code, 200)
+        self.role(1, False)  # gone between the approval and the poll
+        self.assertEqual(self.poll(start["device_code"]).json["error"], "access_denied")
+        self.role(1)
+        key = self.key(self.poll(start["device_code"]).json["access_token"])
+        self.assertEqual(self.client.get("/api/example/queue", headers=key).status_code, 200)
+        self.role(1, False)  # and gone later: the key stops at once
+        self.assertEqual(self.client.get("/api/example/queue", headers=key).status_code, 403)
+
+    def test_scope_is_known_and_not_for_keys_of_the_account_page(self):
+        for scope in ("example:other", "read", "admin", "read example:queue", ["example:queue"], 5):
+            with self.subTest(scope=scope):
+                self.assertEqual((self.ask(scope).status_code, self.ask(scope).json["error"]), (400, "invalid_scope"))
+                accounts._failures.clear()
+        self.role(1)
+        self.sign_in(1)
+        self.assertEqual(self.client.post("/api/keys", json={"name": "x", "scopes": ["example:queue"]}).status_code, 400)
+
+    def test_migration_adds_the_scope_column_once(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = str(Path(folder) / "logs.db")
+            con = sqlite3.connect(path)
+            con.execute("CREATE TABLE cli_logins (id INTEGER PRIMARY KEY, device_hash TEXT, user_code TEXT, client TEXT,"
+                        " created_at TEXT, expires_at TEXT, polled_at TEXT, user_id INTEGER, status TEXT)")
+            con.commit()
+            con.close()
+            for _ in range(2):
+                db.init(path)
+            con = sqlite3.connect(path)
+            self.assertIn("scope", {r[1] for r in con.execute("PRAGMA table_info(cli_logins)")})
+            con.close()
+
+    def test_a_key_revokes_itself_only(self):
+        self.role(2)
+        key, other = self.login(2), self.stored_key(2, "read", 1)
+        self.assertEqual(self.client.post("/api/keys/revoke-this", headers=key).json, {"revoked": 1})
+        self.assertEqual(self.client.get("/api/example/queue", headers=key).status_code, 401)
+        self.assertEqual(self.client.get("/api/me", headers=other).status_code, 200)
+        self.sign_in(2)
+        self.assertEqual(self.client.post("/api/keys/revoke-this").status_code, 400)

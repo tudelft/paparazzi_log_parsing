@@ -7,6 +7,8 @@ Web UI it uses, so the access checks stay in one place. Rules, an example and th
 
     LOGDB_API = 1                    # optional: the Core version the module was written for
     LOGDB_SCOPES = ["finance"]       # optional: admin scopes of the module (an administrator grants them per person)
+    LOGDB_KEY_SCOPES = {"finance:orders": "see and decide orders"}  # optional: API key scopes for holders of the
+                                     # admin scope before the colon, with what the key may do (Core.key_route)
 
     def register(core):
         bp = core.blueprint()        # routes of the module; its static/ folder is served at /modules/<name>/
@@ -26,11 +28,14 @@ import re
 import sys
 from pathlib import Path
 
-from flask import Blueprint, abort, g, jsonify
+from flask import Blueprint, abort, g, jsonify, request
+
+from core import scopes as base_scopes
 
 API_VERSION = 1
 HERE = Path(__file__).resolve().parent
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
+KEY_SCOPE = re.compile(r"^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$")
 PLACES = ("main", "directory")  # a tab in the menu, or an entry in Directory ▾
 
 # Hooks: where a module adds to the base Web UI (Core.on). Each is called with the arguments shown; "dict" hooks
@@ -211,19 +216,24 @@ class Core:
     # --- routes, pages, menu and tables
     def blueprint(self, api_keys=False):
         """The module's routes. API keys are refused on every route unless api_keys=True (then the key scopes apply:
-        `read` for GET; a scoped key is refused every change, as for any route not listed in scopes.py)."""
+        `read` for GET; a scoped key is refused every change, as for any route not listed in scopes.py). A route named
+        with key_route() is for keys with that one scope only, whatever api_keys is."""
         module = self._module
         if module.blueprint is not None:
             return module.blueprint
         static = Path(module.package.__file__).resolve().parent / "static"
         bp = Blueprint(module.name, module.package.__name__, static_folder=str(static) if static.is_dir() else None,
                        static_url_path=f"/modules/{module.name}")
-        if not api_keys:
-            @bp.before_request
-            def browser_only():
-                if g.get("via_key"):
-                    return jsonify(error="API keys cannot use this; use a signed-in browser"), 403
-                return None
+        key_routes = self._registry.key_routes
+
+        @bp.before_request
+        def right_kind_of_sign_in():
+            if request.endpoint in key_routes:  # which key: checked in app.require_login
+                if not g.get("via_key"):
+                    return jsonify(error="this is for scripts with an API key, not for a browser"), 403
+            elif g.get("via_key") and not api_keys:
+                return jsonify(error="API keys cannot use this; use a signed-in browser"), 403
+            return None
         module.blueprint = bp
         return bp
 
@@ -238,6 +248,14 @@ class Core:
         """A route of the module reachable without signing in (it checks something else itself, such as a secret
         token in its path): the name of its view function."""
         self._module.public.add(f"{self.name}.{endpoint}")
+
+    def key_route(self, endpoint, scope):
+        """A route of the module for scripts: only an API key with this scope (one of the module's LOGDB_KEY_SCOPES)
+        reaches it, no other key and no browser session. Every request checks that the key's person still has the
+        admin role the scope belongs to; core.user() is that person. The name of its view function."""
+        if self._registry.key_scopes.get(scope, {}).get("module") != self.name:
+            raise ModuleError(f"module {self.name}: key scope {scope!r} is not in its LOGDB_KEY_SCOPES")
+        self._registry.key_routes[f"{self.name}.{endpoint}"] = scope
 
     def profile_step(self, endpoint):
         """A page route of the module that is part of filling in the profile (e.g. the sign-in of a section of My
@@ -337,6 +355,8 @@ class Module:
 class Registry:
     def __init__(self):
         self.modules, self.hooks, self.scopes, self.audit_areas = [], {}, {}, {}
+        self.key_scopes = {}  # LOGDB_KEY_SCOPES: scope -> dict(module, role: the admin scope it needs, does: in words)
+        self.key_routes = {}  # endpoint -> the key scope that reaches it (Core.key_route)
         self.profile_steps = set()  # endpoints reachable while a profile is incomplete (Core.profile_step)
 
     def loaded(self, name):
@@ -364,6 +384,8 @@ class Registry:
                 if scope in self.scopes:
                     raise ModuleError(f"module {name!r}: scope {scope!r} is declared by module {self.scopes[scope]!r} too")
                 self.scopes[scope] = short
+            for scope, does in declared_key_scopes(package, name).items():
+                self.key_scopes[scope] = dict(module=short, role=scope.split(":")[0], does=does)
             module = Module(short, package)
             register(Core(self, module, base))
             if module.blueprint is not None:
@@ -373,6 +395,9 @@ class Registry:
                                 if rule.endpoint.startswith(short + ".") and rule.rule in taken})
                 if clash:
                     raise ModuleError(f"module {name!r} uses paths of the Web UI: {', '.join(clash)}")
+            missing = [e for e in self.key_routes if e.startswith(short + ".") and e not in app.view_functions]
+            if missing:
+                raise ModuleError(f"module {name!r}: key_route() names no route: {', '.join(missing)}")
             if module.public:
                 if public_endpoints is None:
                     raise ModuleError(f"module {name!r}: public routes are not possible here")
@@ -380,6 +405,12 @@ class Registry:
             self.modules.append(module)
             app.logger.info("module %s loaded", name)
         return self
+
+    def may_have_key_scope(self, con, user_id, scope):
+        """True when this person holds the admin role that a module's key scope belongs to."""
+        declared = self.key_scopes.get(scope)
+        return declared is not None and con.execute(
+            "SELECT 1 FROM module_scopes WHERE user_id=? AND scope=?", (user_id, declared["role"])).fetchone() is not None
 
     def migrate(self, con, write_lock=None):
         """Run the steps not done yet in this database (also at every start: done steps are skipped); the number run."""
@@ -448,6 +479,21 @@ def declared_scopes(package, name):
     if isinstance(scopes, str) or not all(isinstance(s, str) and NAME.match(s) for s in scopes):
         raise ModuleError(f"module {name!r}: LOGDB_SCOPES must be a list of names like 'servers', not {scopes!r}")
     return list(scopes)
+
+
+def declared_key_scopes(package, name):
+    """LOGDB_KEY_SCOPES of a module: {"<one of its LOGDB_SCOPES>:<name>": what a key with it may do, in words}."""
+    declared, roles = getattr(package, "LOGDB_KEY_SCOPES", {}), declared_scopes(package, name)
+    if not isinstance(declared, dict):
+        raise ModuleError(f"module {name!r}: LOGDB_KEY_SCOPES must be a dict of scope to description")
+    for scope, does in declared.items():
+        if not isinstance(scope, str) or not KEY_SCOPE.match(scope) or scope.split(":")[0] not in roles:
+            raise ModuleError(f"module {name!r}: key scope {scope!r} must be '<one of its LOGDB_SCOPES>:<name>'")
+        if scope in base_scopes.SCOPES:
+            raise ModuleError(f"module {name!r}: key scope {scope!r} is one of the Web UI's own")
+        if not isinstance(does, str) or not does.strip():
+            raise ModuleError(f"module {name!r}: key scope {scope!r} needs a description of what the key may do")
+    return declared
 
 
 def shown(module, entry, user, con):

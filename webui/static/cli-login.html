@@ -21,6 +21,7 @@
   .warn { border-left:3px solid var(--err); padding:6px 10px; }
   .buttons { display:flex; gap:8px; }
   button { flex:1; padding:9px; font:inherit; background:var(--btn); color:#fff; border:0; border-radius:6px; cursor:pointer; }
+  button:disabled { opacity:.5; cursor:default; }
   button.secondary { background:none; color:var(--txt); border:1px solid var(--fieldline); }
   #err { color:var(--err); margin-top:12px; }
   #err:empty { display:none; }
@@ -42,7 +43,7 @@
     <p class="mute" id="origin"></p>
     <p class="warn"><b>Only allow if you started this yourself just now</b> and your script shows this same code.
       If not, press Deny: someone may be trying to get into your account.</p>
-    <p class="mute">The script receives a key that acts as you (upload and read what you may) for
+    <p class="mute">The script receives a key that <span id="does">acts as you (upload and read what you may)</span> for
       <span id="days">7</span> days; revoke it on your <a href="/account?tab=keys">account page</a> at any time.</p>
     <div class="buttons"><button type="button" class="secondary" id="deny">Deny</button>
       <button type="button" id="allow">Allow</button></div>
@@ -70,6 +71,9 @@ async function show(code) {
     $('who').textContent = me.user.display_name;
     $('shown').textContent = d.user_code;
     $('days').textContent = d.key_days;
+    if (d.does) $('does').textContent = `can only do this, as you: ${d.does},`;
+    $('allow').disabled = !!d.refused;
+    if (d.refused) $('err').textContent = `Not possible: ${d.refused}.`;
     const ago = d.age_s < 90 ? `${d.age_s} s` : `${Math.round(d.age_s / 60)} min`;
     $('origin').textContent = `Started ${ago} ago` + (d.address ? ` from ${d.address}.` : '.');
     pick('confirm');

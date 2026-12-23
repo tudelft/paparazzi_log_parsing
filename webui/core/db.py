@@ -433,7 +433,8 @@ CREATE TABLE IF NOT EXISTS cli_logins (  -- RFC 8628 device logins of scripts (P
     expires_at TEXT NOT NULL,
     polled_at TEXT,
     user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,  -- who approved or denied it
-    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','denied','used'))
+    status TEXT NOT NULL DEFAULT 'pending' CHECK(status IN ('pending','approved','denied','used')),
+    scope TEXT                         -- the module key scope the client asked for; NULL = scopes.LOGIN_SCOPES
 );
 CREATE TABLE IF NOT EXISTS profile_roles (   -- person profile (profiles.py): what someone is, e.g. PhD Student
     id INTEGER PRIMARY KEY,
@@ -1191,6 +1192,8 @@ def init(path):
                     " WHERE type_id IS NOT NULL AND type_id IN (SELECT id FROM qualification_types)")
     if "address" not in {r["name"] for r in con.execute("PRAGMA table_info(cli_logins)")}:
         con.execute("ALTER TABLE cli_logins ADD COLUMN address TEXT")
+    if "scope" not in {r["name"] for r in con.execute("PRAGMA table_info(cli_logins)")}:
+        con.execute("ALTER TABLE cli_logins ADD COLUMN scope TEXT")
     if "sort_order" not in type_cols:
         con.execute("ALTER TABLE qualification_types ADD COLUMN sort_order INTEGER NOT NULL DEFAULT 0")
         for i, row in enumerate(con.execute("SELECT id FROM qualification_types ORDER BY name"), 1):

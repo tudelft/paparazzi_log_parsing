@@ -852,6 +852,8 @@ checks every key request against `scopes.allows`: a request that changes somethi
 is mapped to one of the key's scopes; an unmapped endpoint is refused to every scoped key (403, fail closed), so a new
 route is never reachable by key by accident (`tests/test_api_key_scopes.py` lists the deliberately unmapped ones, e.g.
 deleting a log, bookings, profiles). `POST /api/keys/revoke-all` is allowed for any key with a scope beyond `read`.
+`POST /api/keys/revoke-this` revokes the key it is called with, for every key (the sign-out of one script).
+A module can add a key scope of its own ([Modules](#modules), **Key scopes**); such a key has that one scope only.
 Routes that need a browser session keep refusing every key, old full keys included. Among them are the account routes
 that could give a key holder a sign-in or more rights: adding a user (`POST /api/admin/users`), a setup link
 (`POST /api/admin/users/<id>/setup-link`), changing an account's email (`PUT /api/admin/users/<id>`), removing a
@@ -3192,6 +3194,14 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   mail them); the checks refuse while an administrator views the site as someone else and for API keys, and granting is
   refused while viewing as someone else. The person whose role is granted or removed gets a mail (kind
   `module_roles`, always at once). A new module needs no change of the base for its own role.
+- **Key scopes** (API keys for a module's scripts): `LOGDB_KEY_SCOPES = {"servers:queue": "read the queue"}` declares
+  a scope as `<one of its LOGDB_SCOPES>:<name>`, with what the key may do in words (shown on the approval page).
+  `core.key_route(function, scope)` names a route for it: only a key with exactly that scope reaches it, no browser
+  session, no `read` key and no old full key. Such a key comes only from a
+  [script login](#script-login-and-the-pythonmatlab-clients) that asks for the scope, so it always expires, and it
+  opens nothing else. The person's admin role is checked when the login is allowed, when the key is handed over and at
+  every request, so removing the role stops the key at once. `core.user()` is the key's person; `core.has_scope()`
+  stays false for a key.
 - `core.conn()`, `core.write_lock`, `core.now()`: the database connection of the request, the lock every write takes
   and the timestamp format; `core.logbook_rows()`: the logbook entries the user may see.
 - `core.migration(step, sql_or_function)`: schema steps, run once per database in the order added, at every start
@@ -3404,7 +3414,8 @@ The [mavlab-logbook-client](../python/mavlab-logbook-client/README.md) package a
 `pprz_fetch`, `pprz_upload`) sign in with an OAuth 2.0 device authorization flow (RFC 8628), so no key has to be
 copied from the account page:
 
-1. `POST /api/cli-login` (no login; `{"client": "Python on laptop"}`) returns a secret `device_code`, a short
+1. `POST /api/cli-login` (no login; `{"client": "Python on laptop"}`, and optionally `scope`: one key scope of a
+   [module](#modules), see step 3) returns a secret `device_code`, a short
    `user_code` such as `BCDF-GHJK`, `verification_uri_complete` (`/cli-login?code=<user_code>`), `expires_in`
    (600 s) and `interval` (5 s). At most eight logins start per address in five minutes.
 2. The client prints the link and the code and opens the browser. `/cli-login` needs a signed-in browser (login,
@@ -3417,7 +3428,8 @@ copied from the account page:
 3. The client polls `POST /api/cli-login/token` with `device_code` and gets the RFC 8628 errors
    `authorization_pending`, `slow_down`, `access_denied` or `expired_token` until then. Once approved it receives,
    exactly once, a new API key of the approving user with the scopes `read logs:upload logs:edit`
-   (`access_token`, `expires_at`).
+   (`access_token`, `expires_at`). A login that asked for a module's key scope gets a key with that scope only; the
+   page then says what the key may do, and only someone with the module's admin role can allow it.
 
 The device code never appears in a URL, and only its SHA-256 is stored (`cli_logins`); keys are not stored at
 all, as for other keys. A key from a script login is named `Login: <client>` and has `api_keys.expires_at`, seven

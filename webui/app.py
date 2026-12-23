@@ -1026,6 +1026,14 @@ def require_login():
             return jsonify(error="invalid API key"), 401
         stored = user["key_scopes"] if "key_scopes" in user.keys() else None
         allowed = scopes.of_key(stored, user["key_read_only"])  # None: an old full key
+        own_scope = MODULES.key_routes.get(request.endpoint)
+        if own_scope is not None:  # a module's route for one key scope: that scope by name, and still the admin role
+            if own_scope not in (allowed or ()):
+                return jsonify(error=f"this API key does not have the {own_scope} scope"), 403
+            if not MODULES.may_have_key_scope(conn(), user["id"], own_scope):
+                return jsonify(error=f"your account no longer has the admin role for {own_scope}"), 403
+            g.user, g.via_key, g.key_scopes = user, True, allowed
+            return None
         if allowed is not None and request.url_rule is not None and not scopes.allows(
                 allowed, request.method, request.endpoint):
             if allowed == ["read"] and stored is None:

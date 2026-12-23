@@ -14,6 +14,9 @@ A request that changes something is allowed only when its endpoint is in the map
 (or in WRITE_ANY and the key has any scope beyond read);
 an endpoint that is not in the map is refused to every scoped key (fail closed), so a new route is never reachable
 by key by accident. Routes that need a browser session keep refusing every key.
+A module can declare a key scope of its own (LOGDB_KEY_SCOPES, modules/__init__.py), such as `example:queue`. A key has
+such a scope alone, only from a browser login, and it opens only the routes the module names for it (Core.key_route);
+`read` and old full keys do not reach those routes. It is checked in app.require_login, before the rules here.
 A key from before scopes (scopes NULL) behaves as before: read_only=1 as `read`, read_only=0 as all of its user's
 rights, except managing documents (browser session only since issue 235). It can be narrowed to scopes (see old_full).
 """
@@ -24,6 +27,7 @@ READ_POSTS = {"request_matlab_export", "request_flight_matlab_export", "request_
               "match_attachments"}
 # a key with any scope beyond read may revoke its user's browser-login keys (the Python and MATLAB sign-out)
 WRITE_ANY = {"revoke_all_keys"}
+ANY_KEY = {"revoke_this_key"}  # any key may revoke itself (the sign-out of a script)
 
 ENDPOINTS = {
     "logs:upload": {"upload", "reserve_bulk_upload", "start_chunked_upload", "upload_chunk", "check_logs", "upload_attachment", "share_attachment",
@@ -57,10 +61,12 @@ def scope_for(endpoint):
 
 
 def allows(scopes, method, endpoint):
+    if endpoint in ANY_KEY:
+        return True
     if method in ("GET", "HEAD") or endpoint in READ_POSTS:
         return "read" in scopes
     if endpoint in WRITE_ANY:
-        return any(scope != "read" for scope in scopes)
+        return any(scope in SCOPES and scope != "read" for scope in scopes)  # not the key scope of a module
     needed = scope_for(endpoint)
     return needed is not None and needed in scopes
 

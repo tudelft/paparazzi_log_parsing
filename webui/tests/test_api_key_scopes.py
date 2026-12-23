@@ -106,6 +106,7 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    "request_matlab_bulk", "review_qualification", "save_own_profile", "save_person_profile",
                    "setup_password", "submit_qualification", "read_qualification_evidence", "submit_training",
                    "unlink_attachment", "edit_attachment",
+                   "revoke_this_key",  # not refused: any key may revoke itself (scopes.ANY_KEY)
                    "update_logbook_records",
                    # Safety (safety.py): reports and the reporting text need a browser session
                    "create_report", "save_safety_settings",
