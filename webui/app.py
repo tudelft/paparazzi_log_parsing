@@ -2760,8 +2760,9 @@ def merge_sources(flights, decisions=None):
                        "logs": {items[m][0]["log_id"] for m in indexes}, "flights": [items[m][0] for m in indexes],
                        "spans": [(items[m][0]["log_type"], items[m][1], items[m][2]) for m in indexes]})
 
-    board_groups = {}  # recordings of one flight by the same board, without a linked recording
-    for f, start, end, ident, board_group in ambiguous:
+    def linked_candidates(f, start, end, ident):
+        """The groups with a linked ground recording that can be the flight of unresolved recording f, each with its
+        rank; those within the slack only count when none really overlaps."""
         candidates = []
         if f["log_type"] == "onboard_sd" and start is not None and valid_gps_location(ident["lat"], ident["lon"]):
             for group in groups:
@@ -2796,9 +2797,15 @@ def merge_sources(flights, decisions=None):
                             group_rank = rank
                 if group_rank is not None:
                     candidates.append((group, group_rank))
-        overlapping = [candidate for candidate in candidates if not candidate[1][0]]
-        if overlapping:
-            candidates = overlapping
+        return [candidate for candidate in candidates if not candidate[1][0]] or candidates
+
+    def best_rank(item):
+        return min((rank for _, rank in linked_candidates(*item[:4])), default=(True, math.inf))
+
+    board_groups = {}  # recordings of one flight by the same board, without a linked recording
+    # The best match first: a short hop just before takeoff must not take the ground recording of the real flight.
+    for f, start, end, ident, board_group in sorted(ambiguous, key=best_rank):
+        candidates = linked_candidates(f, start, end, ident)
         if len(candidates) == 1:
             home = candidates[0][0]
             home["flights"].append(f)

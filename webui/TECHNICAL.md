@@ -3678,6 +3678,8 @@ checking their clocks, avoiding repeated timestamp parsing for unrelated recordi
 If any qualifying groups actually overlap, slack-only
 candidates are discarded. Exactly one remaining group is required: multiple genuine overlaps
 remain unresolved even when one has closer timestamps, as do multiple slack-only candidates.
+The best-matching recordings are placed first, so a short hop just before takeoff does not take the GCS recording
+of the flight after it.
 Missing evidence leaves it unresolved; matching generic names alone is insufficient. Specifically linked conflicting
 aircraft still cannot merge. Identity is inherited only in the merged read model, with an
 explanation on the flight page; no inferred global alias or permanent SD assignment is created.
