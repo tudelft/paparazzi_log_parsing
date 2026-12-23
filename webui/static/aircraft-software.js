@@ -1,6 +1,6 @@
 // The software in the Configuration tab of an aircraft (aircraft-configuration.js): its airframe and flight plan open
 // as they are in the log, with what changed since the version before; an autopilot version links to its commit.
-// From aircraft-part-dialogs.js: PartDialogs. From edit-server.js: EditServer.
+// From aircraft-software-flights.js: SoftwareFlights. From edit-server.js: EditServer.
 // From theme.js: esc(), actDialog(), copyButton(), viewState.
 window.AircraftSoftware = (() => {
   const DIALOG_WIDTH = 'min(1000px, calc(100% - 32px))';
@@ -39,13 +39,13 @@ window.AircraftSoftware = (() => {
 
   // ---- The history
 
-  const cellsHtml = (row, timeText) => `<td>${esc(PartDialogs.periodText(row))}</td>
-    <td class="num">${row.flights || ''}</td><td class="num">${timeText(row)}</td><td></td>`;
+  const cellsHtml = (row, label, timeText) => `<td class="period">${esc(SoftwareFlights.periodText(row))}</td>
+    <td class="num">${SoftwareFlights.countHtml(row, label)}</td><td class="num">${timeText(row)}</td><td></td>`;
 
   function versionRowHtml(key, period, version, timeText) {
     const label = labelOf(period, version);
     return `<tr class="version-row"><td>${buttonHtml(key, version, label, `v${version.number}`)}
-      ${changesHtml(key, version, label)}</td>${cellsHtml(version, timeText)}</tr>`;
+      ${changesHtml(key, version, label)}</td>${cellsHtml(version, label, timeText)}</tr>`;
   }
 
   // place: counted from the oldest, which stays the same when a flight is added
@@ -58,7 +58,7 @@ window.AircraftSoftware = (() => {
     const changes = isSingle ? changesHtml(item.key, versions[0], labelOf(period, versions[0])) : '';
     const rows = isOpen && !isSingle ? versions.map(row => versionRowHtml(item.key, period, row, timeText)) : [];
     return `<tr><td title="${esc(period.value)}">${valueHtml(item, period)}${changes}${unfold}</td>
-      ${cellsHtml(period, timeText)}</tr>${rows.join('')}`;
+      ${cellsHtml(period, period.value, timeText)}</tr>${rows.join('')}`;
   }
 
   const historyHtml = (item, timeText) => item.history
@@ -113,11 +113,12 @@ window.AircraftSoftware = (() => {
     window.viewState.save();
   }
 
-  // true when the click was for the software
-  function onClick(event, render) {
-    const button = event.target.closest('[data-software], [data-versions]');
+  // true when the click was for the software; flights: those of the aircraft
+  function onClick(event, render, flights) {
+    const button = event.target.closest('[data-software], [data-versions], [data-flights]');
     if (!button) return false;
     if (button.dataset.software) open(button.dataset);
+    else if (button.dataset.flights) SoftwareFlights.open(button.dataset, flights);
     else {
       const place = Number(button.dataset.versions);
       showVersions(openPeriod === place ? null : place);

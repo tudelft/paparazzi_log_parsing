@@ -733,6 +733,7 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .aircraft-table .version-row td:first-child { padding-left:28px; }
 .aircraft-table .text-link { padding:0; border:0; background:none; color:var(--acc); font:inherit; cursor:pointer; }
 .aircraft-table .text-link:hover { text-decoration:underline; }
+.software-flights { max-height:60vh; overflow-y:auto; }
 .software-text { max-height:60vh; margin:8px 0 0; padding:10px; overflow:auto; border:1px solid var(--line); border-radius:8px;
   font-size:12px; line-height:1.45; }
 #actBody [data-show][aria-pressed=true] { background:var(--btn); color:#fff; }
@@ -758,6 +759,7 @@ dialog.entry-dialog .check-field { display:flex; align-items:center; gap:6px; fo
   .aircraft-table { table-layout:auto; }  /* fixed would keep room for the hidden columns */
   .aircraft-table col { width:auto !important; }
   .aircraft-table td[title] { white-space:normal; overflow-wrap:break-word; }  /* the texts; dates stay whole */
+  .aircraft-table .period { min-width:140px; white-space:normal; }  /* two lines */
   .aircraft-table .log-by, .aircraft-table .log-files { display:none; }
 }
 @media (max-width:560px) { .aircraft-table .log-flight, .aircraft-table .wide-only { display:none; } }

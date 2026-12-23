@@ -280,7 +280,8 @@ class ConfigurationTests(TechnicalLogCase):
             self.add_flight(number, f"2026-10-0{number}", plan=plan)
         plans = next(s for s in self.configuration()["software"] if s["item"] == "Flight plan")
         self.assertEqual([(h["value"], h["since"], h["flights"]) for h in plans["history"]],
-                         [("A", "2026-10-04", 1), ("B", "2026-10-03", 1), ("A", "2026-10-01", 2)])
+                         [("A", "2026-10-04T10:00:10Z", 1), ("B", "2026-10-03T10:00:10Z", 1),
+                          ("A", "2026-10-01T10:00:10Z", 2)])
 
     def set_airframe(self, flight_id, gain, extra=""):
         xml = f'<airframe name="Quad">\n  <define name="P" value="{gain}"/>{extra}\n</airframe>\n'
@@ -306,6 +307,17 @@ class ConfigurationTests(TechnicalLogCase):
                          ['-  <define name="P" value="1"/>', '+  <define name="P" value="2"/>'])
         for url in ("3/software/flight_plan", "3/software/settings", "99/software/airframe"):
             self.assertEqual(self.client.get(f"/api/aircraft/{url}").status_code, 404, url)
+
+    def test_versions_flown_on_one_day_have_their_times_and_flights(self):
+        for number, (hour, gain) in enumerate(((9, 1), (11, 2), (12, 2), (15, 1)), 1):
+            self.add_flight(number, "2026-10-01", time=f"{hour:02}:00:00")
+            self.set_airframe(number, gain)
+        airframe = next(s for s in self.configuration()["software"] if s["key"] == "airframe")
+        period = airframe["history"][0]
+        self.assertEqual(period["flight_ids"], [1, 2, 3, 4])
+        self.assertEqual([(v["number"], v["since"][11:16], v["until"][11:16], v["flight_ids"])
+                          for v in period["versions"]],
+                         [(1, "15:00", "15:00", [4]), (2, "11:00", "12:00", [2, 3]), (1, "09:00", "09:00", [1])])
 
     def test_the_contents_only_of_logs_one_may_see(self):
         self.add_flight(1)

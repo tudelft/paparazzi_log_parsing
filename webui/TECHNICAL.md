@@ -1828,7 +1828,9 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   the order of attributes do not count, and changes in other files (modules, settings) do not show in it. Versions of
   one name are numbered in the order flown, counting only flights the viewer may see. `GET
   /api/aircraft/<id>/software/airframe|flight_plan` gives the XML of a log and, with `?compare=<id>`, the changed lines;
-  both logs must be visible to the user. A version links to the commit that the firmware lookup found.
+  both logs must be visible to the user. A version links to the commit that the firmware lookup found. A period or
+  version runs from its first to its last takeoff (`since`, `until`) and lists its flights (`flight_ids`), which the
+  page shows from the flights it already has.
 - **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,
   without `:` and `|`), a description and any lines of a part, its value and its `amount` (stored when
   not 1); nothing in the lines is special, so mass and centre of gravity are lines too. A flight has at most one: by hand, else from its checklist, else
