@@ -49,14 +49,14 @@ def flown(entries):
 
 
 def set_value(part, rows, takeoff, parts):
-    """(value, amount) a flight's configuration gives a part, or None when it says nothing else than the part's
-    history."""
+    """{value, amount, arrangement} a flight's configuration gives a part, or None when it says nothing else than the
+    part's history."""
     line = parts.get(part.casefold())
     if line is None:
         return None
-    fitted = fitted_at(rows, takeoff) if takeoff else None
-    given = line["value"], line.get("amount", 1)
-    is_as_fitted = fitted and (fitted["value"].casefold(), fitted["amount"]) == (given[0].casefold(), given[1])
+    row = fitted_at(rows, takeoff) if takeoff else None
+    given = shared.fitted(line)
+    is_as_fitted = row and shared.fitted_key(row) == shared.fitted_key(given)
     return None if is_as_fitted else given
 
 
@@ -67,9 +67,7 @@ def part_payload(part, rows, entries):
     for takeoff, count, seconds, parts in entries:
         given = set_value(part, rows, takeoff, parts)
         if given is not None:
-            value, amount = given
-            total = by_configuration.setdefault((value.casefold(), amount),
-                                                dict(value=value, amount=amount, flights=0, duration_s=0))
+            total = by_configuration.setdefault(shared.fitted_key(given), dict(given, flights=0, duration_s=0))
             total["flights"] += count
             total["duration_s"] += seconds
         elif takeoff:
@@ -79,7 +77,7 @@ def part_payload(part, rows, entries):
         end = (following["fitted_on"] or "")[:SECOND] if following else None
         during = [(count, seconds) for takeoff, count, seconds in flights
                   if start <= takeoff and (end is None or takeoff < end)]
-        history.append(dict(id=row["id"], value=row["value"], amount=row["amount"], since=row["fitted_on"],
+        history.append(dict(shared.fitted(row), id=row["id"], since=row["fitted_on"],
                             until=following["fitted_on"] if following else None, entry_id=row["entry_id"],
                             flights=sum(count for count, _ in during), duration_s=sum(s for _, s in during)))
     return dict(part=part, history=history[::-1], by_configuration=list(by_configuration.values()))
@@ -105,28 +103,27 @@ def drone_configuration(drone_id):
 
 
 def hardware_of(parts, configurations, choice, takeoff):
-    """{part in lower case: {part, value, amount}} on a flight: fitted at its takeoff, then its configuration."""
-    fitted = {part: fitted_at(rows, takeoff) for part, rows in parts.items()}
-    hardware = {part.casefold(): dict(part=part, value=row["value"], amount=row["amount"])
-                for part, row in fitted.items() if row}
-    hardware.update({key: dict(part=line["part"], value=line["value"], amount=line.get("amount", 1))
+    """{part in lower case: {part, value, amount, arrangement}} on a flight: fitted at its takeoff, then its
+    configuration."""
+    rows_then = {part: fitted_at(rows, takeoff) for part, rows in parts.items()}
+    hardware = {part.casefold(): dict(shared.fitted(row), part=part) for part, row in rows_then.items() if row}
+    hardware.update({key: dict(shared.fitted(line), part=line["part"])
                      for key, line in named.parts_of(choice, configurations).items()})
     return hardware
 
 
 def compared(hardware, before):
-    """The parts with last {value, amount} (None: not fitted) and changed; also those only fitted on the last flight
+    """The parts with last {value, amount, arrangement} (None: not fitted) and changed; also those only fitted on the last flight
     (value None)."""
-    def fitted(line):
-        return line and {key: line[key] for key in ("value", "amount")}
-
     def is_same(line, last):
-        return bool(line and last) and (line["value"].casefold(), line["amount"]) == (last["value"].casefold(),
-                                                                                      last["amount"])
+        return bool(line and last) and shared.fitted_key(line) == shared.fitted_key(last)
 
-    removed = {key: dict(part=line["part"], value=None, amount=1) for key, line in before.items()
+    def last_of(key):
+        return shared.fitted(before[key]) if key in before else None
+
+    removed = {key: dict(part=line["part"], value=None, amount=1, arrangement="") for key, line in before.items()
                if key not in hardware}
-    return {key: dict(line, last=fitted(before.get(key)), changed=not is_same(hardware.get(key), before.get(key)))
+    return {key: dict(line, last=last_of(key), changed=not is_same(hardware.get(key), before.get(key)))
             for key, line in {**hardware, **removed}.items()}
 
 
@@ -181,9 +178,13 @@ def moment_field(raw):
 
 
 def part_fields(body):
-    """(value, amount, when fitted)"""
+    """({value, amount, arrangement}, when fitted)"""
     value = shared.text_field(body.get("value"), "What is fitted", 200, required=False)
-    return value, shared.amount_field(body.get("amount")) if value else 1, moment_field(body.get("fitted_on"))
+    new = dict(value=value, amount=1, arrangement="")
+    if value:
+        new.update(amount=shared.amount_field(body.get("amount")),
+                   arrangement=shared.arrangement_field(body.get("arrangement")))
+    return new, moment_field(body.get("fitted_on"))
 
 
 def check_order(rows, moment):
@@ -198,44 +199,48 @@ def rows_of(con, drone_id, part):
 
 
 def log_text(part, old, new, note):
+    """old: None when nothing was fitted; new: with an empty value when the part is removed."""
     if not old:
-        change = f"{part}: {new} fitted."
-    elif not new:
-        change = f"{part}: {old} removed."
+        change = f"{part}: {shared.fitted_text(new)} fitted."
+    elif not new["value"]:
+        change = f"{part}: {shared.fitted_text(old)} removed."
+    elif shared.fitted_key(dict(old, arrangement="")) == shared.fitted_key(dict(new, arrangement="")) \
+            and shared.fitted_key(old) != shared.fitted_key(new):
+        change = f"{part} ({shared.fitted_text(dict(new, arrangement=''))}): arrangement changed from" \
+                 f" {old['arrangement'] or 'none'} to {new['arrangement'] or 'none'}."
     else:
-        change = f"{part}: {old} replaced by {new}."
+        change = f"{part}: {shared.fitted_text(old)} replaced by {shared.fitted_text(new)}."
     return f"{change} {note}".strip()
 
 
 @routes.post("/api/drones/<int:drone_id>/parts")
 @answers_errors
 def change_part(drone_id):
-    """{part, value (empty: removed), amount, fitted_on, note, log: also in the technical log}. fitted_on: a day
-    or a time, also before the values already entered; empty: from the start."""
+    """{part, value (empty: removed), amount, arrangement, fitted_on, note, log: also in the technical log}.
+    fitted_on: a day or a time, also before the values already entered; empty: from the start."""
     con = web.conn()
     shared.drone_to_change(con, drone_id, shared.can_add)
     body = request.get_json(silent=True) or {}
     part = shared.text_field(body.get("part"), "The part", 60)
-    value, amount, moment = part_fields(body)
+    new, moment = part_fields(body)
     note = shared.text_field(body.get("note"), "The note", 1000, required=False)
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
         rows = rows_of(con, drone_id, part)
         old = fitted_at(rows, moment or "")
-        if not value and old is None:
+        if not new["value"] and old is None:
             raise AircraftError("Enter what is fitted.")
         if moment is None and any(row["fitted_on"] is None for row in rows):
             raise AircraftError("The date is required: what was fitted from the start is already entered.")
         check_order(rows, moment)
         entry_id = None
         if body.get("log"):
-            text = log_text(part, old and shared.amount_text(old["value"], old["amount"]),
-                            shared.amount_text(value, amount), note)
+            text = log_text(part, old and shared.fitted(old), new, note)
             entry_id = technical_log.insert_entry(con, drone_id, (moment or date.today().isoformat())[:10], text)
-        con.execute("INSERT INTO drone_parts(drone_id,part,value,amount,fitted_on,entry_id,created_by,created_at)"
-                    " VALUES (?,?,?,?,?,?,?,?)",
-                    (drone_id, rows[-1]["part"] if rows else part, value, amount, moment, entry_id, g.user["id"],
-                     web.now()))
+        con.execute("INSERT INTO drone_parts(drone_id,part,value,amount,arrangement,fitted_on,entry_id,created_by,"
+                    "created_at) VALUES (?,?,?,?,?,?,?,?,?)",
+                    (drone_id, rows[-1]["part"] if rows else part, new["value"], new["amount"], new["arrangement"],
+                     moment, entry_id, g.user["id"], web.now()))
     return jsonify(ok=True), 201
 
 
@@ -250,19 +255,19 @@ def part_to_change(con, part_id):
 @routes.put("/api/drone-parts/<int:part_id>")
 @answers_errors
 def correct_part(part_id):
-    """Correct what was entered: {value, amount (as it was when left out), fitted_on}."""
+    """Correct what was entered: {value, amount and arrangement (as they were when left out), fitted_on}."""
     con = web.conn()
     row = part_to_change(con, part_id)
     body = request.get_json(silent=True) or {}
-    value, amount, moment = part_fields({"amount": row["amount"], **body})
-    if not value and row["value"]:
+    new, moment = part_fields({"amount": row["amount"], "arrangement": row["arrangement"], **body})
+    if not new["value"] and row["value"]:
         raise AircraftError("Enter what is fitted; Change part removes it.")
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
         others = [other for other in rows_of(con, row["drone_id"], row["part"]) if other["id"] != part_id]
         check_order(others, moment)
-        con.execute("UPDATE drone_parts SET value=?, amount=?, fitted_on=? WHERE id=?",
-                    (value, amount, moment, part_id))
+        con.execute("UPDATE drone_parts SET value=?, amount=?, arrangement=?, fitted_on=? WHERE id=?",
+                    (new["value"], new["amount"], new["arrangement"], moment, part_id))
     return jsonify(ok=True)
 
 

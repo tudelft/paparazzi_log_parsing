@@ -42,7 +42,8 @@ class NamedConfigurationTests(NamedConfigurationCase):
                          [(number, 2, 1200), (None, 1, 600)])
         parts = {part["part"]: part for part in self.tab()["hardware"]}
         self.assertEqual(parts["Battery"]["history"][0]["flights"], 1)
-        self.assertEqual(parts["Battery"]["by_configuration"], [dict(value="4x", amount=1, flights=2, duration_s=1200)])
+        self.assertEqual(parts["Battery"]["by_configuration"],
+                         [dict(value="4x", amount=1, arrangement="", flights=2, duration_s=1200)])
         self.assertEqual({row["value"]: row["flights"] for row in next(
             part for name, part in parts.items() if name.casefold() == "mass")["by_configuration"]},
             {"22.6 kg": 1, "24 kg": 1})
@@ -93,6 +94,19 @@ class NamedConfigurationTests(NamedConfigurationCase):
         lines[0]["amount"] = 0
         wrong = self.client.post(f"{APP}/configurations", json=dict(name="C", parts=lines))
         self.assertEqual(wrong.status_code, 400)
+
+    def test_the_arrangement_of_a_line_counts(self):
+        fitted = dict(part="Battery", value="6S", amount=4, arrangement="12S2P")
+        self.client.post(f"{APP}/parts", json=dict(fitted, fitted_on="2026-09-01"))
+        lines = [dict(fitted, arrangement="6S4P"), dict(part="Mass", value="23 kg", arrangement="")]
+        added = self.client.post(f"{APP}/configurations", json=dict(name="B", parts=lines)).json["id"]
+        self.assertEqual(self.tab()["configurations"][0]["parts"], [lines[0], dict(part="Mass", value="23 kg")])
+        self.set_on([1], added)
+        battery = next(part for part in self.tab()["hardware"] if part["part"] == "Battery")
+        self.assertEqual([(row["arrangement"], row["flights"]) for row in battery["by_configuration"]], [("6S4P", 1)])
+        self.client.put(f"/api/drone-configurations/{added}", json=dict(name="B", parts=[fitted]))  # as fitted by date
+        battery = next(part for part in self.tab()["hardware"] if part["part"] == "Battery")
+        self.assertEqual((battery["history"][0]["flights"], battery["by_configuration"]), (3, []))
 
     def test_names_and_lines_are_checked(self):
         number = self.add_configuration().json["id"]
