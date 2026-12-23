@@ -103,7 +103,7 @@ def choices_for(con, named, entries):
 
 
 def parts_of(choice, named):
-    """{part in lower case: {part, value, amount when not 1}} of the configuration of a flight, its own values first."""
+    """{part in lower case: its line, as in parts_field} of the configuration of a flight, its own values first."""
     if choice.configuration_id is None:
         return {}
     return {line["part"].casefold(): line for line in [*named[choice.configuration_id]["parts"], *choice.parts]}
@@ -135,11 +135,16 @@ def line_field(raw):
     line = {key: shared.text_field(raw.get(key), label, limit, required=False)
             for key, label, limit in (("part", "The part", 60), ("value", "The value", 200))}
     amount = shared.amount_field(raw.get("amount"))
-    return dict(line, amount=amount) if amount > 1 else line
+    if amount > 1:
+        line["amount"] = amount
+    if arrangement := shared.arrangement_field(raw.get("arrangement")):
+        line["arrangement"] = arrangement
+    return line
 
 
 def parts_field(raw):
-    """[{part, value, amount when not 1}] of a request as JSON; lines left empty are dropped."""
+    """[{part, value, amount when not 1, arrangement when it has one}] of a request as JSON; lines left empty are
+    dropped."""
     if not isinstance(raw or [], list) or any(not isinstance(line, dict) for line in raw or []):
         raise AircraftError("The parts must be a list of a part and its value.")
     lines = [line for line in map(line_field, raw or []) if line["part"] or line["value"]]

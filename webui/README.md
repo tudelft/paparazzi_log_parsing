@@ -151,13 +151,14 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
     the contents changed under the same name, the versions are numbered: open **… versions** to see each,
     and **Changes** for what is different from the version flown before it. The periods run from the first to the last
     takeoff; click the number of flights to see them.
-    **Change part** for a new part, with an amount when there is more than one (8× shows before it).
+    **Change part** for a new part, with an amount when there is more than one (8× shows before it)
+    and then, when useful, their arrangement, such as 4× 6S 11000mAh (12S2P).
     For the past, click a part and choose **Add earlier part** or **Edit** a line:
     flights from then on show it. For several changes in a day, add a time or choose the flight it was fitted for.
     A part that was fitted more than once also shows its total flights and time; **Rename part** is there too.
     Drag a part by ⋮⋮ (or focus it and use ↑ ↓) to change the order, for everyone and also on the flight page.
     For an aircraft that switches between setups, **Add configuration** names one (such as `B: Four batteries`) with
-    the parts, amounts and values that differ, for example battery, mass or CG. **Set on flights** gives it to several
+    the parts, amounts, arrangements and values that differ, for example battery, mass or CG. **Set on flights** gives it to several
     flights
     at once, with other values for those flights when needed; the table shows the flights and time of each.
   - **Configuration from the PprzGCS checklist**: add this line to the `<checklist>` of the airframe, with your own

@@ -105,9 +105,27 @@ def amount_field(raw):
     return raw
 
 
-def amount_text(value, amount):
-    """What is fitted as text: "8× Hitech servo"; the amount only when there is more than one."""
-    return f"{amount}× {value}" if amount > 1 else value
+def arrangement_field(raw):
+    """How the parts are connected or placed, such as 12S2P; optional."""
+    return text_field(raw, "The arrangement", 60, required=False)
+
+
+def fitted(line):
+    """{value, amount, arrangement} of a row of drone_parts or a line of a configuration, which leaves out an amount of 1
+    and an empty arrangement."""
+    line = dict(line)
+    return dict(value=line["value"], amount=line.get("amount", 1), arrangement=line.get("arrangement", ""))
+
+
+def fitted_key(line):
+    """The same for lines with the same fitted; upper and lower case do not count."""
+    return line["value"].casefold(), line["amount"], line["arrangement"].casefold()
+
+
+def fitted_text(line):
+    """What is fitted as text: "4× 6S 11000mAh (12S2P)"; the amount only when there is more than one."""
+    counted = f"{line['amount']}× {line['value']}" if line["amount"] > 1 else line["value"]
+    return f"{counted} ({line['arrangement']})" if line["arrangement"] else counted
 
 
 def date_field(raw, label, past=False):

@@ -7,17 +7,18 @@ window.ConfigurationDialogs = (() => {
   const fieldValue = name => EditFrame.control(name)?.value.trim() || '';
   const fullName = ({name, description}) => description ? `${name}: ${description}` : name;
 
-  // ---- Lines of a part, its amount and its value, with always an empty one to go on
+  // ---- Lines of a part, its amount, value and arrangement, with always an empty one to go on
 
   const PLACEHOLDERS = [['Battery', '6S', '2'], ['Mass', '18.2 kg', ''], ['CG', '412 mm', '']];
 
-  function lineHtml({part = '', value = '', amount = ''} = {}, index = PLACEHOLDERS.length) {
+  function lineHtml({part = '', value = '', amount = '', arrangement = ''} = {}, index = PLACEHOLDERS.length) {
     const [partHint = 'Part', valueHint = 'Value', amountHint = 'Amount'] = PLACEHOLDERS[index] || [];
-    return `<div class="part-line">
+    return `<div class="part-line ${PartValue.arrangementClass({amount, arrangement})}">
       <input data-part list="partNames" maxlength="60" autocomplete="off" aria-label="Part"
         value="${esc(part)}" placeholder="${partHint}">
       ${PartValue.amountInputHtml(`data-amount aria-label="Amount" placeholder="${amountHint}"`, amount)}
-      <input data-value maxlength="200" aria-label="Value" value="${esc(value)}" placeholder="${valueHint}"></div>`;
+      <input data-value maxlength="200" aria-label="Value" value="${esc(value)}" placeholder="${valueHint}">
+      ${PartValue.arrangementInputHtml('data-arrangement aria-label="Arrangement"', arrangement)}</div>`;
   }
 
   // partNames: to choose from; a click on an empty line shows them
@@ -29,18 +30,23 @@ window.ConfigurationDialogs = (() => {
       <datalist id="partNames">${partNames.map(name => `<option value="${esc(name)}">`).join('')}</datalist></div>`;
   }
 
+  const readLine = line => ({
+    part: line.querySelector('[data-part]').value.trim(),
+    value: line.querySelector('[data-value]').value.trim(),
+    amount: PartValue.readAmount(line.querySelector('[data-amount]')),
+    arrangement: line.querySelector('[data-arrangement]').value.trim(),
+  });
+
   function readLines() {
-    const lines = [...document.querySelectorAll('#partLines .part-line')].map(line => ({
-      part: line.querySelector('[data-part]').value.trim(),
-      value: line.querySelector('[data-value]').value.trim(),
-      amount: PartValue.readAmount(line.querySelector('[data-amount]')),
-    }));
+    const lines = [...document.querySelectorAll('#partLines .part-line')].map(readLine);
     return lines.filter(({part, value}) => part || value);
   }
 
   function attachLines() {
     const lines = document.getElementById('partLines');
-    lines.oninput = () => {
+    lines.oninput = event => {
+      const line = event.target.closest('.part-line');
+      PartValue.showArrangement(line, readLine(line));
       const isFull = [...lines.lastElementChild.querySelectorAll('input')].some(input => input.value);
       if (isFull) lines.insertAdjacentHTML('beforeend', lineHtml());
     };

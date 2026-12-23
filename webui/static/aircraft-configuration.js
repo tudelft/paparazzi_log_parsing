@@ -45,23 +45,25 @@ window.AircraftConfiguration = (() => {
     <td>${total.periods || 'By configuration'}</td>
     <td class="num">${flightCount(total)}</td><td class="num">${timeText(total)}</td><td></td></tr>`;
 
-  // The flights of each value over all its periods and named configurations, when it has more than one of those
+  // The flights of each value over all its periods, arrangements and named configurations, when it has more than one of
+  // those
   function totalsHtml({history, by_configuration: configured = []}) {
     const totals = new Map();
+    const totalOf = ({value, amount}) => {
+      const key = PartValue.text({value, amount}).toLowerCase();
+      if (!totals.has(key)) totals.set(key, {value, amount, periods: 0, flights: 0, duration_s: 0});
+      return totals.get(key);
+    };
     for (const row of history.filter(({value}) => value)) {
-      const key = PartValue.text(row).toLowerCase();
-      const total = totals.get(key) || {value: row.value, amount: row.amount, periods: 0, flights: 0, duration_s: 0};
+      const total = totalOf(row);
       total.periods += 1;
       total.flights += row.flights;
       total.duration_s += row.duration_s;
-      totals.set(key, total);
     }
     for (const row of configured) {
-      const key = PartValue.text(row).toLowerCase();
-      const total = totals.get(key) || {value: row.value, amount: row.amount, periods: 0, flights: 0, duration_s: 0};
+      const total = totalOf(row);
       total.flights += row.flights;
       total.duration_s += row.duration_s;
-      totals.set(key, total);
     }
     const rows = [...totals.values()].sort((a, b) => b.flights - a.flights);
     if (!configured.length && !rows.some(({periods}) => periods > 1)) return '';
