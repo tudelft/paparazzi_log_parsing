@@ -6,7 +6,7 @@ app.py adds the routes (web.Routes) and queues the reminders in the daily mail r
 from datetime import datetime, timedelta, timezone
 import re
 
-from flask import g, jsonify, request
+from flask import abort, g, jsonify, request
 
 from core import mail
 import web
@@ -15,6 +15,7 @@ routes = web.Routes()
 
 LOCATION_DAYS = 30  # a missing or unknown location is asked for this long after the upload; a missing date always
 REMIND_EVERY = 7  # days between reminders while flights stay open
+ADMIN_DAYS = 14  # flights still open this many days later show on administrators' Home (missing_info.py)
 MAIL_LINES = 20  # flights listed in one mail; the dialog shows them all
 
 
@@ -44,10 +45,11 @@ def location_gap(r):
     return "unknown" if r.get("location_gps") else "none"
 
 
-def open_entries(con):
+def open_entries(con, location_days=LOCATION_DAYS):
     """(row, sources, needs the date, location gap) of the logged flights this person sees that miss something. Short or
-    uncertain flights are included; simulations, ground tests and entries hidden by a tag are not."""
-    cutoff = (datetime.now(timezone.utc) - timedelta(days=LOCATION_DAYS)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    uncertain flights are included; simulations, ground tests and entries hidden by a tag are not. location_days None: a
+    location however long ago the upload was."""
+    cutoff = "" if location_days is None else (datetime.now(timezone.utc) - timedelta(days=location_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
     rows = [r for r in web.app_py.logbook_rows(copy=False)
             if r["source_type"] == "telemetry" and (not r.get("date_ok") or location_gap(r))
             and r.get("verdict") != "ground" and not (r.get("simulation") or {}).get("detected") and not r.get("tags_hidden")]
@@ -58,6 +60,26 @@ def open_entries(con):
         date, gap = not r.get("date_ok"), location_gap(r) if recent else None
         if date or gap:
             yield r, sources, date, gap
+
+
+def everyones(con, older_than_days=0, location_days=LOCATION_DAYS):
+    """[(row, {uploader ids}, [logs to date], location gap)] for administrators: the entries that miss something, last
+    uploaded at least older_than_days ago. As in missing, a location is only missed when there is one to choose."""
+    until = (datetime.now(timezone.utc) - timedelta(days=older_than_days)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    has_places, out = bool(web.app_py.origin_places(con)), []
+    for r, sources, date, gap in open_entries(con, location_days):
+        uploads = {uid: at for s in sources for uid, at in s["uploads"].items()}
+        logs = sorted({s["log_id"] for s in sources if s["undated"]}) if date else []
+        gap = gap if has_places else None
+        if (logs or gap) and max(uploads.values(), default="") <= until:
+            out.append((r, set(uploads) - {None}, logs, gap))
+    return out
+
+
+def short(r, logs, gap, uploaded_at=None):
+    return dict(flight_id=r["flight_id"], flight_ids=[s["flight_id"] for s in r["sources"]], date_log_ids=logs, location=gap,
+                takeoff_utc=(r.get("takeoff_utc") or r.get("date_override")) if r.get("date_ok") else None,
+                aircraft=r.get("aircraft"), duration_s=r.get("duration_s"), uploaded_at=uploaded_at)
 
 
 def missing(con, uploaded_since=None):
@@ -77,16 +99,21 @@ def missing(con, uploaded_since=None):
         gap = gap if places else None
         if not logs and not gap:
             continue
-        out.append(dict(flight_id=r["flight_id"], flight_ids=[s["flight_id"] for s in r["sources"]], date_log_ids=logs,
-                        location=gap, takeoff_utc=(r.get("takeoff_utc") or r.get("date_override")) if r.get("date_ok") else None,
-                        aircraft=r.get("aircraft"), duration_s=r.get("duration_s"), uploaded_at=max(mine, default=None)))
+        out.append(short(r, logs, gap, max(mine, default=None)))
     out.sort(key=lambda e: -e["flight_id"])
     return out, places
 
 
 @routes.get("/api/incomplete-flights")
 def incomplete_flights():
-    """The signed-in person's flights without a date or location; ?since= limits them to logs uploaded since then."""
+    """The signed-in person's flights without a date or location; ?since= limits them to logs uploaded since then.
+    ?overdue=1 (administrators): everyone's on administrators' Home (missing_info.py)."""
+    if request.args.get("overdue"):
+        if not g.user["is_admin"]:
+            abort(403)
+        con = web.conn()
+        late = [short(r, logs, gap) for r, _, logs, gap in everyones(con, ADMIN_DAYS)]
+        return jsonify(flights=sorted(late, key=lambda e: -e["flight_id"]), places=web.app_py.origin_places(con))
     since = request.args.get("since") or None
     if since and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", since):
         return jsonify(error="since must be a UTC time like 2026-01-31T12:00:00Z"), 400

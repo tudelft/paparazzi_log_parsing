@@ -3,31 +3,21 @@
 // what a part of the page does with a new list, see render(). From the theme: viewState, flightFilters.
 window.LogbookList = (() => {
   const state = LogbookState;
-  const DAY_MS = 24 * 3600 * 1000;
-  const OVERDUE_FROM_DAYS = 14;
-  const OVERDUE_TO_DAYS = 30;
 
   const isByDay = () => $('combine').checked;
 
   // ---- What is shown
 
-  // /?preflight_overdue=1 (Home, administrators): logged flights of 14 to 30 days ago without pre-flight inspection
-  function isOverdue(flight) {
-    const ageDays = (Date.now() - Date.parse(flight.takeoff_utc || '')) / DAY_MS;
-    const hasNone = flight.source_type === 'telemetry' && flight.preflight == null;
-    return hasNone && ageDays >= OVERDUE_FROM_DAYS && ageDays <= OVERDUE_TO_DAYS;
-  }
-
-  const shownFlights = search => state.flights.filter(flight => (!state.isOverdueOnly || isOverdue(flight))
+  const shownFlights = search => state.flights.filter(flight => LogbookMissing.matches(flight)
     && window.flightFilters.includes(flight)
     && LogbookFilesFilter.matches(flight)
     && search.flight(flight));
 
-  // Not among hidden records or with a files filter, nor in the lists of flights that need something (no pre-flight
-  // inspection, a category to check)
+  // Not among hidden records or with a files filter, nor in the lists of flights that need something (Missing ▾,
+  // a category to check)
   function shownLogs(search) {
     const filters = window.flightFilters;
-    const isForFlights = state.isOverdueOnly || filters.state.category === 'check'
+    const isForFlights = LogbookMissing.value() || filters.state.category === 'check'
       || LogbookFilesFilter.value() || state.isHiddenOnly();
     if (!filters.state.nologs || isForFlights) return [];
     return state.flightlessLogs.filter(log =>
@@ -100,7 +90,6 @@ window.LogbookList = (() => {
     state.page = Math.min(state.page, lastPage);
     const visibleRows = rows.slice(state.page * pageSize, (state.page + 1) * pageSize);
 
-    $('overdueNotice').hidden = !state.isOverdueOnly;
     paintPager(rows.length);
     $('rows').innerHTML = visibleRows.map(rowHtml).join('');
     LogbookColumns.arrange();
@@ -137,10 +126,6 @@ window.LogbookList = (() => {
   }
 
   $('combine').onchange = renderFirstPage;
-  $('overdueOff').onclick = () => {
-    state.isOverdueOnly = false;
-    renderFirstPage();
-  };
 
   return {render};
 })();

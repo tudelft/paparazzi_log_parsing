@@ -28,6 +28,7 @@ window.LogbookPage = (() => {
     const early = earlyAnswer;
     earlyAnswer = null;
     if (state.isHiddenOnly()) return fetch(LOGBOOK_URL + '&hidden=1');
+    if (LogbookMissing.value()) return fetch(LOGBOOK_URL + '&unlinked=1');
     return early || fetch(LOGBOOK_URL);
   }
 
@@ -45,6 +46,7 @@ window.LogbookPage = (() => {
     try {
       LogbookFilesFilter.load();
       const logsLoaded = LogbookLogs.load();
+      await LogbookMissing.load();
       const response = await fetchEntries();
       const answer = await response.json();
       await logsLoaded;
@@ -131,11 +133,11 @@ window.LogbookPage = (() => {
   function restore(params, extra) {
     state.page = viewState.integer(params.get('page'), 1) - 1;
     state.pageSize = viewState.rowSize(params.get('size'));
-    state.isOverdueOnly = params.get('preflight_overdue') === '1';
     $('q').value = params.get('q') || '';
     $('combine').checked = params.get('group') !== 'none';
     $('hiddenRecords').checked = params.get('hidden') === '1';
     LogbookFilesFilter.restore(params.get('files') || '');
+    LogbookMissing.restore(params.get('missing') || '');
     state.selected.clear();
     replaceAll(state.openEntries, extra.open);
     replaceAll(state.openDays, extra.groups);
@@ -148,8 +150,8 @@ window.LogbookPage = (() => {
     viewState.set(params, 'q', $('q').value);
     viewState.set(params, 'group', $('combine').checked ? 'day' : 'none', 'day');
     viewState.set(params, 'hidden', state.isHiddenOnly() ? '1' : '');
-    viewState.set(params, 'preflight_overdue', state.isOverdueOnly ? '1' : '');
     viewState.set(params, 'files', LogbookFilesFilter.urlValue());
+    viewState.set(params, 'missing', LogbookMissing.value());
     return {open: [...state.openEntries], groups: [...state.openDays]};
   }
 

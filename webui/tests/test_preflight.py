@@ -245,11 +245,11 @@ class PreflightReminderTests(test_historical.AppTests):
         self.con.execute("UPDATE flights SET pic_user_id=NULL WHERE id=2")  # the uploader is still named
         self.con.commit()
         self.sign_in(1)
-        late = self.client.get("/api/home").json["preflight_overdue"]
+        late = self.client.get("/api/home").json["overdue"]["preflight"]
         self.assertEqual((late["flights"], late["days"], late["names"]), (1, 14, ["Uploader"]))
         self.sign_in(5)
         home = self.client.get("/api/home").json
-        self.assertIsNone(home["preflight_overdue"])  # administrators only
+        self.assertIsNone(home["overdue"])  # administrators only
         self.assertEqual(home["preflight"], 1)  # their own open flight, as uploader
 
     def test_visit_prompt_not_while_viewing_as_someone_else(self):

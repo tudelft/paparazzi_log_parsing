@@ -174,8 +174,9 @@
   <div id="incompleteNotice" class="parse-notice" role="status" hidden></div>
   <div id="unregisteredNotice" class="parse-notice" role="status" hidden></div>
   <div id="preflightNotice" class="parse-notice" role="status" hidden></div>
-  <div id="overdueNotice" class="parse-notice" role="status" hidden><strong>Flights still without a pre-flight inspection 14 days after the flight</strong>
-    <span>(up to 30 days old)</span><button type="button" id="overdueOff" style="margin-left:auto">Show all</button></div>
+  <div id="overdueNotice" class="parse-notice" role="status" hidden><strong id="overdueText"></strong>
+    <span id="overdueHelp" style="flex:1"></span><button type="button" id="overdueOpen"></button>
+    <button type="button" id="overdueOff">Show all</button></div>
   <section class="card">
     <div class="bar">
       <h2 class="bar-title">Logbook</h2><span class="mute" id="logbookCount" role="status" title="Flights shown (within the flight filters and the search)"></span>
@@ -187,6 +188,11 @@
         <span id="filesChip" class="filter-chip" hidden><button type="button" id="filesChipLabel" aria-haspopup="menu" aria-expanded="false"
             title="Change the files filter"></button><button type="button" aria-label="Clear the files filter" title="Show all entries" onclick="LogbookFilesFilter.choose('')">✕</button></span>
         <div id="filesMenu" class="ext-pop lb-menu" role="menu" hidden style="left:0;top:calc(100% + 6px)"></div></span>
+      <span class="col-menu" id="missingWrap" hidden><button type="button" id="missingBtn" aria-haspopup="menu" aria-expanded="false"
+          title="Only flights without a pre-flight inspection, a date or location, or a registered aircraft">Missing ▾</button>
+        <span id="missingChip" class="filter-chip" hidden><button type="button" id="missingChipLabel" aria-haspopup="menu" aria-expanded="false"
+            title="Change what is missing"></button><button type="button" aria-label="Clear the filter Missing" title="Show all entries" onclick="LogbookMissing.choose('')">✕</button></span>
+        <div id="missingMenu" class="ext-pop lb-menu" role="menu" hidden style="left:0;top:calc(100% + 6px)"></div></span>
       <span class="col-menu"><button type="button" id="colButton" aria-expanded="false" aria-controls="colForm">Columns</button>
         <form id="colForm" hidden aria-label="Shown columns"></form></span>
       <span id="hiddenChip" class="filter-chip" hidden title="Only hidden entries are shown; restore them with the selection bar"><span style="padding:4px 0">Hidden records only</span>
@@ -283,6 +289,7 @@
 <script src="/logbook-columns.js"></script>
 <script src="/logbook-records.js"></script>
 <script src="/logbook-files-filter.js"></script>
+<script src="/logbook-missing.js"></script>
 <script src="/logbook-search.js"></script>
 <script src="/logbook-cells.js"></script>
 <script src="/logbook-days.js"></script>

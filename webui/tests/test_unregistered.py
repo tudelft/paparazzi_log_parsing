@@ -57,6 +57,19 @@ class UnregisteredAircraftTests(test_historical.AppTests):
         with patch.dict(os.environ, HIDE_UNLINKED_AIRCRAFT="1"):  # asked also when the Logbook leaves them out
             self.assertEqual(len(self.asked(2)), 4)
 
+    def test_administrators_list_all_or_only_the_overdue(self):
+        self.sign_in(5)
+        self.assertEqual(self.client.get("/api/logbook/missing").status_code, 403)
+        self.sign_in(1)
+        found = self.client.get("/api/logbook/missing").json
+        self.assertEqual(sorted(found["all"]["unregistered"]), [1, 2, 3, 4, 5])
+        self.assertEqual(found["overdue"]["unregistered"], [4])
+        with patch.dict(os.environ, LOGDB_HIDE_UNLINKED_AIRCRAFT="1"):
+            self.assertEqual(self.client.get("/api/logbook").json, [])
+            self.assertIn(4, [r["flight_id"] for r in self.client.get("/api/logbook?unlinked=1").json])
+            self.sign_in(5)
+            self.assertEqual(self.client.get("/api/logbook?unlinked=1").json, [])
+
     def test_a_choice_is_for_the_flight_or_also_its_board(self):
         self.sign_in(2)
         choose = lambda body: self.client.put("/api/flights/1/aircraft", json=body).status_code  # noqa: E731
@@ -110,8 +123,8 @@ class UnregisteredAircraftTests(test_historical.AppTests):
         self.assertIn("[Register the aircraft…](/?unregistered=1)", mails[2]["body"])
         self.sign_in(2)
         home = self.client.get("/api/home").json
-        self.assertEqual((home["unregistered"], home["unregistered_overdue"]), (4, None))
+        self.assertEqual((home["unregistered"], home["overdue"]), (4, None))
         self.sign_in(1)
-        late = self.client.get("/api/home").json["unregistered_overdue"]
+        late = self.client.get("/api/home").json["overdue"]["unregistered"]
         self.assertEqual((late["flights"], late["days"]), (1, 14))
         self.assertIn("Uploader", late["names"])
