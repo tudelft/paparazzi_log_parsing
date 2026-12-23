@@ -51,6 +51,26 @@ class NamedConfigurationTests(NamedConfigurationCase):
         self.set_on([2], None)
         self.assertEqual(self.hardware_of(2), {"Battery": "2x"})
 
+    def test_a_flight_is_compared_with_the_last_one_before_it(self):
+        self.client.post(f"{APP}/parts", json=dict(part="Battery", value="2x", fitted_on="2026-09-01"))
+        self.client.post(f"{APP}/parts", json=dict(part="Servo", value="A", fitted_on="2026-09-01"))
+        self.set_on([2], self.add_configuration().json["id"])
+
+        def flown(flight_id):
+            found = self.client.get(f"/api/flights/{flight_id}/detail").json["configuration"]
+            lines = {line["part"]: (line["value"], (line.get("last") or {}).get("value"), line.get("changed"))
+                     for line in found["hardware"]}
+            return found.get("last_flight"), lines
+
+        self.assertIsNone(flown(1)[0])
+        last_flight, lines = flown(2)
+        self.assertEqual(last_flight["flight_id"], 1)
+        self.assertEqual(lines, {"Battery": ("4x", "2x", True), "Servo": ("A", "A", False),
+                                 "Mass": ("22.6 kg", None, True)})
+        last_flight, lines = flown(3)
+        self.assertEqual(last_flight["flight_id"], 2)
+        self.assertEqual(lines["Mass"], (None, "22.6 kg", True))
+
     def test_a_value_as_fitted_by_date_counts_in_the_history(self):
         self.client.post(f"{APP}/parts", json=dict(part="Battery", value="4X", fitted_on="2026-09-01"))
         self.set_on([1], self.add_configuration().json["id"])

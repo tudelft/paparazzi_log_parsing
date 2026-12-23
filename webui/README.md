@@ -57,10 +57,13 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 
 ### Flight page
 
-- **Overview** shows the aircraft, crew, project, operator and category, the weather and the software version.
+- **Overview** shows the aircraft, crew, project, operator and category, the flight plan, distance, battery, wind and
+  how many parts and versions changed since the last flight.
   **Edit flight** changes them in one dialog (click a value to open it at that field); **⋯** re-parses or deletes the log.
-  **Configuration** lists the parts and software the aircraft flew with; **⋯ → Add to technical log…** writes down
+  **⋯ → Add to technical log…** writes down
   what happened to the aircraft on this flight.
+- **Configuration** lists the parts and software the aircraft flew with next to those of its last flight, what
+  changed first; **Changes** shows the changed lines of the airframe or flight plan.
 - **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (1×–30×), **Follow**, the time slider and the
   flight modes. **View ▾** sets how much of the path shows (all, or only around the time shown), the flight plan,
   model, ground, buildings and events (which kinds, and from which message level); **+ Add chart** chooses what is

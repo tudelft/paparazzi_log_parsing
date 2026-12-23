@@ -7,10 +7,10 @@
   const PANE_Z_INDEX = 350;  // below the path (overlay pane, 400)
   let turfLoad = null;  // the promise, once asked for
 
-  // ---- Rows of the Operation box
+  // ---- The row on the Overview: one short line, all of it on hover
 
-  const missingHtml = place => '<span style="color:var(--warn);font-weight:600">Not planned</span> '
-    + `<span class="mute">no outdoor operation booked at ${esc(place)} for this time</span>`;
+  const missingHtml = place => `<span style="color:var(--warn);font-weight:600"
+    title="No outdoor operation booked at ${esc(place)} for this time">Not planned</span>`;
 
   // "2026-01-07 10:00–12:00", with the end's date when that is another day
   function slotTime({start, end}) {
@@ -19,20 +19,27 @@
     return `${day} ${start.slice(11)}–${until}`;
   }
 
-  function bufferHtml(operation) {
-    if (!operation.buffer_m) return '';
-    const size = ` · height ${operation.height_m} m, buffer ${Math.round(operation.buffer_m)} m (1:1) `;
-    if (operation.buffer_inside) return size + '<span style="color:var(--ok)">✓ inside</span>';
-    if (operation.buffer_inside !== false) return size;
-    return size + '<span style="color:var(--err);font-weight:600">! crossed the boundary</span>';
+  function insideHtml({buffer_m: buffer, buffer_inside: isInside}) {
+    if (!buffer || isInside == null) return '';
+    return isInside ? ' <span style="color:var(--ok)">✓ inside</span>'
+      : ' <span style="color:var(--err);font-weight:600">! crossed the boundary</span>';
+  }
+
+  function planTip(operation) {
+    const {buffer_m: buffer} = operation;
+    return [
+      `${operation.place}, ${slotTime(operation)} local`,
+      `team ${operation.pic}`,
+      buffer && `height ${operation.height_m} m, buffer ${Math.round(buffer)} m (1:1)`,
+      operation.automatic ? 'matched' : 'linked by hand',
+    ].filter(Boolean).join(' · ');
   }
 
   function plannedHtml(operation) {
     const url = `/agenda?item=${operation.thing_id}&amp;week=${esc(operation.start.slice(0, 10))}`
       + `&amp;slot=${operation.booking_id}`;
-    return `<a href="${url}">${esc(operation.place)}, ${esc(slotTime(operation))} local</a>`
-      + ` · team ${esc(operation.pic)}${bufferHtml(operation)}`
-      + ` <span class="mute">${operation.automatic ? '(matched)' : '(linked by hand)'}</span>`;
+    const times = `${operation.start.slice(11)}–${operation.end.slice(11)}`;
+    return `<a href="${url}" title="${esc(planTip(operation))}">${esc(times)}</a>${insideHtml(operation)}`;
   }
 
   // kv(label, html): the page's row helper

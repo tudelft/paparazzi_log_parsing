@@ -104,28 +104,62 @@ def drone_configuration(drone_id):
                    can_change=shared.can_add(con, drone))
 
 
-def of_flight(con, entry):
-    """What a flight flew with, for the flight page: the parts fitted at its takeoff, and the software in its logs."""
-    takeoff = entry.get("takeoff_utc") or ""
-    parts = part_rows(con, entry["drone_id"]) if takeoff and entry.get("drone_id") else {}
+def hardware_of(parts, configurations, choice, takeoff):
+    """{part in lower case: {part, value, amount}} on a flight: fitted at its takeoff, then its configuration."""
     fitted = {part: fitted_at(rows, takeoff) for part, rows in parts.items()}
     hardware = {part.casefold(): dict(part=part, value=row["value"], amount=row["amount"])
                 for part, row in fitted.items() if row}
-    named_payload = {}
-    order = []
-    if entry.get("drone_id"):
-        configurations = named.of_drone(con, entry["drone_id"])
-        chosen = named.choices_for(con, configurations, [entry])[0]
-        hardware.update(named.parts_of(chosen, configurations))
-        order = in_order(con, entry["drone_id"], hardware)
-        choices = [{key: row[key] for key in ("id", "name", "description")} for row in configurations.values()]
-        named_payload = dict(named=configurations.get(chosen.configuration_id), source=chosen.source,
-                             unknown=chosen.unknown, choices=choices)
-    recordings = [source["flight_id"] for source in entry.get("sources") or []]
-    flown_software = software.flown_with(entry, software.software_of(con, recordings))
-    return {**named_payload, "hardware": [hardware[part] for part in order],
-            "software": [dict(item=label, value=flown_software[key]["value"]) for key, label in software.ITEMS
-                         if flown_software[key]]}
+    hardware.update({key: dict(part=line["part"], value=line["value"], amount=line.get("amount", 1))
+                     for key, line in named.parts_of(choice, configurations).items()})
+    return hardware
+
+
+def compared(hardware, before):
+    """The parts with last {value, amount} (None: not fitted) and changed; also those only fitted on the last flight
+    (value None)."""
+    def fitted(line):
+        return line and {key: line[key] for key in ("value", "amount")}
+
+    def is_same(line, last):
+        return bool(line and last) and (line["value"].casefold(), line["amount"]) == (last["value"].casefold(),
+                                                                                      last["amount"])
+
+    removed = {key: dict(part=line["part"], value=None, amount=1) for key, line in before.items()
+               if key not in hardware}
+    return {key: dict(line, last=fitted(before.get(key)), changed=not is_same(hardware.get(key), before.get(key)))
+            for key, line in {**hardware, **removed}.items()}
+
+
+def last_flight_of(entry, flights):
+    """The logbook entry with a log that took off last before this one, or None."""
+    takeoff = entry.get("takeoff_utc")
+    earlier = [f for f in flights if takeoff and f.get("sources") and (f.get("takeoff_utc") or takeoff) < takeoff]
+    return max(earlier, key=lambda f: f["takeoff_utc"], default=None)
+
+
+def of_flight(con, entry, flights=()):
+    """What a flight flew with, for the flight page: the parts fitted at its takeoff and the software in its logs, each
+    with that of the aircraft's flight before it. flights: the logbook entries of the aircraft."""
+    drone_id = entry.get("drone_id")
+    last_flight = last_flight_of(entry, flights) if drone_id else None
+    payload = dict(hardware=[], software=software.of_flight(con, entry, last_flight, flights))
+    if last_flight:
+        payload["last_flight"] = {key: last_flight[key] for key in ("flight_id", "takeoff_utc")}
+    if not drone_id:
+        return payload
+    configurations = named.of_drone(con, drone_id)
+    chosen, chosen_before = named.choices_for(con, configurations, [entry, last_flight or {}])
+    takeoff = entry.get("takeoff_utc") or ""
+    parts = part_rows(con, drone_id) if takeoff else {}
+    hardware = hardware_of(parts, configurations, chosen, takeoff)
+    if last_flight:
+        hardware = compared(hardware, hardware_of(parts, configurations, chosen_before, last_flight["takeoff_utc"]))
+        before = configurations.get(chosen_before.configuration_id)
+        payload.update(last_named=before and before["name"])
+    choices = [{key: row[key] for key in ("id", "name", "description")} for row in configurations.values()]
+    return dict(payload, named=configurations.get(chosen.configuration_id), source=chosen.source,
+                unknown=chosen.unknown, choices=choices,
+                hardware=[hardware[part] for part in in_order(con, drone_id, hardware)])
 
 
 # ---- Changing parts

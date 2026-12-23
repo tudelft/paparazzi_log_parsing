@@ -1,6 +1,7 @@
 // The Overview tab: the summary of the flight. A value the user may change opens Edit flight at its field.
 // From flight-*.js: D, flightId, kv(), fmtTime(), fmtDur(), fmtDist(), LOG_TYPE_NAMES, EditFlight, FlightBattery,
-// FlightPlace, FlightPreflight, FlightTechnicalLog, FlightWeather, LinkQuality, LogSources, OverviewMap.
+// FlightConfiguration, FlightPlace, FlightPreflight, FlightTechnicalLog, FlightWeather, LinkQuality, LogSources,
+// OverviewMap.
 // From theme.js: Times, Modules, copyButton(), tagChips(), estimatedDateBadge(), the operator and category texts.
 window.Overview = (() => {
   const VERDICTS = {flight: 'Flight', uncertain: 'Uncertain', ground: 'Not a flight'};
@@ -43,40 +44,94 @@ window.Overview = (() => {
       ${entry.aircraft_uid ? muted(esc(entry.aircraft_uid)) : ''}${aircraftNoteHtml(entry)}</div>`;
   }
 
-  function focusHtml(entry) {
+  // One value of the line: its label, the large value and what goes below it
+  function focusItemHtml(label, value, below = '', tip = '') {
+    return `<div${tip ? ` title="${esc(tip)}"` : ''}><span class="label">${label}</span>
+      <div class="value">${value}</div>${below ? `<div class="below">${below}</div>` : ''}</div>`;
+  }
+
+  function goalHtml(entry) {
     const goal = entry.goal ? esc(entry.goal) : muted('Not recorded');
+    return `<div class="goal"><span class="label">Flight goal</span>
+      <div class="value" title="${esc(entry.goal || '')}">${EditFlight.valueHtml('goal', goal)}</div></div>`;
+  }
+
+  function focusHtml(entry) {
     const copyNumber = copyButton(flightId, `flight number ${flightId}`);
     return `<div class="flight-focus">
       ${aircraftHtml(entry)}
-      <div class="goal"><span class="label">Flight goal</span>
-        <div class="value">${EditFlight.valueHtml('goal', goal)}</div></div>
-      <div title="${esc(flightNumberTip())}"><span class="label">Flight no.</span>
-        <div class="value">${flightId}${copyNumber}</div></div>
-      <div><span class="label">Flight time</span><div class="value">${fmtDur(entry.duration_s) || '–'}</div></div>
+      ${goalHtml(entry)}
+      ${whenHtml(entry)}
+      ${crewHtml(entry)}
+      ${focusItemHtml('Flight no.', flightId + copyNumber, '', flightNumberTip())}
+      ${focusItemHtml('Flight time', fmtDur(entry.duration_s) || '–')}
     </div>`;
   }
 
-  // ---- When and where
+  // ---- When and where, in that line
 
-  const clock = time => Times.time(time, {seconds: true});
-
-  // In UTC mode: the local time (the agenda's time zone, LOGDB_TIME_ZONE) after the UTC one; else the times are local
-  function localTimeHtml(time) {
+  // The local time (the agenda's time zone, LOGDB_TIME_ZONE); '' when the times shown are local
+  function localTime(time) {
     const zone = D.time_zone;
-    if (!time || !zone || !Times.utc()) return '';
     const date = new Date(time);
-    if (isNaN(date)) return '';
-    const text = date.toLocaleTimeString('en-GB', {timeZone: zone, hour: '2-digit', minute: '2-digit'});
-    return ` <span class="mute" title="${esc(zone)}">(${text} local)</span>`;
+    if (!time || !zone || !Times.utc() || isNaN(date)) return '';
+    return date.toLocaleTimeString('en-GB', {timeZone: zone, hour: '2-digit', minute: '2-digit'});
   }
 
-  // With the date when that is another day than the takeoff
-  function landingTimeHtml({landing_utc: landing, takeoff_utc: takeoff}) {
-    if (!landing) return '';
-    const isSameDay = Times.date(landing) === Times.date(takeoff);
-    const text = isSameDay ? clock(landing) : Times.dateTime(landing, {seconds: true});
-    return esc(text) + localTimeHtml(landing) + ' · ';
+  function localTimesHtml({takeoff_utc: takeoff, landing_utc: landing}) {
+    const times = [localTime(takeoff), localTime(landing)].filter(Boolean).join(' – ');
+    return times && `<span title="${esc(D.time_zone)}">${times} local</span>`;
   }
+
+  // "16:04 – 16:17"; the landing with its date when that is another day
+  function timesText({takeoff_utc: takeoff, landing_utc: landing}) {
+    if (!landing) return Times.time(takeoff) || '–';
+    const isSameDay = Times.date(landing) === Times.date(takeoff);
+    return `${Times.time(takeoff)} – ${isSameDay ? Times.time(landing) : Times.dateTime(landing)}`;
+  }
+
+  function timesTip({takeoff_utc: takeoff, landing_utc: landing}) {
+    const exact = time => Times.dateTime(time, {seconds: true, label: true});
+    return [takeoff && `Takeoff ${exact(takeoff)}`, landing && `Landing ${exact(landing)}`].filter(Boolean).join('\n');
+  }
+
+  // The landing place only when it is another one
+  function placesHtml(entry) {
+    const takeoff = FlightPlace.html('takeoff');
+    const isSame = entry.landing_place === entry.takeoff_place && (entry.landing_place || entry.landing_lat == null);
+    const landing = isSame ? '' : FlightPlace.html('landing');
+    const editable = EditFlight.valueHtml('location', takeoff || muted('No location'));
+    return landing ? `${editable} → ${landing}` : editable;
+  }
+
+  function whenHtml(entry) {
+    const label = esc(Times.date(entry.takeoff_utc) || 'Date') + estimatedDateBadge(entry);
+    const times = `<span title="${esc(timesTip(entry))}">${esc(timesText(entry))}</span>`;
+    const below = joined([localTimesHtml(entry), placesHtml(entry)]);
+    return focusItemHtml(label, EditFlight.valueHtml('date', times), below);
+  }
+
+  // ---- The crew, in that line
+
+  // role: 'pic', 'pac' or 'gcs'
+  function personHtml(entry, role) {
+    const user = entry[role + '_user'];
+    if (user) return `<a href="/people/${user.id}">${esc(user.display_name)}</a>`;
+    return entry[role] ? esc(entry[role]) : '';
+  }
+
+  function crewHtml(entry) {
+    const check = entry.pic_check
+      ? ` <span style="color:var(--err)" title="${esc(entry.pic_check)}">⚠ (not qualified)</span>` : '';
+    const others = [['pac', 'PAC'], ['gcs', 'GCS']].map(([role, label]) => {
+      const person = personHtml(entry, role);
+      return person && `${label} ${EditFlight.valueHtml(role, person)}`;
+    });
+    const pic = personHtml(entry, 'pic') || muted('Not recorded');
+    return focusItemHtml('PIC', EditFlight.valueHtml('pic', pic) + check, joined(others));
+  }
+
+  // ---- The flight
 
   // One measurement at takeoff and landing, as in "16.70 V → 14.90 V"
   function takeoffToLanding(entry, textOf) {
@@ -90,66 +145,54 @@ window.Overview = (() => {
   const voltageText = state => state?.voltage_v != null ? `${state.voltage_v.toFixed(2)} V` : '';
   const windText = state => FlightWeather.windText(state?.wind);
 
-  function whenAndWhereHtml(entry) {
-    const takeoff = entry.takeoff_utc;
-    return `<div><h3>When and where</h3><div class="kv">
-      ${EditFlight.rowHtml('date', Times.head('Date'), esc(Times.date(takeoff)) + estimatedDateBadge(entry))}
-      ${EditFlight.rowHtml('location', 'Takeoff',
-        `${esc(clock(takeoff))}${localTimeHtml(takeoff)} · ${FlightPlace.html('takeoff')}`)}
-      ${kv('Landing', landingTimeHtml(entry) + FlightPlace.html('landing'))}
-      ${kv('Distance flown', fmtDist(entry.distance_m))}
-      ${kv('Max from takeoff', fmtDist(entry.max_from_takeoff_m))}
-      ${kv('At landing', fmtDist(entry.from_takeoff_m))}
-      ${kv('Battery', joined([takeoffToLanding(entry, voltageText), FlightBattery.summaryHtml()]))}
-      ${kv('Wind (logged)', takeoffToLanding(entry, windText))}
+  function distanceHtml(entry) {
+    const max = fmtDist(entry.max_from_takeoff_m);
+    const atLanding = fmtDist(entry.from_takeoff_m);
+    const tip = ['Distance flown', max && 'furthest from takeoff', atLanding && `${atLanding} from takeoff at landing`]
+      .filter(Boolean).join(' · ');
+    const text = joined([fmtDist(entry.distance_m), max && `max ${max}`]);
+    return text && `<span title="${esc(tip)}">${text}</span>`;
+  }
+
+  function flightHtml(entry) {
+    return `<div><h3>Flight</h3><div class="kv">
+      ${Modules.html('flight.operation', D, kv)}
+      ${kv('Distance', distanceHtml(entry))}
+      ${kv('Battery', FlightBattery.summaryHtml(takeoffToLanding(entry, voltageText)))}
+      ${kv('<span title="Wind as logged by the aircraft">Wind</span>', takeoffToLanding(entry, windText))}
       ${kv('Datalink', LinkQuality.html())}
+      ${FlightConfiguration.summaryHtml()}
     </div></div>`;
   }
 
-  // ---- Crew and operation
-
-  // role: 'pic', 'pac' or 'gcs'
-  function personHtml(entry, role) {
-    const user = entry[role + '_user'];
-    if (user) return `<a href="/people/${user.id}">${esc(user.display_name)}</a>`;
-    return entry[role] ? esc(entry[role]) : '';
-  }
-
-  function crewHtml(entry) {
-    const check = entry.pic_check
-      ? ` <span style="color:var(--err)" title="${esc(entry.pic_check)}">⚠ (not qualified)</span>` : '';
-    return `<div><h3>Crew</h3><div class="kv">
-      ${EditFlight.rowHtml('pic', 'PIC', personHtml(entry, 'pic') + check)}
-      ${EditFlight.rowHtml('pac', 'PAC', personHtml(entry, 'pac'))}
-      ${EditFlight.rowHtml('gcs', 'GCS operator', personHtml(entry, 'gcs'))}
-    </div></div>`;
-  }
+  // ---- The operation
 
   function projectHtml(entry) {
     if (entry.project_id == null) return '';
     return `<a href="/projects/${entry.project_id}">${esc(entry.project_name || '')}</a>`;
   }
 
-  // Where the operator or category comes from; nothing when it is set on this flight
-  function sourceHtml(source, text) {
-    return source === 'flight' ? '' : ' ' + muted(text);
-  }
-
   function operatorHtml(entry) {
-    if (!entry.operator_name) return '';
-    const label = operatorLabel({name: entry.operator_name, registration: entry.operator_registration});
-    return esc(label) + sourceHtml(entry.operator_source, OPERATOR_SOURCE[entry.operator_source]);
+    const {operator_name: name, operator_registration: registration, operator_source: source} = entry;
+    if (!name) return '';
+    const tip = joined([operatorLabel({name, registration}), source !== 'flight' && OPERATOR_SOURCE[source]]);
+    return `<span title="${esc(tip)}">${esc(name)}</span>`;
   }
 
   function categoryHtml(entry) {
-    const source = CATEGORY_SOURCE[entry.category_source] || 'no rule applies';
-    const check = entry.category_check ? ` <span style="color:var(--err)">${esc(entry.category_check)}</span>` : '';
-    return esc(categoryText(entry)) + sourceHtml(entry.category_source, source) + check;
+    const isSetHere = entry.category_source === 'flight';
+    const source = isSetHere ? 'Set on this flight' : CATEGORY_SOURCE[entry.category_source] || 'no rule applies';
+    const check = entry.category_check
+      ? ` <span style="color:var(--err)" title="${esc(entry.category_check)}">${esc(entry.category_check)}</span>` : '';
+    return `<span title="${esc(source)}">${esc(categoryText(entry))}</span>${check}`;
   }
 
-  function classificationHtml(entry) {
+  // Only when it is not simply a flight; Edit flight always has it
+  function classificationRowHtml(entry) {
+    if (entry.verdict === 'flight' && !entry.verdict_override) return '';
     const name = esc(VERDICTS[entry.verdict] || 'Unknown');
-    return `${name} ${muted(entry.verdict_override ? 'set by hand' : 'automatic')}`;
+    const source = entry.verdict_override ? 'Set by hand' : 'Automatic';
+    return EditFlight.rowHtml('verdict', 'Classification', `<span title="${source}">${name}</span>`);
   }
 
   function operationHtml(entry) {
@@ -157,11 +200,10 @@ window.Overview = (() => {
       ${EditFlight.rowHtml('project', 'Project', projectHtml(entry))}
       ${EditFlight.rowHtml('operator', 'Operator', operatorHtml(entry))}
       ${EditFlight.rowHtml('category', 'Category', categoryHtml(entry))}
-      ${EditFlight.rowHtml('verdict', 'Classification', classificationHtml(entry))}
+      ${classificationRowHtml(entry)}
       ${EditFlight.rowHtml('tags', 'Tags', tagChips(entry.tags, entry.tags_hidden))}
-      ${FlightPreflight.rowsHtml()}
+      ${FlightPreflight.rowHtml()}
       ${FlightTechnicalLog.rowHtml()}
-      ${Modules.html('flight.operation', D, kv)}
     </div></div>`;
   }
 
@@ -210,8 +252,7 @@ window.Overview = (() => {
     $('summary').innerHTML = `${focusHtml(entry)}
       <div class="summary-body">
         <div class="summary-main">
-          <div class="summary-groups">${whenAndWhereHtml(entry)}${crewHtml(entry)}${operationHtml(entry)}${
-            FlightTechnicalLog.configurationHtml()}</div>
+          <div class="summary-groups">${operationHtml(entry)}${flightHtml(entry)}</div>
           ${commentHtml(entry)}
         </div>
         <div class="summary-map">${MAP_LINK}</div>
@@ -220,6 +261,12 @@ window.Overview = (() => {
       ${LogSources.html()}`;
     OverviewMap.draw();
   }
+
+  // A line that is cut off shows in full on hover
+  $('summary').addEventListener('mouseover', event => {
+    const cell = event.target.closest('.summary-groups .kv > *');
+    if (cell && cell.scrollWidth > cell.clientWidth) cell.title = cell.textContent.trim();
+  });
 
   return {VERDICTS, render};
 })();

@@ -23,6 +23,7 @@ function startPage() {
   FlightLists.render();
   FlightChecklist.render();
   FlightSoftware.render();
+  FlightConfiguration.render();
   FlightWeather.load();
   selectTab(activeTab);
   FlightNav.render();
