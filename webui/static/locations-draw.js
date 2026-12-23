@@ -6,6 +6,8 @@ window.LocationsDraw = (() => {
   let drawer = null;  // of Leaflet.draw, while a shape is being drawn
   let drawnShape = null;  // stays on the map while New location is open
 
+  let isAvailable = false;  // stays false when Leaflet or Leaflet.draw could not be loaded
+
   const isDrawing = () => !!drawer;
 
   function newDrawer(map, kind) {
@@ -16,7 +18,7 @@ window.LocationsDraw = (() => {
 
   function start() {
     const {map} = LocationsMap;
-    if (!map || !LocationsState.isAdmin()) return;
+    if (!isAvailable || !LocationsState.isAdmin()) return;
     stop();
     drawer = newDrawer(map, $('drawType').value);
     drawer.enable();
@@ -60,6 +62,8 @@ window.LocationsDraw = (() => {
   }
 
   function attach(map) {
+    if (!L.Draw) return;
+    isAvailable = true;
     map.on(L.Draw.Event.CREATED, event => nameShape(event.layer));
     map.on(L.Draw.Event.DRAWSTOP, stop);  // Escape while drawing
   }
@@ -68,5 +72,11 @@ window.LocationsDraw = (() => {
     if (isDrawing()) start();
   };
 
-  return {attach, isDrawing, start, stop};
+  return {
+    get isAvailable() { return isAvailable; },
+    attach,
+    isDrawing,
+    start,
+    stop,
+  };
 })();

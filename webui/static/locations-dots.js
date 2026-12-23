@@ -1,6 +1,8 @@
 // The dots on the map: positions where flights took off or landed, grouped by the server to about 100 m.
-// Only unnamed dots (administrators) goes through those outside every named place, to draw and name new places.
-// From locations-state.js: LocationsState, $. From locations-map.js: LocationsMap. Leaflet: L.
+// Only unnamed dots (administrators, unnamed=1 in the URL) goes through those outside every named place, to draw and
+// name new places.
+// From locations-state.js: LocationsState, $. From locations-map.js: LocationsMap. From the theme: viewState.
+// Leaflet: L.
 window.LocationsDots = (() => {
   const state = LocationsState;
 
@@ -15,8 +17,12 @@ window.LocationsDots = (() => {
   let selected = 0;  // index in unnamed
   let markers = [];  // of the dots on the map; those of unnamed, in the same order, with Only unnamed dots
   let layer = null;
+  let isReviewDrawn = false;  // what is drawn now is Only unnamed dots
 
   const isReviewing = () => state.isAdmin() && $('unnamedOnly').checked;
+
+  // The map is at an unnamed dot
+  const isVisiting = () => isReviewing() && unnamed.length > 0;
 
   // ---- The unnamed dots
 
@@ -30,10 +36,11 @@ window.LocationsDots = (() => {
     selected = samePlace >= 0 ? samePlace : Math.min(selected, Math.max(0, unnamed.length - 1));
   }
 
+  const takeoffsText = count => count === 1 ? '1 takeoff/landing' : `${count} takeoffs/landings`;
   const positionText = ({lat, lon}) => `${lat.toFixed(3)}, ${lon.toFixed(3)}`;
 
   function optionHtml(point, index) {
-    const text = `${index + 1} / ${unnamed.length}: ${positionText(point)} (${point.unnamed_count} takeoffs/landings)`;
+    const text = `${index + 1} / ${unnamed.length}: ${positionText(point)} (${takeoffsText(point.unnamed_count)})`;
     return `<option value="${index}">${text}</option>`;
   }
 
@@ -46,9 +53,9 @@ window.LocationsDots = (() => {
   function paintReview() {
     const total = unnamed.reduce((sum, point) => sum + point.unnamed_count, 0);
     const dots = `${unnamed.length} unnamed dot${unnamed.length === 1 ? '' : 's'}`;
-    $('pointSummary').textContent = `${dots} (${total} takeoffs/landings)`;
+    $('pointSummary').textContent = `${dots} (${takeoffsText(total)})`;
     $('pointReview').hidden = !isReviewing();
-    $('pointSelect').innerHTML = unnamed.map(optionHtml).join('') || '<option>No unnamed dots</option>';
+    $('pointSelect').innerHTML = unnamed.map(optionHtml).join('') || '<option value="">No unnamed dots</option>';
     $('pointSelect').disabled = !unnamed.length;
     paintSelected();
   }
@@ -76,7 +83,7 @@ window.LocationsDots = (() => {
   function markerOf(point, index) {
     const count = isReviewing() ? point.unnamed_count : point.count;
     const marker = L.circleMarker([point.lat, point.lon], PLAIN_DOT)
-      .bindTooltip(`${count} takeoffs/landings at ${positionText(point)}`);
+      .bindTooltip(`${takeoffsText(count)} at ${positionText(point)}`);
     if (isReviewing()) marker.on('click', () => visit(index));
     return marker;
   }
@@ -84,6 +91,7 @@ window.LocationsDots = (() => {
   function render() {
     findUnnamed();
     paintReview();
+    isReviewDrawn = isReviewing();
     if (!LocationsMap.map) return;
     layer?.remove();
     markers = (isReviewing() ? unnamed : state.data.points).map(markerOf);
@@ -91,7 +99,25 @@ window.LocationsDots = (() => {
     if (isReviewing()) visit(selected);
   }
 
-  $('unnamedOnly').onchange = render;
+  // After Back or Forward; without a change the map stays where it is
+  function renderIfSwitched() {
+    if (isReviewDrawn !== isReviewing()) render();
+  }
 
-  return {render, step, visit};
+  $('unnamedOnly').onchange = () => {
+    state.saveUrl(true);
+    render();
+  };
+
+  // ---- The URL
+
+  function restore(params) {
+    $('unnamedOnly').checked = params.get('unnamed') === '1';
+  }
+
+  function save(params) {
+    viewState.set(params, 'unnamed', $('unnamedOnly').checked ? 1 : '');
+  }
+
+  return {isVisiting, render, renderIfSwitched, restore, save, step, visit};
 })();

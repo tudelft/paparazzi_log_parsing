@@ -54,12 +54,16 @@ window.LocationsImport = (() => {
     await LocationsPage.load();
   }
 
+  // Another file was chosen, or the dialog opened again, while this one was being checked
+  const isOutdated = (file, isPreview) => isPreview && $('placesCsv').files[0] !== file;
+
   async function upload(file, isPreview) {
     const form = new FormData();
     form.append('file', file);
     if (isPreview) form.append('preview', '1');  // the server writes nothing
     const response = await fetch('/api/admin/places/import', {method: 'POST', body: form});
     const answer = await response.json().catch(() => ({}));
+    if (isOutdated(file, isPreview)) return;
     if (!response.ok) {
       $('importPlacesError').textContent = answer.error || 'Import failed';
       $('importPlaces').hidden = true;
@@ -77,6 +81,7 @@ window.LocationsImport = (() => {
     try {
       await upload(file, isPreview);
     } catch (error) {
+      if (isOutdated(file, isPreview)) return;
       $('importPlacesError').textContent = `Import failed: ${error.message}`;
     }
   }

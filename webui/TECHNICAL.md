@@ -3537,7 +3537,7 @@ confirmation); a row's **⋯** (`EditDialogs.more`) has *Edit boundary…* and t
 drawing, the same dialog (**New location**) names it (`POST /api/admin/places`) and the map zooms to it. Leaflet's
 own edit/delete toolbar is not used. While drawing, all boundaries are shown.
 The Locations unnamed-dot review is available only to admins. It filters on `unnamed_count`, orders by that count, and
-keeps named boundaries visible as context. It uses the same accessible flights and
+keeps named boundaries visible as context; the URL keeps it (`unnamed=1`). It uses the same accessible flights and
 non-flight toggle as the normal map. Saving a place refreshes the review without changing
 flight records or requiring reparse.
 The scripts are `static/locations-*.js`, one per feature, in the order `locations.html` lists them: `locations-state.js`

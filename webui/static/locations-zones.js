@@ -16,11 +16,11 @@ window.LocationsZones = (() => {
   }
 
   async function open() {
-    const {info} = await UasZones.load(true);
-    $('zonesNow').innerHTML = inUseHtml(info);
+    const {info, isFailed} = await UasZones.load(true);
+    $('zonesNow').innerHTML = isFailed ? '' : inUseHtml(info);
     $('zonesRemove').hidden = !info;
     $('zonesFile').value = '';
-    showError('');
+    showError(isFailed ? 'Could not read which drone zones are in use.' : '');
     $('zonesDialog').showModal();
   }
 
