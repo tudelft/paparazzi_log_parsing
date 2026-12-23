@@ -4014,6 +4014,14 @@ feature (the comment at the top of each says what it does). The server joins the
 that runs at once may only use earlier files. A new file is added to `THEME_PARTS`. In the browser's debugger a line
 `// ==== theme-<name>.js` starts each part.
 
+<a id="page-scripts"></a>**Scripts of a page.** A page's HTML lists its own script files one by one, in the order in which they run. The server
+sends each group of these lines that follow each other as one script, `/page-scripts/<page>-<number>.js`
+(`core/page_scripts.py`; `web.send_page`), so a page with 100 files is as quick as one with a few. Nothing is built or
+stored: add a file to the HTML and reload. An inline script, a script of another site or a line with `defer` or `async`
+ends a group; `/theme.js` is never in one. In the browser's debugger a line `// ==== <file>` starts each part. The files
+of a group are one script: an error while it loads also stops the files after it, and a top-level name may be used only
+once. Pages of modules (the Agenda) are sent as they are.
+
 **Lists: rows per page.** Every paginated list ends in the same foot, `viewState.rowsPager` (`theme-pager.js`): Rows per page
 (20 by default, or 50, 100, 200) and the pages, hidden while everything fits on one page of 20; the size is in the URL.
 List tables size their columns with `fitColumns` (`theme-columns.js`; People, Audit log, Logs, Aircraft, Projects, the Flights

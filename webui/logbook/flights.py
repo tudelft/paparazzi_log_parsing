@@ -9,7 +9,7 @@ from pathlib import Path
 import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from flask import abort, g, jsonify, request, send_from_directory
+from flask import abort, g, jsonify, request
 
 from core import db
 from logbook import battery
@@ -472,7 +472,7 @@ def can_upload(con, project_id):
 
 @routes.get("/flight/<int:flight_id>")
 def flight_page(flight_id):
-    return send_from_directory(web.PAGES_DIR, "flight.html")
+    return web.send_page("flight.html")
 
 
 @routes.route("/api/flights/<int:flight_id>/weather", methods=["GET", "POST"])

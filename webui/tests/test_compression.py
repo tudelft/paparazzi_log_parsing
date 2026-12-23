@@ -1,7 +1,10 @@
 import gzip
 import json
+import re
 from pathlib import Path
 
+import web
+from core import page_scripts
 from logbook import pages
 
 from .test_historical import AppTests
@@ -40,3 +43,31 @@ class CompressionAndCachingTests(AppTests):
         source = self.client.get("/theme.js").get_data(as_text=True)
         for name in files:
             self.assertIn((static / name).read_text(encoding="utf-8"), source, name)
+
+
+class PageScriptTests(AppTests):
+    """The script files of a page are sent joined, one script per group (core/page_scripts.py)."""
+
+    def test_pages_send_their_scripts_joined(self):
+        static = web.PAGES_DIR
+        for path in sorted(static.glob("*.html")):
+            wanted = page_scripts.SCRIPT.findall(path.read_text(encoding="utf-8"))
+            served = []
+            for src in re.findall(r'<script src="/([^"]+)"></script>', page_scripts.page_html(static, path.name)):
+                if not src.startswith("page-scripts/"):
+                    served.append(src)
+                    continue
+                source = self.client.get("/" + src).get_data(as_text=True)
+                names = re.findall(r"^// ==== ([\w-]+\.js)$", source, flags=re.M)
+                for name in names:
+                    self.assertIn((static / name).read_text(encoding="utf-8"), source, name)
+                served += names
+            self.assertEqual(served, wanted, path.name)  # every file, once and in the page's order
+
+    def test_joined_scripts_are_revalidated(self):
+        first = self.client.get("/page-scripts/flight-1.js")
+        self.assertEqual((first.status_code, first.headers["Cache-Control"]), (200, "no-cache"))
+        again = self.client.get("/page-scripts/flight-1.js", headers={"If-None-Match": first.headers["ETag"]})
+        self.assertEqual(again.status_code, 304)
+        for missing in ("flight-0", "flight-99", "nothing-1"):
+            self.assertEqual(self.client.get(f"/page-scripts/{missing}.js").status_code, 404, missing)

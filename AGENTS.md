@@ -66,6 +66,7 @@ own pull request, without changing what it does.
 
 - One file per feature, up to about 300 lines, starting with a comment: what it does and which globals of the page it
   uses. It gives one global (`window.MediaLane = (() => { ... return {render}; })()`); page HTML holds little script.
+  Many files do not slow a page down: the server [joins them](webui/TECHNICAL.md#page-scripts).
 - Names that say what it is (`file`, `flightTime`, `isRunning`; not `m`, `ft`, `on`), also for numbers with a meaning
   (`const HOLD_S = 10`), with the unit when it has one.
 - Functions do one thing and fit on a screen. One statement per line; no nested `?:`; early returns over nesting.

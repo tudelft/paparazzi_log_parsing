@@ -5,7 +5,7 @@ app.py adds the routes (web.Routes).
 """
 from datetime import datetime, timedelta, timezone
 
-from flask import abort, current_app, g, jsonify, request, send_from_directory
+from flask import abort, current_app, g, jsonify, request
 
 from core import audit
 from core import db
@@ -201,7 +201,7 @@ def storage_overview():
 @routes.get("/audit")
 def audit_page():
     """Audit log (administrators): admin changes, deletions and qualification events; emails; module logs."""
-    return send_from_directory(web.PAGES_DIR, "audit.html")
+    return web.send_page("audit.html")
 
 
 @routes.get("/api/admin/audit")

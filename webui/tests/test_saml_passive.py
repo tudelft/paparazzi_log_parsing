@@ -57,7 +57,7 @@ class SamlPassiveTests(unittest.TestCase):
             session["uid"] = 1
             return {"id": 1}, None
 
-        for patcher in (patch.multiple(web, _connect=lambda: self, PAGES_DIR=self.pages.name,
+        for patcher in (patch.multiple(web, _connect=lambda: self, PAGES_DIR=Path(self.pages.name),
                                        DATA_DIR=Path(self.pages.name)),
                         patch.multiple(accounts, saml=fake_saml, login_saml_identity=login_saml_identity)):
             patcher.start()

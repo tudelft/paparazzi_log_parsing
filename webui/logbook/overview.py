@@ -7,7 +7,7 @@ from datetime import datetime, timezone
 import json
 import re
 
-from flask import current_app, g, jsonify, request, send_from_directory
+from flask import current_app, g, jsonify, request
 
 from logbook import attachments
 from core import db
@@ -27,7 +27,7 @@ routes = web.Routes()
 
 @routes.get("/review")
 def review_page():
-    return send_from_directory(web.PAGES_DIR, "review.html")
+    return web.send_page("review.html")
 
 
 def review_entry(r):
@@ -128,7 +128,7 @@ def accept_conflict():
 
 @routes.get("/home")
 def home_page():
-    return send_from_directory(web.PAGES_DIR, "home.html")
+    return web.send_page("home.html")
 
 
 def home_place_choices(con, rows):
@@ -295,7 +295,7 @@ def set_home_place():
 
 @routes.get("/stats")
 def stats_page():
-    return send_from_directory(web.PAGES_DIR, "stats.html")
+    return web.send_page("stats.html")
 
 
 @routes.get("/api/stats")

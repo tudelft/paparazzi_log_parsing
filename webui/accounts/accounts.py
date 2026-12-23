@@ -13,7 +13,7 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlencode
 
-from flask import Response, abort, current_app, g, jsonify, redirect, request, send_from_directory, session
+from flask import Response, abort, current_app, g, jsonify, redirect, request, session
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from core import db
@@ -120,7 +120,7 @@ def login_page():
             and not any(k in request.args for k in ("local", "ready", "error", "sso"))):
         session[SSO_CHECKED] = True
         return redirect("/login/tudelft?" + urlencode({"passive": "1", "next": safe_next(request.args.get("next"))}))
-    return send_from_directory(web.PAGES_DIR, "login.html")
+    return web.send_page("login.html")
 
 
 @routes.get("/api/login-options")
@@ -378,7 +378,7 @@ def stop_view_as():
 
 @routes.get("/account")
 def account_page():
-    return send_from_directory(web.PAGES_DIR, "account.html")
+    return web.send_page("account.html")
 
 
 @routes.post("/api/account/password")
@@ -632,7 +632,7 @@ def cli_login_token():
 
 @routes.get("/cli-login")
 def cli_login_page():
-    return send_from_directory(web.PAGES_DIR, "cli-login.html")
+    return web.send_page("cli-login.html")
 
 
 def pending_cli_login(con, user_code):
@@ -735,7 +735,7 @@ def lookup_setup(token):
 
 @routes.get("/setup/<token>")
 def setup_page(token):
-    return send_from_directory(web.PAGES_DIR, "setup.html")
+    return web.send_page("setup.html")
 
 
 @routes.get("/api/setup/<token>")

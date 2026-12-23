@@ -23,8 +23,9 @@ import sqlite3
 import uuid
 from pathlib import Path
 
-from flask import Response, abort, g, jsonify, request, send_from_directory
+from flask import Response, abort, g, jsonify, request
 
+import web
 from core import db
 from core.db import utc_now
 from accounts import profiles
@@ -154,7 +155,7 @@ def own_qualifications(cid, user_id):
 DOCUMENT_SQL = "SELECT d.* FROM documents d"
 
 
-def register(app, connection, root, pages_dir):
+def register(app, connection, root):
     from documents import document_import  # imports this module
     app.config["DOCUMENTS_DIR"] = Path(root) / "documents"
     app.config.setdefault("DOCUMENT_IMPORT_DIR", Path(root).parent / "tmp" / "doc-import")
@@ -187,7 +188,7 @@ def register(app, connection, root, pages_dir):
     def documents_page():
         if not enabled():
             abort(404)
-        return send_from_directory(pages_dir, "documents.html")
+        return web.send_page("documents.html")
 
     @app.get("/api/documents")
     def list_documents():

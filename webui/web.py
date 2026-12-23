@@ -13,10 +13,10 @@ Audit log go by those names.
 import re
 from pathlib import Path
 
-from flask import abort, g
+from flask import Response, abort, g
 from flask.sessions import SecureCookieSessionInterface
 
-from core import db
+from core import db, page_scripts
 
 HERE = Path(__file__).resolve().parent
 PAGES_DIR = HERE / "static"
@@ -51,6 +51,11 @@ def init(connect, data_dir, storage_dir, db_path, app_names):
 def conn():
     """The database connection of this thread (db.connect)."""
     return _connect()
+
+
+def send_page(name):
+    """A page of static/, with its script files joined (core/page_scripts.py)."""
+    return Response(page_scripts.page_html(PAGES_DIR, name), mimetype="text/html")
 
 
 def session_required():

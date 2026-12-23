@@ -7,7 +7,7 @@ import io
 import os
 import uuid
 
-from flask import Response, current_app, g, jsonify, request, send_from_directory
+from flask import Response, current_app, g, jsonify, request
 
 from logbook import attachments
 from catalogs import categories
@@ -28,7 +28,7 @@ routes = web.Routes()
 @routes.get("/historical/new")
 @routes.get("/historical/<int:record_id>")
 def historical_page(record_id=None):
-    return send_from_directory(web.PAGES_DIR, "historical.html")
+    return web.send_page("historical.html")
 
 
 @routes.get("/api/historical/options")
