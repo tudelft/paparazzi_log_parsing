@@ -58,7 +58,7 @@ SHORT = {
     "expiry": "30 and 7 days before the end date",
     "reviews": "Approved or not",
     "requests": "To decide, and the answer to yours",
-    "preflight": "No pre-flight inspection, or the PIC was not qualified",
+    "preflight": "No pre-flight inspection, PIC not qualified or aircraft not registered",
     "incomplete": "No date or location",
     "expiry_all": "Copy of everyone's reminders",
     "admin": "Qualifications to approve, logs that could not be read",
