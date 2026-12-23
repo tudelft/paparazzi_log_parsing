@@ -87,6 +87,7 @@ from fleet import technical_log
 from logbook import flights
 from logbook import home
 from logbook import incomplete
+from logbook import unregistered
 from logbook import logbook
 from logbook import logs
 from logbook import overview
@@ -935,7 +936,7 @@ def no_cache_pages(resp):
     if resp.mimetype == "text/html":
         resp.headers["Cache-Control"] = "no-store"
     elif request.path in ("/theme.css", "/theme.js", "/attachments.js", "/qualifications.js", "/matlab.js",
-                          "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/incomplete.js", "/download.js", "/area_editor.js", "/uas_zones.js",
+                          "/indiflight.js", "/battery.js", "/upload.js", "/preflight.js", "/incomplete.js", "/unregistered.js", "/download.js", "/area_editor.js", "/uas_zones.js",
                           "/model3d.js", "/world3d.js", "/two-screens.js", "/messages-edit.js",
                           "/model-editor.js") or request.path.startswith(
             ("/media-", "/flight-", "/person-", "/people-", "/edit-", "/training-", "/qualification-", "/logbook-",
@@ -1609,21 +1610,22 @@ def link_log_aircraft(con, log_id, *, logged_name=None, ac_id=None, remember_ide
     if ac_id is not None:
         where += " AND ac_id=?"
         params.append(ac_id)
-    learned = []
+    learned = {}  # board: its other recordings may give the aircraft their name (not when a person linked it by hand)
     for a in con.execute(f"SELECT id, name, ac_id, drone_id, mcu_uid, simulation FROM aircraft WHERE {where}",
                          params).fetchall():
-        override = con.execute("SELECT drone_id FROM log_aircraft_links WHERE log_id=? AND ac_id=?",
+        override = con.execute("SELECT drone_id, learn_board FROM log_aircraft_links WHERE log_id=? AND ac_id=?",
                                (log_id, a["ac_id"])).fetchone()
         key = (a["name"] or "").strip().casefold()
         ambiguous = key in names and names[key] is None
         # The autopilot board ID (parser 1.9.0+) identifies the hardware; not in simulation (a PC machine ID).
         board = a["mcu_uid"] if a["mcu_uid"] and not (json.loads(a["simulation"] or "{}") or {}).get("detected") else None
         d = drones.get(override["drone_id"]) if override else resolve_drone(names, drones, a["name"])
-        if board and d is not None and boards.get(board, 0) == 0:  # learn it from a hand link or a clear name
+        may_learn = not override or override["learn_board"]
+        if board and d is not None and may_learn and boards.get(board, 0) == 0:  # from a hand link or a clear name
             boards[board] = d["id"]
             con.execute("INSERT OR IGNORE INTO drone_boards (mcu_uid, drone_id, source, created_at) VALUES (?,?,?,?)",
                         (board, d["id"], "manual" if override else "auto", now()))
-            learned.append(board)
+            learned[board] = remember_identity and not override
         if d is None and board and boards.get(board):
             d = drones.get(boards[board])  # an ambiguous or unknown name on a known board
         if d is None and not ambiguous:
@@ -1647,10 +1649,10 @@ def link_log_aircraft(con, log_id, *, logged_name=None, ac_id=None, remember_ide
         new_id = d["id"] if d else None
         if new_id != a["drone_id"]:
             con.execute("UPDATE aircraft SET drone_id=? WHERE id=?", (new_id, a["id"]))
-    for board in learned:  # earlier recordings of this board that no name could place
+    for board, remember in learned.items():  # earlier recordings of this board that no name could place
         for r in con.execute("SELECT DISTINCT log_id FROM aircraft WHERE mcu_uid=? AND drone_id IS NULL AND log_id!=?",
                              (board, log_id)).fetchall():
-            link_log_aircraft(con, r["log_id"], cache=cache)
+            link_log_aircraft(con, r["log_id"], remember_identity=remember, cache=cache)
 
 
 def board_map(con):
@@ -3237,6 +3239,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
     tags.apply(out, {fid: tags.ids_of(r["tags"]) for fid, r in source_rows.items()},
                {r["id"]: tags.ids_of(r["tags"]) for r in con.execute("SELECT id, tags FROM flight_records WHERE tags IS NOT NULL")},
                tags.names(con))
+    unregistered.apply(out)
     out.sort(key=lambda r: (r.get("takeoff_utc") or ((r.get("date_override") or "") + "T00:00:00Z"),
                             r.get("flight_id") or r["manual_id"], r["source_type"]),
              reverse=True)
@@ -3404,8 +3407,9 @@ def pic_mail_part(entries):
 
 
 def queue_preflight_reminders(con, today=None):
-    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection and of flights whose
-    PIC had no valid qualification that day, in one mail listing them all with a link each to put it right: the morning
+    """Daily (mail thread): remind each PIC and uploader of flights without a pre-flight inspection, of flights whose PIC
+    had no valid qualification that day and of outdoor flights whose aircraft is not in the fleet list
+    (unregistered.py), in one mail listing them all with a link each to put it right: the morning
     after a flight, again the next morning, then every PREFLIGHT_REMIND_AGAIN days while any stays open, until the
     flight is PREFLIGHT_REMIND_DAYS days old."""
     today = today or datetime.now(timezone.utc).date()
@@ -3421,20 +3425,25 @@ def queue_preflight_reminders(con, today=None):
     admin = next((u for u in users.values() if u["is_admin"]), None)
     if admin is None:
         return
-    entries, wrong_pic = seen_by(admin, lambda: (preflight_open(con), preflight_open(con, wanted=lambda r: r.get("pic_check"))))
+    entries, wrong_pic, no_aircraft = seen_by(admin, lambda: (
+        preflight_open(con), preflight_open(con, wanted=lambda r: r.get("pic_check")), unregistered.open_entries(con)))
+    entries_of_all = entries + wrong_pic + [(r, uploaders) for r, _, uploaders in no_aircraft]
     flagged = {r["flight_id"] for r, _ in wrong_pic}
-    concerned = ({(r.get("pic_user") or {}).get("id") for r, _ in entries + wrong_pic}
-                 | {u for _, up in entries + wrong_pic for u in up})
+    concerned = ({(r.get("pic_user") or {}).get("id") for r, _ in entries_of_all}
+                 | {u for _, up in entries_of_all for u in up})
     oldest = (today - timedelta(days=PREFLIGHT_REMIND_DAYS)).isoformat()
     is_due = lambda e: oldest <= (e["takeoff_utc"] or "")[:10] < today.isoformat()  # noqa: E731
     sent = lambda key: con.execute("SELECT 1 FROM mail_sent_keys WHERE key=?", (key,)).fetchone()  # noqa: E731
     for uid in sorted(u for u in concerned if u in users):
-        missing, pics = seen_by(users[uid], lambda: (preflight_missing(con), pic_to_check(con, flagged)))
+        missing, pics, aircraft = seen_by(users[uid], lambda: (
+            preflight_missing(con), pic_to_check(con, flagged), unregistered.missing(con)))
         missing, pics = list(filter(is_due, missing)), list(filter(is_due, pics))
-        if not missing and not pics:
+        aircraft = [e for e in aircraft if oldest <= e["day"] < today.isoformat()]
+        if not missing and not pics and not aircraft:
             continue
         # one key per flight and question: its first reminder; + ":2" after it: its second
-        keys = ([f"{uid}:preflight:f{e['flight_id']}" for e in missing] + [f"{uid}:preflight:pic{e['flight_id']}" for e in pics])
+        keys = ([f"{uid}:preflight:f{e['flight_id']}" for e in missing] + [f"{uid}:preflight:pic{e['flight_id']}" for e in pics]
+                + [f"{uid}:preflight:aircraft{e['flight_id']}" for e in aircraft])
         new = [key for key in keys if not sent(key)]
         second = [f"{key}:2" for key in keys if key not in new and not sent(f"{key}:2")]
         last = con.execute("SELECT MAX(substr(key, -10)) FROM mail_sent_keys WHERE key LIKE ?",
@@ -3442,11 +3451,13 @@ def queue_preflight_reminders(con, today=None):
         again = last is None or last <= (today - timedelta(days=PREFLIGHT_REMIND_AGAIN)).isoformat()
         if not new and not second and not again:
             continue
-        n, m = len(missing), len(pics)
+        n, m, k = len(missing), len(pics), len(aircraft)
         subject = " · ".join(filter(None, (n and f"Pre-flight inspection not recorded: {n} flight{'s' * (n != 1)}",
-                                           m and f"PIC to check: {m} flight{'s' * (m != 1)}")))
+                                           m and f"PIC to check: {m} flight{'s' * (m != 1)}",
+                                           k and f"Aircraft not registered: {k} flight{'s' * (k != 1)}")))
         parts = [preflight_mail_part(missing) + f"\n\n{mail.link('/?preflight=all')}"] if missing else []
         parts += [pic_mail_part(pics)] if pics else []
+        parts += [unregistered.mail_part(aircraft)] if aircraft else []
         if mail.notify(con, uid, "preflight", subject, "\n\n".join(parts), key=f"preflight:day:{today.isoformat()}"):
             con.executemany("INSERT OR IGNORE INTO mail_sent_keys(key, created_at) VALUES (?,?)",
                             [(key, mail.now()) for key in new + second])
@@ -3895,6 +3906,7 @@ records.routes.register(app)
 downloads.routes.register(app)
 overview.routes.register(app)
 incomplete.routes.register(app)
+unregistered.routes.register(app)
 flights.routes.register(app)
 message_series.routes.register(app)
 flight_plots.routes.register(app)

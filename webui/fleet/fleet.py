@@ -16,6 +16,7 @@ from flask import Response, abort, g, jsonify, request, send_from_directory
 
 from core import db
 from fleet import aircraft_shared
+from fleet import recording_links
 from fleet import technical_log
 from logbook import historical
 from core import mail
@@ -405,6 +406,7 @@ def notify_request_deciders(con, project_id, subject, text):
 @routes.post("/api/drone-requests")
 def request_drone():
     """A member who may add logs to a project asks for a new aircraft there; an admin or project manager decides.
+    flight_ids: flights to link to it once approved, with the others on their autopilot board unless same_board is false.
     Nothing is reserved: the name is checked, and the serial generated, when it is approved."""
     web.session_required()
     body = request.get_json(silent=True) or {}
@@ -422,8 +424,13 @@ def request_drone():
     if not name or len(name) > 80:
         return jsonify(error="an aircraft name is required (max 80 characters)"), 400
     comments = clip_text(body.get("comments"), 400)
+    try:
+        wanted, same_board = recording_links.requested_flights(con, body)
+    except ValueError as exc:
+        return jsonify(error=str(exc)), 400
     cur = con.execute("INSERT INTO drone_requests (project_id, requested_by, name, comments, created_at)"
                       " VALUES (?,?,?,?,?)", (project_id, g.user["id"], name, comments, web.now()))
+    recording_links.remember_request(con, cur.lastrowid, wanted, same_board)
     who = g.user["display_name"] or g.user["username"]
     notify_request_deciders(con, project_id, f"Aircraft request: {name} for {project['name']}",
                             f"{who} asks to add the aircraft {name} to the project "
@@ -460,9 +467,11 @@ def approve_drone_request(request_id):
             return jsonify(error=f"Cannot approve: {exc}. Reject the request with a note, or rename the existing "
                                  "aircraft first."), 409
         return jsonify(error=str(exc)), exc.status
+    linked = recording_links.link_requested(con, request_id, drone_id)
     con.execute("DELETE FROM drone_requests WHERE id=?", (request_id,))
     mail.notify(con, row["requested_by"], "requests", f"Aircraft approved: {row['name']}",
-                f"Your request to add {row['name']} to {row['project_name']} was approved. Its serial is {uid}.",
+                f"Your request to add {row['name']} to {row['project_name']} was approved. Its serial is {uid}."
+                + (" The flight you requested it for is linked to it." if linked else ""),
                 f"/aircraft/{drone_id}")
     con.commit()
     return jsonify(id=drone_id, unique_id=uid)

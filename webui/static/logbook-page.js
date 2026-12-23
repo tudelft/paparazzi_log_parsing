@@ -1,6 +1,7 @@
 // The Logbook itself: loads the account and the entries, and keeps page, filters and what is open in the URL and the
 // history. Last of the logbook-*.js files.
-// From the theme: viewState, flightFilters. Also Preflight (preflight.js) and Incomplete (incomplete.js).
+// From the theme: viewState, flightFilters. Also Preflight (preflight.js), Incomplete
+// (incomplete.js) and Unregistered (unregistered.js).
 
 (() => {
   const plainFetch = window.fetch;
@@ -64,7 +65,9 @@ window.LogbookPage = (() => {
   const showIncompleteNotice = () => window.Incomplete.notice($('incompleteNotice'));
   const showPreflightNotice = () => window.Preflight.notice($('preflightNotice'));
 
-  // Links in emails and on Home: /?preflight=<flight> or all, and /?incomplete=all
+  const showUnregisteredNotice = () => window.Unregistered.notice($('unregisteredNotice'));
+
+  // Links in emails and on Home: /?preflight=<flight> or all, /?incomplete=all, /?unregistered=<flight>, all or overdue
   function openPreflight(wanted) {
     if (wanted) window.Preflight.open(wanted === 'all' ? {all: true} : {flight: Number(wanted) || -1});
   }
@@ -84,6 +87,8 @@ window.LogbookPage = (() => {
     openPreflight(query.get('preflight'));
     showIncompleteNotice();
     if (query.has('incomplete')) window.Incomplete.open({all: true});
+    showUnregisteredNotice();
+    if (query.has('unregistered')) window.Unregistered.open(query.get('unregistered'));
   }
 
   start();
@@ -94,6 +99,11 @@ window.LogbookPage = (() => {
   window.addEventListener('flightscompleted', () => {
     showIncompleteNotice();
     showPreflightNotice();
+    showUnregisteredNotice();
+    load();
+  });
+  window.addEventListener('aircraftregistered', () => {
+    showUnregisteredNotice();
     load();
   });
   window.addEventListener('preflightconfirmed', () => {

@@ -47,6 +47,9 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   reminder emails (the morning after, the next morning, then every 3 days); administrators see on Home the flights
   still open after 14 days
   ([incomplete flights](TECHNICAL.md#incomplete-flights), [pre-flight reminders](TECHNICAL.md#pre-flight-reminders)).
+- **Aircraft not registered:** an aircraft flown outdoors needs a serial number. The Logbook marks such flights; with
+  **Register…** you choose the aircraft, request a new one or say that it was flown indoors
+  ([details](TECHNICAL.md#flights-without-a-registered-aircraft)).
 - **Manage ▾** has **Add paper record…**, **Review** (possible duplicates and conflicts between paper records and logs),
   hidden records and, for admins, **Tags…** and **Import CSV** ([paper records](#add-or-correct-information)).
 
@@ -202,7 +205,7 @@ uploaded) shows whom to call per location and kind of incident. Rules: [safety](
 ## Email
 
 When the server sends email, you get reminders before a qualification or your expected end date expires, about
-pre-flight inspections and incomplete flights, and about your bookings. Choose per kind under **My account → Email**:
+pre-flight inspections, unregistered aircraft and incomplete flights, and about your bookings. Choose per kind under **My account → Email**:
 immediately, daily summary or off. Rules: [email notifications](TECHNICAL.md#email-notifications).
 
 ## Qualifications and additional files
