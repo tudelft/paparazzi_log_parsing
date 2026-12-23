@@ -1623,16 +1623,28 @@ def config_names(config):
     return tuple(html.unescape(match.group(1)).strip()[:200] if match else "" for match in found)
 
 
+ATTRIBUTE = re.compile(r"""([\w:.-]+)(\s*=\s*(?:"[^"]*"|'[^']*'))""")
+
+
+def lower_attribute_names(xml):
+    """The XML with its attribute names in lower case (NAME="P" as name="P"): Paparazzi reads both the same."""
+    return ATTRIBUTE.sub(lambda match: match.group(1).lower() + match.group(2), xml)
+
+
+HASH_RULES = "2-"  # starts every hash; raise it when contents_hash changes, so that fill_config_names reads them again
+
+
 def contents_hash(xml):
-    """Tells one version of an airframe or flight plan from another: layout, comments and the order of attributes do not
-    count. '' without contents."""
+    """Tells one version of an airframe or flight plan from another: layout, comments, and the order and upper or lower
+    case of attribute names do not count. '' without contents."""
     if not xml:
         return ""
+    xml = lower_attribute_names(xml)
     try:
         contents = ElementTree.canonicalize(xml, strip_text=True)
     except (ElementTree.ParseError, ValueError):  # not valid XML: as text
         contents = " ".join(xml.split())
-    return hashlib.sha256(contents.encode()).hexdigest()[:HASH_LENGTH]
+    return HASH_RULES + hashlib.sha256(contents.encode()).hexdigest()[:HASH_LENGTH]
 
 
 def config_software(config):
@@ -1642,14 +1654,16 @@ def config_software(config):
 
 
 def fill_config_names(path, batch=50, pause=0.05):
-    """Read the names and hashes of the airframe and flight plan of logs parsed before they were stored, a batch at a time (run
-    in the background after an update). Returns the rows filled."""
+    """Read the names and hashes of the airframe and flight plan of logs parsed before they were stored, or hashed by
+    older rules, a batch at a time (run in the background after an update). Returns the rows filled."""
+    outdated = " OR ".join(f"({column} != '' AND {column} NOT LIKE '{HASH_RULES}%')"
+                           for column in ("airframe_hash", "flight_plan_hash"))
     con = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
     con.execute("PRAGMA busy_timeout=%d" % BUSY_TIMEOUT_MS)
     done = 0
     try:
-        while rows := con.execute("SELECT id, config_gz FROM aircraft WHERE airframe_hash IS NULL LIMIT ?",
-                                  (batch,)).fetchall():
+        while rows := con.execute("SELECT id, config_gz FROM aircraft WHERE airframe_hash IS NULL"
+                                  f" OR {outdated} LIMIT ?", (batch,)).fetchall():
             software = [(*config_software(unpack(blob)), rid) for rid, blob in rows]
             with write_lock:
                 con.executemany("UPDATE aircraft SET airframe_name=?, flight_plan_name=?, airframe_hash=?,"

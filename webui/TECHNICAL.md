@@ -1825,14 +1825,15 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   of the aircraft before this one that the viewer may see, `last_flight`) and `changed`; a part that only the last
   flight had is a line without a value.
 - **Software** (`fleet/software.py`) comes from the logs: `autopilot_versions`, `airframe_name`, `flight_plan_name`,
-  `airframe_hash` and `flight_plan_hash` of `aircraft`; the last four are filled once, in the background after an update,
-  for older logs from their stored configuration. A hash is of the contents (`db.contents_hash`): layout, comments and
-  the order of attributes do not count, and changes in other files (modules, settings) do not show in it. Versions of
-  one name are numbered in the order flown, counting only flights the viewer may see. `GET
-  /api/aircraft/<id>/software/airframe|flight_plan` gives the XML of a log and, with `?compare=<id>`, the changed lines;
-  both logs must be visible to the user. A version links to the commit that the firmware lookup found. A period or
-  version runs from its first to its last takeoff (`since`, `until`) and lists its flights (`flight_ids`), which the
-  page shows from the flights it already has.
+  `airframe_hash` and `flight_plan_hash` of `aircraft`; the last four are filled once, in the background after an
+  update, for older logs from their stored configuration, and again when the rules for the hash change
+  (`db.HASH_RULES`). A hash is of the contents (`db.contents_hash`): layout, comments, and the order and upper or lower
+  case of attribute names do not count (nor do indentation and that case in the changed lines), and changes in other
+  files (modules, settings) do not show in it. Versions of one name are numbered in the order flown, counting only
+  flights the viewer may see. `GET /api/aircraft/<id>/software/airframe|flight_plan` gives the XML of a log and, with
+  `?compare=<id>`, the changed lines; both logs must be visible to the user. A version links to the commit that the
+  firmware lookup found. A period or version runs from its first to its last takeoff (`since`, `until`) and lists its
+  flights (`flight_ids`), which the page shows from the flights it already has.
 - **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,
   without `:` and `|`), a description and any lines of a part, its value and its `amount` (stored when
   not 1); nothing in the lines is special, so mass and centre of gravity are lines too. A flight has at most one: by hand, else from its checklist, else

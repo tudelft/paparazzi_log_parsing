@@ -204,9 +204,21 @@ def contents_of(aircraft_id, kind):
 
 
 def changed_lines(old, new):
-    """The lines around each change, as in `diff -u` without its header."""
+    """The lines around each change, as in `diff -u` without its header. Indentation and the case of attribute names do
+    not count, as for the versions (db.contents_hash)."""
     old, new = ([line.rstrip() for line in text.splitlines()] for text in (old, new))
-    return list(difflib.unified_diff(old, new, lineterm="", n=CONTEXT_LINES))[2:]
+    old_keys, new_keys = ([db.lower_attribute_names(line).strip() for line in lines] for lines in (old, new))
+    lines = []
+    for group in difflib.SequenceMatcher(None, old_keys, new_keys).get_grouped_opcodes(CONTEXT_LINES):
+        (_, old_start, _, new_start, _), (_, _, old_end, _, new_end) = group[0], group[-1]
+        lines.append(f"@@ -{old_start + 1},{old_end - old_start} +{new_start + 1},{new_end - new_start} @@")
+        for change, i1, i2, j1, j2 in group:
+            if change == "equal":
+                lines += [" " + line for line in new[j1:j2]]
+                continue
+            lines += ["-" + line for line in old[i1:i2]]
+            lines += ["+" + line for line in new[j1:j2]]
+    return lines
 
 
 @routes.get("/api/aircraft/<int:ac_pk>/software/<kind>")
