@@ -384,6 +384,23 @@ class ParseTests(unittest.TestCase):
             ac = mav_parse.parse(path, path_rate=1)["aircraft"][0]
         self.assertEqual(ac["mcu_uid"], "0042003d30325114")
 
+    def test_tlog_heartbeats_of_the_ground_station_gimbal_or_another_vehicle_do_not_split_the_flight(self):
+        armed = lambda mav: mav.heartbeat_encode(2, 3, 128, 0, 4)  # noqa: E731
+        never_armed = lambda mav: mav.heartbeat_encode(6, 8, 0, 0, 4)  # noqa: E731
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "link.tlog"
+            _tiny_tlog(path, extra=[beat for i in range(1, 5) for beat in (
+                (i * 1_000_000, 1, 1, armed), (i * 1_000_000 + 200_000, 255, 190, never_armed),
+                (i * 1_000_000 + 300_000, 1, 154, never_armed), (i * 1_000_000 + 400_000, 2, 1, never_armed))]
+                + [(5_500_000, 1, 1, never_armed)])
+            flights = mav_parse.parse(path, path_rate=1)["aircraft"][0]["flights"]
+            self.assertEqual(len(flights), 1)
+            # QGroundControl always says it is armed; the vehicle disarmed at 5 s
+            _tiny_tlog(path, extra=[(i * 1_000_000 + 200_000, 255, 190, armed) for i in range(8)]
+                       + [(i * 1_000_000, 1, 1, never_armed) for i in range(6, 8)])
+            flights = mav_parse.parse(path, path_rate=1)["aircraft"][0]["flights"]
+        self.assertEqual([round(f["duration_s"]) for f in flights], [5])
+
     def test_tlog_statustext_and_heartbeat_arming(self):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d) / "link.tlog"

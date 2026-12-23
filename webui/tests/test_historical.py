@@ -487,6 +487,12 @@ class HistoricalTests(AppTests):
             file_con.execute("INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at) VALUES (2,'k','h','p','n')")
             file_con.execute("UPDATE users SET last_login='now', saml_attributes='{}', password_hash='x' WHERE id=2")  # a sign-in
             file_con.commit()
+            file_con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by)"
+                             " VALUES (900,'x.data','900','x','error','now',1)")
+            file_con.commit()
+            logbook()
+            file_con.execute("UPDATE logs SET timing='{}' WHERE id=900")  # Find firmware commits
+            file_con.commit()
             self.assertEqual(logbook(), (2, "response cached"))  # unrelated writes keep the cache
             file_con.execute("UPDATE users SET display_name='Pilot Two' WHERE id=2")
             file_con.commit()
