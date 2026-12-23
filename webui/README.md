@@ -206,7 +206,7 @@ uploaded) shows whom to call per location and kind of incident. Rules: [safety](
 
 When the server sends email, you get reminders before a qualification or your expected end date expires, about
 pre-flight inspections, unregistered aircraft and incomplete flights, and about your bookings. Choose per kind under **My account → Email**:
-immediately, daily summary or off. Rules: [email notifications](TECHNICAL.md#email-notifications).
+immediately, daily summary or off (reminders about your flights cannot be off). Rules: [email notifications](TECHNICAL.md#email-notifications).
 
 ## Qualifications and additional files
 
