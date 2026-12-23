@@ -15,6 +15,8 @@ import sqlite3
 from flask import Response, abort, g, jsonify, request, send_from_directory
 
 from core import db
+from fleet import aircraft_shared
+from fleet import technical_log
 from logbook import historical
 from core import mail
 from core import retention
@@ -933,6 +935,10 @@ def admin_update_drone(drone_id):
         status = parse_status(body.get("status"))
         if status is False:
             return jsonify(error="status must be Ready, Maintenance, Development or Discard"), 400
+        try:
+            technical_log.check_ready(con, drone_id, row["status"], status)
+        except aircraft_shared.AircraftError as exc:
+            return jsonify(error=str(exc)), exc.status
     try:
         manager_id = manager_fields(con, body, row)
     except DroneError as exc:
@@ -970,6 +976,7 @@ def admin_update_drone(drone_id):
     except sqlite3.IntegrityError:
         con.rollback()
         return jsonify(error="that name or ID is already used by another aircraft"), 409
+    technical_log.record_status(con, drone_id, row["status"], status)
     # Logs only need relinking when a name they are matched by changed (the name, its alias or the serial);
     # a manager, status or comment change touches no flight.
     renamed = name.casefold() != (old_name or "").casefold() or (uid or "") != (row["unique_id"] or "")
@@ -1071,7 +1078,12 @@ def admin_import_drones():
                     fields[field] = clip_text(rec.get(key), limit) if key else (existing[field] if existing else None)
                 fields["status"] = status if status_k else (existing["status"] if existing else None)
                 if existing:
+                    try:
+                        technical_log.check_ready(con, existing["id"], existing["status"], fields["status"])
+                    except aircraft_shared.AircraftError as exc:
+                        raise historical.RecordError(f"Row {line}: {exc}") from None
                     apply_drone_fields(con, existing["id"], fields, existing["name"])
+                    technical_log.record_status(con, existing["id"], existing["status"], fields["status"])
                     drone_id = existing["id"]
                     updated += 1
                 else:
@@ -1114,8 +1126,10 @@ def admin_delete_drone(drone_id):
         return jsonify(error="no such aircraft"), 404
     logs = con.execute("SELECT COUNT(DISTINCT log_id) FROM aircraft WHERE drone_id=?", (drone_id,)).fetchone()[0]
     records = con.execute("SELECT COUNT(*) FROM flight_records WHERE drone_id=?", (drone_id,)).fetchone()[0]
-    if logs or records:
+    entries = technical_log.kept_entries(con, drone_id)
+    if logs or records or entries:
         return jsonify(error=f"{row['name']} has " + " and ".join(filter(None, (
+            f"{entries} technical log entr{'ies' if entries != 1 else 'y'}" if entries else "",
             f"{logs} linked log{'s' * (logs != 1)}" if logs else "",
             f"{records} paper record{'s' * (records != 1)}" if records else ""))) +
             ": discard it instead (status Discard), which keeps it and its flights.", logs=logs, records=records), 409
@@ -1125,7 +1139,11 @@ def admin_delete_drone(drone_id):
     rows = lambda table: [dict(r) for r in con.execute(f"SELECT * FROM {table} WHERE drone_id=? ORDER BY rowid",  # noqa: E731
                                                        (drone_id,))]
     snapshot = dict(drone=dict(row), aliases=rows("drone_aliases"), boards=rows("drone_boards"),
-                    projects=rows("drone_projects"))
+                    projects=rows("drone_projects"), technical_log=rows("technical_log"), parts=rows("drone_parts"),
+                    documents=rows("drone_documents"))
+    files = [r[0] for r in con.execute(
+        "SELECT f.stored_path FROM technical_log_files f JOIN technical_log e ON e.id=f.entry_id WHERE e.drone_id=?",
+        (drone_id,))] + [document["stored_path"] for document in snapshot["documents"]]
     if con.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operation_drones'").fetchone():
         snapshot["operations"] = rows("operation_drones")  # agenda module: the teams that fly it
     label = f"Aircraft {row['name']}" + (f" ({row['unique_id']})" if row["unique_id"] else "")
@@ -1133,6 +1151,7 @@ def admin_delete_drone(drone_id):
         retention.record_deletion(con, "aircraft", drone_id, label, snapshot, reason, g.user, web.now())
         con.execute("DELETE FROM drones WHERE id=?", (drone_id,))
         drop_model_files(con, model_files(row), drone_id)
+    aircraft_shared.drop_files(files)
     return jsonify(ok=True)
 
 

@@ -326,7 +326,7 @@ function renderFleet() {
     const aliases = d.aliases || [];
     return `<tr data-id="${d.id}" title="Open the aircraft page of ${esc(d.name)}">
       <td data-col="Serial" class="serial" title="${esc(d.unique_id || '')}">${esc(d.unique_id || '')}</td>
-      <td data-col="Aircraft">${st ? `<span class="status-dot st-${esc(st)}" title="${esc(st)}"></span>` : ''}<a href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">${esc(d.name)}</a></td>
+      <td data-col="Aircraft">${st ? `<span class="status-dot st-${esc(st)}" title="${esc(st)}"></span>` : ''}<a href="/aircraft/${d.id}" title="Overview of ${esc(d.name)}: flights, people, places">${esc(d.name)}</a>${openIssuesHtml(d)}</td>
       <td data-col="Status">${st ? `<span class="badge st-${esc(st)}">${esc(st)}</span>` : ''}</td>
       <td data-col="Manager" title="${esc(d.manager || '')}">${esc(d.manager || '')}</td>
       <td data-col="Project" title="${esc(history)}">${project ? esc(project) : '<span class="mute">—</span>'}${ps.length > 1 ? ` <span class="mute">+${ps.length - 1}</span>` : ''}</td>
@@ -339,6 +339,15 @@ function renderFleet() {
   // the name kept readable; Comments, Aircraft and Project share the room the others leave; Edit keeps its width
   fitFleet();
   window.viewState.ready();
+}
+
+// The open issues in the technical log of an aircraft: red when one grounds it
+function openIssuesHtml(aircraft) {
+  const count = aircraft.open_issues;
+  if (!count) return '';
+  const title = `${count} open issue${count > 1 ? 's' : ''} in the technical log${aircraft.grounded ? '; grounded' : ''}`;
+  return ` <a class="issue-tag ${aircraft.grounded ? 'err' : 'warn'}" href="/aircraft/${aircraft.id}?tab=technical-log&amp;issues=open"
+    title="${title}">⚠ ${count}</a>`;
 }
 
 // Puts the columns in the user's order and sizes them.

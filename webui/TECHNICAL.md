@@ -1743,6 +1743,24 @@ on the aircraft page opens the same dialog of `static/edit-dialogs.js` (Save rel
 list): name and serial (admins), status, manager, current user, comments and 3D model, and for admins its aliases (one
 per line; removed and added ones go through `DELETE`/`POST /api/admin/drone-aliases`) and project periods
 (`PUT /api/admin/drones/<id>/projects`); the details are one `PUT /api/drones/<id>` with only the changed fields.
+<a id="technical-log"></a>**Technical log, Configuration and Documents (#312).** Three tabs of `/aircraft/<id>`
+(`static/aircraft-*.js`, `fleet/technical_log.py`, `configuration.py`, `aircraft_documents.py`; what they share,
+such as access, is in `aircraft_shared.py`). Who may open the aircraft page sees them, linked flights only when the
+user may see those. Entries and parts are added by who may edit the aircraft's details and by who may add or edit
+its flights (`can_add`); an entry is changed by its author or an editor of the aircraft; documents are managed by its
+editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
+- **Technical log** (`technical_log`): one kind of entry, with a date, text, files and an optional flight. An open
+  issue may ground the aircraft: its status becomes Maintenance, and Ready is refused (409) until a later entry
+  resolves it; an editor of the aircraft can give back the earlier status with that entry. A changed status writes
+  its own entry. A re-parse keeps the links to flights. Entries are kept as in [Retention](#retention): earlier, only an administrator deletes one, with a
+  reason, and an aircraft with kept entries cannot be deleted.
+- **Configuration**: hardware is `drone_parts`, one row per value of a part with the date it was fitted (empty: from
+  the start). A value counts until the next date, so rows may be added or corrected in the past in any order, and
+  flights follow. Software comes from the logs (`autopilot_versions`, `airframe_name` and `flight_plan_name` of
+  `aircraft`; filled once for older logs from their stored configuration). The flight page shows both
+  (`configuration` of the flight detail).
+- **Documents** (`drone_documents`): a title, a file and an optional last valid day.
+
 <a id="aircraft-3d-model"></a>**3D model.** Built-in quad or plane, Auto (guessed per flight from the airspeed), or an
 uploaded model (`model_3d` `custom`). **Edit model…** (`static/model-editor.js`) opens its own dialog: a preview to
 rotate, pan and zoom, the file (one `.glb`, `.stl` or `.obj` of at most 10 MB, checked by extension and content; drop it

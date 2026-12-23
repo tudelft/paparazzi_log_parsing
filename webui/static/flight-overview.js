@@ -1,6 +1,6 @@
 // The Overview tab: the summary of the flight. A value the user may change opens Edit flight at its field.
 // From flight-*.js: D, flightId, kv(), fmtTime(), fmtDur(), fmtDist(), LOG_TYPE_NAMES, EditFlight, FlightBattery,
-// FlightPlace, FlightPreflight, FlightWeather, LinkQuality, LogSources, OverviewMap.
+// FlightPlace, FlightPreflight, FlightTechnicalLog, FlightWeather, LinkQuality, LogSources, OverviewMap.
 // From theme.js: Times, Modules, copyButton(), tagChips(), estimatedDateBadge(), the operator and category texts.
 window.Overview = (() => {
   const VERDICTS = {flight: 'Flight', uncertain: 'Uncertain', ground: 'Not a flight'};
@@ -151,6 +151,7 @@ window.Overview = (() => {
       ${EditFlight.rowHtml('verdict', 'Classification', classificationHtml(entry))}
       ${EditFlight.rowHtml('tags', 'Tags', tagChips(entry.tags, entry.tags_hidden))}
       ${FlightPreflight.rowsHtml()}
+      ${FlightTechnicalLog.rowHtml()}
       ${Modules.html('flight.operation', D, kv)}
     </div></div>`;
   }
@@ -200,7 +201,8 @@ window.Overview = (() => {
     $('summary').innerHTML = `${focusHtml(entry)}
       <div class="summary-body">
         <div class="summary-main">
-          <div class="summary-groups">${whenAndWhereHtml(entry)}${crewHtml(entry)}${operationHtml(entry)}</div>
+          <div class="summary-groups">${whenAndWhereHtml(entry)}${crewHtml(entry)}${operationHtml(entry)}${
+            FlightTechnicalLog.configurationHtml()}</div>
           ${commentHtml(entry)}
         </div>
         <div class="summary-map">${MAP_LINK}</div>

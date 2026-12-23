@@ -47,6 +47,8 @@ window.FlightChanges = (() => {
     const response = await fetch(`/api/flights/${flightId}/detail`);
     const flight = await response.json();
     D.entry = flight.entry;
+    D.technical_log = flight.technical_log;
+    D.configuration = flight.configuration;
     D.previous_flight_id = flight.previous_flight_id;
     D.next_flight_id = flight.next_flight_id;
     Overview.render();

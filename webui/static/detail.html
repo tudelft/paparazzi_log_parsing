@@ -248,6 +248,11 @@
 <script src="/edit-location.js"></script>
 <script src="/edit-person.js"></script>
 <script src="/edit-dialogs.js"></script>
+<script src="/aircraft-log-entry.js"></script>
+<script src="/aircraft-log.js"></script>
+<script src="/aircraft-configuration.js"></script>
+<script src="/aircraft-documents.js"></script>
+<script src="/aircraft-tabs.js"></script>
 <script>
 const $ = id => document.getElementById(id);
 const fmtHours = s => {
@@ -392,14 +397,18 @@ async function loadItem() {
   await namesLoaded;
   $('page').hidden = false;
   renderHead();
-  if (first) { moduleCards(); loadProfile(); personAdminTabs(); }
+  if (first) {
+    moduleCards(); loadProfile(); personAdminTabs();
+    if (KIND === 'aircraft') AircraftTabs.setup({id: ITEM_ID, flights: () => D.flights, reload: loadItem, drawTabs: renderTabs});
+  }
   render();
 }
 loadItem();
 // Modules add cards to a detail page (hook detail.cards(ctx) -> [{key, open(el, ctx)}], ctx = {kind, id, item}; e.g.
 // the github module's GitHub card on a project): each gets its own card and tab, filled by open() once. The tab
 // shows while the card is not hidden and has content; its label is c.label, else the card's first heading.
-const RESERVED_TABS = ['overview', 'flights', 'logs', 'account', 'profile', 'qualifications', 'api', 'aliases'];
+const RESERVED_TABS = ['overview', 'flights', 'logs', 'account', 'profile', 'qualifications', 'api', 'aliases',
+  ...AircraftTabs.keys];
 const modulePanes = [];
 function moduleCards() {
   const ctx = {kind: KIND, id: ITEM_ID, item: D.item};
@@ -453,6 +462,7 @@ function tabList() {
   const tabs = [['overview', 'Overview']];
   if (D.flights.length) tabs.push(['flights', 'Flights', shown().length]);
   if (D.logs.length) tabs.push(['logs', 'Log files', shownLogs().length]);
+  tabs.push(...AircraftTabs.list());
   for (const m of modulePanes) {
     if (!m.el.hidden && m.el.childElementCount) tabs.push([m.key, esc(m.label || m.el.querySelector('h2')?.textContent || m.key)]);
   }
@@ -497,6 +507,7 @@ function renderHead() {
   } else if (KIND === 'aircraft') {
     if (it.unique_id) chips.push(it.unique_id);
     if (it.status) chips.push(it.status);
+    if (it.open_issues) chips.push({t: `${it.open_issues} open issue${it.open_issues > 1 ? 's' : ''}`, cls: 'pending'});
   } else if (KIND === 'projects') {
     if (it.role) chips.push(D.all ? 'Admin' : ACCESS[it.role] || it.role);
     if (it.archived) chips.push('Archived');
@@ -851,6 +862,7 @@ window.viewState.setup((p, extra) => {
   $('step').value = ['day','week','month','year'].includes(p.get('step')) ? p.get('step') : 'month';
   tab = /^[a-z][a-z0-9_-]*$/.test(p.get('tab') || '') ? p.get('tab') : 'overview';
   expandedBreakdowns.clear(); (extra.breakdowns || []).forEach(k => expandedBreakdowns.add(k));
+  AircraftTabs.readUrl(p);
 }, p => {
   const set = window.viewState.set;
   for (const key of ['flights','logs']) {
@@ -858,8 +870,9 @@ window.viewState.setup((p, extra) => {
   }
   set(p,'step',$('step').value,'month');
   set(p,'tab',tab,'overview');
+  if (KIND === 'aircraft') AircraftTabs.writeUrl(p);
   return {breakdowns:[...expandedBreakdowns]};
-}, render, {usesFilters: true});
+}, () => { render(); AircraftTabs.render(); }, {usesFilters: true});
 </script>
 </body>
 </html>
