@@ -624,7 +624,7 @@ CREATE TABLE IF NOT EXISTS drone_parts (  -- fleet/configuration.py: the hardwar
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
     part TEXT NOT NULL COLLATE NOCASE, -- e.g. Motors
     value TEXT NOT NULL,               -- what was fitted; empty: removed
-    fitted_on TEXT,                    -- YYYY-MM-DD; NULL = from the start
+    fitted_on TEXT,                    -- YYYY-MM-DD (from its start) or a UTC time, YYYY-MM-DDTHH:MM:SSZ; NULL = from the start
     entry_id INTEGER REFERENCES technical_log(id) ON DELETE SET NULL,  -- its technical log entry
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL

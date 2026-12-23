@@ -20,7 +20,7 @@ class TechnicalLogCase(AppTests):
         self.con.execute("UPDATE drones SET default_project_id=1, status='Ready'")
         self.con.commit()
 
-    def add_flight(self, flight_id=1, day="2026-10-01", airframe="Quad", plan="Field",
+    def add_flight(self, flight_id=1, day="2026-10-01", airframe="Quad", plan="Field", time="10:00:10",
                    version='60400 "v6.4-1-gabc1234"', project=1):
         self.con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by,log_type,"
                          "project_id,start_utc) VALUES (?,?,?,'a.gz','done','now',2,'gcs',?,?)",
@@ -30,7 +30,7 @@ class TechnicalLogCase(AppTests):
                          (flight_id, flight_id, json.dumps([version]), airframe, plan))
         self.con.execute("INSERT INTO flights(id,aircraft_id,idx,duration_s,takeoff_time_s,takeoff_utc,project_id,"
                          "landed,has_gps_position) VALUES (?,?,1,600,10,?,?,1,0)",
-                         (flight_id, flight_id, f"{day}T10:00:10Z", project))
+                         (flight_id, flight_id, f"{day}T{time}Z", project))
         self.con.commit()
 
     def add(self, **fields):
@@ -188,11 +188,55 @@ class ConfigurationTests(TechnicalLogCase):
         entry = dict(drone_id=1, takeoff_utc="2026-03-01T10:00:10Z", sources=[])
         self.assertEqual(configuration.of_flight(self.con, entry)["hardware"], [])
         first = motors["history"][1]["id"]
-        body = {"part": "Motor", "value": "MN31", "fitted_on": "2026-01-02"}
+        body = {"value": "MN31", "fitted_on": "2026-01-02"}
         r = self.client.put(f"/api/drone-parts/{first}", json=body)
         self.assertEqual(r.status_code, 200)
-        (motor,) = self.configuration()["hardware"]
-        self.assertEqual((motor["part"], len(motor["history"]), motor["history"][1]["value"]), ("Motor", 2, "MN31"))
+        (motors,) = self.configuration()["hardware"]
+        self.assertEqual([(h["value"], h["since"]) for h in motors["history"]],
+                         [("", "2026-02-01"), ("MN31", "2026-01-02")])
+
+    def test_a_part_changed_between_flights_of_one_day(self):
+        self.add_flight(1, "2026-10-05", time="09:14:20")
+        self.add_flight(2, "2026-10-05", time="10:38:00.500")
+        self.add_flight(3, "2026-10-05", time="12:20:10")
+        self.change("MN3108", "2026-10-05")
+        self.assertEqual(self.change("MN4006", "2026-10-05T12:38:00+02:00", log=True).status_code, 201)
+        self.assertEqual(self.change("MN3108", "2026-10-05T12:00:00Z").status_code, 201)
+        (motors,) = self.configuration()["hardware"]
+        self.assertEqual([(h["value"], h["since"], h["flights"], h["duration_s"]) for h in motors["history"]],
+                         [("MN3108", "2026-10-05T12:00:00Z", 1, 600), ("MN4006", "2026-10-05T10:38:00Z", 1, 600),
+                          ("MN3108", "2026-10-05", 1, 600)])
+        self.assertEqual(self.log()["entries"][0]["date"], "2026-10-05")
+        for takeoff, value in (("09:14:20", "MN3108"), ("10:38:00.500", "MN4006"), ("12:20:10", "MN3108")):
+            entry = dict(drone_id=1, takeoff_utc=f"2026-10-05T{takeoff}Z", sources=[])
+            self.assertEqual(configuration.of_flight(self.con, entry)["hardware"][0]["value"], value)
+
+    def test_a_day_with_timed_changes_needs_a_time(self):
+        self.change("MN3108", "2026-10-05T10:00:00Z")
+        r = self.change("MN4006", "2026-10-05")
+        self.assertEqual(r.status_code, 400)
+        self.assertIn("enter a time", r.json["error"])
+        self.assertEqual(self.change("MN4006", "2026-10-06").status_code, 201)
+        later, first = (h["id"] for h in self.configuration()["hardware"][0]["history"])
+        body = {"value": "MN4006", "fitted_on": "2026-10-05"}
+        self.assertEqual(self.client.put(f"/api/drone-parts/{later}", json=body).status_code, 400)
+        self.assertEqual(self.client.put(f"/api/drone-parts/{first}", json=body).status_code, 200)
+
+    def test_a_time_needs_a_zone_and_is_not_in_the_future(self):
+        for wrong in ("2026-10-05T10:00:00", "2026-10-05Tnoon", "2999-01-01T10:00:00Z"):
+            self.assertEqual(self.change("MN4006", wrong).status_code, 400, wrong)
+
+    def test_a_part_is_renamed_in_its_whole_history(self):
+        self.change("6S", "2026-01-01", part="battery")
+        self.change("12S", "2026-02-01", part="battery")
+        self.change("MN3108", "2026-01-01")
+        rename = lambda part, name: self.client.put("/api/drones/1/parts", json={"part": part, "name": name})
+        self.assertEqual(rename("battery", "Battery").status_code, 200)
+        self.assertEqual({h["part"]: len(h["history"]) for h in self.configuration()["hardware"]},
+                         {"Battery": 2, "Motors": 1})
+        self.assertEqual(rename("Battery", "motors").status_code, 409)
+        self.assertEqual(rename("Wing", "Tail").status_code, 404)
+        self.assertEqual(rename("Battery", " ").status_code, 400)
 
     def test_software_runs_from_the_logs(self):
         for number, plan in enumerate(("A", "A", "B", "A"), 1):

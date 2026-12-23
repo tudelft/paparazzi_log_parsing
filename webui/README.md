@@ -140,7 +140,8 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
     Maintenance, until a later entry resolves the issue and an editor sets it back. The Aircraft list shows ⚠ with the number of open issues.
   - **Configuration**: the parts fitted by date and, from the logs, the airframe, autopilot version and flight plan.
     **Change part** for a new part. For the past, click a part and choose **Add earlier part** or **Edit** a line:
-    flights from those dates then show it.
+    flights from then on show it. For several changes in a day, add a time or choose the flight it was fitted for.
+    A part that was fitted more than once also shows its total flights and time; **Rename part** is there too.
   - **Documents**: files of this aircraft, such as its manual or insurance, with an optional expiry date.
 - **People:** admins add and edit accounts, aliases, qualifications and API keys from the People table or a person's
   page (⋯ for password, merge or removal), and link unknown crew names under **Unlinked crew names**. Logs match

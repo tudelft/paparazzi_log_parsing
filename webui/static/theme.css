@@ -708,6 +708,7 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .aircraft-table tr[tabindex] { cursor:pointer; }
 .aircraft-table .log-details > td { white-space:normal; padding:8px 12px 12px 24px; background:var(--detail); }
 .aircraft-table .history-table tr:last-child td { border-bottom:0; }
+.aircraft-table .part-totals { margin-top:16px; }
 .log-text { white-space:pre-line; overflow-wrap:anywhere; margin-bottom:8px; }
 .log-lines { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:3px 12px; font-size:13px; }
 .log-lines > span { overflow-wrap:anywhere; }
