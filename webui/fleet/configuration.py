@@ -1,7 +1,6 @@
 """The configuration of an aircraft over time: its hardware, entered by hand (drone_parts, and the named configuration
-of a flight: named_configurations.py), and its software, from the logs. A flight shows what it flew with."""
-import json
-import re
+of a flight: named_configurations.py), and its software, from the logs (software.py). A flight shows what it flew
+with."""
 from datetime import date, datetime, timedelta, timezone
 
 from flask import abort, g, jsonify, request
@@ -9,14 +8,12 @@ from flask import abort, g, jsonify, request
 from core import db
 from fleet import aircraft_shared as shared
 from fleet import named_configurations as named
+from fleet import software
 from fleet import technical_log
 from fleet.aircraft_shared import AircraftError, answers_errors
 import web
 
 routes = web.Routes()
-VERSION = re.compile(r'^\d+\s+"?(.+?)"?$')  # 60400 "v6.4_stable-12-g0123abc"
-SOFTWARE = (("airframe", "Airframe"), ("autopilot", "Autopilot version"), ("flight_plan", "Flight plan"))
-IDS_PER_QUERY = 500
 SECOND = 19  # characters of 2026-12-21T10:38:00
 
 
@@ -83,54 +80,6 @@ def part_payload(part, rows, entries):
     return dict(part=part, history=history[::-1], by_configuration=list(by_configuration.values()))
 
 
-# ---- Software
-
-def version_text(raw):
-    match = VERSION.match(raw)
-    return match.group(1) if match else raw
-
-
-def software_of(con, flight_ids):
-    """{flight number: {airframe, autopilot, flight_plan}} from the logs of these flights."""
-    found = {}
-    for start in range(0, len(flight_ids), IDS_PER_QUERY):
-        ids = flight_ids[start:start + IDS_PER_QUERY]
-        for row in con.execute("SELECT f.id, a.autopilot_versions, a.airframe_name, a.flight_plan_name FROM flights f"
-                               f" JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id IN ({','.join('?' * len(ids))})",
-                               ids):
-            versions = json.loads(row["autopilot_versions"] or "[]")
-            found[row["id"]] = dict(airframe=row["airframe_name"], flight_plan=row["flight_plan_name"],
-                                    autopilot=", ".join(version_text(str(version)) for version in versions))
-    return found
-
-
-def flown_with(flight, software):
-    """The software of a flight: each item from the first of its recordings that has it."""
-    recordings = [software.get(source["flight_id"], {}) for source in flight.get("sources") or []]
-    return {key: next((item[key] for item in recordings if item.get(key)), None) for key, _ in SOFTWARE}
-
-
-def software_payload(con, flights):
-    """Each item with its successive values, the last flown first."""
-    flights = sorted((f for f in flights if f.get("takeoff_utc") and f.get("sources")), key=lambda f: f["takeoff_utc"])
-    software = software_of(con, [source["flight_id"] for f in flights for source in f["sources"]])
-    items = []
-    for key, label in SOFTWARE:
-        history = []
-        for flight in flights:
-            value, day = flown_with(flight, software)[key], flight["takeoff_utc"][:10]
-            if not value:
-                continue
-            if not history or history[-1]["value"] != value:
-                history.append(dict(value=value, since=day, until=day, flights=0, duration_s=0))
-            history[-1]["until"] = day
-            history[-1]["flights"] += 1
-            history[-1]["duration_s"] += flight.get("duration_s") or 0
-        if history:
-            items.append(dict(item=label, history=history[::-1]))
-    return items
-
-
 # ---- Reading
 
 @routes.get("/api/drones/<int:drone_id>/configuration")
@@ -146,7 +95,7 @@ def drone_configuration(drone_id):
     only_configured = {key: line["part"] for _, lines in entries for key, line in lines.items() if key not in known}
     parts.update({part: [] for part in only_configured.values()})
     return jsonify(hardware=[part_payload(part, parts[part], counted) for part in in_order(con, drone_id, parts)],
-                   configurations=named.totals(configurations, choices), software=software_payload(con, flights),
+                   configurations=named.totals(configurations, choices), software=software.payload(con, flights),
                    can_change=shared.can_add(con, drone))
 
 
@@ -166,9 +115,11 @@ def of_flight(con, entry):
         choices = [{key: row[key] for key in ("id", "name", "description")} for row in configurations.values()]
         named_payload = dict(named=configurations.get(chosen.configuration_id), source=chosen.source,
                              unknown=chosen.unknown, choices=choices)
-    software = flown_with(entry, software_of(con, [source["flight_id"] for source in entry.get("sources") or []]))
+    recordings = [source["flight_id"] for source in entry.get("sources") or []]
+    flown_software = software.flown_with(entry, software.software_of(con, recordings))
     return {**named_payload, "hardware": [hardware[part] for part in order],
-            "software": [dict(item=label, value=software[key]) for key, label in SOFTWARE if software[key]]}
+            "software": [dict(item=label, value=flown_software[key]["value"]) for key, label in software.ITEMS
+                         if flown_software[key]]}
 
 
 # ---- Changing parts

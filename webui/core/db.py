@@ -3,6 +3,7 @@ from core import countries
 from logbook import gps_quality
 import datetime
 import gzip
+import hashlib
 import html
 import json
 import logging
@@ -12,6 +13,7 @@ import sqlite3
 import statistics
 import threading
 import time
+from xml.etree import ElementTree
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS firmware_cache (
@@ -296,7 +298,9 @@ CREATE TABLE IF NOT EXISTS aircraft (
     config_gz BLOB,                    -- gzip JSON: flight_plan, settings, xml, waypoint_moves, nav_origins
     mcu_uid TEXT,                      -- autopilot board unique ID (hex) from AUTOPILOT_VERSION, parser 1.9.0+
     airframe_name TEXT,                -- names in the airframe and flight plan of config_gz (config_names);
-    flight_plan_name TEXT              -- '' = none, NULL = not read yet (fill_config_names)
+    flight_plan_name TEXT,             -- '' = none, NULL = not read yet (fill_config_names)
+    airframe_hash TEXT,                -- of their contents (contents_hash), the same way
+    flight_plan_hash TEXT
 );
 CREATE TABLE IF NOT EXISTS flights (
     id INTEGER PRIMARY KEY,
@@ -1416,7 +1420,7 @@ def init(path):
     acols = {r["name"] for r in con.execute("PRAGMA table_info(aircraft)")}
     if acols and "info_messages_gz" not in acols:
         con.execute("ALTER TABLE aircraft ADD COLUMN info_messages_gz BLOB")
-    for column in ("airframe_name", "flight_plan_name"):
+    for column in ("airframe_name", "flight_plan_name", "airframe_hash", "flight_plan_hash"):
         if acols and column not in acols:
             con.execute(f"ALTER TABLE aircraft ADD COLUMN {column} TEXT")
     if pcols and "draw_json" not in pcols:
@@ -1512,7 +1516,7 @@ LOGBOOK_UNRELATED = {
 LOGBOOK_UNRELATED_COLUMNS = {
     "users": {"last_login", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
     "logs": {"timing"},  # clock evidence and firmware commits; "Find firmware commits" writes it log after log
-    "aircraft": {"airframe_name", "flight_plan_name"},
+    "aircraft": {"airframe_name", "flight_plan_name", "airframe_hash", "flight_plan_hash"},
     "flights": {"configuration_id", "configuration_parts"},
 }
 
@@ -1604,6 +1608,7 @@ def compress_info_messages(path, batch=50, pause=0.05):
     return done
 
 
+HASH_LENGTH = 16
 CONFIG_NAME = {tag: re.compile(rf"<{tag}\b[^>]*?\bname\s*=\s*[\"']([^\"']*)", re.IGNORECASE)
                for tag in ("airframe", "flight_plan")}
 
@@ -1615,18 +1620,37 @@ def config_names(config):
     return tuple(html.unescape(match.group(1)).strip()[:200] if match else "" for match in found)
 
 
+def contents_hash(xml):
+    """Tells one version of an airframe or flight plan from another: layout, comments and the order of attributes do not
+    count. '' without contents."""
+    if not xml:
+        return ""
+    try:
+        contents = ElementTree.canonicalize(xml, strip_text=True)
+    except (ElementTree.ParseError, ValueError):  # not valid XML: as text
+        contents = " ".join(xml.split())
+    return hashlib.sha256(contents.encode()).hexdigest()[:HASH_LENGTH]
+
+
+def config_software(config):
+    """(airframe name, flight plan name, airframe hash, flight plan hash) of an aircraft's config."""
+    xml = (config or {}).get("xml") or {}
+    return (*config_names(config), contents_hash(xml.get("airframe")), contents_hash(xml.get("flight_plan")))
+
+
 def fill_config_names(path, batch=50, pause=0.05):
-    """Read the names of the airframe and flight plan of logs parsed before they were stored, a batch at a time (run
+    """Read the names and hashes of the airframe and flight plan of logs parsed before they were stored, a batch at a time (run
     in the background after an update). Returns the rows filled."""
     con = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
     con.execute("PRAGMA busy_timeout=%d" % BUSY_TIMEOUT_MS)
     done = 0
     try:
-        while rows := con.execute("SELECT id, config_gz FROM aircraft WHERE airframe_name IS NULL LIMIT ?",
+        while rows := con.execute("SELECT id, config_gz FROM aircraft WHERE airframe_hash IS NULL LIMIT ?",
                                   (batch,)).fetchall():
-            names = [(*config_names(unpack(blob)), rid) for rid, blob in rows]
+            software = [(*config_software(unpack(blob)), rid) for rid, blob in rows]
             with write_lock:
-                con.executemany("UPDATE aircraft SET airframe_name=?, flight_plan_name=? WHERE id=?", names)
+                con.executemany("UPDATE aircraft SET airframe_name=?, flight_plan_name=?, airframe_hash=?,"
+                                " flight_plan_hash=? WHERE id=?", software)
                 con.commit()
             done += len(rows)
             time.sleep(pause)
@@ -1722,13 +1746,14 @@ def store_parsed(con, log_id, doc, paths_file):
         cur = con.execute(
             "INSERT INTO aircraft (log_id, ac_id, name, pic, pac, gcs, goal, autopilot_versions, first_utc, last_utc,"
             " num_flights, total_flight_time_s, total_flight_distance_m, preflight_checks, info_messages_gz, config_gz, simulation,"
-            " mcu_uid, airframe_name, flight_plan_name) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            " mcu_uid, airframe_name, flight_plan_name, airframe_hash, flight_plan_hash)"
+            " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
             (log_id, ac.get("ac_id"), ac.get("name"), m.get("pic"), m.get("pac"), m.get("gcs"), m.get("goal"),
              json.dumps(ac.get("autopilot_versions", [])), span.get("first_utc"), span.get("last_utc"),
              summ.get("num_flights"), summ.get("total_flight_time_s"), summ.get("total_flight_distance_m"),
              json.dumps(ac.get("preflight_checks", [])), pack(ac.get("info_messages", [])), pack(config),
              json.dumps(ac["simulation"]) if ac.get("simulation") is not None else None,
-             ac.get("mcu_uid") or board_id(lg.get("timing"), ac.get("ac_id")), *config_names(config)),  # mav_parse gives it directly
+             ac.get("mcu_uid") or board_id(lg.get("timing"), ac.get("ac_id")), *config_software(config)),  # mav_parse gives it directly
         )
         ac_pk = cur.lastrowid
         for f in ac.get("flights", []):

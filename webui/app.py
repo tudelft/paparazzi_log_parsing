@@ -82,6 +82,7 @@ from logbook import flight_plots, message_series
 from fleet import aircraft_documents
 from fleet import configuration
 from fleet import named_configurations
+from fleet import software
 from fleet import fleet
 from fleet import technical_log
 from logbook import flights
@@ -3919,6 +3920,7 @@ places.routes.register(app)
 fleet.routes.register(app)
 technical_log.routes.register(app)
 configuration.routes.register(app)
+software.routes.register(app)
 named_configurations.routes.register(app)
 aircraft_documents.routes.register(app)
 catalogs.routes.register(app)

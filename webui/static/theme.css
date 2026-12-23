@@ -730,6 +730,16 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
   .aircraft-table tbody:not(:hover, :focus-within, .dragging) > tr > td > .drag-handle { opacity:0; }
 }
 @media (pointer:coarse) { .aircraft-table .drag-handle { padding:7px 10px; } }  /* a finger */
+.aircraft-table .version-row td:first-child { padding-left:28px; }
+.aircraft-table .text-link { padding:0; border:0; background:none; color:var(--acc); font:inherit; cursor:pointer; }
+.aircraft-table .text-link:hover { text-decoration:underline; }
+.software-text { max-height:60vh; margin:8px 0 0; padding:10px; overflow:auto; border:1px solid var(--line); border-radius:8px;
+  font-size:12px; line-height:1.45; }
+#actBody [data-show][aria-pressed=true] { background:var(--btn); color:#fff; }
+.software-text span { display:block; width:max-content; min-width:100%; }
+.software-text .added { background:var(--okbg); }
+.software-text .removed { background:var(--errbg); }
+.software-text .place { color:var(--mute); }
 .part-line { display:grid; grid-template-columns:1fr 2fr; gap:8px; margin-bottom:6px; }
 .part-line input { min-width:0; width:100%; }
 #setFlights { max-height:36vh; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:4px 10px; }

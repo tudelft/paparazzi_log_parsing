@@ -266,13 +266,59 @@ class ConfigurationTests(TechnicalLogCase):
         self.assertEqual([(h["value"], h["since"], h["flights"]) for h in plans["history"]],
                          [("A", "2026-10-04", 1), ("B", "2026-10-03", 1), ("A", "2026-10-01", 2)])
 
+    def set_airframe(self, flight_id, gain, extra=""):
+        xml = f'<airframe name="Quad">\n  <define name="P" value="{gain}"/>{extra}\n</airframe>\n'
+        config = {"xml": {"airframe": xml}}
+        self.con.execute("UPDATE aircraft SET config_gz=?, airframe_hash=? WHERE id=?",
+                         (db.pack(config), db.contents_hash(xml), flight_id))
+        self.con.commit()
+
+    def test_versions_of_an_airframe_under_one_name(self):
+        for number, (name, gain, extra) in enumerate((("Quad", 1, ""), ("Quad", 1, "  <!-- note -->"), ("Quad", 2, ""),
+                                                      ("Other", 5, ""), ("Quad", 1, "")), 1):
+            self.add_flight(number, f"2026-10-0{number}", airframe=name)
+            self.set_airframe(number, gain, extra)
+        airframe = next(s for s in self.configuration()["software"] if s["key"] == "airframe")
+        self.assertEqual([(h["value"], h["flights"], h["has_versions"],
+                           [(v["number"], v["flights"], v["previous"] and v["previous"]["number"])
+                            for v in h["versions"]]) for h in airframe["history"]],
+                         [("Quad", 1, True, [(1, 1, 2)]), ("Other", 1, False, [(1, 1, None)]),
+                          ("Quad", 3, True, [(2, 1, 1), (1, 2, None)])])
+        contents = self.client.get("/api/aircraft/3/software/airframe?compare=1").json
+        self.assertIn('value="2"', contents["text"])
+        self.assertEqual([line for line in contents["changes"] if line[0] in "+-"],
+                         ['-  <define name="P" value="1"/>', '+  <define name="P" value="2"/>'])
+        for url in ("3/software/flight_plan", "3/software/settings", "99/software/airframe"):
+            self.assertEqual(self.client.get(f"/api/aircraft/{url}").status_code, 404, url)
+
+    def test_the_contents_only_of_logs_one_may_see(self):
+        self.add_flight(1)
+        self.add_flight(2, "2026-10-02", project=2)
+        for number in (1, 2):
+            self.set_airframe(number, number)
+        self.sign_in(3)
+        self.assertEqual(self.client.get("/api/aircraft/1/software/airframe").status_code, 200)
+        self.assertEqual(self.client.get("/api/aircraft/2/software/airframe").status_code, 404)
+        self.assertEqual(self.client.get("/api/aircraft/1/software/airframe?compare=2").status_code, 404)
+
+    def test_an_autopilot_version_links_to_its_commit(self):
+        self.add_flight(1)
+        timing = {"firmware": [dict(ac_id=5, raw='60400 "v6.4-1-gabc1234"', repository="paparazzi/paparazzi",
+                                    commit="abc1234f")]}
+        self.con.execute("UPDATE logs SET timing=?", (json.dumps(timing),))
+        self.con.commit()
+        autopilot = next(s for s in self.configuration()["software"] if s["key"] == "autopilot")
+        self.assertEqual(autopilot["history"][0]["commits"],
+                         [dict(text="v6.4-1-gabc1234", url="https://github.com/paparazzi/paparazzi/commit/abc1234f")])
+
     def test_config_names_of_older_logs_are_read_once(self):
         config = {"xml": {"airframe": '<!-- x -->\n<airframe name="Quad &amp; co">', "flight_plan": None}}
         self.assertEqual(db.config_names(config), ("Quad & co", ""))
         with tempfile.TemporaryDirectory() as folder:
             path = os.path.join(folder, "t.db")
             con = sqlite3.connect(path)
-            con.execute("CREATE TABLE aircraft(id INTEGER PRIMARY KEY, config_gz, airframe_name, flight_plan_name)")
+            con.execute("CREATE TABLE aircraft(id INTEGER PRIMARY KEY, config_gz, airframe_name, flight_plan_name,"
+                        " airframe_hash, flight_plan_hash)")
             con.executemany("INSERT INTO aircraft(config_gz) VALUES (?)", [(db.pack(config),), (None,)])
             con.commit()
             self.assertEqual(db.fill_config_names(path), 2)
