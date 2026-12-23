@@ -65,6 +65,6 @@ window.HomeFormat = (() => {
 
   return {
     DAY_MS, SOON_DAYS, dateBox, dayAndMonth, daysUntil, durationText, hoursText, monthName, plural, rowHtml, shortDay,
-    thisYear, untilHtml,
+    untilHtml,
   };
 })();

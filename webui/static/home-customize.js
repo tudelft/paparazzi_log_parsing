@@ -1,14 +1,17 @@
-// The Customize Home dialog: tick the cards and drag them into order; saved for the account.
-// From home-state.js: HomeState, $. From home-cards.js: HomeCards. From home-lists.js: HomeLists. From the theme: esc.
+// The Customize Home dialog: tick the cards and put them in order; saved for the account.
+// From home-state.js: HomeState, $. From home-cards.js: HomeCards. From home-lists.js: HomeLists.
+// From training-drag.js: TrainingDrag. From the theme: esc.
 (() => {
   const state = HomeState;
   const list = $('customizeList');
 
   function cardHtml(key, isTicked) {
     const note = HomeCards.noteOf(key);
+    const label = esc(HomeCards.labelOf(key));
     return `<li data-key="${key}">
-      <button type="button" class="drag-handle" aria-label="Drag to reorder">↕</button>
-      <label><input type="checkbox"${isTicked ? ' checked' : ''}> ${esc(HomeCards.labelOf(key))}</label>
+      <button type="button" class="drag-handle" aria-label="Move ${label}: drag, or use the arrow keys"
+        title="Drag, or use ↑ and ↓">↕</button>
+      <label><input type="checkbox"${isTicked ? ' checked' : ''}> ${label}</label>
       ${note ? `<span class="end-val">${note}</span>` : ''}</li>`;
   }
 
@@ -19,51 +22,47 @@
     $('customizeDialog').showModal();
   };
 
-  // ---- Dragging, by the handle only
+  // ---- The order: dragged by the handle, or moved with ↑ and ↓ when that has the focus
 
-  let dragged = null;  // the <li>
+  const move = (item, next) => list.insertBefore(item, next);
 
-  list.addEventListener('mousedown', ({target}) => {
-    const item = target.closest('.drag-handle')?.closest('li');
-    if (item) item.draggable = true;
-  });
+  TrainingDrag.bindPointer(list, {itemSelector: 'li', handleSelector: '.drag-handle', move});
 
-  list.addEventListener('dragstart', event => {
-    dragged = event.target.closest('li');
-    dragged.classList.add('dragging');
-    event.dataTransfer.effectAllowed = 'move';
-  });
-
-  list.addEventListener('dragover', event => {
-    const item = event.target.closest('li');
-    if (!dragged || !item || item === dragged) return;
+  list.addEventListener('keydown', event => {
+    const handle = event.target.closest('.drag-handle');
+    if (!handle || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
-    const {top, height} = item.getBoundingClientRect();
-    const isLowerHalf = event.clientY > top + height / 2;
-    list.insertBefore(dragged, isLowerHalf ? item.nextSibling : item);
-  });
-
-  list.addEventListener('dragend', () => {
-    if (dragged) {
-      dragged.draggable = false;
-      dragged.classList.remove('dragging');
-    }
-    dragged = null;
+    const item = handle.closest('li');
+    const {previousElementSibling: before, nextElementSibling: after} = item;
+    if (event.key === 'ArrowUp' && before) move(item, before);
+    if (event.key === 'ArrowDown' && after) move(item, after.nextElementSibling);
+    handle.focus();
   });
 
   // ---- Saving
 
+  const saveButtons = [$('customizeForm').querySelector('[type=submit]'), $('customizeDefault')];
+
+  // A second click or Enter meanwhile does nothing
+  function setSaving(isSaving) {
+    for (const button of saveButtons) button.disabled = isSaving;
+  }
+
   async function save(choice) {
+    setSaving(true);
     try {
-      const answer = await state.sendJson('PUT', '/api/home/cards', choice);
-      state.data.cards = answer.cards;
+      const {cards: {order, off}} = await state.saveCards(choice);
+      state.data.cards = {...state.data.cards, order, off};  // Only mine: see saveOption
       $('customizeDialog').close();
       HomeCards.layout();
       // Their data is asked for only once the card is on
       HomeLists.paintQualifications();
+      HomeLists.paintTraining();
       HomeLists.paintDocuments();
     } catch (error) {
-      $('customizeError').textContent = error.message;
+      $('customizeError').textContent = `Could not save: ${error.message}`;
+    } finally {
+      setSaving(false);
     }
   }
 

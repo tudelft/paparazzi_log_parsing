@@ -23,7 +23,7 @@ window.HomeLists = (() => {
   // Of /api/documents, asked for only when the card is on; [] when it is off or the request fails
   async function documentsList(field, card) {
     if (!state.flags.documents || !HomeCards.isOn(card)) return [];
-    const answer = await state.documents().catch(() => null);
+    const answer = await state.documents();
     return answer?.[field] || [];
   }
 
@@ -124,7 +124,7 @@ window.HomeLists = (() => {
   const passedAt = ({training}) => training.passed_at || '';
 
   async function paintTraining() {
-    const answer = state.flags.training ? await state.trainings().catch(() => null) : null;
+    const answer = state.flags.training ? await state.trainings() : null;
     const items = (answer?.trainings || [])
       .filter(training => training.active)
       .map(training => ({training, stage: stageOf(training)}))

@@ -9,7 +9,8 @@ window.HomeMedia = (() => {
   const PLAY = `<span class="play"><svg width="14" height="14" viewBox="0 0 24 24" fill="#fff" aria-hidden="true">
     <path d="M7 4l13 8-13 8z"/></svg></span>`;
 
-  let page = Math.max(0, (Number(new URLSearchParams(location.search).get('media')) || 1) - 1);  // from 0
+  const pageInUrl = Math.floor(Number(new URLSearchParams(location.search).get('media'))) || 1;
+  let page = Math.max(0, pageInUrl - 1);  // from 0
 
   function tileHtml({id, kind, filename, description, flown, uploaded_at: uploaded, url, label}) {
     const isVideo = kind === 'video';
