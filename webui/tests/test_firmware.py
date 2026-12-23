@@ -161,6 +161,20 @@ class FirmwareEvidenceTests(unittest.TestCase):
         self.assertEqual(sum(path.startswith("/search") for path in paths), 1)
         self.assertEqual(len(paths), 5)
 
+    def test_the_search_limit_ends_when_github_says(self):
+        now = 1_800_000_000
+        for headers, delay in (({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(now + 89)}, 90),
+                               ({"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": str(now + 5)}, 60),
+                               ({"Retry-After": "120"}, 120),
+                               ({"X-RateLimit-Remaining": "20", "X-RateLimit-Reset": str(now + 3000)}, 300)):
+            error = HTTPError("https://api.github.com", 429, "", headers, io.BytesIO(b"{}"))
+            with self.subTest(headers=headers), patch.object(firmware, "build_opener") as opener, \
+                    patch.object(firmware.time, "time", return_value=now):
+                opener.return_value.open.side_effect = error
+                with self.assertRaises(firmware.LookupError) as raised:
+                    firmware.request_json("/search/commits", None)
+                self.assertEqual(raised.exception.retry_after, delay)
+
     def test_an_unknown_hash_is_a_miss_and_not_an_ambiguous_one(self):
         """GitHub answers 422 for a hash that is not in the repository."""
         def answer(status, message, headers=None):
@@ -414,6 +428,45 @@ class StoredFirmwareTests(AppTests):
         self.sign_in(1)
         self.assertEqual(self.client.post("/api/retry-firmware-commits").json, {"logs": 0})
 
+    def stored_unresolved(self, revision):
+        doc = fixture(revision)
+        with patch.object(firmware, "resolve", return_value={"resolution": "revision_unresolved"}):
+            firmware.enrich(doc, None)
+        return self.insert_log(revision, doc)
+
+    def test_the_retry_waits_for_the_search_limit(self):
+        self.addCleanup(setattr, firmware, "_search_paused_until", 0)
+        log_id = self.stored_unresolved("abcdef1234")
+        clock, searches, waiting, counts = [1_800_000_000], [], [], []
+
+        def request(path, _token):
+            if "/broken/" in path:
+                raise firmware.LookupError("github_error", "HTTP 500")
+            if not path.startswith("/search"):
+                return None
+            searches.append(path)
+            if len(searches) == 1:
+                raise firmware.LookupError("github_access_or_rate_limit", "slow down", 60)
+            return {"items": [], "total_count": 0, "incomplete_results": False}
+
+        def sleep(seconds):
+            clock[0] += seconds
+
+        with patch.object(firmware, "request_json", side_effect=request), \
+                patch.object(firmware.time, "time", side_effect=lambda: clock[0]), \
+                patch.object(firmware.time, "sleep", side_effect=sleep) as slept:
+            firmware.retry_stored(self.con, [log_id], lambda *now: counts.append(now), waiting.append,
+                                  extra_repositories="team/broken")
+        self.assertEqual((len(searches), slept.call_count, waiting), (2, 1, [True, False]))
+
+    def test_the_retry_does_not_wait_forever(self):
+        ids = [self.stored_unresolved("abcdef1234"), self.stored_unresolved("bbcdef1234")]
+        limited = {"resolution": "search_rate_limited", "lookup_warning": "later"}
+        counts = []
+        with patch.object(firmware, "resolve", return_value=limited), patch.object(firmware.time, "sleep") as slept:
+            firmware.retry_stored(self.con, ids, lambda *now: counts.append(now))
+        self.assertEqual((slept.call_count, counts[-1]), (firmware.MAX_SEARCH_WAITS, (2, 0, 2)))
+
     def test_the_retry_runs_in_the_background_for_administrators(self):
         doc = fixture()
         with patch.object(firmware, "resolve", return_value={"resolution": "revision_unresolved"}):
@@ -452,8 +505,9 @@ class StoredFirmwareTests(AppTests):
         self.sign_in(1)
         looking, go_on = threading.Event(), threading.Event()
 
-        def slow(_con, _ids, progress, **_options):
+        def slow(_con, _ids, progress, waiting, **_options):
             progress(0, 0, 0)
+            waiting(True)
             looking.set()
             go_on.wait(5)
             progress(1, 0, 1)
@@ -464,7 +518,7 @@ class StoredFirmwareTests(AppTests):
             self.assertTrue(looking.wait(5))
             self.assertEqual(self.client.get(url).json,
                              {"running": True, "failed": False, "done": 0, "total": 1, "found": 0,
-                              "unanswered": 0})
+                              "unanswered": 0, "waiting": True})
             self.assertEqual(self.client.post(url).status_code, 409)
             go_on.set()
             for thread in threading.enumerate():
@@ -472,7 +526,7 @@ class StoredFirmwareTests(AppTests):
                     thread.join(5)
         self.assertEqual(self.client.get(url).json,
                          {"running": False, "failed": False, "done": 1, "total": 1, "found": 0,
-                          "unanswered": 1})
+                          "unanswered": 1, "waiting": False})
 
     def test_the_secondary_rate_limit_is_not_denied_access(self):
         for message, resolution in (("You have exceeded a secondary rate limit.", "github_access_or_rate_limit"),

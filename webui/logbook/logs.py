@@ -840,7 +840,7 @@ def reparse_unknown_dates():
 
 _firmware_retry = threading.Lock()  # one round at a time
 _firmware_progress = {"running": False, "failed": False, "done": 0, "total": 0, "found": 0,
-                      "unanswered": 0}  # of the last round
+                      "unanswered": 0, "waiting": False}  # of the last round
 
 
 @routes.get("/api/retry-firmware-commits")
@@ -865,22 +865,26 @@ def retry_firmware_commits():
     if not _firmware_retry.acquire(blocking=False):
         return jsonify(error="The firmware commits are already being looked up."), 409
     logger = current_app.logger
-    _firmware_progress.update(running=True, failed=False, done=0, total=len(ids), found=0, unanswered=0)
+    _firmware_progress.update(running=True, failed=False, done=0, total=len(ids), found=0, unanswered=0,
+                              waiting=False)
 
     def progress(done, found, unanswered):
         _firmware_progress.update(done=done, found=found, unanswered=unanswered)
+
+    def waiting(is_waiting):
+        _firmware_progress["waiting"] = is_waiting
 
     def run():
         try:
             background = web.app_py.conn()
             firmware.forget_misses(background)
-            found = firmware.retry_stored(background, ids, progress, **web.app_py.firmware_lookup())
+            found = firmware.retry_stored(background, ids, progress, waiting, **web.app_py.firmware_lookup())
             logger.info("firmware commits found for %d of %d logs", found, len(ids))
         except Exception:  # noqa: BLE001
             logger.exception("retry of the firmware commits")
             _firmware_progress["failed"] = True
         finally:
-            _firmware_progress["running"] = False
+            _firmware_progress.update(running=False, waiting=False)
             _firmware_retry.release()
 
     threading.Thread(target=run, daemon=True, name="firmware-commits").start()

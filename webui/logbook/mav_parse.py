@@ -1487,7 +1487,11 @@ def _parse_tlog(path, digest, size, path_rate):
     for t, row in sorted(samples_map.items()):
         latest.update(row)
         samples.append((t, dict(latest)))
-    flights = _split_flights(samples, armed_by_system.get(sysid, []), t0_epoch, path_rate)
+    armed = armed_by_system.get(sysid, [])
+    # The heartbeats say every second whether the vehicle is armed: never armed is a recording on the ground.
+    # Without any heartbeat it is unknown, and the whole recording counts.
+    never_armed = armed and not any(on for _, on in armed)
+    flights = [] if never_armed else _split_flights(samples, armed, t0_epoch, path_rate)
     _mark_external_positioning(flights, vision_times, "MAVLink external vision")
     info_messages.sort(key=lambda m: m["time_s"])
     return _document(path, digest, size, LOG_TLOG, "MAVLink tlog", path_rate, t0_epoch, t_first, t_last,
