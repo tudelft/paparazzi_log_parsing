@@ -73,6 +73,39 @@ class MergeIdentityTests(AppTests):
         groups = merge(rows)
         self.assertEqual(sorted(len(g["sources"]) for g in groups), [1, 1, 2])
 
+    def test_recordings_of_one_board_are_one_flight_also_under_shared_names(self):
+        template = self.merge_fixture()
+        merge = self.ns["merge_sources"]
+
+        def row(flight_id, start, **values):
+            values = {"drone_id": None, "aircraft_ambiguous": True, "board": "b1", "ac_id": None, **values}
+            return self.merge_row(template, flight_id, start, **values)
+
+        def tlog(**values):
+            return row(1, 0, **{"duration": 300, "log_type": "mavlink_tlog", "aircraft": "MAVLink-1", **values})
+
+        def onboard(**values):
+            return row(2, 1, **{"duration": 100, "log_type": "ardupilot", "aircraft": "ArduPilot-1", **values})
+
+        merged, = merge([tlog(), onboard()])
+        self.assertEqual({s["flight_id"] for s in merged["sources"]}, {1, 2})
+        self.assertIsNone(merged["drone_id"])
+        self.assertFalse(merged["aircraft_identity_inferred"])
+        simulated = {"simulation": {"detected": True, "evidence": []}}
+        for name, rows, decisions in (
+                ("other board", [tlog(), onboard(board="b2")], {}),
+                ("no board", [tlog(board=None), onboard(board=None)], {}),
+                ("another time", [tlog(), row(2, 1000, log_type="ardupilot")], {}),
+                ("simulated", [tlog(**simulated), onboard(**simulated)], {}),
+                ("split by a person", [tlog(), onboard()], {frozenset((1, 2)): False}),
+                ("linked to two aircraft", [tlog(drone_id=1), onboard(drone_id=2)], {})):
+            with self.subTest(name):
+                self.assertEqual(len(merge(rows, decisions)), 2)
+        # a linked recording of the same board gives the flight its aircraft
+        merged, = merge([tlog(drone_id=1, aircraft="Fleet name", aircraft_ambiguous=False), onboard()])
+        self.assertEqual((merged["drone_id"], merged["aircraft"]), (1, "Fleet name"))
+        self.assertTrue(merged["aircraft_identity_inferred"])
+
     def test_each_recording_joins_its_best_partner(self):
         template = self.merge_fixture()
         # The SD flight takes off first; an earlier short GCS flight from the same GCS log is within the slack,
