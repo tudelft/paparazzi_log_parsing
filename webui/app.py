@@ -2645,6 +2645,25 @@ def better_gcs_track(onboard, candidate):
             and quality["max_gap_s"] <= base["max_gap_s"])
 
 
+def stopped_early(lead, other):
+    """The lead recording misses the last part of the flight (e.g. full storage), which the other one has."""
+    duration, longer = lead["duration_s"] or 0, other["duration_s"] or 0
+    return bool(other["landed"]) and longer - duration > 60 and duration < 0.8 * longer
+
+
+def _flown_again(lead, other, groups):
+    """Another flight of the aircraft was recorded after the lead's landing and before the other's: then the other
+    is one ground station recording of several flights, not a longer recording of this one."""
+    landing, last = _ts(lead["landing_utc"]), _ts(other["landing_utc"])
+    if landing is None or last is None:
+        return True
+    return any(landing <= start < last
+               and (f["drone_id"] == lead["drone_id"] if lead["drone_id"] is not None
+                    else f["aircraft"] == lead["aircraft"] or _same_board(f, lead))
+               for group in groups if all(f is not lead for f in group["flights"])
+               for f in group["flights"] if (start := _ts(f["takeoff_utc"])) is not None)
+
+
 def merge_sources(flights, decisions=None):
     """Merge the same flight recorded by an onboard SD log and a ground station (GCS) log into one entry.
 
@@ -2832,8 +2851,12 @@ def merge_sources(flights, decisions=None):
             donor = next((o for o in original_order if effective_flight_project(o) is not None), None)
             if donor is not None:
                 main["project_id"] = effective_flight_project(donor)
-        if not main["landed"] and selected is None:
-            donor = next((o for o in fl[1:] if o["landed"]), None)
+        if selected is None:
+            if main["landed"]:
+                longer = [o for o in fl[1:] if stopped_early(fl[0], o) and not _flown_again(fl[0], o, groups)]
+                donor = max(longer, key=lambda o: o["duration_s"], default=None)
+            else:
+                donor = next((o for o in fl[1:] if o["landed"]), None)
             if donor:
                 for k in ("landing_utc", "landing_lat", "landing_lon", "landing_voltage_v", "landing",
                           "duration_s", "distance_m", "from_takeoff_m", "max_from_takeoff_m", "landed"):
