@@ -52,19 +52,17 @@ window.DocumentsEdit = (() => {
       : `${item.filename} · ${groupName(item.group_id)}`;
     $('docWhat').hidden = false;
     $('fileLabel').textContent = isNew ? 'File' : `Replace file (optional; now ${item.filename})`;
-    $('docError').textContent = '';
   }
 
   // Without id: a new one
   function open(id) {
     const item = documentOf(id) || NEW_DOCUMENT;
-    state.editingId = id ?? null;
-    const isNew = state.editingId == null;
+    const isNew = id == null;
     fillFields(item);
     fillTexts(item, isNew);
     $('docDelete').hidden = isNew;
     $('docDelete').onclick = () => remove(item);
-    $('docDialog').showModal();
+    state.openDialog($('docDialog'), () => isNew ? saveNew() : saveChanges(item));
   }
 
   // ---- Saving
@@ -114,34 +112,27 @@ window.DocumentsEdit = (() => {
     return data;
   }
 
-  async function saveNew(entered) {
+  async function saveNew() {
     const [file] = form.file.files;
-    if (!file) {
-      $('docError').textContent = 'Choose a file.';
-      return false;
-    }
-    return state.sendAndReload(API, 'POST', newDocumentData(entered, file), $('docError'));
+    if (!file) return 'Choose a file.';
+    return state.sendAndReload(API, 'POST', newDocumentData(enteredFields(), file));
   }
 
-  // Sends only what changed: the details (one PUT with every field, as the endpoint expects) and/or the new file
-  async function saveChanges(entered) {
-    if (isChanged(documentOf(state.editingId), entered)) {
-      const isSaved = await state.sendAndReload(`${API}/${state.editingId}`, 'PUT', entered, $('docError'));
-      if (!isSaved) return false;
-    }
+  // Sends only what changed: the details (one PUT with every field, as the endpoint expects) and/or the new file.
+  // Reads the form first: it may hold another document once the details are saved.
+  async function saveChanges(item) {
+    const entered = enteredFields();
     const [file] = form.file.files;
-    if (!file) return true;
+    const saved = documentOf(item.id) || item;  // someone may have removed it: then the server says so
+    if (isChanged(saved, entered)) {
+      const error = await state.sendAndReload(`${API}/${item.id}`, 'PUT', entered);
+      if (error) return error;
+    }
+    if (!file) return '';
     const data = new FormData();
     data.append('file', file);
-    return state.sendAndReload(`${API}/${state.editingId}/file`, 'POST', data, $('docError'));
+    return state.sendAndReload(`${API}/${item.id}/file`, 'POST', data);
   }
-
-  form.onsubmit = async event => {
-    event.preventDefault();
-    const entered = enteredFields();
-    const isSaved = await (state.editingId == null ? saveNew(entered) : saveChanges(entered));
-    if (isSaved) $('docDialog').close();
-  };
 
   // ---- Delete…
 
@@ -149,9 +140,9 @@ window.DocumentsEdit = (() => {
     $('docDialog').close();
     const question = `<p style="margin:0">Delete <b>${esc(title)}</b> and its file? This cannot be undone.</p>`;
     actDialog('Delete document', question, 'Delete', async errorElement => {
-      const isDeleted = await state.send(`${API}/${id}`, 'DELETE', {}, errorElement);
+      errorElement.textContent = await state.send(`${API}/${id}`, 'DELETE', {});
       await DocumentsPage.load();  // also when refused: someone else may have changed it
-      return isDeleted;
+      return !errorElement.textContent;
     });
   }
 

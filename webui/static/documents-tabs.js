@@ -27,10 +27,13 @@ window.DocumentsTabs = (() => {
     DocumentsList.render();
   }
 
-  // A tab that is not there (any more): All
+  // A tab that is not there (any more): All, also in the URL
   function render() {
     const tabs = shownTabs();
-    if (!tabs.some(([key]) => key === current)) current = 'all';
+    if (!tabs.some(([key]) => key === current)) {
+      current = 'all';
+      window.viewState.save();
+    }
     window.pageTabs($('tabs'), tabs, current, choose);
   }
 

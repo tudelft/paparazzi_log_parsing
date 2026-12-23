@@ -12,26 +12,22 @@ window.DocumentsGroups = (() => {
   // Without id: a new one
   function open(id) {
     const group = groupOf(id) || NEW_GROUP;
-    state.editingId = id ?? null;
+    const isNew = id == null;
     form.name.value = group.name;
     form.description.value = group.description;
     form.sort_order.value = group.sort_order;
-    $('groupTitle').textContent = state.editingId == null ? 'Add group' : 'Edit group';
-    $('groupError').textContent = '';
-    $('groupDialog').showModal();
+    $('groupTitle').textContent = isNew ? 'Add group' : 'Edit group';
+    state.openDialog($('groupDialog'), () => save(id, isNew));
   }
 
-  form.onsubmit = async event => {
-    event.preventDefault();
+  function save(id, isNew) {
     const entered = {
       name: form.name.value,
       description: form.description.value,
       sort_order: parseInt(form.sort_order.value || '0', 10),
     };
-    const isNew = state.editingId == null;
-    const url = isNew ? API : `${API}/${state.editingId}`;
-    if (await state.sendAndReload(url, isNew ? 'POST' : 'PUT', entered, $('groupError'))) $('groupDialog').close();
-  };
+    return state.sendAndReload(isNew ? API : `${API}/${id}`, isNew ? 'POST' : 'PUT', entered);
+  }
 
   // The server keeps a group that still holds documents
   function stillHoldsHtml({name}, count) {
@@ -49,8 +45,10 @@ window.DocumentsGroups = (() => {
       return;
     }
     const question = `<p style="margin:0">Delete the empty group <b>${esc(group.name)}</b>?</p>`;
-    actDialog('Delete group', question, 'Delete',
-      errorElement => state.sendAndReload(`${API}/${id}`, 'DELETE', {}, errorElement));
+    actDialog('Delete group', question, 'Delete', async errorElement => {
+      errorElement.textContent = await state.sendAndReload(`${API}/${id}`, 'DELETE', {});
+      return !errorElement.textContent;
+    });
   }
 
   return {open, remove};
