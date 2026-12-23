@@ -24,6 +24,7 @@ from . import settings
 CHUNK = 1 << 20
 TRANSIENT = {408, 429, 500, 502, 503, 504}
 SCOPES = ("selected", "all", "log", "flight")
+COMMENTS_AGE = 60  # s that a download reuses the logbook for the flight comments
 
 
 class Error(RuntimeError):
@@ -122,6 +123,8 @@ class Client:
         if self.key_source == "LOGDB_API_KEY":
             self._say("Using LOGDB_API_KEY from the environment.")
         self.timeout, self.retries = timeout, retries
+        self._rows = None  # the logbook last read, for the comments: (time, key, rows)
+        self._used_cache = False  # the current download fell back to cached copies
         u = urlsplit(self.server)
         self.https = u.scheme == "https"
         self.host, self.port = u.hostname, u.port or (443 if self.https else 80)
@@ -276,23 +279,36 @@ class Client:
                              retries=retries)
         if not isinstance(rows, list):
             raise Error("invalid JSON response from /api/logbook")
-        return [r for r in rows if isinstance(r, dict)]
+        rows = [r for r in rows if isinstance(r, dict)]
+        self._rows = (time.monotonic(), self.key, rows)
+        return rows
 
     def _say_comments(self, flights=(), logs=(), whole_logs=False):
         """Print the logbook comments of downloaded flights (also when their files were cached): what a comment says
         about a flight, e.g. other propellers, is not in its log. flights: flight numbers; logs: log numbers, for all
         their flights; whole_logs: also the other flights in the logs of `flights`. The download itself succeeded,
-        so a logbook that cannot be read is only reported."""
+        so a logbook that cannot be read is only reported. A logbook read less than COMMENTS_AGE seconds ago is
+        used again, so that a loop over flights does not download it each time."""
         if self.quiet:
             return
+        if self._used_cache:  # do not wait for the same server once more
+            self._say("Flight comments not shown: the server is unreachable or failing.")
+            return
+        flights, logs = set(flights), set(logs)
+
+        def listed(rows, key="flight_id"):
+            return {s.get(key) for r in rows for s in r.get("sources") or [r]}
         try:
-            rows = self._logbook_rows(retries=0)
+            read_at, key, rows = self._rows or (0, None, None)
+            if (rows is None or key != self.key or time.monotonic() - read_at > COMMENTS_AGE
+                    or flights - listed(rows) or logs - listed(rows, "log_id")):  # one not in it may be new
+                rows = self._logbook_rows(retries=0)
         except (OSError, http.client.HTTPException, ValueError, zlib.error, Error) as exc:
             self._say(f"Flight comments not shown, the logbook could not be read: {exc}")
             return
         # an entry can combine several recordings of a flight (SD card and GCS), each with its own flight number
         entries = [(r, [s for s in r.get("sources") or [r] if type(s.get("flight_id")) is int]) for r in rows]
-        flights, logs = set(flights), set(logs)
+        unlisted = flights - listed(rows)
         if whole_logs:
             logs |= {s.get("log_id") for _, sources in entries for s in sources if s["flight_id"] in flights}
         found = []
@@ -303,6 +319,9 @@ class Client:
                 found.append((numbers, comment))
         for numbers, comment in sorted(found):
             self._say(f"Flight {', '.join(map(str, numbers))}: comment: " + "\n  ".join(comment.splitlines()))
+        for number in sorted(unlisted):
+            self._say(f"Flight {number}: not listed in the logbook (it may be hidden), so its comment is not shown"
+                      + (", nor may those of the other flights in its log." if whole_logs else "."))
 
     def logbook(self, all=False, tags=None):
         """The logbook flights you may see, newest first, to pick numbers for fetch(); as MATLAB's pprz_logbook.
@@ -397,6 +416,7 @@ class Client:
         folder = settings.cache_dir() / "mat" / settings.server_tag(self.server)
         if (flights is None) == (log is None):
             raise ValueError("give flight numbers or log=<log number>, not both")
+        self._used_cache = False
         if log is not None:
             logs = list(dict.fromkeys(_flight_ids(log, "log")))
             paths = [self._mat_log(i, folder, force) for i in logs]
@@ -421,6 +441,7 @@ class Client:
         except (OSError, http.client.HTTPException, HTTPError) as exc:
             if not self._server_down(exc) or not old:
                 raise
+            self._used_cache = True
             warnings.warn(f"Log {log_id}: server unreachable or failing, using the cached copy ({exc})", stacklevel=3)
             return old[-1]
         target = folder / f"log_{log_id}_log_{job['id'][:16]}.mat"
@@ -440,6 +461,7 @@ class Client:
         except (OSError, http.client.HTTPException, HTTPError) as exc:
             if not self._server_down(exc) or not old:
                 raise
+            self._used_cache = True
             warnings.warn(f"Flight {flight_id}: server unreachable or failing, using the cached copy ({exc})",
                           stacklevel=3)
             return old[-1]
@@ -517,6 +539,7 @@ class Client:
             old = sorted(folder.glob(f"log_{log}_{scope}_*.mat"), key=lambda p: p.stat().st_mtime)
             if not old:
                 raise exc
+            self._used_cache = True
             warnings.warn(f"Log {log}: server unreachable or failing, using the cached copy ({exc})", stacklevel=4)
             files.append(old[-1])
         return files
@@ -530,6 +553,7 @@ class Client:
         Without a connection, or when the server fails (HTTP 5xx), the cached copies are returned with a
         warning. The logbook comments of the given flights are printed."""
         paths = []
+        self._used_cache = False
         ids = list(dict.fromkeys(_flight_ids(flights)))
         for i in ids:
             paths.append(self._raw(i, force))
@@ -549,6 +573,7 @@ class Client:
                 raise exc from None
             folder = settings.cache_dir() / "logs" / info["sha256"]
             if all((folder / f["name"]).is_file() for f in info["files"]):
+                self._used_cache = True
                 warnings.warn(f"Flight {flight_id}: server unreachable or failing, using the cached copy ({exc})",
                               stacklevel=3)
                 return folder / info["files"][0]["name"]

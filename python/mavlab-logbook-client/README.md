@@ -59,7 +59,9 @@ cached copies are used, with a warning.
 
 Both print the logbook comments of the flights you asked for (with `scope="all"` or `"log"`, of every flight in those
 logs), also when the files were cached: `Flight 1234: comment: other propellers`. They go to stderr, so the command
-line's stdout holds only the paths; a `Client(..., quiet=True)` does not print them.
+line's stdout holds only the paths; a `Client(..., quiet=True)` does not print them. A flight that the logbook does not
+list (a hidden one) is named. A client reads the logbook at most once a minute for this, unless a flight is not in it
+yet, and not when it had to use the cached copies.
 
 **Uploads** pair a `.data` with the `.log` next to it (whichever of the two you pass). A log already on the server
 is skipped. `name="Hex 1/LOG00030.BFL"` sets the stored name of a single file, which can link it to a fleet

@@ -8,6 +8,7 @@ import sys
 import tempfile
 import threading
 import unittest
+import warnings
 from contextlib import redirect_stderr, redirect_stdout
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -70,6 +71,7 @@ class Stub(BaseHTTPRequestHandler):
         if self.path == "/api/me":
             self.reply(200, {"user": {"id": 2, "display_name": "Pilot"}})
         elif self.path == "/api/logbook?compact=1":
+            s["logbook_calls"] = s.get("logbook_calls", 0) + 1
             rows = [
                 {"flight_id": 8, "takeoff_utc": "2026-11-05T09:59:46.627Z", "date_ok": True, "duration_s": 90,
                  "aircraft": "Hex 1", "pic_user": {"id": 2, "display_name": "Pilot"}, "pic": "pilot",
@@ -389,6 +391,38 @@ class ClientTests(unittest.TestCase):
         Stub.state["no_logbook"] = True  # the download still succeeds
         line, = printed(lambda c: self.assertEqual(c.fetch_raw(7)[0].read_bytes(), DATA))
         self.assertRegex(line, "Flight comments not shown.*HTTP 500")
+
+    def test_comments_reuse_the_logbook_and_name_unlisted_flights(self):
+        def fetched(client, *flights, **kw):
+            with redirect_stderr(io.StringIO()) as err, warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                client.fetch_raw(list(flights), **kw)
+            return [line for line in err.getvalue().splitlines() if "omment" in line]
+
+        def entry(flight, comment):
+            return {"flight_id": flight, "log_id": 1, "comment": comment,
+                    "sources": [{"flight_id": flight, "log_id": 1}]}
+
+        Stub.state["logbook"] = [entry(7, "other propellers")]
+        client = ml.Client(self.url, key="logdb_old", retries=0)
+        client.logbook()
+        for _ in range(3):  # a loop over flights reads the logbook once
+            self.assertEqual(fetched(client, 7), ["Flight 7: comment: other propellers"])
+        self.assertEqual(Stub.state["logbook_calls"], 1)
+        line, = fetched(client, 8)  # not in it: read again, then say so
+        self.assertRegex(line, "Flight 8: not listed in the logbook")
+        self.assertEqual(Stub.state["logbook_calls"], 2)
+        Stub.state["logbook"].append(entry(8, "new"))
+        self.assertEqual(fetched(client, 8), ["Flight 8: comment: new"])
+        with patch("mavlab_logbook_client.client.COMMENTS_AGE", -1):  # too old
+            fetched(client, 7)
+        self.assertEqual(Stub.state["logbook_calls"], 4)
+        Stub.state["fail"] = 503  # cached copies: the logbook is not tried as well
+        with patch.object(client, "_logbook_rows", side_effect=AssertionError):
+            line, = fetched(client, 7)
+        self.assertRegex(line, "comments not shown: the server is unreachable")
+        Stub.state["fail"] = None
+        self.assertEqual(fetched(client, 7), ["Flight 7: comment: other propellers"])
 
     def test_command_line_lists_and_prints_comments(self):
         def run(*args):
