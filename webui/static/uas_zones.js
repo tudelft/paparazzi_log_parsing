@@ -6,9 +6,10 @@ const UasZones = (() => {
   const COLORS = {PROHIBITED: '#cf222e', REQ_AUTHORISATION: '#bc4c00', CONDITIONAL: '#8250df', NO_RESTRICTION: '#1a7f37'};
   const KEY = 'uasZonesHidden';
   let data = null;
+  const FAILED = {info: null, zones: [], isFailed: true};  // the maps then show no zones
   const load = force => {
     if (force) data = null;
-    return data = data || fetch('/api/uas-zones').then(r => r.ok ? r.json() : {info: null, zones: []}).catch(() => ({info: null, zones: []}));
+    return data = data || fetch('/api/uas-zones').then(r => r.ok ? r.json() : FAILED).catch(() => FAILED);
   };
   const label = r => LABELS[r] || (r ? r.replace(/_/g, ' ').toLowerCase() : 'Unknown restriction');
   const color = r => COLORS[r] || '#57606a';

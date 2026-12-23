@@ -100,7 +100,7 @@ window.LocationsMap = (() => {
       text: '',
       title: place.name,
       tooltip: esc(place.name),
-      onClick: () => state.openPlace(place.id),
+      onClick: event => state.openPlace(place.id, event.originalEvent),
     });
   }
 
@@ -159,6 +159,11 @@ window.LocationsMap = (() => {
     isFitted = true;
   }
 
+  // The map already shows what it should: no fitOnce() later
+  function keepView() {
+    isFitted = true;
+  }
+
   // Before setPlaces()
   function select(id) {
     selectedId = id;
@@ -175,6 +180,7 @@ window.LocationsMap = (() => {
   return {
     get map() { return map; },
     fitOnce,
+    keepView,
     openSelectedName,
     render,
     select,

@@ -1,5 +1,6 @@
 // The list beside the map: Name, Flights and Time (the headers sort), as many rows per page as fit beside the map.
-// A row opens the location page; administrators also get its Edit button and ⋯ (edit-dialogs.js).
+// A row opens the location page (its name is a link: keyboard, new tab); administrators also get its Edit button and ⋯
+// (edit-dialogs.js).
 // From locations-state.js: LocationsState, $. From locations-filter.js: LocationsFilter. From locations-page.js, once
 // the page runs: LocationsPage. From the theme: esc, viewState. From edit-dialogs.js: EditDialogs.
 window.LocationsList = (() => {
@@ -86,12 +87,12 @@ window.LocationsList = (() => {
     </div>`;
   }
 
-  function nameHtml({name, country, indoor}) {
+  function nameHtml({id, name, country, indoor}) {
     const countryHtml = country
       ? ` <span class="mute" title="${esc(countryName(country))}">· ${esc(country)}</span>`
       : '';
     const indoorHtml = indoor ? ' <span class="mute">· indoors</span>' : '';
-    return `<span class="name">${esc(name)}${countryHtml}${indoorHtml}</span>`;
+    return `<a class="name" href="/locations/${id}">${esc(name)}${countryHtml}${indoorHtml}</a>`;
   }
 
   function flightsHtml({flights, seconds}) {
@@ -125,6 +126,7 @@ window.LocationsList = (() => {
   // ---- Drawing
 
   function render() {
+    if (!state.isLoaded) return;  // keeps the page number of the URL
     LocationsFilter.fillCountries();
     const places = sortedPlaces();
     const total = state.data.places.length;
@@ -145,7 +147,7 @@ window.LocationsList = (() => {
 
   $('placeList').onclick = event => {
     const row = event.target.closest('.place-row');
-    if (!row) return;
+    if (!row || event.target.closest('a')) return;
     const id = Number(row.dataset.id);
     const reload = {saved: LocationsPage.load, deleted: LocationsPage.load};
     const moreButton = event.target.closest('[data-row-more]');
