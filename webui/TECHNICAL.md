@@ -790,7 +790,8 @@ upload (UTC), when a flight was not in an earlier reminder or the last one is at
 location) and `unregistered` (no registered aircraft).
 
 - **Home:** `overdue` in `GET /api/home` has per kind the number of flights still open `ADMIN_DAYS` (14) days after the
-  flight (`incomplete`: after the last upload), while their PIC and uploaders are asked about them, with those names. Each
+  flight (`incomplete`: after the last upload, and without indoor flights, which include those without GPS or a
+  location), while their PIC and uploaders are asked about them, with those names. Each
   is a line in Needs your attention, linking to `/?missing=<kind>-overdue`: the Logbook with only those flights, under a
   notice with **Show all** and, for the last two kinds, the dialog for everyone's flights (**Fill in…**, **Register…**).
   A pre-flight inspection is recorded with **Change…** in the selection bar.

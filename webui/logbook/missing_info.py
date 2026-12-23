@@ -19,7 +19,7 @@ def overdue(con):
     uploaders are asked about them."""
     return dict(
         preflight=web.app_py.preflight_open(con, ADMIN_DAYS),
-        incomplete=[(row, uploaders) for row, uploaders, _, _ in incomplete.everyones(con, ADMIN_DAYS)],
+        incomplete=[(row, uploaders) for row, uploaders, _, _ in incomplete.overdue(con)],
         unregistered=[(row, uploaders) for row, _, uploaders in unregistered.open_entries(con, ADMIN_DAYS)])
 
 

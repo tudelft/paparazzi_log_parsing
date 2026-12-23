@@ -76,6 +76,12 @@ def everyones(con, older_than_days=0, location_days=LOCATION_DAYS):
     return out
 
 
+def overdue(con):
+    """The entries of everyones on administrators' Home: still open ADMIN_DAYS days later, without indoor flights (no GPS
+    and no location counts as indoor, categories.py). Their uploaders and PIC are still asked about those."""
+    return [entry for entry in everyones(con, ADMIN_DAYS) if entry[0].get("category") != "indoor"]
+
+
 def short(r, logs, gap, uploaded_at=None):
     return dict(flight_id=r["flight_id"], flight_ids=[s["flight_id"] for s in r["sources"]], date_log_ids=logs, location=gap,
                 takeoff_utc=(r.get("takeoff_utc") or r.get("date_override")) if r.get("date_ok") else None,
@@ -112,7 +118,7 @@ def incomplete_flights():
         if not g.user["is_admin"]:
             abort(403)
         con = web.conn()
-        late = [short(r, logs, gap) for r, _, logs, gap in everyones(con, ADMIN_DAYS)]
+        late = [short(r, logs, gap) for r, _, logs, gap in overdue(con)]
         return jsonify(flights=sorted(late, key=lambda e: -e["flight_id"]), places=web.app_py.origin_places(con))
     since = request.args.get("since") or None
     if since and not re.fullmatch(r"\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ", since):

@@ -49,8 +49,8 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 - **Aircraft not registered:** an aircraft flown outdoors needs a serial number. The Logbook marks such flights; with
   **Register…** you choose the aircraft, request a new one or say that it was flown indoors
   ([details](TECHNICAL.md#flights-without-a-registered-aircraft)).
-- **Administrators** see on Home everyone's flights that still miss one of these after 14 days; a click shows only those
-  flights. **Missing ▾** in the Logbook lists all of them, however old
+- **Administrators** see on Home everyone's outdoor flights that still miss one of these after 14 days; a click shows
+  only those flights. **Missing ▾** in the Logbook lists all of them, however old, also indoor flights without a date
   ([details](TECHNICAL.md#missing-information-for-administrators)).
 - **Manage ▾** has **Add paper record…**, **Review** (possible duplicates and conflicts between paper records and logs),
   hidden records and, for admins, **Tags…** and **Import CSV** ([paper records](#add-or-correct-information)).
