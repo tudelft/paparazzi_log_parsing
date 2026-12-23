@@ -1,64 +1,179 @@
-// Compact list (search and country first) with Name, Flights and Time columns, paged at the bottom; as many rows per
-// page as fit beside the map (12 on a phone). The selected location's details and actions are a card on the map.
-// Page, sort, search, country and selection are kept in the URL.
-let placePage = 0, placeSort = 'name', placeDesc = false;
-function placePageSize() {
-  if (matchMedia('(max-width: 820px)').matches) return 12;
-  // measured from the rendered list when there is one (row, header and pager heights), else estimated
-  const side = document.querySelector('.places-side');
-  const row = document.querySelector('.place-row')?.getBoundingClientRect().height || 36;
-  const head = document.querySelector('.place-head')?.getBoundingClientRect().height || 30;
-  const pager = 44;
-  return Math.max(5, Math.floor((side.clientHeight - pager - head - 2) / row));
-}
-let resizeFrame = 0;  // once per frame while the window is resized
-addEventListener('resize', () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(() => { if (placeData) renderTable(); }); });
-const PLACE_SORTS = {name: (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}),
-  flights: (a, b) => a.flights - b.flights, time: (a, b) => a.seconds - b.seconds};
-const sortedPlaces = () => shownPlaces().sort((a, b) => (placeDesc ? -1 : 1) * PLACE_SORTS[placeSort](a, b) || PLACE_SORTS.name(a, b));
-function sortPlace(key) {
-  if (placeSort === key) placeDesc = !placeDesc; else { placeSort = key; placeDesc = key !== 'name'; }
-  placePage = 0; saveState(true); renderTable();
-}
-let countriesOf = null;  // the places the country choices were made for: only new places change them
-function renderTable() {
-  if (countriesOf !== placeData.places) {
-    countriesOf = placeData.places;
-    const used = [...new Set(placeData.places.map(p => p.country).filter(Boolean))].sort((a, b) => countryName(a).localeCompare(countryName(b)));
-    const chosen = $('placeCountry').value || pendingCountry;
-    $('placeCountry').innerHTML = '<option value="">All countries</option>'
-      + used.map(c => `<option value="${esc(c)}">${esc(c)} · ${esc(countryName(c))}</option>`).join('');
-    $('placeCountry').value = used.includes(chosen) ? chosen : '';
-    $('placeCountry').hidden = !used.length;
-    if (placeData.places.length) pendingCountry = '';
-  }
-  const list = sortedPlaces();
-  const PLACE_PAGE = placePageSize();
-  $('placeCount').textContent = list.length === placeData.places.length ? String(list.length) : `${list.length} of ${placeData.places.length}`;
-  placePage = Math.min(placePage, Math.max(0, Math.ceil(list.length / PLACE_PAGE) - 1));
-  const query = $('placeSearch').value.trim();
-  const arrow = key => placeSort === key ? (placeDesc ? ' ▼' : ' ▲') : '';
-  const admin = isAdmin();  // the Edit button of each row (only administrators edit locations)
-  $('placeList').classList.toggle('with-edit', admin);
-  const head = `<div class="place-head"><button type="button" onclick="sortPlace('name')">Name${arrow('name')}</button>
-    <button type="button" class="num" onclick="sortPlace('flights')">Flights${arrow('flights')}</button><button type="button" class="num" onclick="sortPlace('time')">Time${arrow('time')}</button>${admin ? '<span></span>' : ''}</div>`;
-  const time = s => { const t = fmtHours(s); return t.startsWith('0h ') ? t.slice(3) : t; };
-  $('placeList').innerHTML = (list.length ? head : '') + list.slice(placePage * PLACE_PAGE, (placePage + 1) * PLACE_PAGE).map(p => `
-    <div class="place-row" data-id="${p.id}" title="Open the location page of ${esc(p.name)}">
-      <span class="name">${esc(p.name)}${p.country ? ` <span class="mute" title="${esc(countryName(p.country))}">· ${esc(p.country)}</span>` : ''}${p.indoor ? ' <span class="mute">· indoors</span>' : ''}</span>
-      <span class="num mute" title="${p.flights ? `${p.flights} flight${p.flights === 1 ? '' : 's'}, ${esc(time(p.seconds))}` : 'No flights'}">${p.flights || '—'}</span><span class="num mute">${p.flights ? time(p.seconds) : ''}</span>
-      ${admin ? `<span class="row-edit"><button type="button" class="sec" data-row-edit title="Edit location ${esc(p.name)}">Edit</button>
-        <button type="button" class="sec" data-row-more aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(p.name)}" title="Edit boundary, delete">⋯</button></span>` : ''}</div>`).join('')
-    || `<div class="empty mute">${query || $('placeCountry').value ? 'No matching locations.' : placeData.admin ? 'No places yet.' : 'No named places on your flights yet.'}</div>`;
-  // a row opens the location page; its Edit button opens Edit location over the list, its ⋯ the rare actions
-  for (const row of $('placeList').querySelectorAll('.place-row')) row.onclick = e => {
-    const more = e.target.closest('[data-row-more]');
-    if (more) moreOfPlace(+row.dataset.id, more);
-    else if (e.target.closest('[data-row-edit]')) editPlace(+row.dataset.id); else openPlace(+row.dataset.id, e);
+// The list beside the map: Name, Flights and Time (the headers sort), as many rows per page as fit beside the map.
+// A row opens the location page; administrators also get its Edit button and ⋯ (edit-dialogs.js).
+// From locations-state.js: LocationsState, $. From locations-filter.js: LocationsFilter. From locations-page.js, once
+// the page runs: LocationsPage. From the theme: esc, viewState. From edit-dialogs.js: EditDialogs.
+window.LocationsList = (() => {
+  const state = LocationsState;
+  const {countryName} = LocationsFilter;
+
+  let page = 0;  // from 0; from 1 in the URL
+  let sortKey = 'name';  // of ORDERS
+  let isDescending = false;
+
+  // ---- Order
+
+  const byName = (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'});
+  const ORDERS = {
+    name: byName,
+    flights: (a, b) => a.flights - b.flights,
+    time: (a, b) => a.seconds - b.seconds,
   };
-  window.viewState.pager($('placePages'), placePage, PLACE_PAGE, list.length, n => { placePage = n; saveState(true); renderTable(); });
-  $('placePages').hidden = list.length <= PLACE_PAGE;
-}
-const openPlace = (id, e) => { const url = `/locations/${id}`; if (e?.metaKey || e?.ctrlKey) open(url, '_blank'); else location.href = url; };
-let pendingCountry = '', pendingPlace = null;
-function saveState(push = false) { window.viewState.save(push); }
+
+  function sortedPlaces() {
+    const direction = isDescending ? -1 : 1;
+    return LocationsFilter.shownPlaces().sort((a, b) => direction * ORDERS[sortKey](a, b) || byName(a, b));
+  }
+
+  // A click on a header: the other way round, or by that column (numbers from high to low)
+  function sortBy(key) {
+    isDescending = sortKey === key ? !isDescending : key !== 'name';
+    sortKey = key;
+    showPage(0);
+  }
+
+  // ---- Pages
+
+  const PHONE_ROWS = 12;
+  const MIN_ROWS = 5;
+  const PAGER_HEIGHT_PX = 44;
+  const BORDERS_PX = 2;
+
+  // Measured from the rows on screen, or estimated when there are none yet
+  function pageSize() {
+    if (matchMedia('(max-width: 820px)').matches) return PHONE_ROWS;
+    const heightOf = (selector, estimate) =>
+      document.querySelector(selector)?.getBoundingClientRect().height || estimate;
+    const rowHeight = heightOf('.place-row', 36);
+    const headHeight = heightOf('.place-head', 30);
+    const freeHeight = document.querySelector('.places-side').clientHeight - PAGER_HEIGHT_PX - headHeight - BORDERS_PX;
+    return Math.max(MIN_ROWS, Math.floor(freeHeight / rowHeight));
+  }
+
+  function showPage(newPage, isNewStep = true) {
+    page = newPage;
+    state.saveUrl(isNewStep);
+    render();
+  }
+
+  // The page with this location, for the next time the list is drawn
+  function turnTo(id) {
+    const index = sortedPlaces().findIndex(place => place.id === id);
+    if (index >= 0) page = Math.floor(index / pageSize());
+  }
+
+  // ---- HTML
+
+  // '1h 05m', or '05m' under an hour
+  function flightTime(seconds) {
+    const allMinutes = Math.floor(Math.max(0, Math.round(seconds || 0)) / 60);
+    const hours = Math.floor(allMinutes / 60);
+    const minutes = `${String(allMinutes % 60).padStart(2, '0')}m`;
+    return hours ? `${hours}h ${minutes}` : minutes;
+  }
+
+  function arrow(key) {
+    if (sortKey !== key) return '';
+    return isDescending ? ' ▼' : ' ▲';
+  }
+
+  function headHtml() {
+    return `<div class="place-head">
+      <button type="button" onclick="LocationsList.sortBy('name')">Name${arrow('name')}</button>
+      <button type="button" class="num" onclick="LocationsList.sortBy('flights')">Flights${arrow('flights')}</button>
+      <button type="button" class="num" onclick="LocationsList.sortBy('time')">Time${arrow('time')}</button>
+      ${state.isAdmin() ? '<span></span>' : ''}
+    </div>`;
+  }
+
+  function nameHtml({name, country, indoor}) {
+    const countryHtml = country
+      ? ` <span class="mute" title="${esc(countryName(country))}">· ${esc(country)}</span>`
+      : '';
+    const indoorHtml = indoor ? ' <span class="mute">· indoors</span>' : '';
+    return `<span class="name">${esc(name)}${countryHtml}${indoorHtml}</span>`;
+  }
+
+  function flightsHtml({flights, seconds}) {
+    if (!flights) return '<span class="num mute" title="No flights">—</span><span class="num mute"></span>';
+    const time = flightTime(seconds);
+    return `<span class="num mute" title="${flights} flight${flights === 1 ? '' : 's'}, ${time}">${flights}</span>
+      <span class="num mute">${time}</span>`;
+  }
+
+  function editHtml({name}) {
+    return `<span class="row-edit">
+      <button type="button" class="sec" data-row-edit title="Edit location ${esc(name)}">Edit</button>
+      <button type="button" class="sec" data-row-more aria-haspopup="menu" aria-expanded="false"
+        aria-label="More actions for ${esc(name)}" title="Edit boundary, delete">⋯</button>
+    </span>`;
+  }
+
+  function rowHtml(place) {
+    return `<div class="place-row" data-id="${place.id}" title="Open the location page of ${esc(place.name)}">
+      ${nameHtml(place)}
+      ${flightsHtml(place)}
+      ${state.isAdmin() ? editHtml(place) : ''}
+    </div>`;
+  }
+
+  function emptyText() {
+    if (LocationsFilter.isActive()) return 'No matching locations.';
+    return state.isAdmin() ? 'No places yet.' : 'No named places on your flights yet.';
+  }
+
+  // ---- Drawing
+
+  function render() {
+    LocationsFilter.fillCountries();
+    const places = sortedPlaces();
+    const total = state.data.places.length;
+    const size = pageSize();
+    const lastPage = Math.max(0, Math.ceil(places.length / size) - 1);
+    page = Math.min(page, lastPage);
+    $('placeCount').textContent = places.length === total ? String(total) : `${places.length} of ${total}`;
+    const list = $('placeList');
+    list.classList.toggle('with-edit', state.isAdmin());
+    list.innerHTML = places.length
+      ? headHtml() + places.slice(page * size, (page + 1) * size).map(rowHtml).join('')
+      : `<div class="empty mute">${emptyText()}</div>`;
+    window.viewState.pager($('placePages'), page, size, places.length, newPage => showPage(newPage));
+    $('placePages').hidden = places.length <= size;
+  }
+
+  // ---- Clicks
+
+  $('placeList').onclick = event => {
+    const row = event.target.closest('.place-row');
+    if (!row) return;
+    const id = Number(row.dataset.id);
+    const reload = {saved: LocationsPage.load, deleted: LocationsPage.load};
+    const moreButton = event.target.closest('[data-row-more]');
+    if (moreButton) EditDialogs.more('location', id, moreButton, reload);  // a second click closes it
+    else if (event.target.closest('[data-row-edit]')) EditDialogs.open('location', id, reload);
+    else state.openPlace(id, event);
+  };
+
+  LocationsFilter.onChange(isNewStep => showPage(0, isNewStep));
+
+  let resizeFrame = 0;  // once per frame while the window is resized
+  window.addEventListener('resize', () => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(render);
+  });
+
+  // ---- The URL
+
+  function restore(params) {
+    page = window.viewState.integer(params.get('page'), 1) - 1;
+    const [key, direction] = (params.get('sort') || 'name-asc').split('-');
+    sortKey = ORDERS[key] ? key : 'name';
+    isDescending = direction === 'desc';
+  }
+
+  function save(params) {
+    window.viewState.set(params, 'page', page + 1, 1);
+    window.viewState.set(params, 'sort', `${sortKey}-${isDescending ? 'desc' : 'asc'}`, 'name-asc');
+  }
+
+  return {render, restore, save, sortBy, turnTo};
+})();

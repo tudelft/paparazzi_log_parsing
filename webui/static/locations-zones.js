@@ -1,24 +1,54 @@
-// Drone zones (uas_zones.py): an administrator imports the government's ED-318 or ED-269 JSON file; it replaces the zones in use.
-async function openZones() {
-  const d = await UasZones.load(true);
-  $('zonesNow').innerHTML = d.info ? `In use: <b>${esc(d.info.title)}</b> (${d.info.count} zones), imported ${esc(Times.date(d.info.uploaded_at))}${d.info.uploaded_by ? ' by ' + esc(d.info.uploaded_by) : ''}.`
-    : 'No drone zones are imported yet.';
-  $('zonesRemove').hidden = !d.info;
-  $('zonesFile').value = ''; $('zonesError').textContent = '';
-  $('zonesDialog').showModal();
-}
-async function importZones() {
-  const f = $('zonesFile').files[0];
-  if (!f) { $('zonesError').textContent = 'Choose the zone file first.'; return; }
-  const fd = new FormData();
-  fd.append('file', f);
-  const r = await fetch('/api/admin/uas-zones', {method: 'POST', body: fd}).catch(e => ({ok: false, json: async () => ({error: e.message})}));
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { $('zonesError').textContent = d.error || 'Import failed'; return; }
-  location.reload();  // draw the new zones
-}
-async function removeZones() {
-  const r = await fetch('/api/admin/uas-zones', {method: 'DELETE'});
-  if (!r.ok) { $('zonesError').textContent = 'Could not remove the zones'; return; }
-  location.reload();
-}
+// Drone zones… in Manage ▾ (administrators): imports the government's file (ED-318 or ED-269 JSON, uas_zones.py),
+// which replaces the zones in use.
+// From locations-state.js: $. From uas_zones.js: UasZones. From the theme: esc, Times.
+window.LocationsZones = (() => {
+  const ZONES_URL = '/api/admin/uas-zones';
+
+  const showError = text => {
+    $('zonesError').textContent = text;
+  };
+
+  function inUseHtml(info) {
+    if (!info) return 'No drone zones are imported yet.';
+    const person = info.uploaded_by ? ` by ${esc(info.uploaded_by)}` : '';
+    const imported = `imported ${esc(Times.date(info.uploaded_at))}${person}`;
+    return `In use: <b>${esc(info.title)}</b> (${info.count} zones), ${imported}.`;
+  }
+
+  async function open() {
+    const {info} = await UasZones.load(true);
+    $('zonesNow').innerHTML = inUseHtml(info);
+    $('zonesRemove').hidden = !info;
+    $('zonesFile').value = '';
+    showError('');
+    $('zonesDialog').showModal();
+  }
+
+  // '' when the server took the file
+  async function uploadError(file) {
+    const form = new FormData();
+    form.append('file', file);
+    try {
+      const response = await fetch(ZONES_URL, {method: 'POST', body: form});
+      const answer = await response.json().catch(() => ({}));
+      return response.ok ? '' : answer.error || 'Import failed';
+    } catch (error) {
+      return error.message || 'Import failed';
+    }
+  }
+
+  async function submit() {
+    const file = $('zonesFile').files[0];
+    const error = file ? await uploadError(file) : 'Choose the zone file first.';
+    if (error) showError(error);
+    else location.reload();  // draws the new zones
+  }
+
+  async function remove() {
+    const response = await fetch(ZONES_URL, {method: 'DELETE'});
+    if (response.ok) location.reload();
+    else showError('Could not remove the zones');
+  }
+
+  return {open, remove, submit};
+})();
