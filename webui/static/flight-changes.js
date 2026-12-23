@@ -1,6 +1,6 @@
-// Sending changes of this flight to the server, the dialog that asks to confirm one action, and reading the flight
-// again after a change. A change is saved on every recording of the flight; the server checks each change again.
-// From flight-*.js: D, flightId, EditFlight, FlightNav, MoreMenu, Overview.
+// Sending changes of this flight to the server, and reading the flight again after a change. A change is saved on
+// every recording of the flight; the server checks each change again.
+// From flight-*.js: D, flightId, EditFlight, FlightConfiguration, FlightNav, MoreMenu, Overview.
 window.FlightChanges = (() => {
   // The flight numbers of all recordings of this flight
   function recordings() {
@@ -25,24 +25,6 @@ window.FlightChanges = (() => {
     return true;
   }
 
-  // run(errorBox) does the action; it closes the dialog itself
-  function openDialog(title, html, okLabel, run) {
-    $('actTitle').textContent = title;
-    $('actText').innerHTML = html;
-    $('actError').textContent = '';
-    $('actSave').textContent = okLabel;
-    $('actForm').onsubmit = async event => {
-      event.preventDefault();
-      $('actSave').disabled = true;
-      try {
-        await run($('actError'));
-      } finally {
-        $('actSave').disabled = false;
-      }
-    };
-    $('actDialog').showModal();
-  }
-
   async function reload() {
     const response = await fetch(`/api/flights/${flightId}/detail`);
     const flight = await response.json();
@@ -52,10 +34,11 @@ window.FlightChanges = (() => {
     D.previous_flight_id = flight.previous_flight_id;
     D.next_flight_id = flight.next_flight_id;
     Overview.render();
+    FlightConfiguration.render();
     FlightNav.render();
     EditFlight.renderButton();
     MoreMenu.render();
   }
 
-  return {openDialog, recordings, reload, send, sendForEach};
+  return {recordings, reload, send, sendForEach};
 })();

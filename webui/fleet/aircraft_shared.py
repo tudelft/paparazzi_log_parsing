@@ -13,6 +13,7 @@ import web
 
 FOLDER = "aircraft-files"
 MAX_FILENAME = 160
+MAX_AMOUNT = 999
 
 
 class AircraftError(ValueError):
@@ -93,6 +94,38 @@ def text_field(raw, label, limit, required=True):
     if len(text) > limit:
         raise AircraftError(f"{label} can be at most {limit} characters.")
     return text
+
+
+def amount_field(raw):
+    """How many of a part, 1 when left empty."""
+    if raw in (None, ""):
+        return 1
+    if type(raw) is not int or not 1 <= raw <= MAX_AMOUNT:
+        raise AircraftError(f"The amount must be a whole number from 1 to {MAX_AMOUNT}.")
+    return raw
+
+
+def arrangement_field(raw):
+    """How the parts are connected or placed, such as 12S2P; optional."""
+    return text_field(raw, "The arrangement", 60, required=False)
+
+
+def fitted(line):
+    """{value, amount, arrangement} of a row of drone_parts or a line of a configuration, which leaves out an amount of 1
+    and an empty arrangement."""
+    line = dict(line)
+    return dict(value=line["value"], amount=line.get("amount", 1), arrangement=line.get("arrangement", ""))
+
+
+def fitted_key(line):
+    """The same for lines with the same fitted; upper and lower case do not count."""
+    return line["value"].casefold(), line["amount"], line["arrangement"].casefold()
+
+
+def fitted_text(line):
+    """What is fitted as text: "4× 6S 11000mAh (12S2P)"; the amount only when there is more than one."""
+    counted = f"{line['amount']}× {line['value']}" if line["amount"] > 1 else line["value"]
+    return f"{counted} ({line['arrangement']})" if line["arrangement"] else counted
 
 
 def date_field(raw, label, past=False):

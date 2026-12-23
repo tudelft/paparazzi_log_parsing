@@ -733,6 +733,7 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .aircraft-table .version-row td:first-child { padding-left:28px; }
 .aircraft-table .text-link { padding:0; border:0; background:none; color:var(--acc); font:inherit; cursor:pointer; }
 .aircraft-table .text-link:hover { text-decoration:underline; }
+.software-flights { max-height:60vh; overflow-y:auto; }
 .software-text { max-height:60vh; margin:8px 0 0; padding:10px; overflow:auto; border:1px solid var(--line); border-radius:8px;
   font-size:12px; line-height:1.45; }
 #actBody [data-show][aria-pressed=true] { background:var(--btn); color:#fff; }
@@ -740,7 +741,12 @@ body > header.header-tight #nav a, body > header.header-tight #nav .nav-drop { f
 .software-text .added { background:var(--okbg); }
 .software-text .removed { background:var(--errbg); }
 .software-text .place { color:var(--mute); }
-.part-line { display:grid; grid-template-columns:1fr 2fr; gap:8px; margin-bottom:6px; }
+.amount-line { display:grid; grid-template-columns:84px 1fr 130px; gap:10px; }
+.part-line { display:grid; grid-template-columns:5fr 84px 6fr 4fr; gap:8px; margin-bottom:6px; }
+.amount-line:not(.has-arrangement) .field:has([name=value]) { grid-column:2 / -1; }
+.part-line:not(.has-arrangement) [data-value] { grid-column:3 / -1; }
+.amount-line:not(.has-arrangement) .field:has([name=arrangement]),
+.part-line:not(.has-arrangement) [data-arrangement] { display:none; }
 .part-line input { min-width:0; width:100%; }
 #setFlights { max-height:36vh; overflow-y:auto; border:1px solid var(--line); border-radius:8px; padding:4px 10px; }
 #setFlights fieldset { border:0; margin:0; padding:4px 0; min-width:0; }
@@ -757,7 +763,14 @@ dialog.entry-dialog .check-field { display:flex; align-items:center; gap:6px; fo
   .aircraft-table { table-layout:auto; }  /* fixed would keep room for the hidden columns */
   .aircraft-table col { width:auto !important; }
   .aircraft-table td[title] { white-space:normal; overflow-wrap:break-word; }  /* the texts; dates stay whole */
+  .aircraft-table .period { min-width:140px; white-space:normal; }  /* two lines */
   .aircraft-table .log-by, .aircraft-table .log-files { display:none; }
+}
+@media (max-width:560px) {  /* the arrangement below what is fitted */
+  .amount-line { grid-template-columns:84px 1fr; }
+  .amount-line .field:has([name=arrangement]) { grid-column:2; }
+  .part-line { grid-template-columns:5fr 64px 6fr; }
+  .part-line [data-arrangement] { grid-column:2 / -1; }
 }
 @media (max-width:560px) { .aircraft-table .log-flight, .aircraft-table .wide-only { display:none; } }
 @media (min-width:561px) { .aircraft-table .phone-only { display:none; } }

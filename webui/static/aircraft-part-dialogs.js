@@ -1,13 +1,40 @@
 // The dialogs of the hardware of an aircraft (aircraft-configuration.js): change, correct, rename and delete a part. A
 // part is fitted on a day, or at a time: that of a flight, or one typed in.
-// From edit-*.js: EditFrame, EditServer. From aircraft-log-entry.js: LogEntry. From theme.js: esc(), Times.
+// From edit-*.js: EditFrame, EditServer. From aircraft-part-value.js: PartValue. From theme.js: esc(), Times.
 window.PartDialogs = (() => {
   const momentText = (moment, empty) => moment ? Times.dateTime(moment) : empty;
   const periodText = row => `${momentText(row.since, 'start')} – ${momentText(row.until, 'now')}`;
-  const valueHtml = row => row.value ? esc(row.value) : '<span class="mute">Removed</span>';
+  const valueHtml = row => row.value ? esc(PartValue.text(row)) : '<span class="mute">Removed</span>';
 
   const field = (name, label, control, isWide) => EditFrame.fieldHtml(name, label, control, isWide);
   const fieldValue = name => EditFrame.control(name)?.value.trim() || '';
+
+  const valueFieldsHtml = ({value = '', amount = 1, arrangement = ''}) => `
+    <div class="wide amount-line ${PartValue.arrangementClass({amount, arrangement})}">
+    ${field('amount', 'Amount', PartValue.amountInputHtml('name="amount"', amount))}
+    ${field('value', 'Fitted', `<input name="value" maxlength="200" value="${esc(value)}">`)}
+    ${field('arrangement', 'Arrangement', PartValue.arrangementInputHtml('name="arrangement"', arrangement))}</div>`;
+
+  // As the server takes it
+  const readFitted = () => ({
+    value: fieldValue('value'),
+    amount: PartValue.readAmount(EditFrame.control('amount')),
+    arrangement: fieldValue('arrangement'),
+  });
+
+  const fittedFields = () => document.querySelector('#edFields .amount-line');
+  const showArrangement = () => PartValue.showArrangement(fittedFields(), readFitted());
+
+  function attachFitted() {
+    fittedFields().oninput = showArrangement;
+  }
+
+  // Of a part that stays the same, or whose replacement is as many and arranged the same
+  function fillAmount(current) {
+    EditFrame.control('amount').value = current?.amount || 1;
+    EditFrame.control('arrangement').value = current?.arrangement || '';
+    showArrangement();
+  }
 
   // ---- When it was fitted
 
@@ -65,15 +92,26 @@ window.PartDialogs = (() => {
       return item?.history[0];
     }
 
+    // Another amount or arrangement of what is fitted now: an empty value would remove it
+    function keepValue() {
+      const current = currentOf(fieldValue('part'));
+      const isReplacing = Boolean(current) && readMoment() >= (current.since || '0');
+      if (isReplacing && !fieldValue('value')) EditFrame.control('value').value = current.value;
+    }
+
     // Replacing what is fitted now belongs in the technical log; entering what is or was on the aircraft does not
     function onPart(event) {
       onMoment(event, flights);
       if (event.target.name === 'note' && event.target.value) EditFrame.control('log').checked = true;
+      if (['amount', 'arrangement'].includes(event.target.name)) keepValue();
       if (!['part', 'fitted_on', 'fitted_at', 'flight'].includes(event.target.name)) return;
       const current = currentOf(fieldValue('part'));
+      if (event.target.name === 'part') fillAmount(current);
       const isReplacing = Boolean(current) && readMoment() >= (current.since || '0');
       EditFrame.control('log').checked = isReplacing;
-      EditFrame.control('value').placeholder = isReplacing ? `Now ${current.value || 'removed'}; empty: removed` : '';
+      EditFrame.control('value').placeholder = isReplacing
+        ? `Now ${PartValue.text(current) || 'removed'}; empty: removed`
+        : '';
     }
 
     function titleOf(earlierPart) {
@@ -93,16 +131,17 @@ window.PartDialogs = (() => {
             value="${esc(earlierPart)}" placeholder="Motors, battery, camera…">
             <datalist id="partNames">${names}</datalist>`)}
           ${momentFieldsHtml('Fitted on (empty: from the start)', earlierPart ? '' : Times.today())}
-          ${field('value', 'Fitted', '<input name="value" maxlength="200">', true)}
+          ${valueFieldsHtml({...currentOf(earlierPart), value: ''})}
           ${field('note', 'Note for the technical log', '<input name="note" maxlength="1000">', true)}
           <label class="check-field wide"><input type="checkbox" name="log"> Add to the technical log</label></div>`,
         attach() {
           showFlights(flights);
+          attachFitted();
           document.getElementById('edFields').onchange = onPart;
         },
         save: errorAt => save('POST', `/api/drones/${page.id}/parts`, {
           part: fieldValue('part'),
-          value: fieldValue('value'),
+          ...readFitted(),
           fitted_on: readMoment(),
           note: fieldValue('note'),
           log: EditFrame.control('log').checked,
@@ -125,15 +164,16 @@ window.PartDialogs = (() => {
         what: 'Corrects this line; use Change part when something else was fitted.',
         fields: `<div class="edit-grid">
           ${momentFieldsHtml('Fitted on (empty: from the start)', row.since)}
-          ${field('value', 'Fitted', `<input name="value" maxlength="200" value="${esc(row.value)}">`, true)}</div>`,
+          ${valueFieldsHtml(row)}</div>`,
         focus: 'value',
         attach() {
           showFlights(flights);
+          attachFitted();
           document.getElementById('edFields').onchange = event => onMoment(event, flights);
         },
         remove: () => askDelete(item.part, row),
         save: errorAt => save('PUT', `/api/drone-parts/${id}`, {
-          value: fieldValue('value'),
+          ...readFitted(),
           fitted_on: readMoment(),
         }, errorAt('form')),
       });

@@ -596,7 +596,9 @@ def flight_detail(flight_id):
         aircraft_model_3d=drone["model_3d"] if drone else None,
         aircraft_model_file=fleet.model_payload(drone),
         place_model=place_model(con, entry, origin),
-        technical_log=technical_log.of_flight(con, entry), configuration=configuration.of_flight(con, entry),
+        technical_log=technical_log.of_flight(con, entry),
+        configuration=configuration.of_flight(
+            con, entry, [r for r in rows if entry.get("drone_id") and r.get("drone_id") == entry["drone_id"]]),
         aircraft_pk=row["aircraft_pk"],
         timing=web.app_py.log_timing(row),
         takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],

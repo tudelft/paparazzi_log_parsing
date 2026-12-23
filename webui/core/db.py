@@ -640,6 +640,8 @@ CREATE TABLE IF NOT EXISTS drone_parts (  -- fleet/configuration.py: the hardwar
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
     part TEXT NOT NULL COLLATE NOCASE, -- e.g. Motors
     value TEXT NOT NULL,               -- what was fitted; empty: removed
+    amount INTEGER NOT NULL DEFAULT 1, -- how many of it
+    arrangement TEXT NOT NULL DEFAULT '',  -- how those are connected or placed, e.g. 12S2P
     fitted_on TEXT,                    -- YYYY-MM-DD (from its start) or a UTC time, YYYY-MM-DDTHH:MM:SSZ; NULL = from the start
     entry_id INTEGER REFERENCES technical_log(id) ON DELETE SET NULL,  -- its technical log entry
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
@@ -657,7 +659,8 @@ CREATE TABLE IF NOT EXISTS drone_configurations (  -- fleet/named_configurations
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
     name TEXT NOT NULL COLLATE NOCASE, -- short, e.g. B; without : and |
     description TEXT NOT NULL,         -- e.g. Four batteries
-    parts TEXT NOT NULL,               -- JSON list of {part, value}: only what differs between configurations
+    parts TEXT NOT NULL,               -- what differs between them: JSON list of {part, value, amount when not 1,
+                                       -- arrangement when it has one}
     created_by INTEGER REFERENCES users(id) ON DELETE SET NULL,
     created_at TEXT NOT NULL,
     UNIQUE(drone_id, name)
@@ -1326,6 +1329,11 @@ def init(path):
         con.execute("ALTER TABLE flights ADD COLUMN configuration_id INTEGER"
                     " REFERENCES drone_configurations(id) ON DELETE SET NULL")
         con.execute("ALTER TABLE flights ADD COLUMN configuration_parts TEXT")
+    part_columns = {r[1] for r in con.execute("PRAGMA table_info(drone_parts)")}
+    if "amount" not in part_columns:
+        con.execute("ALTER TABLE drone_parts ADD COLUMN amount INTEGER NOT NULL DEFAULT 1")
+    if "arrangement" not in part_columns:
+        con.execute("ALTER TABLE drone_parts ADD COLUMN arrangement TEXT NOT NULL DEFAULT ''")
     pcols = {r[1] for r in con.execute("PRAGMA table_info(projects)")}
     for col in ("description", "archived_at"):
         if col not in pcols:
@@ -1620,16 +1628,28 @@ def config_names(config):
     return tuple(html.unescape(match.group(1)).strip()[:200] if match else "" for match in found)
 
 
+ATTRIBUTE = re.compile(r"""([\w:.-]+)(\s*=\s*(?:"[^"]*"|'[^']*'))""")
+
+
+def lower_attribute_names(xml):
+    """The XML with its attribute names in lower case (NAME="P" as name="P"): Paparazzi reads both the same."""
+    return ATTRIBUTE.sub(lambda match: match.group(1).lower() + match.group(2), xml)
+
+
+HASH_RULES = "2-"  # starts every hash; raise it when contents_hash changes, so that fill_config_names reads them again
+
+
 def contents_hash(xml):
-    """Tells one version of an airframe or flight plan from another: layout, comments and the order of attributes do not
-    count. '' without contents."""
+    """Tells one version of an airframe or flight plan from another: layout, comments, and the order and upper or lower
+    case of attribute names do not count. '' without contents."""
     if not xml:
         return ""
+    xml = lower_attribute_names(xml)
     try:
         contents = ElementTree.canonicalize(xml, strip_text=True)
     except (ElementTree.ParseError, ValueError):  # not valid XML: as text
         contents = " ".join(xml.split())
-    return hashlib.sha256(contents.encode()).hexdigest()[:HASH_LENGTH]
+    return HASH_RULES + hashlib.sha256(contents.encode()).hexdigest()[:HASH_LENGTH]
 
 
 def config_software(config):
@@ -1639,14 +1659,16 @@ def config_software(config):
 
 
 def fill_config_names(path, batch=50, pause=0.05):
-    """Read the names and hashes of the airframe and flight plan of logs parsed before they were stored, a batch at a time (run
-    in the background after an update). Returns the rows filled."""
+    """Read the names and hashes of the airframe and flight plan of logs parsed before they were stored, or hashed by
+    older rules, a batch at a time (run in the background after an update). Returns the rows filled."""
+    outdated = " OR ".join(f"({column} != '' AND {column} NOT LIKE '{HASH_RULES}%')"
+                           for column in ("airframe_hash", "flight_plan_hash"))
     con = sqlite3.connect(path, timeout=BUSY_TIMEOUT_MS / 1000)
     con.execute("PRAGMA busy_timeout=%d" % BUSY_TIMEOUT_MS)
     done = 0
     try:
-        while rows := con.execute("SELECT id, config_gz FROM aircraft WHERE airframe_hash IS NULL LIMIT ?",
-                                  (batch,)).fetchall():
+        while rows := con.execute("SELECT id, config_gz FROM aircraft WHERE airframe_hash IS NULL"
+                                  f" OR {outdated} LIMIT ?", (batch,)).fetchall():
             software = [(*config_software(unpack(blob)), rid) for rid, blob in rows]
             with write_lock:
                 con.executemany("UPDATE aircraft SET airframe_name=?, flight_plan_name=?, airframe_hash=?,"

@@ -149,16 +149,15 @@ window.FlightBattery = (() => {
     if (box.innerHTML !== html) box.innerHTML = html;
   }
 
-  // For the Overview: the energy left at landing and the flight time of a full pack
-  function summaryHtml() {
+  // For the Overview: the energy left at landing, or else the voltages; all of it on hover
+  function summaryHtml(voltages) {
     const byName = new Map(figures().map(figure => [figure.name, figure]));
     const left = byName.get(LEFT_AT_LANDING);
     const full = byName.get(FULL_BATTERY);
-    return [
-      left && `<span class="${left.state === 'warn' ? 'bat-warn' : ''}" title="${esc(left.tip)}">`
-        + `${left.value} left at landing</span>`,
-      full && `<span title="${esc(full.tip)}">${full.value} on a full pack</span>`,
-    ].filter(Boolean).join(' · ');
+    if (!left) return esc(voltages);
+    const tip = [left.tip, voltages, full && `${full.value} on a full pack`].filter(Boolean).join('\n');
+    return `<span class="${left.state === 'warn' ? 'bat-warn' : ''}" title="${esc(tip)}">`
+      + `${left.value} left at landing</span>`;
   }
 
   return {

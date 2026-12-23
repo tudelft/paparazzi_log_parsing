@@ -1,6 +1,6 @@
 """Named configurations of an aircraft (drone_configurations): a short name, a description and any lines of a part and
-its value ("Battery": "2x 6S", "Mass": "18.2 kg"). A flight can have one: set by hand, with other values for that flight
-alone when needed, else the answer in its PprzGCS checklist. What it lists goes before the parts fitted by date
+its value ("Battery": 2× "6S", "Mass": "18.2 kg"). A flight can have one: set by hand, with other values for that
+flight alone when needed, else the answer in its PprzGCS checklist. What it lists goes before the parts fitted by date
 (configuration.py)."""
 import json
 import re
@@ -103,7 +103,7 @@ def choices_for(con, named, entries):
 
 
 def parts_of(choice, named):
-    """{part in lower case: {part, value}} a flight flew with by its configuration, its own values first."""
+    """{part in lower case: its line, as in parts_field} of the configuration of a flight, its own values first."""
     if choice.configuration_id is None:
         return {}
     return {line["part"].casefold(): line for line in [*named[choice.configuration_id]["parts"], *choice.parts]}
@@ -131,13 +131,23 @@ def totals(named, flights):
 
 # ---- Changing configurations
 
+def line_field(raw):
+    line = {key: shared.text_field(raw.get(key), label, limit, required=False)
+            for key, label, limit in (("part", "The part", 60), ("value", "The value", 200))}
+    amount = shared.amount_field(raw.get("amount"))
+    if amount > 1:
+        line["amount"] = amount
+    if arrangement := shared.arrangement_field(raw.get("arrangement")):
+        line["arrangement"] = arrangement
+    return line
+
+
 def parts_field(raw):
-    """[{part, value}] of a request as JSON; lines left empty are dropped."""
+    """[{part, value, amount when not 1, arrangement when it has one}] of a request as JSON; lines left empty are
+    dropped."""
     if not isinstance(raw or [], list) or any(not isinstance(line, dict) for line in raw or []):
         raise AircraftError("The parts must be a list of a part and its value.")
-    lines = [{key: shared.text_field(line.get(key), label, limit, required=False)
-              for key, label, limit in (("part", "The part", 60), ("value", "The value", 200))} for line in raw or []]
-    lines = [line for line in lines if line["part"] or line["value"]]
+    lines = [line for line in map(line_field, raw or []) if line["part"] or line["value"]]
     if any(not line["part"] or not line["value"] for line in lines):
         raise AircraftError("Enter both a name and a value on each line.")
     if len({line["part"].casefold() for line in lines}) < len(lines):

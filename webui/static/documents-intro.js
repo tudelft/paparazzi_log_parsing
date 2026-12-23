@@ -7,19 +7,15 @@ window.DocumentsIntro = (() => {
 
   function open() {
     textBox.value = state.data.intro || '';
-    $('introError').textContent = '';
-    dialog.showModal();
+    state.openDialog(dialog, save);
     textBox.focus();
   }
 
-  $('introForm').onsubmit = async event => {
-    event.preventDefault();
+  async function save() {
     const intro = textBox.value;
-    const isUnchanged = intro === (state.data.intro || '');
-    if (isUnchanged || await state.sendAndReload('/api/admin/documents/intro', 'PUT', {intro}, $('introError'))) {
-      dialog.close();
-    }
-  };
+    if (intro === (state.data.intro || '')) return '';
+    return state.sendAndReload('/api/admin/documents/intro', 'PUT', {intro});
+  }
 
   $('intro').onclick = () => {
     const isSelecting = getSelection().toString();

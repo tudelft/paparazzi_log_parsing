@@ -657,12 +657,13 @@ remain authoritative across reparses and clear the displayed estimate flag while
 The standalone C++ parser emits evidence only; GitHub enrichment and estimated-week assignment happen
 in Web UI ingestion. Reparse outdated logs after updating and configuring any additional repositories.
 
-**Flight pages.** The Overview opens first: aircraft, goal and flight time, then When and where, Crew
-and Operation groups, the comment and a small non-interactive path map (it opens Path & charts). Takeoff
-and landing times follow one Date row; battery and logged wind are takeoff → landing rows, coordinates are on
-hover over the place name, and INS values are under Log sources; log sources, upload details
-and raw-data links are folded away. Changes are made with **Edit flight** ([below](#flight-page-changes));
-the Files tab is the file manager described under attachments (compact list, search, category filter, **Upload files**, a click on a file's row to edit it). Autopilot software is shown in Overview with the decoded version, Git commit and base tag links,
+**Flight pages.** The Overview opens first: a line with the aircraft, goal, date, times and place, crew and flight
+time, then the Operation and Flight groups, the comment and a small non-interactive path map (it opens Path & charts).
+Classification shows only when it is not simply a flight; battery and logged wind are takeoff → landing rows,
+coordinates are on hover over the place name, and INS values are under Log sources; log sources, upload details
+and raw-data links are folded away. The **Configuration** tab (hidden when there is nothing to show) puts parts and
+software next to those of the last flight of the aircraft. Changes are made with **Edit flight** ([below](#flight-page-changes));
+the Files tab is the file manager described under attachments (compact list, search, category filter, **Upload files**, a click on a file's row to edit it). Autopilot software is shown in the Configuration tab with the decoded version, Git commit and base tag links,
 and warnings for local (dirty) changes. Multiple reported builds remain visible; raw version messages
 can be expanded. Commit links use `paparazzi/paparazzi` and may not resolve for private forks.
 When the aircraft did not send `AUTOPILOT_VERSION`, the GCS `runtime paparazzi_version` comment at
@@ -1813,24 +1814,30 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   resolves it; an editor of the aircraft can give back the earlier status with that entry. A changed status writes
   its own entry. A re-parse keeps the links to flights. Entries are kept as in [Retention](#retention): earlier, only an administrator deletes one, with a
   reason, and an aircraft with kept entries cannot be deleted.
-- **Configuration**: hardware is `drone_parts`, one row per value of a part with the day or UTC time it was fitted
+- **Configuration**: hardware is `drone_parts`, one row per value of a part with its `amount` (1 to 999; shown only
+  above 1), an optional `arrangement` (such as 12S2P; its field shows from an amount of 2) and the day or UTC time it was fitted
   (empty: from the start; a day counts from 00:00 UTC). A value counts for takeoffs until the next row, so rows may be added or corrected in the past in any order, and
   flights follow. The dialog fills in the time from a flight of that day (its takeoff, to the minute). A day alone is
   refused when the part has a change with a time on that day. `PUT /api/drones/<id>/parts` `{part, name}` renames a
   part in its whole history and in the named configurations. `PUT /api/drones/<id>/part-order` `{parts: [names]}` sets
   the order in which they show (`drone_part_order`); a part without a place in it, such as a new one, comes last. The
-  flight page shows both
-  (`configuration` of the flight detail).
+  flight page shows both (`configuration` of the flight detail), each line with `last` (its value on the last flight
+  of the aircraft before this one that the viewer may see, `last_flight`) and `changed`; a part that only the last
+  flight had is a line without a value.
+  Another value, amount or arrangement is a change; the totals of a part add up its arrangements.
 - **Software** (`fleet/software.py`) comes from the logs: `autopilot_versions`, `airframe_name`, `flight_plan_name`,
-  `airframe_hash` and `flight_plan_hash` of `aircraft`; the last four are filled once, in the background after an update,
-  for older logs from their stored configuration. A hash is of the contents (`db.contents_hash`): layout, comments and
-  the order of attributes do not count, and changes in other files (modules, settings) do not show in it. Versions of
-  one name are numbered in the order flown, counting only flights the viewer may see. `GET
-  /api/aircraft/<id>/software/airframe|flight_plan` gives the XML of a log and, with `?compare=<id>`, the changed lines;
-  both logs must be visible to the user. A version links to the commit that the firmware lookup found.
+  `airframe_hash` and `flight_plan_hash` of `aircraft`; the last four are filled once, in the background after an
+  update, for older logs from their stored configuration, and again when the rules for the hash change
+  (`db.HASH_RULES`). A hash is of the contents (`db.contents_hash`): layout, comments, and the order and upper or lower
+  case of attribute names do not count (nor do indentation and that case in the changed lines), and changes in other
+  files (modules, settings) do not show in it. Versions of one name are numbered in the order flown, counting only
+  flights the viewer may see. `GET /api/aircraft/<id>/software/airframe|flight_plan` gives the XML of a log and, with
+  `?compare=<id>`, the changed lines; both logs must be visible to the user. A version links to the commit that the
+  firmware lookup found. A period or version runs from its first to its last takeoff (`since`, `until`) and lists its
+  flights (`flight_ids`), which the page shows from the flights it already has.
 - **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,
-  without `:` and `|`), a description and any lines of a part and its value; nothing in the lines is special, so mass and
-  centre of gravity are lines too. A flight has at most one: by hand, else from its checklist, else
+  without `:` and `|`), a description and any lines of a part, its value, its `amount` (stored when
+  not 1) and its `arrangement` (stored when it has one); nothing in the lines is special, so mass and centre of gravity are lines too. A flight has at most one: by hand, else from its checklist, else
   none (**Not set**: only the parts by date). By hand is `flights.configuration_id`, set on all its recordings by who may edit the flight, with optional other values for that flight alone (`configuration_parts`); both
   are kept across a re-parse. For that flight its values go before the parts fitted by date, also in the totals of a
   part. A configuration of another aircraft (from before the flight was linked to this one) does not count. One that

@@ -1,5 +1,5 @@
 function out = plot_pitch_trim(f)
-%PLOT_PITCH_TRIM The NAV pitch trim loop of the CargoUAS tilt wing (CARGODRONE_PITCH_TRIM): in NAV with tilt mode
+%PLOT_PITCH_TRIM The NAV pitch trim loop of a tilt wing (CARGODRONE_PITCH_TRIM): in NAV with tilt mode
 %   PITCH, the mean wing tilt is the airspeed schedule plus an offset that the loop steps (wings up when the
 %   filtered pitch stays above the band, down when below) until the pitch settles inside the band.
 %   Panels: the scheduled, commanded (schedule + offset) and measured mean tilt with the steps; the offset; the

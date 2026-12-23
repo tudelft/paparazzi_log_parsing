@@ -351,9 +351,11 @@
   button:disabled { cursor:default; opacity:.55; }
   .list-scroll { max-height:65vh; overflow:auto; }
   .cols > .summary-kv { width:100%; grid-template-columns:max-content minmax(0, 1fr) max-content minmax(0, 1fr); column-gap:18px; }
-  .flight-focus { display:flex; flex-wrap:wrap; gap:12px 32px; padding-bottom:14px; margin-bottom:14px; border-bottom:1px solid var(--line); }
+  .flight-focus { display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px 28px; padding-bottom:14px; margin-bottom:14px; border-bottom:1px solid var(--line); }
   .flight-focus > div { min-width:0; }
-  .flight-focus .goal { flex:1 1 280px; }
+  .flight-focus .goal { max-width:420px; }
+  .flight-focus .goal .value { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; }
+  .flight-focus .below { font-size:13px; color:var(--mute); }
   /* a value the user may change: clicking it (or its label) opens Edit flight at that field */
   .edit-val, .edit-key { cursor:pointer; border-radius:4px; }
   .edit-val:hover, .edit-key:hover, .edit-key:hover + .edit-val { background:var(--hover); box-shadow:0 0 0 3px var(--hover); }
@@ -372,9 +374,14 @@
   .summary-groups { display:grid; grid-template-columns:repeat(auto-fit, minmax(300px, 1fr)); gap:14px 28px; }
   .summary-groups h3, .comment-block h3 { margin:0 0 6px; font-size:12px; color:var(--mute); text-transform:uppercase; letter-spacing:.03em; font-weight:600; }
   .summary-groups .kv { grid-template-columns:max-content minmax(0, 1fr); }
-  .summary-body { display:grid; grid-template-columns:minmax(0, 1fr) 340px; gap:20px; }
+  .summary-groups .kv > * { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .changed-mark { padding:0 6px; border-radius:4px; background:var(--warnbg); color:var(--warn); font-size:12px; white-space:nowrap; }
+  /* The map takes the width that the text does not need */
+  .summary-body { display:grid; grid-template-columns:minmax(0, 1fr) clamp(340px, 100vw - 1160px, 760px); gap:20px; }
+  .summary-body:has(.summary-map a[hidden]) { grid-template-columns:minmax(0, 1fr); }  /* no path, no map */
   .summary-map a, #overviewMap { display:block; height:100%; min-height:200px; border-radius:6px; }
   #overviewMap { border:1px solid var(--line); cursor:pointer; }
+  @media (min-width:1700px) { .summary-map a, #overviewMap { min-height:340px; } }
   @media (max-width:1100px) { .summary-body { grid-template-columns:minmax(0, 1fr); } .summary-map a, #overviewMap { height:220px; } }
   .comment-block { margin-top:14px; padding-top:12px; border-top:1px solid var(--line); }
   .status-line { margin-top:10px; font-size:13px; color:var(--mute); }
@@ -468,6 +475,7 @@
   <div class="page-tabs flight-tabs" role="tablist" aria-label="Flight sections">
     <button type="button" id="tab-overview" role="tab" aria-selected="true" aria-controls="panel-overview" data-tab="overview">Overview</button>
     <button type="button" id="tab-path" role="tab" aria-selected="false" aria-controls="panel-path" tabindex="-1" data-tab="path">Path &amp; charts</button>
+    <button type="button" id="tab-configuration" role="tab" aria-selected="false" aria-controls="panel-configuration" tabindex="-1" data-tab="configuration">Configuration</button>
     <button type="button" id="tab-weather" role="tab" aria-selected="false" aria-controls="panel-weather" tabindex="-1" data-tab="weather">Weather</button>
     <button type="button" id="tab-settings" role="tab" aria-selected="false" aria-controls="panel-settings" tabindex="-1" data-tab="settings">Settings<span class="n" id="settingsBadge"></span></button>
     <button type="button" id="tab-messages" role="tab" aria-selected="false" aria-controls="panel-messages" tabindex="-1" data-tab="messages">Messages<span class="n" id="messagesBadge"></span></button>
@@ -482,6 +490,11 @@
   </div>
   <div id="panel-overview" role="tabpanel" aria-labelledby="tab-overview">
   <section class="card" id="summary"></section>
+  </div>
+  <div id="panel-configuration" role="tabpanel" aria-labelledby="tab-configuration" hidden>
+  <section class="card"><div class="card-head"><h2>Configuration</h2>
+    <a class="push" id="aircraftConfiguration" hidden>All changes of this aircraft</a></div>
+    <div class="scroll" id="configurationTable"></div></section>
   <section class="card"><div class="card-head"><h2>Autopilot software</h2><span class="info-tip"><button type="button" aria-label="About the software version">i</button><span class="tip" role="tooltip" style="white-space:normal;width:340px">Versions sent by the aircraft when present. If that message is missing, the Paparazzi
       version from the GCS .log header is shown instead. The link goes to the
       repository the commit was found in; a private one only opens for people with access to it.</span></span></div><div id="versions"></div></section>
@@ -676,14 +689,6 @@
     <div class="row"><button type="submit" class="primary" id="editSave">Save</button> <button type="button" class="sec" onclick="$('editDialog').close()">Cancel</button></div>
   </form>
 </dialog>
-<dialog class="entry-dialog" id="actDialog" aria-labelledby="actTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
-  <div class="dialog-header"><h2 id="actTitle"></h2><button type="button" onclick="$('actDialog').close()">Close</button></div>
-  <form id="actForm">
-    <div id="actText"></div>
-    <p class="dialog-error" id="actError" role="alert"></p>
-    <div class="row"><button type="submit" class="primary" id="actSave">OK</button> <button type="button" class="sec" onclick="$('actDialog').close()">Cancel</button></div>
-  </form>
-</dialog>
 <dialog class="entry-dialog" id="messageDialog" aria-labelledby="messageTitle">
   <div class="dialog-header"><h2 id="messageTitle">Any message</h2><button type="button" onclick="$('messageDialog').close()">Close</button></div>
   <input type="search" id="messageSearch" placeholder="Search a message or field" aria-label="Search a message or field">
@@ -738,7 +743,10 @@
 <script src="/edit-server.js"></script>
 <script src="/edit-frame.js"></script>
 <script src="/aircraft-log-entry.js"></script>
+<script src="/aircraft-part-value.js"></script>
 <script src="/flight-technical-log.js"></script>
+<script src="/aircraft-software-file.js"></script>
+<script src="/flight-configuration.js"></script>
 <script src="/flight-link-quality.js"></script>
 <script src="/flight-overview-map.js"></script>
 <script src="/flight-overview-sources.js"></script>

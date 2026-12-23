@@ -1,21 +1,24 @@
 // The dialogs of the named configurations of an aircraft (aircraft-named-configurations.js): add and edit one, and set
 // one on several flights.
-// From edit-*.js: EditFrame, EditServer. From detail-format.js: DetailFormat. From theme.js: esc(), Times.
+// From edit-*.js: EditFrame, EditServer. From detail-format.js: DetailFormat.
+// From aircraft-part-value.js: PartValue. From theme.js: esc(), Times.
 window.ConfigurationDialogs = (() => {
   const field = (name, label, control, isWide) => EditFrame.fieldHtml(name, label, control, isWide);
   const fieldValue = name => EditFrame.control(name)?.value.trim() || '';
   const fullName = ({name, description}) => description ? `${name}: ${description}` : name;
 
-  // ---- Lines of a part and its value, with always an empty one to go on
+  // ---- Lines of a part, its amount, value and arrangement, with always an empty one to go on
 
-  const PLACEHOLDERS = [['Battery', '2x 6S'], ['Mass', '18.2 kg'], ['CG', '412 mm']];
+  const PLACEHOLDERS = [['Battery', '6S', '2'], ['Mass', '18.2 kg', ''], ['CG', '412 mm', '']];
 
-  function lineHtml({part = '', value = ''} = {}, index = PLACEHOLDERS.length) {
-    const [partHint = 'Part', valueHint = 'Value'] = PLACEHOLDERS[index] || [];
-    return `<div class="part-line">
+  function lineHtml({part = '', value = '', amount = '', arrangement = ''} = {}, index = PLACEHOLDERS.length) {
+    const [partHint = 'Part', valueHint = 'Value', amountHint = 'Amount'] = PLACEHOLDERS[index] || [];
+    return `<div class="part-line ${PartValue.arrangementClass({amount, arrangement})}">
       <input data-part list="partNames" maxlength="60" autocomplete="off" aria-label="Part"
         value="${esc(part)}" placeholder="${partHint}">
-      <input data-value maxlength="200" aria-label="Value" value="${esc(value)}" placeholder="${valueHint}"></div>`;
+      ${PartValue.amountInputHtml(`data-amount aria-label="Amount" placeholder="${amountHint}"`, amount)}
+      <input data-value maxlength="200" aria-label="Value" value="${esc(value)}" placeholder="${valueHint}">
+      ${PartValue.arrangementInputHtml('data-arrangement aria-label="Arrangement"', arrangement)}</div>`;
   }
 
   // partNames: to choose from; a click on an empty line shows them
@@ -27,17 +30,23 @@ window.ConfigurationDialogs = (() => {
       <datalist id="partNames">${partNames.map(name => `<option value="${esc(name)}">`).join('')}</datalist></div>`;
   }
 
+  const readLine = line => ({
+    part: line.querySelector('[data-part]').value.trim(),
+    value: line.querySelector('[data-value]').value.trim(),
+    amount: PartValue.readAmount(line.querySelector('[data-amount]')),
+    arrangement: line.querySelector('[data-arrangement]').value.trim(),
+  });
+
   function readLines() {
-    const lines = [...document.querySelectorAll('#partLines .part-line')].map(line => ({
-      part: line.querySelector('[data-part]').value.trim(),
-      value: line.querySelector('[data-value]').value.trim(),
-    }));
+    const lines = [...document.querySelectorAll('#partLines .part-line')].map(readLine);
     return lines.filter(({part, value}) => part || value);
   }
 
   function attachLines() {
     const lines = document.getElementById('partLines');
-    lines.oninput = () => {
+    lines.oninput = event => {
+      const line = event.target.closest('.part-line');
+      PartValue.showArrangement(line, readLine(line));
       const isFull = [...lines.lastElementChild.querySelectorAll('input')].some(input => input.value);
       if (isFull) lines.insertAdjacentHTML('beforeend', lineHtml());
     };
@@ -58,7 +67,7 @@ window.ConfigurationDialogs = (() => {
 
   const flightHtml = (flight, names) => {
     const start = flight.takeoff_utc ? Times.time(flight.takeoff_utc) : 'No time';
-    const title = flight.parts.map(({part, value}) => `${part}: ${value}`).join('\n');
+    const title = flight.parts.map(line => `${line.part}: ${PartValue.text(line)}`).join('\n');
     return `<label class="check-field"${flight.can_edit ? '' : ' title="You may not change this flight"'}>
       <input type="checkbox" name="flight" value="${flight.flight_id}"${flight.can_edit ? '' : ' disabled'}>
       <span>${esc(start)}</span><span class="mute">${esc(DetailFormat.duration(flight.duration_s) || '')}</span>

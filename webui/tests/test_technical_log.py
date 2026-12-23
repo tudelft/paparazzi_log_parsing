@@ -8,6 +8,7 @@ from pathlib import Path
 
 from core import db
 from fleet import configuration
+from fleet import software
 from fleet import technical_log
 from .test_historical import AppTests
 
@@ -167,9 +168,47 @@ class ConfigurationTests(TechnicalLogCase):
         self.assertEqual(self.log()["entries"][0]["text"], "Motors: MN3108 replaced by MN4006. Bearing worn")
         entry = dict(drone_id=1, takeoff_utc="2026-10-01T10:00:10Z", sources=[{"flight_id": 1}])
         flown = configuration.of_flight(self.con, entry)
-        self.assertEqual(flown["hardware"], [{"part": "Motors", "value": "MN3108"}])
+        self.assertEqual(flown["hardware"], [{"part": "Motors", "value": "MN3108", "amount": 1, "arrangement": ""}])
         self.assertEqual({s["item"]: s["value"] for s in flown["software"]},
                          {"Airframe": "Quad", "Autopilot version": "v6.4-1-gabc1234", "Flight plan": "Field"})
+
+    def test_a_part_has_an_amount(self):
+        self.change("MN3108", "2026-01-01", amount=4)
+        self.change("MN3108", "2026-02-01", amount=8, log=True)
+        self.change("MN4006", "2026-03-01", log=True)
+        self.assertEqual({entry["text"] for entry in self.log()["entries"]},
+                         {"Motors: 4× MN3108 replaced by 8× MN3108.", "Motors: 8× MN3108 replaced by MN4006."})
+        history = self.configuration()["hardware"][0]["history"]
+        self.assertEqual([row["amount"] for row in history], [1, 8, 4])
+        line = f"/api/drone-parts/{history[1]['id']}"
+        self.client.put(line, json={"value": "MN3110", "fitted_on": "2026-02-01"})  # the amount stays
+        self.assertEqual(self.configuration()["hardware"][0]["history"][1]["amount"], 8)
+        self.client.put(line, json={"value": "MN3110", "amount": None, "fitted_on": "2026-02-01"})
+        self.assertEqual(self.configuration()["hardware"][0]["history"][1]["amount"], 1)
+        for wrong in (0, -1, 1000, 1.5, "4", True):
+            self.assertEqual(self.change("MN3108", "2026-04-01", amount=wrong).status_code, 400, wrong)
+
+    def test_the_arrangement_of_a_part_counts(self):
+        def current():
+            return self.configuration()["hardware"][0]["history"][0]
+        self.change("6S", "2026-01-01", amount=4, arrangement="12S2P", log=True)
+        self.change("6s", "2026-02-01", amount=4, arrangement=" 6S4P ", log=True)
+        self.assertEqual({entry["text"] for entry in self.log()["entries"]},
+                         {"Motors: 4× 6S (12S2P) fitted.",
+                          "Motors (4× 6s): arrangement changed from 12S2P to 6S4P."})
+        flights = [dict(drone_id=1, flight_id=number, takeoff_utc=f"2026-0{number}-05T10:00:10Z",
+                        sources=[{"flight_id": number}])
+                   for number in (1, 2)]
+        (part,) = configuration.of_flight(self.con, flights[1], flights)["hardware"]
+        self.assertEqual((part["arrangement"], part["last"]["arrangement"], part["changed"]), ("6S4P", "12S2P", True))
+        line = f"/api/drone-parts/{current()['id']}"
+        self.client.put(line, json={"value": "6S", "fitted_on": "2026-02-01"})  # the arrangement stays
+        self.assertEqual(current()["arrangement"], "6S4P")
+        self.client.put(line, json={"value": "6S", "arrangement": "", "fitted_on": "2026-02-01"})
+        self.assertEqual(current()["arrangement"], "")
+        self.change("", "2026-03-01", amount=4, arrangement="12S2P")  # removed
+        self.assertEqual((current()["value"], current()["amount"], current()["arrangement"]), ("", 1, ""))
+        self.assertEqual(self.change("6S", "2026-04-01", arrangement="x" * 61).status_code, 400)
 
     def test_parts_show_in_the_order_set_by_hand(self):
         def names():
@@ -264,7 +303,8 @@ class ConfigurationTests(TechnicalLogCase):
             self.add_flight(number, f"2026-10-0{number}", plan=plan)
         plans = next(s for s in self.configuration()["software"] if s["item"] == "Flight plan")
         self.assertEqual([(h["value"], h["since"], h["flights"]) for h in plans["history"]],
-                         [("A", "2026-10-04", 1), ("B", "2026-10-03", 1), ("A", "2026-10-01", 2)])
+                         [("A", "2026-10-04T10:00:10Z", 1), ("B", "2026-10-03T10:00:10Z", 1),
+                          ("A", "2026-10-01T10:00:10Z", 2)])
 
     def set_airframe(self, flight_id, gain, extra=""):
         xml = f'<airframe name="Quad">\n  <define name="P" value="{gain}"/>{extra}\n</airframe>\n'
@@ -290,6 +330,30 @@ class ConfigurationTests(TechnicalLogCase):
                          ['-  <define name="P" value="1"/>', '+  <define name="P" value="2"/>'])
         for url in ("3/software/flight_plan", "3/software/settings", "99/software/airframe"):
             self.assertEqual(self.client.get(f"/api/aircraft/{url}").status_code, 404, url)
+
+    def test_layout_and_the_case_of_attribute_names_are_no_new_version(self):
+        old = '<airframe name="Quad">\n  <define name="P" value="a"/>\n  <define name="D" value="1"/>\n</airframe>'
+        same = ('  <airframe NAME="Quad">\n    <define NAME="P" VALUE="a"/>\n    <define NAME="D" VALUE="1"/>\n'
+                '  </airframe>')
+        self.assertEqual(db.contents_hash(old), db.contents_hash(same))
+        self.assertEqual(software.changed_lines(old, same), [])
+        for other in (same.replace('"a"', '"A"'), same.replace('"P"', '"p"')):  # the values do count
+            self.assertNotEqual(db.contents_hash(old), db.contents_hash(other))
+        changes = software.changed_lines(old, same.replace('VALUE="1"', 'VALUE="2"'))
+        self.assertEqual(changes[0], "@@ -1,4 +1,4 @@")
+        self.assertEqual([line for line in changes if line[0] in "+-"],
+                         ['-  <define name="D" value="1"/>', '+    <define NAME="D" VALUE="2"/>'])
+
+    def test_versions_flown_on_one_day_have_their_times_and_flights(self):
+        for number, (hour, gain) in enumerate(((9, 1), (11, 2), (12, 2), (15, 1)), 1):
+            self.add_flight(number, "2026-10-01", time=f"{hour:02}:00:00")
+            self.set_airframe(number, gain)
+        airframe = next(s for s in self.configuration()["software"] if s["key"] == "airframe")
+        period = airframe["history"][0]
+        self.assertEqual(period["flight_ids"], [1, 2, 3, 4])
+        self.assertEqual([(v["number"], v["since"][11:16], v["until"][11:16], v["flight_ids"])
+                          for v in period["versions"]],
+                         [(1, "15:00", "15:00", [4]), (2, "11:00", "12:00", [2, 3]), (1, "09:00", "09:00", [1])])
 
     def test_the_contents_only_of_logs_one_may_see(self):
         self.add_flight(1)
@@ -324,6 +388,11 @@ class ConfigurationTests(TechnicalLogCase):
             self.assertEqual(db.fill_config_names(path), 2)
             self.assertEqual(db.fill_config_names(path), 0)
             self.assertEqual(con.execute("SELECT airframe_name FROM aircraft").fetchall(), [("Quad & co",), ("",)])
+            con.execute("UPDATE aircraft SET airframe_hash='0123456789abcdef' WHERE id=1")  # by older rules
+            con.commit()
+            self.assertEqual([db.fill_config_names(path), db.fill_config_names(path)], [1, 0])
+            self.assertEqual(con.execute("SELECT airframe_hash FROM aircraft WHERE id=1").fetchone()[0],
+                             db.contents_hash(config["xml"]["airframe"]))
             con.close()
 
 

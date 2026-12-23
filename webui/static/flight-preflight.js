@@ -1,7 +1,7 @@
 // The pre-flight inspection and the last-minute risk assessment (LMRA) on the Overview; an inspection that is not
 // recorded can be confirmed there.
 // From flight-*.js: D, kv(), EditFlight, FlightChanges.
-// From theme.js: preflightStatusOnly(), LMRA_LABEL, PREFLIGHT_SPECIAL_HELP.
+// From theme.js: actDialog(), preflightStatusOnly(), LMRA_LABEL, PREFLIGHT_SPECIAL_HELP.
 window.FlightPreflight = (() => {
   const WARN_STYLE = ' style="color:var(--warn);font-weight:600"';
   const CONFIRM_BUTTON = ' <button type="button" class="small" onclick="FlightPreflight.confirm()">Confirm…</button>';
@@ -17,25 +17,18 @@ window.FlightPreflight = (() => {
     return `<span title="${tip}"${status.ok ? '' : WARN_STYLE}>${text}</span>` + (canConfirm ? CONFIRM_BUTTON : '');
   }
 
-  // "Nothing special" when the inspection is recorded without an assessment
+  // Behind the inspection; indoor flights and simulations need no assessment
   function assessmentHtml() {
     const {preflight, preflight_special: special} = D.entry;
-    if (special) return `<span class="note">${esc(special)}</span>`;
-    return preflight ? '<span class="mute">Nothing special</span>' : `<span${WARN_STYLE}>Not recorded</span>`;
-  }
-
-  // Indoor flights and simulations need no assessment
-  function assessmentRowHtml() {
-    const {preflight} = D.entry;
     if (preflight === 'not_needed') return '';
-    // short, so that the column with the labels stays narrow
-    const label = `<span title="${esc(`${LMRA_LABEL}: ${PREFLIGHT_SPECIAL_HELP}`)}">LMRA</span>`;
-    return preflight === 'confirmed' ? EditFlight.rowHtml('special', label, assessmentHtml())
-      : kv(label, assessmentHtml());
+    const tip = `${LMRA_LABEL}: ${special || (preflight ? 'nothing special' : 'not recorded')}`;
+    const text = special ? `LMRA: ${esc(special)}` : 'LMRA';
+    const html = `<span title="${esc(tip)}"${preflight ? '' : WARN_STYLE}>${text}</span>`;
+    return ' · ' + (preflight === 'confirmed' ? EditFlight.valueHtml('special', html) : html);
   }
 
-  function rowsHtml() {
-    return EditFlight.rowHtml('preflight', 'Pre-flight', inspectionHtml()) + assessmentRowHtml();
+  function rowHtml() {
+    return kv('Pre-flight', EditFlight.valueHtml('preflight', inspectionHtml()) + assessmentHtml());
   }
 
   function confirm() {
@@ -45,7 +38,7 @@ window.FlightPreflight = (() => {
         <textarea id="preflightSpecial" class="comment" maxlength="1000" rows="3"
           placeholder="Nothing special"></textarea>
         <span class="mute" style="font-size:12px">${esc(PREFLIGHT_SPECIAL_HELP)}</span></label>`;
-    FlightChanges.openDialog('Confirm the pre-flight inspection', text, 'Confirm', saveConfirmation);
+    actDialog('Confirm the pre-flight inspection', text, 'Confirm', saveConfirmation);
   }
 
   async function saveConfirmation(errorBox) {
@@ -55,5 +48,5 @@ window.FlightPreflight = (() => {
     await FlightChanges.reload();
   }
 
-  return {confirm, rowsHtml};
+  return {confirm, rowHtml};
 })();

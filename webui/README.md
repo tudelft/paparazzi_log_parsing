@@ -57,10 +57,13 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 
 ### Flight page
 
-- **Overview** shows the aircraft, crew, project, operator and category, the weather and the software version.
+- **Overview** shows the aircraft, crew, project, operator and category, the flight plan, distance, battery, wind and
+  how many parts and versions changed since the last flight.
   **Edit flight** changes them in one dialog (click a value to open it at that field); **⋯** re-parses or deletes the log.
-  **Configuration** lists the parts and software the aircraft flew with; **⋯ → Add to technical log…** writes down
+  **⋯ → Add to technical log…** writes down
   what happened to the aircraft on this flight.
+- **Configuration** lists the parts and software the aircraft flew with next to those of its last flight, what
+  changed first; **Changes** shows the changed lines of the airframe or flight plan.
 - **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (1×–30×), **Follow**, the time slider and the
   flight modes. **View ▾** sets how much of the path shows (all, or only around the time shown), the flight plan,
   model, ground, buildings and events (which kinds, and from which message level); **+ Add chart** chooses what is
@@ -145,14 +148,18 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
     Maintenance, until a later entry resolves the issue and an editor sets it back. The Aircraft list shows ⚠ with the number of open issues.
   - **Configuration**: the parts fitted by date and, from the logs, the airframe, autopilot version and flight plan.
     Click an airframe or flight plan to read it as it was flown, or an autopilot version for its commit on GitHub. When
-    the contents changed under the same name, the versions are numbered: open **… versions** for the flights of each,
-    and **Changes** for what is different from the version flown before it.
-    **Change part** for a new part. For the past, click a part and choose **Add earlier part** or **Edit** a line:
+    the contents changed under the same name, the versions are numbered: open **… versions** to see each,
+    and **Changes** for what is different from the version flown before it. The periods run from the first to the last
+    takeoff; click the number of flights to see them.
+    **Change part** for a new part, with an amount when there is more than one (8× shows before it)
+    and then, when useful, their arrangement, such as 4× 6S 11000mAh (12S2P).
+    For the past, click a part and choose **Add earlier part** or **Edit** a line:
     flights from then on show it. For several changes in a day, add a time or choose the flight it was fitted for.
     A part that was fitted more than once also shows its total flights and time; **Rename part** is there too.
     Drag a part by ⋮⋮ (or focus it and use ↑ ↓) to change the order, for everyone and also on the flight page.
     For an aircraft that switches between setups, **Add configuration** names one (such as `B: Four batteries`) with
-    the parts and values that differ, for example battery, mass or CG. **Set on flights** gives it to several flights
+    the parts, amounts, arrangements and values that differ, for example battery, mass or CG. **Set on flights** gives it to several
+    flights
     at once, with other values for those flights when needed; the table shows the flights and time of each.
   - **Configuration from the PprzGCS checklist**: add this line to the `<checklist>` of the airframe, with your own
     configurations, and choose one before each takeoff:
