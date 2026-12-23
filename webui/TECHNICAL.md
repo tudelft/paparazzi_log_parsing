@@ -299,7 +299,9 @@ chart data: earlier versions also listed downsampled topics and message types, a
 acknowledgements as messages. Mode changes come from the path; PX4 parameter changes after start and ArduPilot `PARM`
 are setting changes. Re-parse outdated logs to update existing PX4, ArduPilot and tlog flights.
 In a tlog only the heartbeats of the autopilot (component 1) of the recorded vehicle say when it is armed, not those of
-the ground station; tlogs parsed before that are parsed again once at startup (`requeue_tlogs`).
+the ground station; a tlog in which it was never armed has no flights, and one without its heartbeats is one recording.
+Tlogs parsed before that are parsed again once at startup (`requeue_tlogs`, `requeue_unarmed_tlogs`; the second skips
+logs with an edited flight).
 
 **PX4 navigation and flight boundaries.** MAV reader 1.0.3 uses `vehicle_land_detected`
 airborne intervals intersected with arming when both are available. An armed ground recording
@@ -576,13 +578,14 @@ repositories with **Contents: read**; organization policy may require approval. 
 but have lower rate limits. Tokens are hidden by `check-config`, excluded from API responses/logs/cache,
 and sent only to `api.github.com`; redirects are not followed. Restart the app after config changes.
 Successful resolutions persist indefinitely, also when the repositories or token change; misses expire after an
-hour, lookup errors after five minutes (or GitHub's longer rate-limit delay). The cache scope of a miss includes a
+hour, lookup errors after five minutes (for a rate limit, when GitHub says it ends, at least a minute). The cache scope of a miss includes a
 repository/token configuration fingerprint, never plaintext tokens. Rate-limit/network failures temporarily pause
 further requests across hashes; a rate-limited search only pauses the search.
 Logs → **Manage ▾** → **Find firmware commits…** (administrators, `POST /api/retry-firmware-commits`) forgets the
 misses and looks up the unresolved commits of parsed logs again in the background, newest flight date first (unknown dates last), without re-parsing.
 The dialog (`logs-firmware-commits.js`) shows the progress and result (`GET` on the same path; kept in memory, so a restart of
-the server ends the round: start it again). It does not estimate dates; for that use **Re-parse unknown dates** afterwards.
+the server ends the round: start it again). When GitHub limits the search, the round waits until the limit ends and
+searches again; after five waits in a row without an answer it goes on without waiting. It does not estimate dates; for that use **Re-parse unknown dates** afterwards.
 Parsing still completes with explicit warnings, retaining unknown dates when no
 estimate can be supported. After fixing configuration or waiting for cache expiry, use the individual
 log's **Re-parse** action to retry, or as an administrator use **Re-parse unknown dates**

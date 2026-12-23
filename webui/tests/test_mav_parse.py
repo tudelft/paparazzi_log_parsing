@@ -209,7 +209,7 @@ class PX4NavigationTests(unittest.TestCase):
         self.assertEqual(flights[0]["duration_s"], 10)
 
 
-def _tiny_tlog(path, board=None, versions=(), board_at_us=20_000, extra=()):
+def _tiny_tlog(path, board=None, versions=(), board_at_us=20_000, extra=(), armed=True):
     """versions: (component ID, 64-bit uid) for AUTOPILOT_VERSION messages, in that order (MAVLink 1: no uid2), from
     30 ms; the board line at board_at_us. extra: (offset µs, system ID, component ID, build(mav) -> message)."""
     from pymavlink import mavutil
@@ -222,7 +222,7 @@ def _tiny_tlog(path, board=None, versions=(), board_at_us=20_000, extra=()):
     def add(offset_us, msg, sender=mav):
         chunks.append(struct.pack(">Q", t0 + offset_us) + msg.pack(sender))
 
-    add(0, mav.heartbeat_encode(2, 3, 128, 0, 4))
+    add(0, mav.heartbeat_encode(2, 3, 128 if armed else 0, 0, 4))
     add(10_000, mav.statustext_encode(6, b"ArduCopter ready"))
     if board:
         add(board_at_us, mav.statustext_encode(6, board))
@@ -400,6 +400,15 @@ class ParseTests(unittest.TestCase):
                        + [(i * 1_000_000, 1, 1, never_armed) for i in range(6, 8)])
             flights = mav_parse.parse(path, path_rate=1)["aircraft"][0]["flights"]
         self.assertEqual([round(f["duration_s"]) for f in flights], [5])
+
+    def test_a_tlog_in_which_the_vehicle_was_never_armed_has_no_flights(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = Path(d) / "link.tlog"
+            _tiny_tlog(path, armed=False, extra=[  # QGroundControl always says it is armed
+                (i * 1_000_000 + 200_000, 255, 190, lambda mav: mav.heartbeat_encode(6, 8, 128, 0, 4)) for i in range(8)])
+            ac = mav_parse.parse(path, path_rate=1)["aircraft"][0]
+        self.assertEqual((ac["name"], ac["flights"]), ("MAVLink-1", []))
+        self.assertIn("ArduCopter ready", [m["text"] for m in ac["info_messages"]])
 
     def test_tlog_statustext_and_heartbeat_arming(self):
         with tempfile.TemporaryDirectory() as d:
