@@ -200,7 +200,7 @@
   <p class="mute">Upload a ZIP with <span class="mono">manifest.csv</span> (<a href="/api/admin/documents/import/template">template</a>) and the files; check the preview, then import. Columns: see the template; <em>title</em> and <em>file</em> are required, and a column left out keeps the existing document&#39;s value.</p>
   <p class="dialog-error" id="importError" role="alert"></p>
   <label class="field">ZIP<input type="file" id="importFile" accept=".zip,application/zip"></label>
-  <div class="panel-row"><button type="button" class="sec" onclick="DocumentsImport.preview()">Preview</button>
+  <div class="panel-row"><button type="button" class="sec" id="importCheck" onclick="DocumentsImport.preview()">Preview</button>
     <button type="button" class="primary" id="importCommit" hidden onclick="DocumentsImport.commit()">Import</button>
     <span class="mute" id="importStatus" role="status"></span></div>
   <div class="scroll" id="importPreview"></div>

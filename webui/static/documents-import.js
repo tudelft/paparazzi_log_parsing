@@ -4,6 +4,8 @@ window.DocumentsImport = (() => {
   const API = '/api/admin/documents/import';
 
   let previewToken = null;  // of the previewed ZIP, to import that one
+  let latestPreview = 0;  // only its answer counts
+  let isImporting = false;
 
   async function request(url, options) {
     const response = await fetch(url, options);
@@ -15,15 +17,28 @@ window.DocumentsImport = (() => {
   const countOf = (count, one, many) => `${count} ${count === 1 ? one : many}`;
 
   function reset() {
+    latestPreview += 1;
     previewToken = null;
     for (const id of ['importError', 'importStatus', 'importPreview']) $(id).textContent = '';
     $('importCommit').hidden = true;
   }
 
+  // Opened again while it imports: it still shows that
   function open() {
-    $('importFile').value = '';
-    reset();
+    if (!isImporting) {
+      $('importFile').value = '';
+      reset();
+    }
     $('importDialog').showModal();
+  }
+
+  // Another ZIP needs its own preview
+  $('importFile').onchange = reset;
+
+  // One import at a time, and no other ZIP meanwhile
+  function setImporting(isOn) {
+    isImporting = isOn;
+    for (const id of ['importFile', 'importCheck', 'importCommit']) $(id).disabled = isOn;
   }
 
   function showError(error) {
@@ -111,10 +126,12 @@ window.DocumentsImport = (() => {
     const body = new FormData();
     body.append('file', file);
     $('importStatus').textContent = 'Checking…';
+    const thisPreview = latestPreview;
     try {
-      showPlan(await request(API, {method: 'POST', body}));
+      const plan = await request(API, {method: 'POST', body});
+      if (thisPreview === latestPreview) showPlan(plan);
     } catch (error) {
-      showError(error);
+      if (thisPreview === latestPreview) showError(error);
     }
   }
 
@@ -132,7 +149,7 @@ window.DocumentsImport = (() => {
     }
     $('importError').textContent = '';
     $('importStatus').textContent = 'Importing…';
-    $('importCommit').disabled = true;
+    setImporting(true);
     try {
       const result = await request(`${API}/commit`, {
         method: 'POST',
@@ -146,7 +163,7 @@ window.DocumentsImport = (() => {
     } catch (error) {
       showError(error);
     } finally {
-      $('importCommit').disabled = false;
+      setImporting(false);
     }
   }
 

@@ -111,7 +111,8 @@ window.DocumentsList = (() => {
 
   function renderSearch() {
     const {documents} = state.data;
-    if ($('q').value !== query) $('q').value = query;
+    // Only another search (Back, a link): while typing, the box keeps its spaces and capitals
+    if (normalized($('q').value) !== query) $('q').value = query;
     const shownCount = documents.filter(isDocumentMatch).length;
     $('count').textContent = query ? `${shownCount} of ${documents.length}` : documents.length;
   }

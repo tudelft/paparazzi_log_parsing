@@ -13,9 +13,10 @@ window.DocumentsRows = (() => {
     return `${Number(day)} ${MONTHS[month - 1]} ${year}`;
   }
 
-  // Of a document outside its dates
+  // Of a document outside its dates, by the day of the server. This computer may still be a day behind: without a first
+  // day it can only have expired.
   function hiddenDate(from, until) {
-    if (until && until < Times.today()) {
+    if (until && (until < Times.today() || !from)) {
       return {text: `expired ${longDate(until)}`, cls: 'expired', tip: 'Only administrators see it'};
     }
     return {text: `from ${longDate(from)}`, cls: 'expired', tip: 'Not valid yet: only administrators see it'};
