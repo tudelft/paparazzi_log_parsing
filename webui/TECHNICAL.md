@@ -1939,8 +1939,8 @@ stays listed. Non-admins only count qualifications they may see.
 Logbook has no top-level project filter and no longer applies a previously saved project filter.
 The menu (`theme-nav.js`) has Home (`/home`), Logbook (`/`), Agenda (`/agenda`, with `LOGDB_MODULES=agenda`), Training (`/training`, when
 `LOGDB_TRAINING=1`), Safety (`/safety`, when `LOGDB_SAFETY=1`) and **Directory ▾** (People, Aircraft, Projects, Locations,
-Documents at `/documents` when `LOGDB_DOCUMENTS=1`, then Logs at `/logs` and Statistics at
-`/stats`, then module entries and, for administrators, the Audit log; a line between the groups), then the flight filters.
+Documents at `/documents` when `LOGDB_DOCUMENTS=1`, Logs at `/logs`; below a line Statistics at
+`/stats`, module entries and, for administrators, the Audit log; no line when Statistics is the only one there), then the flight filters.
 With an empty logbook (`logbook: false` in `/api/me`, `has_logbook`; cached as localStorage `logdbLogbook`) the menu has
 Projects in Logbook's place, Logbook under Directory above Logs (`/` itself is unchanged) and no flight filters. On the right: **⬆ Upload** (for admins and members with add or full access on a project, `can_upload` in `/api/me`) and the name menu (My account, Night mode, Times, Sign out). Menus close on a click elsewhere or Escape.
 
@@ -3202,7 +3202,7 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
 - `core.requires(module)`: it works with another module, which must come before it in `LOGDB_MODULES`; the start stops
   with that reason otherwise.
 - `core.nav(href, label, place="main"|"directory", admin=False, after=None, visible=None)`: a menu tab after Safety
-  (or after the tab whose href is `after`), or an entry in the last group of Directory ▾, before Audit log. `admin=True` shows it to
+  (or after the tab whose href is `after`), or an entry under Directory ▾ after Statistics. `admin=True` shows it to
   administrators only; `visible(user, con)` shows it only to the people it returns true for (a module's own role; an
   exception hides it). `/api/me` returns the entries the user may see as `module_nav`; `theme-remembered.js` keeps them like the
   other feature switches.
