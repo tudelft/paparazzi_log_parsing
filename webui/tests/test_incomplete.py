@@ -41,6 +41,10 @@ class IncompleteFlightTests(test_historical.AppTests):
                 for e in self.client.get("/api/incomplete-flights" + query).json["flights"]}
 
     def test_administrators_see_everyones_after_two_weeks(self):
+        self.assertEqual(self.missing(1, "?overdue=1"), {})  # 4 has no GPS: indoor
+        self.con.execute("UPDATE flights SET has_gps_position=1, takeoff_lat=40, takeoff_lon=5, landing_lat=40, landing_lon=5"
+                         " WHERE id=4")
+        self.con.commit()
         self.assertEqual(self.missing(1, "?overdue=1"), {4: ([4], None)})
         found = self.client.get("/api/logbook/missing").json
         self.assertEqual([sorted(found[k]["incomplete"]) for k in ("all", "overdue")], [[1, 2, 4, 5], [4]])

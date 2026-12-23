@@ -54,6 +54,11 @@
   .mute { color:var(--mute); }
   .bar { display:flex; gap:12px; align-items:center; margin-bottom:10px; flex-wrap:wrap; }
   .bar[hidden] { display:none; }
+  .filter-chip { display:inline-flex; align-items:center; gap:2px; padding:0 2px 0 10px; border-radius:999px;
+    background:color-mix(in srgb, var(--acc) 14%, var(--card)); color:var(--acc); white-space:nowrap; font-size:13px; }
+  .filter-chip[hidden] { display:none; }
+  .filter-chip button { background:none; color:inherit; padding:4px 7px; border-radius:999px; }
+  .filter-chip button:hover { background:color-mix(in srgb, var(--acc) 12%, transparent); }
   a { color:var(--acc); }
   .parse-notice { margin:0 0 12px; padding:8px 12px; border-radius:6px; background:var(--warnbg); color:var(--warn); display:flex; flex-wrap:wrap; gap:6px 10px; align-items:baseline; }
   .parse-notice a { margin-left:auto; }
