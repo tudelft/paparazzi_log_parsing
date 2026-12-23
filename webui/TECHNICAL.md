@@ -1856,6 +1856,9 @@ alias with "+N", and long text cut off with the full value on hover. It is sorte
 and other serials after by name; the headers sort too. Search, status, filters and sort are kept in the URL; hidden
 columns and the column order ([Columns menu](#column-menu)) are a per-browser preference. It is
 paginated at the bottom like the logbook (20 rows by default; page and rows per page in the URL).
+The scripts of the overview are `static/fleet-*.js`, one per feature, in the order `aircraft.html` lists them:
+`fleet-state.js` (what the others share) first, `fleet-page.js` (loading, search, URL and history) last. Those of the page
+of one aircraft are `aircraft-*.js` and `detail-*.js`.
 All aircraft and people are listed by default. **Only with logs** (Aircraft, `with_logs=1`; not with My aircraft)
 hides aircraft without uploaded logs or paper records; **Only with flights** (People) hides people without any log,
 paper record or approved qualification. A person counts as having logs as uploader or as linked PIC/PAC/GCS; the open aircraft or person
