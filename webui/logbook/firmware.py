@@ -69,7 +69,8 @@ def request_json(path, token):
             delay = 300
             reset = exc.headers.get("X-RateLimit-Reset", "")
             retry = exc.headers.get("Retry-After", "")
-            if exc.code == 403 and not retry and exc.headers.get("X-RateLimit-Remaining") != "0":
+            if (exc.code == 403 and not retry and exc.headers.get("X-RateLimit-Remaining") != "0"
+                    and "rate limit" not in github_message(exc).lower()):  # the secondary limit has no header
                 raise LookupError("github_access_denied",
                                   "GitHub denied access to a repository; check the token's access and retry later.") from exc
             if reset.isdigit():
@@ -90,12 +91,17 @@ def request_json(path, token):
         raise LookupError("invalid_response", "GitHub returned invalid firmware metadata.") from exc
 
 
+def github_message(error):
+    """What GitHub says in an error answer; it can be read once."""
+    try:
+        return str(json.loads(error.read(10_000))["message"])
+    except (ValueError, KeyError, TypeError, AttributeError, OSError):
+        return ""
+
+
 def is_unknown_commit(error):
     """GitHub answers 422, not 404, for a hash that is not in a repository it may read."""
-    try:
-        return json.loads(error.read(10_000))["message"].startswith("No commit found")
-    except (ValueError, KeyError, TypeError, AttributeError, OSError):
-        return False
+    return github_message(error).startswith("No commit found")
 
 
 def commit_metadata(data, revision, repository):
@@ -112,7 +118,12 @@ def commit_metadata(data, revision, repository):
 
 
 def commit_in(repository, revision, token):
-    data = request_json(f"/repos/{repository}/commits/{revision}", token)
+    try:
+        data = request_json(f"/repos/{repository}/commits/{revision}", token)
+    except LookupError as exc:
+        if exc.resolution != "github_access_denied":
+            raise
+        raise LookupError(exc.resolution, f"GitHub denied access to {repository}; check the token's access.") from exc
     return commit_metadata(data, revision, repository) if data is not None else None
 
 
@@ -126,6 +137,8 @@ def search_public(revision, token):
     try:
         search = request_json("/search/commits?" + query, token)
     except LookupError as exc:
+        if exc.resolution == "github_access_denied":
+            raise LookupError(exc.resolution, "GitHub denied the commit search; check the token's access.") from exc
         if exc.resolution != "github_access_or_rate_limit":
             raise
         _search_paused_until = time.time() + exc.retry_after
@@ -156,7 +169,12 @@ def search_public(revision, token):
             raise LookupError("invalid_response", "GitHub search returned an invalid repository name.")
         name = names[0]
         # Global search can contain unrelated repositories; accept only the Paparazzi fork network.
-        repo = request_json(f"/repos/{name}", token)
+        try:
+            repo = request_json(f"/repos/{name}", token)
+        except LookupError as exc:
+            if exc.resolution != "github_access_denied":
+                raise
+            continue  # e.g. a fork that GitHub blocked: the commit can be in another one
         source = repo.get("source") if isinstance(repo, dict) else None
         if isinstance(source, dict) and source.get("full_name") == UPSTREAM:
             result = commit_in(name, revision, token)
@@ -308,11 +326,13 @@ def unresolved(timing):
     return [v for v in (timing or {}).get("firmware") or [] if v.get("revision") and v.get("resolution") != "resolved"]
 
 
-def retry_stored(con, log_ids, **lookup_options):
+def retry_stored(con, log_ids, progress=lambda *counts: None, **lookup_options):
     """Look up the unresolved commits of parsed logs again, without parsing them. Dates are not estimated here: that
-    needs a re-parse. Returns how many logs got a commit."""
-    updated = 0
-    for log_id in log_ids:
+    needs a re-parse. progress(done, found, unanswered) is called before each log and at the end; unanswered are logs
+    GitHub gave no complete answer for. Returns how many logs got a commit."""
+    updated = unanswered = 0
+    for done, log_id in enumerate(log_ids):
+        progress(done, updated, unanswered)
         row = con.execute("SELECT timing, start_utc FROM logs WHERE id=? AND status='done'", (log_id,)).fetchone()
         timing = json.loads(row["timing"]) if row and row["timing"] else None
         versions = unresolved(timing)
@@ -331,6 +351,9 @@ def retry_stored(con, log_ids, **lookup_options):
 
         db.retry_locked(write, con)
         updated += any(version["resolution"] == "resolved" for version in versions)
+        unanswered += (all(version["resolution"] != "resolved" for version in versions)
+                       and any(version["resolution"] != "revision_unresolved" for version in versions))
+    progress(len(log_ids), updated, unanswered)
     return updated
 
 

@@ -578,8 +578,9 @@ hour, lookup errors after five minutes (or GitHub's longer rate-limit delay). Th
 repository/token configuration fingerprint, never plaintext tokens. Rate-limit/network failures temporarily pause
 further requests across hashes; a rate-limited search only pauses the search.
 Logs → **Manage ▾** → **Find firmware commits…** (administrators, `POST /api/retry-firmware-commits`) forgets the
-misses and looks up the unresolved commits of parsed logs again in the background, without re-parsing. It does not
-estimate dates; for that use **Re-parse unknown dates** afterwards.
+misses and looks up the unresolved commits of parsed logs again in the background, newest flight date first (unknown dates last), without re-parsing.
+The dialog (`logs-firmware-commits.js`) shows the progress and result (`GET` on the same path; kept in memory, so a restart of
+the server ends the round: start it again). It does not estimate dates; for that use **Re-parse unknown dates** afterwards.
 Parsing still completes with explicit warnings, retaining unknown dates when no
 estimate can be supported. After fixing configuration or waiting for cache expiry, use the individual
 log's **Re-parse** action to retry, or as an administrator use **Re-parse unknown dates**

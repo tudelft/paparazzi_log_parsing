@@ -403,8 +403,10 @@ class StoredFirmwareTests(AppTests):
         start = self.con.execute("SELECT start_utc FROM logs WHERE id=?", (log_id,)).fetchone()[0]
         self.assertEqual(self.client.post("/api/retry-firmware-commits").status_code, 403)
         found = {**METADATA, "repository": "team/private"}
+        progress = []
         with patch.object(firmware, "resolve", return_value=found):
-            self.assertEqual(firmware.retry_stored(self.con, [log_id]), 1)
+            self.assertEqual(firmware.retry_stored(self.con, [log_id], lambda *now: progress.append(now)), 1)
+        self.assertEqual(progress, [(0, 0, 0), (1, 1, 0)])
         row = self.con.execute("SELECT * FROM logs WHERE id=?", (log_id,)).fetchone()
         version = json.loads(row["timing"])["firmware"][0]
         self.assertEqual((version["repository"], row["status"], row["start_utc"]), ("team/private", "done", start))
@@ -424,6 +426,75 @@ class StoredFirmwareTests(AppTests):
             self.assertEqual(self.client.post("/api/retry-firmware-commits").json, {"logs": 1})
             self.assertTrue(done.wait(5))
         self.assertEqual(retry.call_args.args[1], [log_id])
+
+    def test_the_retry_starts_with_the_newest_flight_dates(self):
+        ids = {}
+        for year in (2022, 2024, 2023):
+            doc = fixture(start=datetime(year, 1, 1, tzinfo=timezone.utc))
+            with patch.object(firmware, "resolve", return_value={"resolution": "revision_unresolved"}):
+                firmware.enrich(doc, None)
+            ids[year] = self.insert_log(str(year), doc)
+        self.sign_in(1)
+        done = threading.Event()
+        with patch.object(firmware, "forget_misses"), patch.object(
+                firmware, "retry_stored", side_effect=lambda *a, **k: done.set() or 0) as retry:
+            self.client.post("/api/retry-firmware-commits")
+            self.assertTrue(done.wait(5))
+        self.assertEqual(retry.call_args.args[1], [ids[2024], ids[2023], ids[2022]])
+
+    def test_the_progress_of_the_retry_can_be_followed(self):
+        doc = fixture()
+        with patch.object(firmware, "resolve", return_value={"resolution": "revision_unresolved"}):
+            firmware.enrich(doc, None)
+        self.insert_log("followed", doc)
+        url = "/api/retry-firmware-commits"
+        self.assertEqual(self.client.get(url).status_code, 403)
+        self.sign_in(1)
+        looking, go_on = threading.Event(), threading.Event()
+
+        def slow(_con, _ids, progress, **_options):
+            progress(0, 0, 0)
+            looking.set()
+            go_on.wait(5)
+            progress(1, 0, 1)
+            return 1
+
+        with patch.object(firmware, "forget_misses"), patch.object(firmware, "retry_stored", side_effect=slow):
+            self.client.post(url)
+            self.assertTrue(looking.wait(5))
+            self.assertEqual(self.client.get(url).json,
+                             {"running": True, "failed": False, "done": 0, "total": 1, "found": 0,
+                              "unanswered": 0})
+            self.assertEqual(self.client.post(url).status_code, 409)
+            go_on.set()
+            for thread in threading.enumerate():
+                if thread.name == "firmware-commits":
+                    thread.join(5)
+        self.assertEqual(self.client.get(url).json,
+                         {"running": False, "failed": False, "done": 1, "total": 1, "found": 0,
+                          "unanswered": 1})
+
+    def test_the_secondary_rate_limit_is_not_denied_access(self):
+        for message, resolution in (("You have exceeded a secondary rate limit.", "github_access_or_rate_limit"),
+                                    ("Resource not accessible", "github_access_denied")):
+            error = HTTPError("https://api.github.com", 403, "Forbidden", {"X-RateLimit-Remaining": "20"},
+                              io.BytesIO(json.dumps({"message": message}).encode()))
+            with patch.object(firmware, "build_opener") as opener:
+                opener.return_value.open.side_effect = error
+                with self.assertRaises(firmware.LookupError) as raised:
+                    firmware.request_json("/search/commits", None)
+            self.assertEqual(raised.exception.resolution, resolution)
+
+    def test_a_blocked_fork_does_not_end_the_search(self):
+        commit = "a" * 40
+        items = [{"sha": commit, "repository": {"full_name": name}} for name in ("blocked/paparazzi", "good/paparazzi")]
+        denied = firmware.LookupError("github_access_denied", "denied")
+        answers = [{"total_count": 2, "incomplete_results": False, "items": items}, denied,
+                   {"source": {"full_name": firmware.UPSTREAM}}]
+        with patch.object(firmware, "request_json", side_effect=answers), patch.object(
+                firmware, "commit_in", return_value=METADATA) as commit_in:
+            self.assertEqual(firmware.search_public(commit, None), METADATA)
+        self.assertEqual(commit_in.call_args.args[0], "good/paparazzi")
 
     def test_parse_pipeline_enriches_and_persists_without_workers(self):
         doc = fixture()
