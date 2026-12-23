@@ -1,61 +1,126 @@
-// The breakdown cards.
-function group(list, keyFn, nameFn) {
-  const map = new Map();
-  for (const f of list) {
-    for (const k of [].concat(keyFn(f))) {
-      if (k == null) continue;
-      let b = map.get(k.key);
-      if (!b) map.set(k.key, b = {key: k.key, html: nameFn(f, k), name: k.name, flights: 0, seconds: 0, metres: null, last: ''});
-      b.flights += f.flight_count || 1;
-      b.seconds += f.duration_s || 0;
-      if (f.distance_m != null) b.metres = (b.metres || 0) + f.distance_m;
-      if ((f.takeoff_utc || '') > b.last) b.last = f.takeoff_utc || '';
+// The breakdown cards on the Overview: flights and hours per aircraft, project, location and crew member, the most
+// hours first. A card shows five rows, all with Show all.
+// From detail-state.js: DetailState, $. From detail-format.js: DetailFormat. From detail-links.js: DetailLinks.
+// From the theme: esc.
+window.DetailBreakdowns = (() => {
+  const state = DetailState;
+  const FIRST_ROWS = 5;
+
+  // ---- What a flight counts for: {key, name, html}, or null for none
+
+  function aircraftOf(flight) {
+    const name = flight.aircraft || '';
+    return {
+      key: flight.drone_id != null ? `fleet ${flight.drone_id}` : `name ${name.toLowerCase()}`,
+      name: name || 'Unknown',
+      html: DetailLinks.aircraft(flight),
+    };
+  }
+
+  const projectOf = flight => ({
+    key: flight.project_id ?? 'none',
+    name: flight.project_name || 'No project',
+    html: DetailLinks.project(flight),
+  });
+
+  function placeOf(flight) {
+    const {takeoff_place_id: id, takeoff_place: name} = flight;
+    return {
+      key: id ?? 'none',
+      name: name || 'Unnamed location',
+      html: id != null ? DetailLinks.item('locations', id, name) : '<span class="mute">Unnamed location</span>',
+    };
+  }
+
+  function personOf(flight, role) {
+    const user = flight[`${role}_user`];
+    const rawName = (flight[role] || '').trim();
+    if (!user && !rawName) return null;
+    return {
+      key: user ? `user ${user.id}` : `name ${rawName.toLowerCase()}`,
+      name: user ? user.display_name : rawName,
+      html: DetailLinks.person(flight, role),
+    };
+  }
+
+  // ---- The cards
+
+  const CARDS = [
+    {title: 'Aircraft', nameLabel: 'Aircraft', groupOf: aircraftOf, isShown: () => state.kind !== 'aircraft'},
+    {title: 'Projects', nameLabel: 'Project', groupOf: projectOf, isShown: () => state.kind !== 'projects'},
+    {title: 'Locations', nameLabel: 'Location', help: 'By takeoff location.', groupOf: placeOf,
+      isShown: () => state.kind !== 'locations'},
+    {title: 'PIC', nameLabel: 'PIC', help: 'Pilot in command.', groupOf: flight => personOf(flight, 'pic'),
+      isShown: () => state.kind !== 'people'},
+    {title: 'PAC', nameLabel: 'PAC', help: 'Payload / co-pilot.', groupOf: flight => personOf(flight, 'pac'),
+      isShown: () => state.kind !== 'people'},
+  ];
+
+  const byHours = (a, b) => b.seconds - a.seconds || b.flights - a.flights || a.name.localeCompare(b.name);
+
+  // The groups of the flights: {name, html, flights, seconds}
+  function groupsOf(flights, groupOf) {
+    const groups = new Map();
+    for (const flight of flights) {
+      const found = groupOf(flight);
+      if (!found) continue;
+      if (!groups.has(found.key)) groups.set(found.key, {...found, flights: 0, seconds: 0});
+      const group = groups.get(found.key);
+      group.flights += flight.flight_count || 1;
+      group.seconds += flight.duration_s || 0;
     }
+    return [...groups.values()].sort(byHours);
   }
-  return [...map.values()].sort((a, b) => b.seconds - a.seconds || b.flights - a.flights || a.name.localeCompare(b.name));
-}
 
-const byAircraft = list => group(list, f => ({key: f.drone_id != null ? 'd' + f.drone_id : 'n' + (f.aircraft || '').toLowerCase(), name: f.aircraft || 'Unknown'}), aircraftLink);
-const byProject = list => group(list, f => ({key: 'p' + (f.project_id ?? 'none'), name: f.project_name || 'No project'}), projectLink);
-const byPlace = list => group(list, f => ({key: f.takeoff_place_id != null ? 'l' + f.takeoff_place_id : 'none', name: f.takeoff_place || 'Unnamed location'}),
-  f => f.takeoff_place_id != null ? link('locations', f.takeoff_place_id, f.takeoff_place) : '<span class="mute">Unnamed location</span>');
-const personKey = (f, role) => {
-  const u = f[role + '_user'];
-  if (u) return {key: 'u' + u.id, name: u.display_name};
-  const raw = (f[role] || '').trim();
-  return raw ? {key: 'n' + raw.toLowerCase(), name: raw} : null;
-};
-const byPerson = (list, role, except) => group(list,
-  f => { const k = personKey(f, role); return k && k.key !== except ? k : null; },
-  f => personLink(f, role));
-
-const expandedBreakdowns = new Set();
-function toggleBreakdown(button, title, count) {
-  const expanded = !expandedBreakdowns.has(title);
-  if (expanded) expandedBreakdowns.add(title);
-  else expandedBreakdowns.delete(title);
-  button.closest('.breakdown').querySelectorAll('tr.extra-row').forEach(row => { row.hidden = !expanded; });
-  button.setAttribute('aria-expanded', String(expanded));
-  button.textContent = expanded ? 'Show fewer' : `Show all ${count}`;
-  window.viewState.save();
-}
-
-function table(title, hint, rows, nameCol) {
-  const expanded = expandedBreakdowns.has(title);
-  return `<section class="card breakdown"><h2>${esc(title)} <span class="detail-count">· ${rows.length}</span></h2>${hint ? `<details class="help-text"><summary>Help</summary><p>${esc(hint)}</p></details>` : ''}
-    <table><thead><tr><th>${esc(nameCol)}</th><th class="num">Flights</th><th class="num">Hours</th></tr></thead><tbody>
-    ${rows.length ? rows.map((r, i) => `<tr${i >= 5 ? ` class="extra-row"${expanded ? '' : ' hidden'}` : ''}><td>${r.html}</td><td class="num">${r.flights}</td><td class="num">${fmtHours(r.seconds)}</td></tr>`).join('')
-      : '<tr><td colspan="3" class="mute">No flights.</td></tr>'}
-    </tbody></table>${rows.length > 5 ? `<button type="button" class="show-all" aria-expanded="${expanded}" onclick="toggleBreakdown(this, '${esc(title)}', ${rows.length})">${expanded ? 'Show fewer' : `Show all ${rows.length}`}</button>` : ''}</section>`;
-}
-function renderBreakdowns(list) {
-  const parts = [];
-  if (KIND !== 'aircraft') parts.push(table('Aircraft', '', byAircraft(list), 'Aircraft'));
-  if (KIND !== 'projects') parts.push(table('Projects', '', byProject(list), 'Project'));
-  if (KIND !== 'locations') parts.push(table('Locations', 'By takeoff location.', byPlace(list), 'Location'));
-  if (KIND !== 'people') {
-    parts.push(table('PIC', 'Pilot in command.', byPerson(list, 'pic'), 'PIC'));
-    parts.push(table('PAC', 'Payload / co-pilot.', byPerson(list, 'pac'), 'PAC'));
+  function rowHtml(group, index, isOpen) {
+    const extra = index >= FIRST_ROWS ? ` class="extra-row"${isOpen ? '' : ' hidden'}` : '';
+    return `<tr${extra}><td>${group.html}</td><td class="num">${group.flights}</td>`
+      + `<td class="num">${DetailFormat.hours(group.seconds)}</td></tr>`;
   }
-  $('breakdowns').innerHTML = parts.join('');
-}
+
+  const buttonText = (isOpen, count) => isOpen ? 'Show fewer' : `Show all ${count}`;
+
+  function buttonHtml(title, isOpen, count) {
+    if (count <= FIRST_ROWS) return '';
+    return `<button type="button" class="show-all" data-breakdown="${title}" aria-expanded="${isOpen}">`
+      + `${buttonText(isOpen, count)}</button>`;
+  }
+
+  function cardHtml(card, flights) {
+    const {title, nameLabel, help} = card;
+    const groups = groupsOf(flights, card.groupOf);
+    const isOpen = state.openBreakdowns.has(title);
+    const rows = groups.map((group, index) => rowHtml(group, index, isOpen)).join('');
+    const helpHtml = help ? `<details class="help-text"><summary>Help</summary><p>${help}</p></details>` : '';
+    return `<section class="card breakdown"><h2>${title} ${DetailFormat.countHtml(groups.length)}</h2>${helpHtml}
+      <table>
+        <thead><tr><th>${nameLabel}</th><th class="num">Flights</th><th class="num">Hours</th></tr></thead>
+        <tbody>${rows || '<tr><td colspan="3" class="mute">No flights.</td></tr>'}</tbody>
+      </table>${buttonHtml(title, isOpen, groups.length)}</section>`;
+  }
+
+  function draw(flights) {
+    $('breakdowns').innerHTML = CARDS.filter(card => card.isShown()).map(card => cardHtml(card, flights)).join('');
+  }
+
+  // ---- Show all / Show fewer
+
+  function toggle(button) {
+    const title = button.dataset.breakdown;
+    const card = button.closest('.breakdown');
+    const isOpen = !state.openBreakdowns.has(title);
+    if (isOpen) state.openBreakdowns.add(title);
+    else state.openBreakdowns.delete(title);
+    card.querySelectorAll('tr.extra-row').forEach(row => { row.hidden = !isOpen; });
+    button.setAttribute('aria-expanded', String(isOpen));
+    button.textContent = buttonText(isOpen, card.querySelectorAll('tbody tr').length);
+    state.saveUrl();
+  }
+
+  $('breakdowns').addEventListener('click', event => {
+    const button = event.target.closest('[data-breakdown]');
+    if (button) toggle(button);
+  });
+
+  return {draw};
+})();

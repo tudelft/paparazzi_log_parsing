@@ -1,30 +1,70 @@
-// The map of the Overview.
-function renderMap(list) {
-  if (!map) {
+// The map on the Overview: the takeoff points of the shown flights, and on the page of a location also its area.
+// Modules add to it (page hook locations.map).
+// From detail-state.js: DetailState, $. From detail-format.js: DetailFormat. From Leaflet: L. From the theme: esc,
+// Modules.
+window.DetailMap = (() => {
+  const state = DetailState;
+  const {counted, hours} = DetailFormat;
+  const AREA_STYLE = {color: '#1f6feb', weight: 2, fillOpacity: .12};
+  const SPOT_STYLE = {color: '#1a7f37', weight: 2, fillOpacity: .55};
+  let map = null;
+  let layer = null;  // everything on the map but the background
+
+  function create() {
     map = L.map('map', {scrollWheelZoom: false}).setView([52, 4.4], 6);
-    L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
+    L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {
+      maxZoom: 19,
+      attribution: '© OpenStreetMap contributors',
+    }).addTo(map);
   }
-  map.invalidateSize();  // it may have been hidden (no flights) before
-  if (mapLayer) mapLayer.remove();
-  mapLayer = L.featureGroup().addTo(map);
-  if (KIND === 'locations') {
-    const sh = D.item.shape, style = {color: '#1f6feb', weight: 2, fillOpacity: .12};
-    if (sh.type === 'circle') L.circle(sh.center, {...style, radius: sh.radius_m}).addTo(mapLayer);
-    else L.polygon(sh.points, style).addTo(mapLayer);
-    Modules.call('locations.map', D.item, mapLayer);  // e.g. the agenda's flight area
+
+  function drawArea(place) {
+    const {shape} = place;
+    if (shape.type === 'circle') L.circle(shape.center, {...AREA_STYLE, radius: shape.radius_m}).addTo(layer);
+    else L.polygon(shape.points, AREA_STYLE).addTo(layer);
+    Modules.call('locations.map', place, layer);  // e.g. the agenda's flight area
   }
-  const spots = new Map();
-  for (const f of list) {
-    if (f.takeoff_lat == null) continue;
-    const k = `${f.takeoff_lat.toFixed(4)},${f.takeoff_lon.toFixed(4)}`;
-    const s = spots.get(k) || {lat: f.takeoff_lat, lon: f.takeoff_lon, n: 0, seconds: 0, place: f.takeoff_place};
-    s.n += 1; s.seconds += f.duration_s || 0;
-    spots.set(k, s);
+
+  // Takeoffs within about 10 m of each other are one spot
+  function spotsOf(flights) {
+    const spots = new Map();
+    for (const flight of flights) {
+      const {takeoff_lat: lat, takeoff_lon: lon} = flight;
+      if (lat == null) continue;
+      const key = `${lat.toFixed(4)},${lon.toFixed(4)}`;
+      if (!spots.has(key)) spots.set(key, {lat, lon, place: flight.takeoff_place, count: 0, seconds: 0});
+      const spot = spots.get(key);
+      spot.count += 1;
+      spot.seconds += flight.duration_s || 0;
+    }
+    return [...spots.values()];
   }
-  for (const s of spots.values()) {
-    L.circleMarker([s.lat, s.lon], {radius: Math.min(14, 5 + Math.sqrt(s.n) * 1.5), color: '#1a7f37', weight: 2, fillOpacity: .55})
-      .bindTooltip(`${s.place ? esc(s.place) + '<br>' : ''}${s.n} flight${s.n === 1 ? '' : 's'}, ${fmtHours(s.seconds)}`).addTo(mapLayer);
+
+  function drawSpot(spot) {
+    const place = spot.place ? `${esc(spot.place)}<br>` : '';
+    const radius = Math.min(14, 5 + Math.sqrt(spot.count) * 1.5);
+    L.circleMarker([spot.lat, spot.lon], {...SPOT_STYLE, radius})
+      .bindTooltip(`${place}${counted(spot.count, 'flight')}, ${hours(spot.seconds)}`)
+      .addTo(layer);
   }
-  const b = mapLayer.getBounds();
-  if (b.isValid()) map.fitBounds(b.pad(0.2), {maxZoom: 16});
-}
+
+  function draw(flights) {
+    const isLocation = state.kind === 'locations';
+    $('mapTitle').textContent = isLocation ? 'Area and takeoff points' : 'Takeoff locations';
+    if (!map) create();
+    map.invalidateSize();  // it may have been hidden (no flights) before
+    if (layer) layer.remove();
+    layer = L.featureGroup().addTo(map);
+    if (isLocation) drawArea(state.data.item);
+    spotsOf(flights).forEach(drawSpot);
+    const bounds = layer.getBounds();
+    if (bounds.isValid()) map.fitBounds(bounds.pad(0.2), {maxZoom: 16});
+  }
+
+  // After the Overview was hidden: the map was laid out without a size
+  function redraw() {
+    if (map) draw(state.shownFlights());
+  }
+
+  return {draw, redraw};
+})();

@@ -175,6 +175,17 @@ class HistoricalTests(AppTests):
                 self.assertEqual(response.status_code, 200, name)
                 self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
+    def test_page_loads_every_detail_script(self):
+        with self.client.get("/projects/1") as response:
+            loaded = re.findall(r'src="/(detail-[\w-]+\.js)"', response.get_data(as_text=True))
+        on_disk = sorted(path.name for path in web.PAGES_DIR.glob("detail-*.js"))
+        self.assertEqual(sorted(loaded), on_disk)
+        self.assertEqual((loaded[0], loaded[-1]), ("detail-state.js", "detail-page.js"))
+        for name in loaded:
+            with self.client.get("/" + name) as response:
+                self.assertEqual(response.status_code, 200, name)
+                self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
+
     def test_create_read_update_delete_and_no_fake_logs(self):
         response = self.create()
         self.assertEqual(response.status_code, 201, response.json)

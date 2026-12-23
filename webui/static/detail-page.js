@@ -1,73 +1,136 @@
-// Loads the item, draws the page and keeps its state in the URL.
-const realFetch = window.fetch;
-window.fetch = async (...args) => {
-  const r = await realFetch(...args);
-  if (r.status === 401) location.href = '/login';
-  return r;
-};
-fetch('/api/me').then(r => r.json()).then(d => {
-  me = d.user;
-  $('who').textContent = me.display_name + (me.is_admin ? ' (admin)' : '');
-  profileOn = !!d.person_profile && KIND === 'people';
-  if (D) loadProfile();
-});
-const namesLoaded = KIND !== 'locations' ? Promise.resolve() : Promise.all([
-  fetch('/api/operators').then(r => r.ok ? r.json() : {}).then(d => { operators = d.operators || []; }),
-  fetch('/api/authorisations').then(r => r.ok ? r.json() : {}).then(d => { authorisations = d.authorisations || []; })]).catch(() => {});
-// The item (again after Edit <item> saved a change: its details, chips and map follow).
-async function loadItem() {
-  const r = await fetch(`/api/detail/${KIND}/${ITEM_ID}`);
-  if (!r.ok) { $('page').hidden = true; $('missing').style.display = 'block'; document.title = 'Not found'; return; }
-  const first = !D;
-  D = await r.json();
-  await namesLoaded;
-  $('page').hidden = false;
-  renderHead();
-  if (first) { moduleCards(); loadProfile(); personAdminTabs(); }
-  render();
-}
-loadItem();
-function render() {
-  if (!D) return;
-  const list = shown();
-  // Without flights (in the flight filters) the chart, breakdowns and takeoff map would be empty: left out
-  $('timeCard').hidden = $('breakdowns').hidden = !list.length;
-  document.querySelector('.mapCard').hidden = !list.length && KIND !== 'locations';
-  renderTotals(list);
-  // Nothing at all yet (e.g. a project used only for GitHub): one line instead of the tiles
-  const nothing = !D.flights.length && !D.logs.length;
-  $('totals').hidden = nothing;
-  $('nothingYet').hidden = !nothing;
-  if (nothing) $('roleSummary').hidden = true;
-  renderChart(list);
-  renderBreakdowns(list);
-  DetailTables.renderFlights(list);
-  DetailTables.renderLogs();
-  renderMap(list);
-  renderTabs();
-  window.viewState.ready();
-}
+// The page of an item itself: loads the account and the item, draws the parts, and keeps tab, table pages and chart
+// step in the URL and the history. Last of the detail-*.js files.
+// From detail-state.js: DetailState, $. From the other detail-*.js files: the parts. From the theme: viewState.
 
-window.addEventListener('flightfilterschange', () => {
-  pages.flights.page = pages.logs.page = 0;
-  window.viewState.save(true);
-  render();
-});
-$('step').onchange = () => { window.viewState.save(true); renderChart(shown()); };
-window.viewState.setup((p, extra) => {
-  for (const key of ['flights','logs']) {
-    pages[key].page = window.viewState.integer(p.get(key+'_page'),1)-1;
-    pages[key].size = window.viewState.rowSize(p.get(key+'_size'));
+(() => {
+  const plainFetch = window.fetch;
+  window.fetch = async (...args) => {
+    const response = await plainFetch(...args);
+    if (response.status === 401) location.href = '/login';  // the session has expired
+    return response;
+  };
+})();
+
+(() => {
+  const state = DetailState;
+  const {viewState} = window;
+
+  // ---- Drawing
+
+  function draw() {
+    if (!state.data) return;
+    const flights = state.shownFlights();
+    // Without flights (in the flight filters) the chart, breakdowns and takeoff map would be empty: left out
+    $('timeCard').hidden = !flights.length;
+    $('breakdowns').hidden = !flights.length;
+    document.querySelector('.mapCard').hidden = !flights.length && state.kind !== 'locations';
+    DetailTotals.draw(flights);
+    DetailChart.draw(flights);
+    DetailBreakdowns.draw(flights);
+    DetailTables.renderFlights(flights);
+    DetailTables.renderLogs();
+    DetailMap.draw(flights);
+    DetailTabs.draw();
+    viewState.ready();
   }
-  $('step').value = ['day','week','month','year'].includes(p.get('step')) ? p.get('step') : 'month';
-  tab = /^[a-z][a-z0-9_-]*$/.test(p.get('tab') || '') ? p.get('tab') : 'overview';
-  expandedBreakdowns.clear(); (extra.breakdowns || []).forEach(k => expandedBreakdowns.add(k));
-}, p => {
-  const set = window.viewState.set;
-  for (const key of ['flights','logs']) {
-    set(p,key+'_page',pages[key].page+1,1); set(p,key+'_size',pages[key].size,20);
+
+  // ---- Loading
+
+  async function loadAccount() {
+    const response = await fetch('/api/me');
+    const answer = await response.json();
+    state.me = answer.user;
+    $('who').textContent = state.me.display_name + (state.me.is_admin ? ' (admin)' : '');
+    DetailProfile.setAvailable(!!answer.person_profile);
+    if (state.data) DetailProfile.load();
   }
-  set(p,'step',$('step').value,'month');
-  set(p,'tab',tab,'overview');
-  return {breakdowns:[...expandedBreakdowns]};
-}, render, {usesFilters: true});
+
+  async function loadList(name) {
+    const response = await fetch(`/api/${name}`);
+    const answer = response.ok ? await response.json() : {};
+    state[name] = answer[name] || [];
+  }
+
+  // The names of operators and authorisations, for the details of a location
+  async function loadNames() {
+    if (state.kind !== 'locations') return;
+    await Promise.all([loadList('operators'), loadList('authorisations')]).catch(() => {});
+  }
+
+  function showMissing() {
+    $('page').hidden = true;
+    $('missing').style.display = 'block';
+    document.title = 'Not found';
+  }
+
+  // Also after Edit <item> saved a change: the details, chips and map follow
+  async function loadItem() {
+    const response = await fetch(`/api/detail/${state.kind}/${state.itemId}`);
+    if (!response.ok) {
+      showMissing();
+      return;
+    }
+    const isFirst = !state.data;
+    state.data = await response.json();
+    await namesLoaded;
+    $('page').hidden = false;
+    DetailHeader.draw(loadItem);
+    DetailInfo.draw();
+    if (isFirst) {
+      DetailModuleCards.add();
+      DetailProfile.load();
+      DetailPersonTabs.add(loadItem);
+    }
+    draw();
+  }
+
+  loadAccount();
+  const namesLoaded = loadNames();
+  loadItem();
+
+  // ---- The URL and the history
+
+  window.addEventListener('flightfilterschange', () => {
+    state.pages.flights.page = 0;
+    state.pages.logs.page = 0;
+    state.saveUrl(true);
+    draw();
+  });
+
+  $('step').onchange = () => {
+    state.saveUrl(true);
+    DetailChart.draw(state.shownFlights());
+  };
+
+  const DEFAULT_STEP = 'month';
+
+  function restoreStep(step) {
+    const options = [...$('step').options].map(option => option.value);
+    $('step').value = options.includes(step) ? step : DEFAULT_STEP;
+  }
+
+  function restore(params, extra) {
+    for (const [name, table] of Object.entries(state.pages)) {
+      table.page = viewState.integer(params.get(`${name}_page`), 1) - 1;
+      table.size = viewState.rowSize(params.get(`${name}_size`));
+    }
+    restoreStep(params.get('step'));
+    const tab = params.get('tab') || '';
+    state.tab = /^[a-z][a-z0-9_-]*$/.test(tab) ? tab : 'overview';
+    state.openBreakdowns.clear();
+    for (const title of extra.breakdowns || []) state.openBreakdowns.add(title);
+  }
+
+  // The last value is the one that is left out of the URL
+  function save(params) {
+    for (const [name, table] of Object.entries(state.pages)) {
+      viewState.set(params, `${name}_page`, table.page + 1, 1);
+      viewState.set(params, `${name}_size`, table.size, 20);
+    }
+    viewState.set(params, 'step', $('step').value, DEFAULT_STEP);
+    viewState.set(params, 'tab', state.tab, 'overview');
+    return {breakdowns: [...state.openBreakdowns]};
+  }
+
+  viewState.setup(restore, save, draw, {usesFilters: true});
+})();

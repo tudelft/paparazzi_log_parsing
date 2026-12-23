@@ -1,52 +1,102 @@
-// The header of the page.
-function renderHead() {
-  const k = KINDS[KIND], it = D.item;
-  document.title = `${it.name} · ${k.label}`;
-  $('title').textContent = k.label;
-  $('name').textContent = it.name;
-  $('crumb').textContent = k.listLabel;
-  $('crumb').href = k.list;
-  const chips = [];
-  if (KIND === 'people') {
-    if (it.is_admin) chips.push('Admin');
-    if (!it.is_active) chips.push('Deactivated');
-    // how the person signs in (sign_in_label in app.py), not how the account was made; a deactivated one cannot
-    else if (it.sign_in) chips.push(it.sign_in === 'Not active yet' || it.sign_in === 'No sign-in yet' ? {t: it.sign_in, cls: 'pending'} : it.sign_in);
-  } else if (KIND === 'aircraft') {
-    if (it.unique_id) chips.push(it.unique_id);
-    if (it.status) chips.push(it.status);
-  } else if (KIND === 'projects') {
-    if (it.role) chips.push(D.all ? 'Admin' : ACCESS[it.role] || it.role);
-    if (it.archived) chips.push('Archived');
-  } else if (KIND === 'locations') {
-    chips.push(it.indoor ? 'Indoor' : 'Outdoor');
-  }
-  $('chips').innerHTML = chips.map(c => {
-    const t = typeof c === 'string' ? c : c.t;
-    const cls = typeof c === 'string' ? '' : (c.cls ? ' ' + c.cls : '');
-    return `<span class="chip${cls}">${esc(t)}</span>`;
-  }).join(' ');
-  $('itemDescription').textContent = it.description || '';
-  $('itemDescription').hidden = !it.description;
-  $('scope').textContent = D.all ? '' : 'Only flights and log files you have access to are counted.';
-  $('viewAsBtn').hidden = !(KIND === 'people' && it.can_view_as);
-  // Edit <item> for who may change it: its Edit dialog here (edit-dialogs.js); Save reloads the item, Delete goes to
-  // the list. People: each admin tab has its own Edit button instead (personAdminTabs).
-  const admin = !!D.all, edit = {people: false, projects: (admin || it.role === 'manager') && 'project',
-    aircraft: (admin || it.can_edit) && 'aircraft', locations: admin && 'location'}[KIND];
-  $('editItemBtn').hidden = !edit;
-  if (edit) {
-    $('editItemBtn').textContent = `Edit ${edit}`;
-    $('editItemBtn').onclick = () => EditDialogs.open(edit, ITEM_ID, {saved: loadItem, deleted: () => location.replace(KINDS[KIND].list)});
-  }
-  $('mapTitle').textContent = KIND === 'locations' ? 'Area and takeoff points' : 'Takeoff locations';
-  renderInfo();
-}
+// The header of the page of an item: the link to its list, the name with chips, Edit <item> for who may change it, and
+// View as on the page of a person.
+// From detail-state.js: DetailState, $. From edit-dialogs.js: EditDialogs. From the theme: esc.
+window.DetailHeader = (() => {
+  const state = DetailState;
 
-$('viewAsBtn').onclick = async () => {
-  $('viewAsBtn').disabled = true;
-  const r = await fetch(`/api/view-as/${ITEM_ID}`, {method: 'POST'});
-  if (r.ok) { location.href = '/'; return; }
-  $('viewAsBtn').disabled = false;
-  $('err').textContent = (await r.json().catch(() => ({}))).error || `Could not view as this person (${r.status}).`;
-};
+  const KINDS = {
+    people: {label: 'Person', list: '/people', listLabel: 'People'},
+    aircraft: {label: 'Aircraft', list: '/aircraft', listLabel: 'Aircraft'},
+    projects: {label: 'Project', list: '/projects', listLabel: 'Projects'},
+    locations: {label: 'Location', list: '/locations', listLabel: 'Locations'},
+  };
+
+  const PROJECT_ROLES = {
+    view: 'See logs',
+    add: 'Add logs',
+    edit: 'See, add and edit',
+    full: 'See, add, edit and delete',
+    manager: 'Manager',
+  };
+
+  // ---- Chips
+
+  const chipHtml = (text, className = '') => `<span class="chip${className}">${esc(text)}</span>`;
+
+  // How the person signs in (sign_in_label in app.py), not how the account was made; a deactivated one cannot
+  function signInChip(person) {
+    if (!person.is_active) return chipHtml('Deactivated');
+    if (!person.sign_in) return '';
+    const isPending = ['Not active yet', 'No sign-in yet'].includes(person.sign_in);
+    return chipHtml(person.sign_in, isPending ? ' pending' : '');
+  }
+
+  function projectRoleChip(project) {
+    if (!project.role) return '';
+    return chipHtml(state.data.all ? 'Admin' : PROJECT_ROLES[project.role] || project.role);
+  }
+
+  const CHIPS = {
+    people: person => [person.is_admin ? chipHtml('Admin') : '', signInChip(person)],
+    aircraft: aircraft => [aircraft.unique_id, aircraft.status].map(text => text ? chipHtml(text) : ''),
+    projects: project => [projectRoleChip(project), project.archived ? chipHtml('Archived') : ''],
+    locations: place => [chipHtml(place.indoor ? 'Indoor' : 'Outdoor')],
+  };
+
+  // ---- Edit <item>
+
+  // What the Edit dialog changes, '' for who may not. People: each admin tab has its own Edit button instead
+  // (detail-person-tabs.js).
+  function editableKind(item) {
+    const isAdmin = !!state.data.all;
+    if (state.kind === 'projects' && (isAdmin || item.role === 'manager')) return 'project';
+    if (state.kind === 'aircraft' && (isAdmin || item.can_edit)) return 'aircraft';
+    if (state.kind === 'locations' && isAdmin) return 'location';
+    return '';
+  }
+
+  function drawEditButton(item, onSaved) {
+    const button = $('editItemBtn');
+    const kind = editableKind(item);
+    button.hidden = !kind;
+    if (!kind) return;
+    button.textContent = `Edit ${kind}`;
+    button.onclick = () => EditDialogs.open(kind, state.itemId, {
+      saved: onSaved,
+      deleted: () => location.replace(KINDS[state.kind].list),
+    });
+  }
+
+  // ---- The header
+
+  // onSaved(): after a change in the Edit dialog
+  function draw(onSaved) {
+    const {item, all: isAdmin} = state.data;
+    const {label, list, listLabel} = KINDS[state.kind];
+    document.title = `${item.name} · ${label}`;
+    $('title').textContent = label;
+    $('name').textContent = item.name;
+    $('crumb').textContent = listLabel;
+    $('crumb').href = list;
+    $('chips').innerHTML = CHIPS[state.kind](item).filter(Boolean).join(' ');
+    $('itemDescription').textContent = item.description || '';
+    $('itemDescription').hidden = !item.description;
+    $('scope').textContent = isAdmin ? '' : 'Only flights and log files you have access to are counted.';
+    $('viewAsBtn').hidden = !(state.kind === 'people' && item.can_view_as);
+    drawEditButton(item, onSaved);
+  }
+
+  $('viewAsBtn').onclick = async () => {
+    $('viewAsBtn').disabled = true;
+    const response = await fetch(`/api/view-as/${state.itemId}`, {method: 'POST'});
+    if (response.ok) {
+      location.href = '/';
+      return;
+    }
+    $('viewAsBtn').disabled = false;
+    const answer = await response.json().catch(() => ({}));
+    $('err').textContent = answer.error || `Could not view as this person (${response.status}).`;
+  };
+
+  return {draw};
+})();

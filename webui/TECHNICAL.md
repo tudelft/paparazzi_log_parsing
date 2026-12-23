@@ -2614,6 +2614,9 @@ Below the title bar, detail pages have tabs: **Overview** (totals, details, map,
 (`detail.cards`). Empty tabs are left out, and with only Overview there is no tab row. An item without any flights or
 log files (such as a project used only for GitHub) shows "No flights or log files yet." instead of the totals; a
 project without default aircraft leaves that section out.
+The scripts of these pages are `static/detail-*.js`, one per feature, in the order `detail.html` lists them:
+`detail-state.js` (what the others share) first, then the parts, `detail-tabs.js` and `detail-page.js` (loading, URL and
+history) last. The details on the Overview are in `detail-info-<person, aircraft, project or location>.js`.
 
 **List navigation.** Logbook and Logs use query parameters `page`, `size` and `q`;
 Logbook also stores `group=none` (the default is Group by day) and

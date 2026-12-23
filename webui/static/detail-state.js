@@ -1,23 +1,40 @@
-// What the page of a person, aircraft, project or location knows, and small helpers.
-const $ = id => document.getElementById(id);
-const [, KIND, ID] = location.pathname.split('/');
-const ITEM_ID = +ID;
-const KINDS = {
-  people: {label: 'Person', list: '/people', listLabel: 'People'},
-  aircraft: {label: 'Aircraft', list: '/aircraft', listLabel: 'Aircraft'},
-  projects: {label: 'Project', list: '/projects', listLabel: 'Projects'},
-  locations: {label: 'Location', list: '/locations', listLabel: 'Locations'},
-};
-const ROLES = [['pic', 'PIC'], ['pac', 'PAC'], ['gcs', 'GCS operator']];
-const TYPE = {onboard_sd: 'Onboard SD', gcs: 'GCS', px4_ulog: 'PX4', ardupilot: 'ArduPilot', mavlink_tlog: 'tlog',
-  betaflight: 'Betaflight', indiflight: 'INDIFlight', blackbox: 'Blackbox'};
-const ACCESS = {view: 'See logs', add: 'Add logs', edit: 'See, add and edit', full: 'See, add, edit and delete', manager: 'Manager'};
-let D = null, me = null, map = null, mapLayer = null;
-const pages = {flights: {page: 0, size: 20}, logs: {page: 0, size: 20}};
-function shown() {
-  return D.flights.filter(f => window.flightFilters.includes(f));
-}
+// What the page of an item (a person, aircraft, project or location; detail.html) knows: which item, its data and
+// flights, the open tab and pages; and small helpers. Shared by the other detail-*.js files.
+// From the theme: flightFilters, viewState.
 
-function shownLogs(list = shown()) {
-  return window.flightFilters.logs(D.logs, D.flights, list);
-}
+window.$ = id => document.getElementById(id);
+
+window.DetailState = (() => {
+  const [, kind, id] = location.pathname.split('/');
+
+  const state = {
+    kind,  // 'people', 'aircraft', 'projects' or 'locations'
+    itemId: Number(id),
+    me: null,  // the account, from /api/me
+    // GET /api/detail/<kind>/<id>: {item, flights, logs, all}; `all`: an administrator, who sees everything
+    data: null,
+    operators: [],  // for the details of a location
+    authorisations: [],
+
+    // In the page's URL or its history entry, see detail-page.js
+    tab: 'overview',
+    pages: {  // of the tables; `page` from 0, from 1 in the URL
+      flights: {page: 0, size: 20},
+      logs: {page: 0, size: 20},
+    },
+    openBreakdowns: new Set(),  // titles of the breakdown cards that show all rows
+  };
+
+  // The crew roles of a flight, as [key, label]; <key>_user of a flight is the person
+  const ROLES = [['pic', 'PIC'], ['pac', 'PAC'], ['gcs', 'GCS operator']];
+
+  // The flights in the flight filters
+  const shownFlights = () => state.data.flights.filter(flight => window.flightFilters.includes(flight));
+
+  const shownLogs = (flights = shownFlights()) =>
+    window.flightFilters.logs(state.data.logs, state.data.flights, flights);
+
+  const saveUrl = isNewStep => window.viewState.save(isNewStep);
+
+  return Object.assign(state, {ROLES, saveUrl, shownFlights, shownLogs});
+})();
