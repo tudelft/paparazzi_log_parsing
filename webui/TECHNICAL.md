@@ -2995,6 +2995,8 @@ details with `PUT /api/admin/documents/<id>` only when one changed, and the file
 end of that dialog asks once and sends `DELETE`.
 A group's heading has **Edit group** and **⋯** → *Delete group…*: for a group that still holds documents the dialog
 only explains how to move or delete them first, since the server refuses (409).
+The scripts are `static/documents-*.js`, one per feature, in the order `documents.html` lists them: `documents-state.js`
+(what the others share) first, `documents-page.js` (loading and URL) last.
 
 Admins see every document. Anyone else must meet every limit set on it: `admin_only` (administrators only); `type_ids`
 (`document_qualification_types`: a current approved qualification of one of these types, for example A1/A3, A2 or
