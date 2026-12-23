@@ -11,18 +11,17 @@ window.SiteNav = (() => {
   const LINE = null;
   const LOGBOOK = {href: '/', label: 'Logbook'};
   const PROJECTS = {href: '/projects', label: 'Projects'};
-  // Reference lists, flight data and the system, a line between them; isShown: not always there
+  // The lists above the line, overviews and administration below it; isShown: not always there
   const DIRECTORY = [
     {href: '/people', label: 'People'},
     {href: '/aircraft', label: 'Aircraft'},
     {...PROJECTS, isShown: () => Remembered.hasLogbook()},  // else a tab
     {href: '/locations', label: 'Locations'},
     {href: '/documents', label: 'Documents', isShown: () => Remembered.hasDocuments()},
-    LINE,
     {...LOGBOOK, isShown: () => !Remembered.hasLogbook()},  // else a tab
     {href: '/logs', label: 'Logs'},
-    {href: '/stats', label: 'Statistics'},
     LINE,
+    {href: '/stats', label: 'Statistics'},
     {href: '/audit', label: 'Audit log', isShown: () => Remembered.isAdmin()},
   ];
 
@@ -58,12 +57,13 @@ window.SiteNav = (() => {
     return tabs;
   }
 
-  // Module entries (servers, GitHub) start the last group, which has no line when it is empty
+  // Module entries (servers, GitHub) follow Statistics; no line when Statistics is the only entry below it
   function directoryItems() {
     const items = DIRECTORY.filter(item => !item?.isShown || item.isShown());
-    items.splice(items.lastIndexOf(LINE) + 1, 0, ...moduleItems('directory'));
-    if (items[items.length - 1] === LINE) items.pop();
-    return items;
+    const statistics = items.findIndex(item => item?.href === '/stats');
+    items.splice(statistics + 1, 0, ...moduleItems('directory'));
+    const isStatisticsLast = statistics === items.length - 1;
+    return isStatisticsLast ? items.filter(item => item !== LINE) : items;
   }
 
   function linkHtml({href, label}, isCurrent, attrs = '') {
