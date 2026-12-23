@@ -1,7 +1,7 @@
-// The menus Files ▾, Manage ▾ and ⋯ of an open entry, and the clicks on a "date unknown" chip and on Re-parse of an
+// The menus Files ▾, Missing ▾, Manage ▾ and ⋯ of an open entry, and the clicks on a "date unknown" chip and on Re-parse of an
 // open log. Manage ▾ holds the rarer tools and shows only those the account may use.
 // From logbook-state.js: LogbookState, $. From logbook-action-dialog.js: LogbookActionDialog. From
-// logbook-files-filter.js: LogbookFilesFilter. From logbook-page.js: LogbookPage. From the theme: closeMenus.
+// logbook-files-filter.js: LogbookFilesFilter. From logbook-missing.js: LogbookMissing. From logbook-page.js: LogbookPage. From the theme: closeMenus.
 window.LogbookMenus = (() => {
   const state = LogbookState;
   const EDITOR_ROLES = ['edit', 'full', 'manager'];
@@ -38,9 +38,9 @@ window.LogbookMenus = (() => {
     return isOpening;
   }
 
-  function toggleFiles(button) {
-    const isOpening = toggle($('filesMenu'), button);
-    if (isOpening) $('filesMenu').querySelector('[aria-checked="true"]')?.focus();
+  // Files ▾ and Missing ▾: the current choice gets the focus
+  function toggleFilter(menu, button) {
+    if (toggle(menu, button)) menu.querySelector('[aria-checked="true"]')?.focus();
   }
 
   // The log leaves the list once it has flights
@@ -57,11 +57,13 @@ window.LogbookMenus = (() => {
       LogbookActionDialog.openDate(chip.dataset.setDate);
     }],
     ['[data-reparse-log]', reparse],
-    ['#filesBtn, #filesChipLabel', toggleFiles],
+    ['#filesBtn, #filesChipLabel', button => toggleFilter($('filesMenu'), button)],
     ['[data-files]', choice => LogbookFilesFilter.choose(choice.dataset.files)],
+    ['#missingBtn, #missingChipLabel', button => toggleFilter($('missingMenu'), button)],
+    ['[data-missing]', choice => LogbookMissing.choose(choice.dataset.missing)],
     ['#manageBtn', button => toggle($('manageMenu'), button)],
     ['[data-more]', button => toggle(button.nextElementSibling, button)],  // its menu: logbook-entry-menu.js
-    ['#manageMenu, #filesMenu', () => {}],
+    ['#manageMenu, #filesMenu, #missingMenu', () => {}],
   ];
 
   document.addEventListener('click', event => {
@@ -78,6 +80,7 @@ window.LogbookMenus = (() => {
   function openMenuButton() {
     if (!$('manageMenu').hidden) return $('manageBtn');
     if (!$('filesMenu').hidden) return $('filesChip').hidden ? $('filesBtn') : $('filesChipLabel');
+    if (!$('missingMenu').hidden) return $('missingChip').hidden ? $('missingBtn') : $('missingChipLabel');
     return document.querySelector('.row-more > .lb-menu:not([hidden])')?.previousElementSibling;
   }
 

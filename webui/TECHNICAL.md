@@ -760,15 +760,15 @@ or the last mail (`<user>:preflight:day:<date>`) is at least `PREFLIGHT_REMIND_A
 escalation to project managers. The same mail, on the same days (`<user>:preflight:pic<flight>`), asks the PIC and
 uploaders who may correct the crew about flights whose PIC [had no valid qualification](#qualifications-of-the-pic)
 (`pic_to_check`): each with a link to Edit flight (`/flight/<id>?edit=pic`) and the PIC of the planned slot when that is
-someone else. Only administrators and that PIC get the reason; an uploader reads that no qualification is recorded. For administrators, `preflight_overdue` adds `preflight_overdue` (count, names of the
-PICs and uploaders) to `GET /api/home` for entries still open `PREFLIGHT_ADMIN_DAYS` (14) days after the flight; Home's
-item links to `/?preflight_overdue=1`, the Logbook showing only those entries until **Show all**. Mail texts may hold
+someone else. Only administrators and that PIC get the reason; an uploader reads that no qualification is recorded. Administrators see
+what stays open under [Missing information](#missing-information-for-administrators). Mail texts may hold
 `[label](address)` links, shown as a link with that label in the HTML part (`mail.linked`).
 
 #### Incomplete flights
 
 `logbook/incomplete.py` finds logged flights that miss a date or location (`GET /api/incomplete-flights`, `?since=<UTC
-time>` for logs the person uploaded since then). Short and uncertain flights count; simulations, ground tests and
+time>` for logs the person uploaded since then; `?overdue=1`, administrators only:
+[everyone's](#missing-information-for-administrators)). Short and uncertain flights count; simulations, ground tests and
 entries hidden by a tag do not. A person is asked about entries they may edit (`can_edit_comment`) and uploaded (also
 as co-uploader) or flew as PIC:
 
@@ -784,6 +784,21 @@ email (`/?incomplete=all`, optional like `?preflight=`). It saves with `PUT /api
 `incomplete.queue_reminders` in the daily mail run) goes to the uploaders only, not the PIC: from the day after the
 upload (UTC), when a flight was not in an earlier reminder or the last one is at least `REMIND_EVERY` (7) days old.
 
+#### Missing information, for administrators
+
+`logbook/missing_info.py` treats the three kinds alike: `preflight` (no pre-flight inspection), `incomplete` (no date or
+location) and `unregistered` (no registered aircraft).
+
+- **Home:** `overdue` in `GET /api/home` has per kind the number of flights still open `ADMIN_DAYS` (14) days after the
+  flight (`incomplete`: after the last upload), while their PIC and uploaders are asked about them, with those names. Each
+  is a line in Needs your attention, linking to `/?missing=<kind>-overdue`: the Logbook with only those flights, under a
+  notice with **Show all** and, for the last two kinds, the dialog for everyone's flights (**Fill in…**, **Register…**).
+  A pre-flight inspection is recorded with **Change…** in the selection bar.
+- **Logbook:** **Missing ▾** (`static/logbook-missing.js`, `/?missing=<kind>`) lists all of them, however old, within the
+  flight filters. While it is on, the Logbook also loads flights that `LOGDB_HIDE_UNLINKED_AIRCRAFT` leaves out
+  (`GET /api/logbook?unlinked=1`, ignored for others). The flight ids are from `GET /api/logbook/missing`
+  (administrators, no API keys).
+
 #### Flights without a registered aircraft
 
 An aircraft flown outdoors needs a serial number, so it must be in the fleet list. `logbook/unregistered.py` gives each
@@ -794,7 +809,7 @@ which [count as indoor](#operation-category-per-flight). The Logbook and the fli
 
 The PIC and the uploaders who may change the flight are asked for `REMIND_DAYS` (30) days after the flight (after the upload
 when its date is unknown), also with `LOGDB_HIDE_UNLINKED_AIRCRAFT` (`GET /api/unregistered-flights`; `?overdue=1`,
-administrators only: everyone's still open after `ADMIN_DAYS`, 14). `static/unregistered.js` shows the notice above the Logbook
+administrators only: [everyone's](#missing-information-for-administrators)). `static/unregistered.js` shows the notice above the Logbook
 (**Register…**) and the dialog **Register the aircraft**, also opened by `/?unregistered=<flight>`, `all` or `overdue`
 (optional, as `?preflight=`). Per flight:
 
@@ -806,7 +821,7 @@ administrators only: everyone's still open after `ADMIN_DAYS`, 14). `static/unre
 - flown indoors: sets the category (`PUT /api/logbook/records`).
 
 The reminder is a part of the pre-flight email, on the same days (`<user>:preflight:aircraft<flight>`). Home shows
-`unregistered` (your own) and, for administrators, `unregistered_overdue`. Uploads are never blocked.
+`unregistered` (your own). Uploads are never blocked.
 
 **Additional files.** Use the **Files** tab on a flight, **Additional files** on a paper record,
 or **Additional files** in an expanded upload. Photos, videos, wind-tunnel measurements, offboard
@@ -4044,7 +4059,7 @@ again as before.
 - <a id="logs-without-flights"></a>**Logs without flights** have their own flight filter: shown unless *Hide logs
   without flights* is ticked (state `nologs`; in the URL only as `nologs=0` when hidden, so older links keep showing
   them; a browser selection saved before the option existed takes its value from `nonflights`). They are left out of the
-  lists of flights that need something (`preflight_overdue=1`, `category=check`). The Logbook loads
+  lists of flights that need something (`missing=<kind>`, `category=check`). The Logbook loads
   `GET /api/logbook/logs-without-flights` and shows parsed logs (status `done`) without any flight as rows of their own
   with a *no flight* chip: the log number (as on the Logs page; outlined with a *log* label so it is not taken for a
   flight number, with ⧉ to copy it), date (set date, else the log start; *date unknown* chip otherwise), start and end, duration,

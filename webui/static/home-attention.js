@@ -41,24 +41,28 @@ window.HomeAttention = (() => {
     add('', incomplete.flights, title, missing.filter(Boolean).join(' · '), '/?incomplete=all');
   }
 
-  // For administrators: still no pre-flight inspection some days after the flight
-  function addOverduePreflight(add) {
-    const {preflight_overdue: overdue} = state.data;
-    if (!overdue?.flights) return;
-    const title = plural(overdue.flights, 'flight') + ' without pre-flight';
-    const detail = `Over ${overdue.days} days · ${overdue.names.join(', ')}`;
-    add('err', overdue.flights, title, detail, '/?preflight_overdue=1');
+  function addUnregistered(add) {
+    const {unregistered} = state.data;
+    if (!unregistered) return;
+    const detail = plural(unregistered, 'flight') + ' as PIC or uploader';
+    add('', unregistered, 'Aircraft to register', detail, '/?unregistered=all');
   }
 
-  function addUnregistered(add) {
-    const {unregistered, unregistered_overdue: overdue} = state.data;
-    if (unregistered) {
-      const detail = plural(unregistered, 'flight') + ' as PIC or uploader';
-      add('', unregistered, 'Aircraft to register', detail, '/?unregistered=all');
+  // For administrators: everyone's flights still open after two weeks. The link shows every flight, also those that
+  // the filters of this browser hide
+  function addOverdue(add) {
+    const TITLES = {
+      preflight: 'without pre-flight',
+      incomplete: 'without date or location',
+      unregistered: 'without registered aircraft',
+    };
+    for (const [kind, title] of Object.entries(TITLES)) {
+      const overdue = state.data.overdue?.[kind];
+      if (!overdue?.flights) continue;
+      const detail = `Over ${overdue.days} days · ${overdue.names.join(', ')}`;
+      const url = `/?period=all&missing=${kind}-overdue`;
+      add('err', overdue.flights, `${plural(overdue.flights, 'flight')} ${title}`, detail, url);
     }
-    if (!overdue?.flights) return;  // for administrators
-    const detail = `Over ${overdue.days} days · ${overdue.names.join(', ')}`;
-    add('err', overdue.flights, 'Aircraft not registered', detail, '/?unregistered=overdue');
   }
 
   function addFlights(add) {
@@ -72,8 +76,8 @@ window.HomeAttention = (() => {
       const title = plural(preflight, 'flight') + ' to confirm pre-flight';
       add('', preflight, title, 'As PIC or uploader · with the LMRA', '/?preflight=all');
     }
-    addOverduePreflight(add);
     addUnregistered(add);
+    addOverdue(add);
     if (toCheck) {
       const url = '/?period=30d&nonflights=0&category=check';
       add('err', toCheck, plural(toCheck, 'flight') + ' to check', 'Last 30 days · PIC or authorisation', url);

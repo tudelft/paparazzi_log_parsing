@@ -87,6 +87,7 @@ from fleet import technical_log
 from logbook import flights
 from logbook import home
 from logbook import incomplete
+from logbook import missing_info
 from logbook import unregistered
 from logbook import logbook
 from logbook import logs
@@ -3371,7 +3372,6 @@ def own_entries(con, rows, uploaded_since=None):
 
 
 PREFLIGHT_REMIND_AGAIN = 3  # days between reminders after the second (the morning after, the next morning, then every 3 days)
-PREFLIGHT_ADMIN_DAYS = 14  # flights still open this many days after the flight show on administrators' Home
 
 
 def preflight_open(con, older_than_days=0, wanted=lambda row: row.get("preflight") is None):
@@ -3391,22 +3391,6 @@ def preflight_open(con, older_than_days=0, wanted=lambda row: row.get("preflight
                              f" JOIN logs l ON l.id=a.log_id WHERE f.id IN ({','.join('?' * len(chunk))})", chunk):
             uploaders[x[0]] = x[1]
     return [(r, {uploaders.get(s["flight_id"]) for s in r["sources"]} - {None}) for r in rows]
-
-
-def preflight_overdue(con):
-    """Administrators' Home: entries still without a pre-flight inspection PREFLIGHT_ADMIN_DAYS days after the flight
-    (until PREFLIGHT_REMIND_DAYS), with the names of their PICs and uploaders."""
-    if not g.user["is_admin"]:
-        return None
-    entries = preflight_open(con, PREFLIGHT_ADMIN_DAYS)
-    people = {(r.get("pic_user") or {}).get("id") for r, _ in entries} | {u for _, up in entries for u in up}
-    ids = sorted(people - {None})
-    names = dict(con.execute(f"SELECT id, COALESCE(display_name, username) FROM users WHERE id IN ({','.join('?' * len(ids))})",
-                             ids).fetchall()) if ids else {}
-    for r, _ in entries:  # a PIC written in the log but not linked to an account
-        if not (r.get("pic_user") or {}).get("id") and r.get("pic"):
-            names[r["pic"]] = r["pic"]
-    return dict(flights=len(entries), days=PREFLIGHT_ADMIN_DAYS, names=sorted(set(names.values()), key=str.lower))
 
 
 def reminder_flight(entry):
@@ -3937,6 +3921,7 @@ records.routes.register(app)
 downloads.routes.register(app)
 overview.routes.register(app)
 incomplete.routes.register(app)
+missing_info.routes.register(app)
 unregistered.routes.register(app)
 flights.routes.register(app)
 message_series.routes.register(app)

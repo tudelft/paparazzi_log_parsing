@@ -40,6 +40,15 @@ class IncompleteFlightTests(test_historical.AppTests):
         return {e["flight_id"]: (e["date_log_ids"], e["location"])
                 for e in self.client.get("/api/incomplete-flights" + query).json["flights"]}
 
+    def test_administrators_see_everyones_after_two_weeks(self):
+        self.assertEqual(self.missing(1, "?overdue=1"), {4: ([4], None)})
+        found = self.client.get("/api/logbook/missing").json
+        self.assertEqual([sorted(found[k]["incomplete"]) for k in ("all", "overdue")], [[1, 2, 4, 5], [4]])
+        late = self.client.get("/api/home").json["overdue"]["incomplete"]
+        self.assertEqual((late["flights"], late["days"]), (1, 14))
+        self.sign_in(5)
+        self.assertEqual(self.client.get("/api/incomplete-flights?overdue=1").status_code, 403)
+
     def test_uploader_and_pic_are_asked_until_completed(self):
         expected = {1: ([1], "none"), 2: ([], "unknown"), 4: ([4], None)}
         self.assertEqual(self.missing(2), expected)

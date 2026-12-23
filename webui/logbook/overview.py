@@ -14,6 +14,7 @@ from core import db
 from logbook import historical
 from logbook import home
 from logbook import incomplete
+from logbook import missing_info
 from logbook import unregistered
 from logbook import links
 from logbook import weather
@@ -169,9 +170,8 @@ def home_data():
                         location=sum(bool(e["location"]) for e in open_flights)),
         review=len(review_queue().get_json()["cases"]),
         preflight=len(web.app_py.preflight_missing(con)),  # your own flights to confirm (PIC or uploader)
-        preflight_overdue=web.app_py.preflight_overdue(con),  # administrators only
         unregistered=len(unregistered.missing(con)),  # your own flights without a fleet aircraft (PIC or uploader)
-        unregistered_overdue=unregistered.overdue(con),  # administrators only
+        overdue=missing_info.summary(con),  # everyone's flights still open after two weeks; administrators only
         category_check=home.category_checks(rows, today) if g.user["is_admin"] else None,
         **web.MODULES.extend("home", con, g.user),  # e.g. the agenda's bookings
         places=[dict(id=p["id"], name=p["name"]) for p in choices],

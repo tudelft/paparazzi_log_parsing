@@ -5,8 +5,11 @@
   const CUT = 'white-space:nowrap;overflow:hidden;text-overflow:ellipsis';
   let dlg = null, shown = [], saved = false, closed = null;
 
-  async function missing(since) {
-    const r = await fetch('/api/incomplete-flights' + (since ? '?since=' + encodeURIComponent(since) : ''));
+  async function missing({since, overdue} = {}) {
+    const query = new URLSearchParams();
+    if (since) query.set('since', since);
+    if (overdue) query.set('overdue', '1');
+    const r = await fetch('/api/incomplete-flights?' + query);
     return r.ok ? r.json() : {flights: [], places: []};
   }
   const duration = s => `${Math.floor(Math.round(s || 0) / 60)}m ${String(Math.round(s || 0) % 60).padStart(2, '0')}s`;
@@ -82,11 +85,19 @@
     history.replaceState(history.state, '', url.pathname + url.search + url.hash);
   }
 
-  // opts.since: only logs uploaded since then (after an upload); opts.all: say so when nothing is open (a link).
+  function whatText({since, overdue}) {
+    if (since) return 'Some of the flights you just uploaded miss a date or location. Fill them in now, or later.';
+    if (overdue) return 'Flights of everyone, uploaded over two weeks ago, that miss a date or location.';
+    return 'Flights you uploaded or flew as PIC that miss a date or location.';
+  }
+
+  // opts.since: only logs uploaded since then (after an upload); opts.all: say so when nothing is open (a link);
+  // opts.overdue: everyone's that are still open after two weeks (administrators).
   // Resolves when the dialog is closed, or at once without anything to ask.
   async function open(opts = {}) {
-    const {flights, places} = await missing(opts.since);
+    const {flights, places} = await missing(opts);
     if (!flights.length) {
+      if (opts.overdue) alert('Nothing to complete: these flights have a date and location.');
       if (opts.all) alert('Nothing to complete: your flights have a date and location.');
       dropParam();
       return;
@@ -96,9 +107,7 @@
     shown = flights;
     saved = false;
     const dates = flights.some(e => e.date_log_ids.length), gaps = flights.some(e => e.location);
-    dlg.querySelector('#incompleteWhat').textContent = opts.since
-      ? 'Some of the flights you just uploaded miss a date or location. Fill them in now, or later.'
-      : 'Flights you uploaded or flew as PIC that miss a date or location.';
+    dlg.querySelector('#incompleteWhat').textContent = whatText(opts);
     dlg.querySelector('#incompleteDate').hidden = !dates;
     dlg.querySelector('#incompleteDate').value = '';
     dlg.querySelector('#incompleteDate').max = today();

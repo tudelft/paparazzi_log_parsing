@@ -223,7 +223,8 @@ def logbook():
         web.session_required()
         if not g.user["is_admin"]:
             abort(403)
-    hide_unlinked = env_bool("HIDE_UNLINKED_AIRCRAFT")
+    # ?unlinked=1: the filter Missing ▾ lists flights without a fleet aircraft also when the Logbook hides them
+    hide_unlinked = env_bool("HIDE_UNLINKED_AIRCRAFT") and not (request.args.get("unlinked") == "1" and g.user["is_admin"])
     compact = request.args.get("compact") == "1"
 
     def rows():

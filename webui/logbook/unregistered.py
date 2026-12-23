@@ -16,7 +16,6 @@ import web
 routes = web.Routes()
 
 REMIND_DAYS = 30  # asked for this long after the flight, or after the upload when the date is not known
-ADMIN_DAYS = 14  # flights still open this many days later show on administrators' Home
 
 
 # ---- Which flights
@@ -99,21 +98,6 @@ def missing(con):
     return sorted(out, key=lambda e: e["day"])
 
 
-def overdue(con):
-    """Administrators' Home: flights still open ADMIN_DAYS days later, with the names of their PICs and uploaders."""
-    if not g.user["is_admin"]:
-        return None
-    entries = open_entries(con, ADMIN_DAYS)
-    names = dict(con.execute("SELECT id, COALESCE(display_name, username) FROM users").fetchall())
-    people = set()
-    for row, _, uploaders in entries:
-        pic = row.get("pic_user") or {}
-        people |= {names[uid] for uid in uploaders | {pic.get("id")} if uid in names}
-        if not pic.get("id") and row.get("pic"):  # a PIC written in the log but not linked to an account
-            people.add(row["pic"])
-    return dict(flights=len(entries), days=ADMIN_DAYS, names=sorted(people, key=str.lower))
-
-
 # ---- The dialog
 
 def request_projects(con):
@@ -126,12 +110,12 @@ def request_projects(con):
 @routes.get("/api/unregistered-flights")
 def unregistered_flights():
     """The signed-in person's flights to register, with the aircraft to choose from; ?overdue=1 (administrators): everyone's
-    that are still open ADMIN_DAYS days later."""
+    that are on administrators' Home (missing_info.py)."""
     con = web.conn()
     if request.args.get("overdue"):
         if not g.user["is_admin"]:
             abort(403)
-        entries = [short(row, day, None) for row, day, _ in open_entries(con, ADMIN_DAYS)]
+        entries = [short(row, day, None) for row, day, _ in open_entries(con, incomplete.ADMIN_DAYS)]
         entries.sort(key=lambda e: e["day"])
     else:
         entries = missing(con)

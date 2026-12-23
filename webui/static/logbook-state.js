@@ -20,7 +20,6 @@ window.LogbookState = (() => {
     // In the page's URL, see logbook-page.js
     page: 0,  // from 0; from 1 in the URL
     pageSize: 20,
-    isOverdueOnly: false,  // only flights that are late with their pre-flight inspection
   };
 
   const unique = values => [...new Set(values)];
