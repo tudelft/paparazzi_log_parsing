@@ -8,6 +8,7 @@ from pathlib import Path
 
 from core import db
 from fleet import configuration
+from fleet import software
 from fleet import technical_log
 from .test_historical import AppTests
 
@@ -308,6 +309,19 @@ class ConfigurationTests(TechnicalLogCase):
         for url in ("3/software/flight_plan", "3/software/settings", "99/software/airframe"):
             self.assertEqual(self.client.get(f"/api/aircraft/{url}").status_code, 404, url)
 
+    def test_layout_and_the_case_of_attribute_names_are_no_new_version(self):
+        old = '<airframe name="Quad">\n  <define name="P" value="a"/>\n  <define name="D" value="1"/>\n</airframe>'
+        same = ('  <airframe NAME="Quad">\n    <define NAME="P" VALUE="a"/>\n    <define NAME="D" VALUE="1"/>\n'
+                '  </airframe>')
+        self.assertEqual(db.contents_hash(old), db.contents_hash(same))
+        self.assertEqual(software.changed_lines(old, same), [])
+        for other in (same.replace('"a"', '"A"'), same.replace('"P"', '"p"')):  # the values do count
+            self.assertNotEqual(db.contents_hash(old), db.contents_hash(other))
+        changes = software.changed_lines(old, same.replace('VALUE="1"', 'VALUE="2"'))
+        self.assertEqual(changes[0], "@@ -1,4 +1,4 @@")
+        self.assertEqual([line for line in changes if line[0] in "+-"],
+                         ['-  <define name="D" value="1"/>', '+    <define NAME="D" VALUE="2"/>'])
+
     def test_versions_flown_on_one_day_have_their_times_and_flights(self):
         for number, (hour, gain) in enumerate(((9, 1), (11, 2), (12, 2), (15, 1)), 1):
             self.add_flight(number, "2026-10-01", time=f"{hour:02}:00:00")
@@ -352,6 +366,11 @@ class ConfigurationTests(TechnicalLogCase):
             self.assertEqual(db.fill_config_names(path), 2)
             self.assertEqual(db.fill_config_names(path), 0)
             self.assertEqual(con.execute("SELECT airframe_name FROM aircraft").fetchall(), [("Quad & co",), ("",)])
+            con.execute("UPDATE aircraft SET airframe_hash='0123456789abcdef' WHERE id=1")  # by older rules
+            con.commit()
+            self.assertEqual([db.fill_config_names(path), db.fill_config_names(path)], [1, 0])
+            self.assertEqual(con.execute("SELECT airframe_hash FROM aircraft WHERE id=1").fetchone()[0],
+                             db.contents_hash(config["xml"]["airframe"]))
             con.close()
 
 
