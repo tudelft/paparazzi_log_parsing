@@ -164,10 +164,10 @@ def table_columns_js():
     return send_from_directory(web.PAGES_DIR, "table-columns.js")
 
 
-@routes.get("/detail-tables.js")
-def detail_tables_js():
-    """The Flights and Log files tables of the pages of a person, aircraft, project and location."""
-    return send_from_directory(web.PAGES_DIR, "detail-tables.js")
+@routes.get("/detail-<part>.js")
+def detail_js(part):
+    """The parts of the page of a person, aircraft, project or location; detail.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"detail-{part}.js")
 
 
 @routes.get("/upload.js")
