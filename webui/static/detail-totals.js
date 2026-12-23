@@ -17,6 +17,7 @@ window.DetailTotals = (() => {
     const takeoffs = flights.map(flight => flight.takeoff_utc).filter(Boolean).sort();
     const days = flights.map(flight => Times.date(flight.takeoff_utc)).filter(Boolean);
     const placeIds = flights.map(flight => flight.takeoff_place_id ?? null).filter(id => id != null);
+    const projectIds = flights.map(flight => flight.project_id).filter(id => id != null);
     const hasDistance = flights.some(flight => flight.distance_m != null);
     const logs = state.shownLogs(flights);
     const isNot = kind => state.kind !== kind;
@@ -29,7 +30,7 @@ window.DetailTotals = (() => {
       [Times.date(takeoffs[0]) || '—', 'First flight'],
       [Times.date(takeoffs[takeoffs.length - 1]) || '—', 'Last flight'],
       isNot('aircraft') && [uniqueCount(flights.map(flight => flight.drone_id ?? flight.aircraft)), 'Aircraft'],
-      isNot('projects') && [uniqueCount(flights.map(flight => flight.project_id)), 'Projects'],
+      isNot('projects') && [uniqueCount(projectIds), 'Projects'],
       isNot('locations') && [uniqueCount(placeIds), 'Named locations'],
       [logs.length, 'Log files'],
       [size(sum(logs, 'size_bytes')) || '0 kB', 'Log data'],

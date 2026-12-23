@@ -179,23 +179,23 @@ window.DetailProfile = (() => {
       event.stopPropagation();
       setOpen(!isOpen());
     };
+    setOpen(isOpen());  // the new button follows a popover that is open
   }
 
-  let isWaiting = false;  // this page has a profile that is not loaded yet
+  let hasProfile = false;  // this page has a profile
 
   // Profiles are on (LOGDB_PERSON_PROFILE), from /api/me
   function setAvailable(isAvailable) {
-    isWaiting = isAvailable && state.kind === 'people';
+    hasProfile = isAvailable && state.kind === 'people';
   }
 
-  // Loads the profile once, when the account and the person are both known
+  // When the account and the person are both known, and again after a change of the person
   async function load() {
-    if (!isWaiting) return;
-    isWaiting = false;
+    if (!hasProfile) return;
     const response = await fetch(`/api/users/${state.itemId}/profile`);
     if (!response.ok) return;
     const answer = await response.json();
-    if (answer.profile || answer.self || state.me.is_admin) draw(answer);
+    if (answer.profile || answer.self || state.data.all) draw(answer);
   }
 
   return {load, setAvailable};

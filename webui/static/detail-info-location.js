@@ -16,8 +16,9 @@ window.DetailInfoLocation = (() => {
   }
 
   function operatorHtml(place) {
+    if (!place.operator_id) return noPreference('our own');
     const operator = byId(state.operators, place.operator_id);
-    return operator ? esc(operatorLabel(operator)) : noPreference('our own');
+    return operator ? esc(operatorLabel(operator)) : '<span class="mute">Could not be loaded</span>';
   }
 
   function categoryText(place) {

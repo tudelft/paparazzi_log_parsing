@@ -12,7 +12,8 @@ window.DetailFormat = (() => {
   // "5m 03s"
   function duration(seconds) {
     if (seconds == null) return '';
-    return `${Math.floor(seconds / 60)}m ${twoDigits(Math.round(seconds % 60))}s`;
+    const total = Math.round(seconds);  // first, or 299.6 s would read "4m 60s"
+    return `${Math.floor(total / 60)}m ${twoDigits(total % 60)}s`;
   }
 
   function distance(meters) {
