@@ -182,6 +182,12 @@ def projects_js(part):
     return send_from_directory(web.PAGES_DIR, f"projects-{part}.js")
 
 
+@routes.get("/documents-<part>.js")
+def documents_js(part):
+    """The parts of the Documents page; documents.html lists them in order."""
+    return send_from_directory(web.PAGES_DIR, f"documents-{part}.js")
+
+
 @routes.get("/training-<part>.js")
 def training_js(part):
     """The parts of the Training page; training.html lists them in order."""
