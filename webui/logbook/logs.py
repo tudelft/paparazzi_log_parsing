@@ -857,7 +857,8 @@ def retry_firmware_commits():
     con = web.conn()
     where, params = web.app_py.list_clause()
     rows = con.execute(f"SELECT id, timing FROM logs WHERE {where} AND status='done'"
-                       " AND timing LIKE '%\"revision\"%' ORDER BY id DESC", params).fetchall()
+                       " AND timing LIKE '%\"revision\"%'"
+                       " ORDER BY COALESCE(date_override, start_utc) DESC, id DESC", params).fetchall()
     ids = [row["id"] for row in rows if firmware.unresolved(json.loads(row["timing"]))]
     if not ids:
         return jsonify(logs=0)

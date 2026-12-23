@@ -427,6 +427,21 @@ class StoredFirmwareTests(AppTests):
             self.assertTrue(done.wait(5))
         self.assertEqual(retry.call_args.args[1], [log_id])
 
+    def test_the_retry_starts_with_the_newest_flight_dates(self):
+        ids = {}
+        for year in (2022, 2024, 2023):
+            doc = fixture(start=datetime(year, 1, 1, tzinfo=timezone.utc))
+            with patch.object(firmware, "resolve", return_value={"resolution": "revision_unresolved"}):
+                firmware.enrich(doc, None)
+            ids[year] = self.insert_log(str(year), doc)
+        self.sign_in(1)
+        done = threading.Event()
+        with patch.object(firmware, "forget_misses"), patch.object(
+                firmware, "retry_stored", side_effect=lambda *a, **k: done.set() or 0) as retry:
+            self.client.post("/api/retry-firmware-commits")
+            self.assertTrue(done.wait(5))
+        self.assertEqual(retry.call_args.args[1], [ids[2024], ids[2023], ids[2022]])
+
     def test_the_progress_of_the_retry_can_be_followed(self):
         doc = fixture()
         with patch.object(firmware, "resolve", return_value={"resolution": "revision_unresolved"}):
