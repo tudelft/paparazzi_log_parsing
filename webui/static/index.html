@@ -89,7 +89,7 @@
         default, newest first; open a log for its details and flights.</p>
         <p class="mute">The project is set automatically from the aircraft (then the uploader, GCS operator or PIC).
         Open a log for its details: <strong>Edit log</strong> changes its project (admins) or its calendar date when it
-        has none; ⋯ has Re-parse and Delete log. Admins find Re-parse outdated, Re-parse unknown dates and the date
+        has none; ⋯ has Re-parse and Delete log. Admins find Re-parse outdated, Re-parse unknown dates, Find firmware commits and the date
         suggestions under <strong>Manage ▾</strong>.</p></details>
       <input type="search" id="logSearch" placeholder="Search by filename" aria-label="Search logs by filename">
       <select id="logStatus" aria-label="Status"><option value="all">All logs</option><option value="errors">Parser errors</option><option value="unfinished">Unfinished logs</option><option value="failures">All failures</option><option value="outdated">Outdated</option><option value="date_unknown">Date unknown</option></select>
@@ -99,6 +99,7 @@
         <div class="menu-pop" id="manageMenu" role="menu" hidden>
           <button type="button" class="ext-item" role="menuitem" id="reparseAll" title="Logs parsed with an older parser version, and failed ones">Re-parse outdated…</button>
           <button type="button" class="ext-item" role="menuitem" id="reparseUnknownDates">Re-parse unknown dates…</button>
+          <button type="button" class="ext-item" role="menuitem" id="retryFirmwareCommits" title="Look up firmware commits that were not found on GitHub again, without re-parsing">Find firmware commits…</button>
           <button type="button" class="ext-item" role="menuitem" id="acceptDateSuggestions" hidden title="Review the dates suggested for logs without a usable date">Review date suggestions</button>
         </div></span>
     </div>

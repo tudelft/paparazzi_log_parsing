@@ -375,6 +375,7 @@ dialog.entry-dialog form, dialog.entry-dialog .dialog-fields { display:grid !imp
 dialog.entry-dialog input, dialog.entry-dialog select { max-width:100%; }
 dialog.entry-dialog input[type=datetime-local], dialog.entry-dialog input[type=date], dialog.entry-dialog input[type=time] { width:100%; min-width:0; box-sizing:border-box; }
 dialog.entry-dialog label.field { display:flex; flex-direction:column; gap:2px; font-size:12px; color:var(--mute); }
+dialog.entry-dialog label.field[hidden] { display:none; }
 dialog.entry-dialog label.field input, dialog.entry-dialog label.field select { font-size:14px; color:var(--txt); }
 .dialog-error { color:var(--err); font-size:13px; }
 #actError:empty { display:none; }

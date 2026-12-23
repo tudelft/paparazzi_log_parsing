@@ -1,7 +1,6 @@
 // The Software tab: the autopilot versions in the log, with links to their commit on GitHub.
 // From flight-*.js: D, fmtTime().
 window.FlightSoftware = (() => {
-  const DEFAULT_REPOSITORY = 'paparazzi/paparazzi';
   const HASH_LENGTH = 10;  // shown of a commit
 
   // 60400 is 6.4.0
@@ -25,18 +24,29 @@ window.FlightSoftware = (() => {
     return `<a href="https://github.com/${repository}/${path}" target="_blank" rel="noopener">${esc(text)}</a>`;
   }
 
+  // Without a repository there is nothing to link to: say why instead
+  function missingCommitHtml(firmware) {
+    const text = firmware.resolution === 'revision_unresolved' ? 'commit not found in the configured repositories'
+      : 'commit not looked up';
+    return `<span class="mute" title="${esc(firmware.lookup_warning || '')}">${text}</span>`;
+  }
+
   function commitLineHtml(firmware, git) {
     const isRepository = /^[\w.-]+\/[\w.-]+$/.test(firmware.repository || '');
-    const repository = isRepository ? firmware.repository : DEFAULT_REPOSITORY;
+    const repository = isRepository ? firmware.repository : null;
     const commit = firmware.commit || firmware.sha1 || git?.hash;
     if (!commit) return '';
-    const commitLink = `<span title="${esc(commit)}">`
-      + linkHtml(repository, 'commit/' + commit, commit.slice(0, HASH_LENGTH)) + '</span>';
-    if (!git) return `<div>${commitLink}</div>`;
-    const tagLink = linkHtml(repository, 'tree/' + encodeURIComponent(git.tag), git.tag);
-    const distance = git.commitsAfterTag === 'none' ? 'commit distance not recorded'
-      : `${esc(git.commitsAfterTag)} commits after tag`;
-    return `<div>${commitLink} · based on ${tagLink} · ${distance}</div>`;
+    const shortHash = commit.slice(0, HASH_LENGTH);
+    const parts = [`<span title="${esc(commit)}">`
+      + (repository ? linkHtml(repository, 'commit/' + commit, shortHash) : esc(shortHash)) + '</span>'];
+    parts.push(repository ? `in ${esc(repository)}` : missingCommitHtml(firmware));
+    if (git) {
+      const tag = repository ? linkHtml(repository, 'tree/' + encodeURIComponent(git.tag), git.tag) : esc(git.tag);
+      const distance = git.commitsAfterTag === 'none' ? 'commit distance not recorded'
+        : `${esc(git.commitsAfterTag)} commits after tag`;
+      parts.push(`based on ${tag}`, distance);
+    }
+    return `<div>${parts.join(' · ')}</div>`;
   }
 
   function buildLineHtml(firmware) {
@@ -49,7 +59,7 @@ window.FlightSoftware = (() => {
   }
 
   const DIRTY_TAG = ' <span class="tag uncertain">Local changes (dirty)</span>';
-  const DIRTY_NOTE = '<div class="mute">The working tree had local changes; the linked commit does not include those '
+  const DIRTY_NOTE = '<div class="mute">The working tree had local changes; this commit does not include those '
     + 'changes.</div>';
 
   // raw: the version code and its description, as in 60400 "v6.4_stable-12-g0123abc"
