@@ -3653,6 +3653,12 @@ explanation on the flight page; no inferred global alias or permanent SD assignm
 With `HIDE_UNLINKED_AIRCRAFT=1`, uniquely resolved merged flights remain visible and standalone
 unresolved recordings remain hidden from overviews.
 
+Recordings with the same autopilot board ID (`aircraft.mcu_uid`) at the same time are one flight, also when their
+names are shared and the board is not linked to an aircraft (e.g. a ground station's `.tlog` and the drone's own
+`.bin`). The combined flight then stays without an aircraft until the board or one of the recordings is linked.
+Simulated flights (their ID is that of the PC), boards excluded under **Shared names** and recordings a person
+split are not combined this way.
+
 The shared-name panel also lists recordings, with an explicit per-log aircraft selector.
 Those assignments are stored by log and autopilot ID, survive reparsing, and take precedence
 over aliases, ambiguity and folder matching. Clearing one restores automatic/unresolved matching.

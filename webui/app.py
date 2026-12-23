@@ -2593,6 +2593,12 @@ def _same_aircraft(a, b):
     return _km(a["lat"], a["lon"], b["lat"], b["lon"]) <= 2
 
 
+def _same_board(a, b):
+    """The same autopilot recorded both. The board ID of a simulation is that of the PC, which can run several."""
+    return bool(a.get("board") and a["board"] == b.get("board")
+                and not any((f.get("simulation") or {}).get("detected") for f in (a, b)))
+
+
 def _km(lat1, lon1, lat2, lon2):
     dx = math.radians(lon2 - lon1) * math.cos(math.radians((lat1 + lat2) / 2))
     return 6371 * math.hypot(dx, math.radians(lat2 - lat1))
@@ -2642,9 +2648,9 @@ def better_gcs_track(onboard, candidate):
 def merge_sources(flights, decisions=None):
     """Merge the same flight recorded by an onboard SD log and a ground station (GCS) log into one entry.
 
-    Two flights are the same when they belong to the same aircraft and their takeoff-landing intervals overlap
-    (with a small slack) and they come from different logs; two recordings of the same type must really overlap
-    (_same_type_overlap). Each recording joins its best-matching partner.
+    Two flights are the same when they belong to the same aircraft (or have the same autopilot board), their
+    takeoff-landing intervals overlap (with a small slack) and they come from different logs; two recordings of the
+    same type must really overlap (_same_type_overlap). Each recording joins its best-matching partner.
 
     `decisions` maps frozenset({flight_id, flight_id}) to True (a person joined them) or False (split): joins are
     applied first, whatever the timing or names; a split pair never ends up in one group. The onboard log normally provides the flight data; the people and
@@ -2655,6 +2661,11 @@ def merge_sources(flights, decisions=None):
     decisions = decisions or {}
     joined = {fid for pair, same in decisions.items() if same for fid in pair}
     items, ambiguous, groups = [], [], []
+
+    def is_unresolved(f):
+        """A shared name says nothing about the aircraft: only the board or a linked recording does."""
+        return f.get("aircraft_ambiguous") and f["drone_id"] is None and f["flight_id"] not in joined
+
     for f in flights:
         f["log_type"] = _type_of(f)
         start = _ts(f["takeoff_utc"])
@@ -2664,8 +2675,8 @@ def merge_sources(flights, decisions=None):
         # An estimated date, or a takeoff on an unset clock (1980, no date entered), is meaningless for matching.
         if (f.get("date_estimated") or undated_takeoff(f)) and f["flight_id"] not in joined:
             groups.append({**ident, "start": start, "end": end, "logs": {f["log_id"]}, "flights": [f], "spans": []})
-        elif f.get("aircraft_ambiguous") and f["drone_id"] is None and f["flight_id"] not in joined:
-            ambiguous.append((f, start, end, ident))
+        elif is_unresolved(f) and (start is None or not f.get("board")):
+            ambiguous.append((f, start, end, ident, None))
         elif start is None:
             groups.append({**ident, "start": None, "end": None, "logs": {f["log_id"]}, "flights": [f], "spans": []})
         else:
@@ -2684,7 +2695,8 @@ def merge_sources(flights, decisions=None):
                     or None not in (f["drone_id"], other["drone_id"]) and f["drone_id"] != other["drone_id"]
                     or f["log_type"] == other["log_type"]
                     and not _same_type_overlap(start, end, other_start, other_end)
-                    or not _same_aircraft(other_ident, ident)):
+                    or not _same_board(other, f)
+                    and (is_unresolved(other) or is_unresolved(f) or not _same_aircraft(other_ident, ident))):
                 continue
             edges.append((_interval_match_rank(start, end, other_start, other_end), k, i))
         active.append(i)
@@ -2719,12 +2731,16 @@ def merge_sources(flights, decisions=None):
         del members[b]
     for indexes in members.values():
         indexes.sort()
+        if all(is_unresolved(items[m][0]) for m in indexes):  # a linked recording may still say which aircraft
+            ambiguous.extend((*items[m], indexes[0]) for m in indexes)
+            continue
         first = items[indexes[0]]
         groups.append({**first[3], "start": min(items[m][1] for m in indexes), "end": max(items[m][2] for m in indexes),
                        "logs": {items[m][0]["log_id"] for m in indexes}, "flights": [items[m][0] for m in indexes],
                        "spans": [(items[m][0]["log_type"], items[m][1], items[m][2]) for m in indexes]})
 
-    for f, start, end, ident in ambiguous:
+    board_groups = {}  # recordings of one flight by the same board, without a linked recording
+    for f, start, end, ident, board_group in ambiguous:
         candidates = []
         if f["log_type"] == "onboard_sd" and start is not None and valid_gps_location(ident["lat"], ident["lon"]):
             for group in groups:
@@ -2767,10 +2783,19 @@ def merge_sources(flights, decisions=None):
             home["flights"].append(f)
             home["logs"].add(f["log_id"])
             home.setdefault("spans", []).append((f["log_type"], start, end))
+        elif board_group in board_groups:
+            home = board_groups[board_group]
+            home["start"], home["end"] = min(home["start"], start), max(home["end"], end)
+            home["logs"].add(f["log_id"])
+            home["flights"].append(f)
+            home["spans"].append((f["log_type"], start, end))
         else:
             # Unresolved generic names must not acquire identity through another generic recording.
-            groups.append({**ident, "start": start, "end": end, "logs": {f["log_id"]}, "flights": [f],
-                           "spans": [(f["log_type"], start, end)] if start is not None else []})
+            home = {**ident, "start": start, "end": end, "logs": {f["log_id"]}, "flights": [f],
+                    "spans": [(f["log_type"], start, end)] if start is not None else []}
+            groups.append(home)
+            if board_group is not None:
+                board_groups[board_group] = home
 
     out = []
     for group in groups:
@@ -2786,6 +2811,7 @@ def merge_sources(flights, decisions=None):
                                (o["track_quality"]["last_s"] - o["track_quality"]["first_s"]))
                 fl = [selected] + [o for o in fl if o is not selected]
         main = dict(fl[0])
+        main.pop("board", None)  # only for the matching above
         main["source_selection_reason"] = (
             "GCS selected: substantially denser or previously missing GPS track, covering at least 90% of the SD flight."
             if selected else None)
@@ -3116,6 +3142,9 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         " d.unique_id AS aircraft_uid, a.drone_id, a.pic, a.pac, a.gcs, COALESCE(f.goal_override, a.goal) AS goal,"
         " a.goal AS goal_logged,"
         " EXISTS(SELECT 1 FROM ambiguous_drone_names n WHERE n.name=TRIM(a.name) COLLATE NOCASE) AS aircraft_ambiguous,"
+        # not a board excluded under Shared names
+        " CASE WHEN NOT EXISTS(SELECT 1 FROM drone_boards b WHERE b.mcu_uid=a.mcu_uid AND b.drone_id IS NULL)"
+        " THEN LOWER(a.mcu_uid) END AS board,"
         " COALESCE(f.verdict_override, f.verdict) AS verdict, f.verdict AS verdict_auto, f.verdict_override,"
         " f.assessment_json, f.takeoff_voltage_v, f.landing_voltage_v, f.num_points, f.takeoff_json, f.landing_json,"
         " f.preflight_by, f.preflight_at, f.preflight_special, f.tags, f.track_origin_place_id, l.parser_name,"
