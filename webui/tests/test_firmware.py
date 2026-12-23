@@ -485,6 +485,18 @@ class StoredFirmwareTests(AppTests):
                     firmware.request_json("/search/commits", None)
             self.assertEqual(raised.exception.resolution, resolution)
 
+    def test_an_empty_repository_does_not_have_the_commit(self):
+        def answer(message):
+            return HTTPError("https://api.github.com", 409, "Conflict", {},
+                             io.BytesIO(json.dumps({"message": message}).encode()))
+
+        with patch.object(firmware, "build_opener") as opener:
+            opener.return_value.open.side_effect = answer("Git Repository is empty.")
+            self.assertIsNone(firmware.commit_in("example/empty", "a" * 40, None))
+            opener.return_value.open.side_effect = answer("Conflict")
+            with self.assertRaises(firmware.LookupError):
+                firmware.commit_in("example/other", "a" * 40, None)
+
     def test_a_blocked_fork_does_not_end_the_search(self):
         commit = "a" * 40
         items = [{"sha": commit, "repository": {"full_name": name}} for name in ("blocked/paparazzi", "good/paparazzi")]
