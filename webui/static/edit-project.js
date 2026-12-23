@@ -112,7 +112,7 @@ window.EditProject = (() => {
     return !!(project.operator_id || categoryValue(project) || project.track_origin_place_id);
   }
 
-  const defaultsHtml = data => `<details class="flight-defaults"${hasDefaults(data) ? ' open' : ''}>
+  const defaultsHtml = data => `<details class="fold"${hasDefaults(data) ? ' open' : ''}>
     <summary>Flight defaults</summary>
     <div class="edit-grid two">
       ${data.isAdmin ? operatorField(data) + categoryField(data) : ''}

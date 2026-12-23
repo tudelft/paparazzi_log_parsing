@@ -65,6 +65,8 @@ window.EditFrame = (() => {
     $('edClose').onclick = $('edCancel').onclick = () => $('edDialog').close();
     $('edActClose').onclick = $('edActCancel').onclick = () => $('edAct').close();
     $('edMoreBtn').onclick = toggleMenu;
+    // The browser cannot show what is wrong with a field that is folded away
+    $('edForm').addEventListener('invalid', event => unfoldAround(event.target), true);
     $('edDialog').addEventListener('click', event => {
       if (!event.target.closest('#edMoreWrap')) closeMenu();
     });
@@ -96,6 +98,23 @@ window.EditFrame = (() => {
     $('edError').textContent = '';
   }
 
+  // ---- Folded fields
+
+  // Optional or long fields, folded until clicked; note: what is in them, shown while folded
+  const foldHtml = (label, note, fields) => `<details class="fold wide">
+    <summary>${label} <span class="mute" data-fold-note>${esc(note)}</span></summary>${fields}</details>`;
+
+  function unfoldAround(element) {
+    const fold = element?.closest('details.fold');
+    if (fold) fold.open = true;
+  }
+
+  function unfoldErrors() {
+    for (const element of $('edFields').querySelectorAll('[data-error]:not(:empty)')) unfoldAround(element);
+  }
+
+  // ---- Save
+
   const failedText = count => `${count} change${count > 1 ? 's were' : ' was'} not saved; see above.`;
 
   async function submit(event, save) {
@@ -105,8 +124,12 @@ window.EditFrame = (() => {
     $('edSave').disabled = true;
     try {
       const failed = await save(errorAt);
-      if (failed) $('edError').textContent ||= failedText(failed);
-      else $('edDialog').close();
+      if (failed) {
+        $('edError').textContent ||= failedText(failed);
+        unfoldErrors();
+      } else {
+        $('edDialog').close();
+      }
     } finally {
       $('edSave').disabled = false;
     }
@@ -129,6 +152,7 @@ window.EditFrame = (() => {
   // focus: the name or id of a field; otherwise the first one
   function focusField(focus) {
     const field = focus && $('edFields').querySelector(`[name="${focus}"], #${CSS.escape(focus)}`);
+    unfoldAround(field);
     (field || $('edFields').querySelector('input, select, textarea'))?.focus();
   }
 
@@ -149,6 +173,7 @@ window.EditFrame = (() => {
     $('edDialog').style.width = '';  // modules' fields may set it
     $('edForm').onsubmit = event => submit(event, save);
     attach?.();
+    unfoldErrors();
     if (!$('edDialog').open) $('edDialog').showModal();
     focusField(focus);
   }
@@ -206,7 +231,7 @@ window.EditFrame = (() => {
   }
 
   return {
-    act, actionControl, addToPage, control, failedText, fieldHtml, menuHtml, notify, open, runClicked, sendAndNotify,
-    tell,
+    act, actionControl, addToPage, control, failedText, fieldHtml, foldHtml, menuHtml, notify, open, runClicked,
+    sendAndNotify, tell, unfoldAround,
   };
 })();
