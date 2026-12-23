@@ -697,12 +697,14 @@
 <dialog class="entry-dialog" id="plotDialog" aria-labelledby="plotTitle">
   <div class="dialog-header"><h2 id="plotTitle"></h2><button type="button" onclick="$('plotDialog').close()">Close</button></div>
   <form id="plotForm">
+    <label class="field" id="plotAsRow">Save as <select id="plotAs"></select></label>
     <label class="field">Name <input id="plotName" maxlength="60" required></label>
     <label class="field">For the flights of <select id="plotTarget"></select></label>
     <label class="plot-choice"><input type="checkbox" id="plotDefault"> <span>Default: opens with every flight
       <span class="mute" id="plotDefaultHint"></span></span></label>
     <label class="plot-choice" id="plotReplaceRow"><input type="checkbox" id="plotReplace"> <span>Replace its charts with those on the page now
       <span class="mute">Charts of the set that this log has no values for are then no longer in it.</span></span></label>
+    <p class="mute" id="plotRemoved" role="status"></p>
     <p class="dialog-error" id="plotError" role="alert"></p>
     <div class="row"><button type="submit" class="primary" id="plotSave">Save</button> <button type="button" class="sec" onclick="$('plotDialog').close()">Cancel</button></div>
   </form>

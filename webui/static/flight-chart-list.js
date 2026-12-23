@@ -56,7 +56,9 @@ window.Charts = (() => {
       const drop = event.target.closest('[data-drop]');
       if (drop) setKeys(chart, chart.keys.filter(key => key !== drop.dataset.drop));
       if (event.target.closest('[data-save-plot]')) {
-        SavedPlotsDialog.save(specOf(chart, shownKeys(chart)), ChartHead.nameOf(chart));
+        const {savedId} = chart;
+        SavedPlotsDialog.save({series: specOf(chart, shownKeys(chart)), allSeries: specOf(chart, chart.keys), savedId},
+          ChartHead.nameOf(chart));
       }
       if (event.target.closest('[data-save-image]')) ChartExport.saveChart(toExport(chart));
       if (event.target.closest('[data-remove-chart]')) remove(chart);
@@ -108,8 +110,8 @@ window.Charts = (() => {
     return div;
   }
 
-  // kind: of Series.KINDS, or none for a chart over time; title: of a saved plot
-  function add(keys, kind, title) {
+  // kind: of Series.KINDS, or none for a chart over time; title and savedId: of a saved plot
+  function add(keys, kind, title, savedId) {
     if (charts.length >= MAX_CHARTS) return;
     const canvas = document.createElement('canvas');
     const selection = createDiv('chartSel');
@@ -118,7 +120,7 @@ window.Charts = (() => {
     const head = createDiv('chartOpts');
     const plot = createDiv('chartCanvas', canvas, selection, hover, tip);
     const chart = {canvas, head, keys: kind === Series.XY ? [keys[0] || '', keys[1] || ''] : [...keys]};
-    Object.assign(chart, {kind, title});
+    Object.assign(chart, {kind, title, savedId});
     if (isDischarge(chart)) {
       chart.tiles = createDiv('battery-tiles');
       chart.block = createDiv('chartBlock discharge', head, createDiv('discharge-body', plot, chart.tiles));
@@ -205,11 +207,11 @@ window.Charts = (() => {
   }
 
   // A saved plot (flight-saved-plots.js)
-  function addSaved({kind, keys, names}, title) {
+  function addSaved({kind, keys, names, id}, title) {
     Series.renameAll(names);
     keys.forEach(Series.find);
     keys.forEach(MessageSeries.retry);
-    add(keys, kind, title);
+    add(keys, kind, title, id);
     renderHeads();  // other charts can have a series that got a name
     redraw();
   }
