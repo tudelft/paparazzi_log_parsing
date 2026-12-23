@@ -145,8 +145,9 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
     Maintenance, until a later entry resolves the issue and an editor sets it back. The Aircraft list shows ⚠ with the number of open issues.
   - **Configuration**: the parts fitted by date and, from the logs, the airframe, autopilot version and flight plan.
     Click an airframe or flight plan to read it as it was flown, or an autopilot version for its commit on GitHub. When
-    the contents changed under the same name, the versions are numbered: open **… versions** for the flights of each,
-    and **Changes** for what is different from the version flown before it.
+    the contents changed under the same name, the versions are numbered: open **… versions** to see each,
+    and **Changes** for what is different from the version flown before it. The periods run from the first to the last
+    takeoff; click the number of flights to see them.
     **Change part** for a new part. For the past, click a part and choose **Add earlier part** or **Edit** a line:
     flights from then on show it. For several changes in a day, add a time or choose the flight it was fitted for.
     A part that was fitted more than once also shows its total flights and time; **Rename part** is there too.

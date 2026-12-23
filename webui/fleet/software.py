@@ -54,24 +54,29 @@ def flown_with(flight, software):
 
 # ---- Over time
 
-def add_flight(period, flight, day):
-    period["until"] = day
+def new_period(flight):
+    return dict(since=flight["takeoff_utc"], until=flight["takeoff_utc"], flights=0, duration_s=0, flight_ids=[])
+
+
+def add_flight(period, flight):
+    period["until"] = flight["takeoff_utc"]
     period["flights"] += 1
+    period["flight_ids"].append(flight["flight_id"])
     period["duration_s"] += flight.get("duration_s") or 0
 
 
 def history_of(flown):
     """The successive values, the last flown first, each with its versions in the same order. flown: [(flight, item)]
-    by takeoff. A version has its number among those of that name, and in previous the one of that name flown before."""
+    by takeoff. since and until are the takeoffs of the first and last flight. A version has its number among those of
+    that name, and in previous the one of that name flown before."""
     history = []
     numbers, last = {}, {}  # by name: {hash: number}, and the version flown last
     for flight, item in flown:
-        name, day = item["value"], flight["takeoff_utc"][:10]
-        start = dict(since=day, until=day, flights=0, duration_s=0)
+        name = item["value"]
         if not history or history[-1]["value"] != name:
-            history.append(dict(value=name, versions=[], **start))
+            history.append(dict(value=name, versions=[], **new_period(flight)))
         period = history[-1]
-        add_flight(period, flight, day)
+        add_flight(period, flight)
         if not item["hash"]:
             continue
         known = numbers.setdefault(name, {})
@@ -80,9 +85,10 @@ def history_of(flown):
         if not period["versions"] or period["versions"][-1]["number"] != number:
             is_changed = before is not None and before["number"] != number
             previous = {key: before[key] for key in ("number", "aircraft_id")} if is_changed else None
-            period["versions"].append(dict(number=number, aircraft_id=item["aircraft_id"], previous=previous, **start))
+            period["versions"].append(dict(number=number, aircraft_id=item["aircraft_id"], previous=previous,
+                                           **new_period(flight)))
         last[name] = period["versions"][-1]
-        add_flight(last[name], flight, day)
+        add_flight(last[name], flight)
     for period in history:
         period["versions"].reverse()
         period["has_versions"] = len(numbers.get(period["value"], ())) > 1

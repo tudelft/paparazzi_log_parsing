@@ -6,7 +6,7 @@
 // From theme.js: esc(), Times, viewState.
 window.AircraftConfiguration = (() => {
   const historyHeadHtml = (value, periods) => `
-    <colgroup><col><col style="width:270px"><col style="width:64px"><col style="width:76px"><col style="width:64px">
+    <colgroup><col><col style="width:290px"><col style="width:64px"><col style="width:76px"><col style="width:64px">
     </colgroup><thead><tr><th>${value}</th><th>${periods}</th><th class="num">Flights</th><th class="num">Time</th>
       <th></th></tr></thead>`;
   let pane = null;
@@ -187,7 +187,7 @@ window.AircraftConfiguration = (() => {
   function onClick(event) {
     if (event.target.closest('.drag-handle')) return;
     if (NamedConfigurations.onClick(event, page, configuration)) return;
-    if (AircraftSoftware.onClick(event, render)) return;
+    if (AircraftSoftware.onClick(event, render, page.flights())) return;
     const correct = event.target.closest('[data-correct]');
     if (correct) dialogs().openCorrection(Number(correct.dataset.correct));
     else if (event.target.closest('[data-earlier]')) dialogs().openChange(openKey);
