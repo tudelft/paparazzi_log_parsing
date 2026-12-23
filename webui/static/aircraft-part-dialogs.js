@@ -10,7 +10,7 @@ window.PartDialogs = (() => {
   const fieldValue = name => EditFrame.control(name)?.value.trim() || '';
 
   const valueFieldsHtml = ({value = '', amount = 1, arrangement = ''}) => `
-    <div class="wide amount-line ${PartValue.arrangementClass({amount, arrangement})}">
+    <div class="wide amount-line">
     ${field('amount', 'Amount', PartValue.amountInputHtml('name="amount"', amount))}
     ${field('value', 'Fitted', `<input name="value" maxlength="200" value="${esc(value)}">`)}
     ${field('arrangement', 'Arrangement', PartValue.arrangementInputHtml('name="arrangement"', arrangement))}</div>`;
@@ -22,18 +22,10 @@ window.PartDialogs = (() => {
     arrangement: fieldValue('arrangement'),
   });
 
-  const fittedFields = () => document.querySelector('#edFields .amount-line');
-  const showArrangement = () => PartValue.showArrangement(fittedFields(), readFitted());
-
-  function attachFitted() {
-    fittedFields().oninput = showArrangement;
-  }
-
   // Of a part that stays the same, or whose replacement is as many and arranged the same
   function fillAmount(current) {
     EditFrame.control('amount').value = current?.amount || 1;
     EditFrame.control('arrangement').value = current?.arrangement || '';
-    showArrangement();
   }
 
   // ---- When it was fitted
@@ -136,7 +128,6 @@ window.PartDialogs = (() => {
           <label class="check-field wide"><input type="checkbox" name="log"> Add to the technical log</label></div>`,
         attach() {
           showFlights(flights);
-          attachFitted();
           document.getElementById('edFields').onchange = onPart;
         },
         save: errorAt => save('POST', `/api/drones/${page.id}/parts`, {
@@ -168,7 +159,6 @@ window.PartDialogs = (() => {
         focus: 'value',
         attach() {
           showFlights(flights);
-          attachFitted();
           document.getElementById('edFields').onchange = event => onMoment(event, flights);
         },
         remove: () => askDelete(item.part, row),
