@@ -61,6 +61,7 @@ window.EditForm = (() => {
       special: isConfirmed ? entry.preflight_special || '' : '',
       tags: (entry.tags || []).join('\n'),
       location: String(D.location?.place_id ?? ''),
+      configuration: String(D.configuration?.named?.id ?? ''),
     };
   }
 
@@ -188,6 +189,13 @@ window.EditForm = (() => {
     return selectHtml('location', [['', FlightPlace.defaultText()], ...places], FlightPlace.HELP);
   }
 
+  function configurationHtml() {
+    const label = ({name, description}) => description ? `${name}: ${description}` : name;
+    return selectHtml('configuration',
+      [['', 'Not set'], ...D.configuration.choices.map(choice => [choice.id, label(choice)])],
+      'From the Configuration tab of the aircraft, where one flight can also have other values');
+  }
+
   function specialHtml() {
     return textareaHtml('special', 1000, 2, `title="${esc(PREFLIGHT_SPECIAL_HELP)}" placeholder="Nothing special"`);
   }
@@ -209,7 +217,10 @@ window.EditForm = (() => {
         fieldHtml('operator', 'Operator', () => `<select name="operator">${operatorOptionsHtml(entry)}</select>`),
         fieldHtml('category', 'Category', () => categoryHtml(entry)),
       ),
-      rowHtml(fieldHtml('location', 'Location', locationHtml, true)),
+      rowHtml(
+        fieldHtml('location', 'Location', locationHtml, true),
+        fieldHtml('configuration', 'Configuration', configurationHtml, true),
+      ),
       rowHtml(fieldHtml('tags', 'Tags', () => '<div id="editTags"></div>', true)),
       rowHtml(fieldHtml('special', LMRA_LABEL, specialHtml, true)),
       rowHtml(fieldHtml('comment', 'Comment', () => textareaHtml('comment', 4000, 3), true)),

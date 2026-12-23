@@ -1,5 +1,5 @@
-"""The configuration of an aircraft over time: its hardware, entered by hand (drone_parts), and its software, from the
-logs. A flight shows what it flew with."""
+"""The configuration of an aircraft over time: its hardware, entered by hand (drone_parts, and the named configuration
+of a flight: named_configurations.py), and its software, from the logs. A flight shows what it flew with."""
 import json
 import re
 from datetime import date, datetime, timedelta, timezone
@@ -8,6 +8,7 @@ from flask import abort, g, jsonify, request
 
 from core import db
 from fleet import aircraft_shared as shared
+from fleet import named_configurations as named
 from fleet import technical_log
 from fleet.aircraft_shared import AircraftError, answers_errors
 import web
@@ -36,15 +37,34 @@ def fitted_at(rows, moment):
     return earlier[-1] if earlier and earlier[-1]["value"] else None
 
 
-def flown(flights):
-    """[(takeoff, number of flights, seconds)] of the flights with a date; a paper record counts all its flights."""
-    return [(f["takeoff_utc"][:SECOND], f.get("flight_count") or 1, f.get("duration_s") or 0)
-            for f in flights if f.get("takeoff_utc")]
+def flown(entries):
+    """[(takeoff or None, number of flights, seconds, parts by its configuration)] of [(flight, parts)]; a paper
+    record counts all its flights."""
+    return [((f.get("takeoff_utc") or "")[:SECOND] or None, f.get("flight_count") or 1, f.get("duration_s") or 0, parts)
+            for f, parts in entries]
 
 
-def part_payload(part, rows, flights):
-    """flights: as from flown()."""
-    history = []
+def set_value(part, rows, takeoff, parts):
+    """The value a flight's configuration gives a part, or None when it says nothing else than the part's history."""
+    line = parts.get(part.casefold())
+    if line is None:
+        return None
+    fitted = fitted_at(rows, takeoff) if takeoff else None
+    return None if fitted and fitted["value"].casefold() == line["value"].casefold() else line["value"]
+
+
+def part_payload(part, rows, entries):
+    """entries: as from flown(). A flight counts for the value of its configuration (by_configuration), else for the one
+    fitted at its takeoff (history)."""
+    history, flights, by_configuration = [], [], {}
+    for takeoff, count, seconds, parts in entries:
+        value = set_value(part, rows, takeoff, parts)
+        if value is not None:
+            total = by_configuration.setdefault(value.casefold(), dict(value=value, flights=0, duration_s=0))
+            total["flights"] += count
+            total["duration_s"] += seconds
+        elif takeoff:
+            flights.append((takeoff, count, seconds))
     for row, following in zip(rows, [*rows[1:], None]):
         start = (row["fitted_on"] or "")[:SECOND]
         end = (following["fitted_on"] or "")[:SECOND] if following else None
@@ -53,7 +73,7 @@ def part_payload(part, rows, flights):
         history.append(dict(id=row["id"], value=row["value"], since=row["fitted_on"],
                             until=following["fitted_on"] if following else None, entry_id=row["entry_id"],
                             flights=sum(count for count, _ in during), duration_s=sum(s for _, s in during)))
-    return dict(part=part, history=history[::-1])
+    return dict(part=part, history=history[::-1], by_configuration=list(by_configuration.values()))
 
 
 # ---- Software
@@ -111,9 +131,16 @@ def drone_configuration(drone_id):
     con = web.conn()
     drone = shared.visible_drone(con, drone_id)
     flights = shared.flights_of(drone_id)
-    counted = flown(flights)
-    return jsonify(hardware=[part_payload(part, rows, counted) for part, rows in part_rows(con, drone_id).items()],
-                   software=software_payload(con, flights), can_change=shared.can_add(con, drone))
+    configurations, chosen = named.of_drone(con, drone_id), named.chosen_of(con, drone_id)
+    choices = [(flight, named.chosen_for(flight, chosen)) for flight in flights]
+    entries = [(flight, named.parts_of(choice, configurations)) for flight, choice in choices]
+    counted, parts = flown(entries), part_rows(con, drone_id)
+    known = {part.casefold() for part in parts}
+    only_configured = {key: line["part"] for _, lines in entries for key, line in lines.items() if key not in known}
+    parts.update({part: [] for part in only_configured.values()})
+    return jsonify(hardware=[part_payload(part, rows, counted) for part, rows in parts.items()],
+                   configurations=named.totals(configurations, choices), software=software_payload(con, flights),
+                   can_change=shared.can_add(con, drone))
 
 
 def of_flight(con, entry):
@@ -121,8 +148,16 @@ def of_flight(con, entry):
     takeoff = entry.get("takeoff_utc") or ""
     parts = part_rows(con, entry["drone_id"]) if takeoff and entry.get("drone_id") else {}
     fitted = {part: fitted_at(rows, takeoff) for part, rows in parts.items()}
+    hardware = {part.casefold(): dict(part=part, value=row["value"]) for part, row in fitted.items() if row}
+    choice = {}
+    if entry.get("drone_id"):
+        configurations = named.of_drone(con, entry["drone_id"])
+        chosen = named.chosen_for(entry, named.chosen_of(con, entry["drone_id"]))
+        hardware.update(named.parts_of(chosen, configurations))
+        choice = dict(named=configurations.get(chosen[0]), choices=[
+            {key: row[key] for key in ("id", "name", "description")} for row in configurations.values()])
     software = flown_with(entry, software_of(con, [source["flight_id"] for source in entry.get("sources") or []]))
-    return {"hardware": [dict(part=part, value=row["value"]) for part, row in fitted.items() if row],
+    return {**choice, "hardware": list(hardware.values()),
             "software": [dict(item=label, value=software[key]) for key, label in SOFTWARE if software[key]]}
 
 
@@ -228,7 +263,7 @@ def correct_part(part_id):
 @routes.put("/api/drones/<int:drone_id>/parts")
 @answers_errors
 def rename_part(drone_id):
-    """{part, name}: another name for a part, in its whole history."""
+    """{part, name}: another name for a part, in its whole history and in the configurations."""
     con = web.conn()
     shared.drone_to_change(con, drone_id, shared.can_add)
     body = request.get_json(silent=True) or {}
@@ -237,10 +272,11 @@ def rename_part(drone_id):
     with db.write_lock, con:
         con.execute("BEGIN IMMEDIATE")
         rows = rows_of(con, drone_id, part)
-        if not rows:
-            raise AircraftError(f"This aircraft has no {part}.", 404)
-        if name.casefold() != part.casefold() and rows_of(con, drone_id, name):
+        if name.casefold() != part.casefold() and (rows_of(con, drone_id, name)
+                                                   or named.lists_part(con, drone_id, name)):
             raise AircraftError(f"This aircraft already has {name}.", 409)
+        if not named.rename_in_parts(con, drone_id, part, name) and not rows:
+            raise AircraftError(f"This aircraft has no {part}.", 404)
         con.executemany("UPDATE drone_parts SET part=? WHERE id=?", [(name, row["id"]) for row in rows])
     return jsonify(ok=True)
 

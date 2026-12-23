@@ -81,6 +81,7 @@ from logbook import downloads
 from logbook import flight_plots, message_series
 from fleet import aircraft_documents
 from fleet import configuration
+from fleet import named_configurations
 from fleet import fleet
 from fleet import technical_log
 from logbook import flights
@@ -1668,7 +1669,8 @@ def snapshot_flight_edits(con, log_id):
     return {(r["ac_id"], r["idx"]): dict(r) for r in con.execute(
         "SELECT a.ac_id, f.idx, f.project_id, f.project_source, f.pic_user_id, f.pac_user_id, f.gcs_user_id, f.comment, f.hidden,"
         " f.operator_id, f.category, f.authorisation_id, f.verdict_override, f.goal_override, f.preflight_by, f.preflight_at,"
-        " f.preflight_special, f.tags, f.track_origin_place_id FROM flights f JOIN aircraft a ON a.id = f.aircraft_id"
+        " f.preflight_special, f.tags, f.track_origin_place_id, f.configuration_id, f.configuration_parts"
+        " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id"
         " WHERE a.log_id=?", (log_id,))}
 
 
@@ -1842,12 +1844,13 @@ def assign_log_flights(con, log_id, kept=None):
         if restore:
             con.execute("UPDATE flights SET pic_user_id=?, pac_user_id=?, gcs_user_id=?, comment=?, hidden=?, operator_id=?,"
                         " category=?, authorisation_id=?, verdict_override=?, goal_override=?, preflight_by=?, preflight_at=?,"
-                        " preflight_special=?, tags=?, track_origin_place_id=? WHERE id=?",
+                        " preflight_special=?, tags=?, track_origin_place_id=?, configuration_id=?, configuration_parts=? WHERE id=?",
                         (restore.get("pic_user_id"), restore.get("pac_user_id"), restore.get("gcs_user_id"),
                          restore.get("comment"), restore.get("hidden", 0), restore.get("operator_id"),
                          restore.get("category"), restore.get("authorisation_id"), restore.get("verdict_override"),
                          restore.get("goal_override"), restore.get("preflight_by"), restore.get("preflight_at"),
                          restore.get("preflight_special"), restore.get("tags"), restore.get("track_origin_place_id"),
+                         restore.get("configuration_id"), restore.get("configuration_parts"),
                          f["id"]))
         saved = restore.get("project_id")
         source = restore.get("project_source") if restore else f["project_source"]
@@ -3802,6 +3805,7 @@ places.routes.register(app)
 fleet.routes.register(app)
 technical_log.routes.register(app)
 configuration.routes.register(app)
+named_configurations.routes.register(app)
 aircraft_documents.routes.register(app)
 catalogs.routes.register(app)
 world.routes.register(app)
