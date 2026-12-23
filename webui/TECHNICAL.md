@@ -3604,6 +3604,10 @@ Unknown quality, ties, modest improvements and short dense fragments leave SD pr
 This changes source selection, not grouping, simulation separation, identity or crew precedence.
 The selected source supplies the default flight ID/link, track, replay and distance; all originals
 remain available under **Log sources and upload details**, with an explanation when GCS wins.
+When the leading recording did not see the landing, or stops more than a minute early and has less than 80% of the
+flight time of another recording that did (e.g. its storage was full), the landing, duration and distances come from
+that other recording. This is not done when the aircraft flew again meanwhile: then a ground station recorded
+several flights in one go.
 Explicitly opening another source still shows that recording's path and measurements; its summary
 remains the merged default-source summary.
 

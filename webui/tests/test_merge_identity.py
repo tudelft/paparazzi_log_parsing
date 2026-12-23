@@ -106,6 +106,22 @@ class MergeIdentityTests(AppTests):
         self.assertEqual((merged["drone_id"], merged["aircraft"]), (1, "Fleet name"))
         self.assertTrue(merged["aircraft_identity_inferred"])
 
+    def test_landing_and_duration_come_from_the_recording_that_has_the_whole_flight(self):
+        template = self.merge_fixture()
+        onboard = self.merge_row(template, 1, 0, duration=300, log_type="ardupilot", landed=1)
+        ground = self.merge_row(template, 2, 1, duration=800, log_type="mavlink_tlog", landed=1)
+        merged, = self.ns["merge_sources"](deepcopy([onboard, ground]))
+        self.assertEqual((merged["flight_id"], merged["duration_s"], merged["landing_utc"]),
+                         (1, 800, ground["landing_utc"]))
+        for name, change in (("a little longer", {"duration_s": 350}), ("not landed", {"landed": 0})):
+            with self.subTest(name):
+                merged, = self.ns["merge_sources"](deepcopy([onboard, {**ground, **change}]))
+                self.assertEqual(merged["duration_s"], 300)
+        # one ground station recording of two onboard flights
+        again = self.merge_row(template, 3, 500, duration=200, log_type="ardupilot", landed=1)
+        groups = self.ns["merge_sources"](deepcopy([onboard, ground, again]))
+        self.assertEqual(sorted(g["duration_s"] for g in groups), [200, 300])
+
     def test_each_recording_joins_its_best_partner(self):
         template = self.merge_fixture()
         # The SD flight takes off first; an earlier short GCS flight from the same GCS log is within the slack,
