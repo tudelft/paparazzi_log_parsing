@@ -33,6 +33,8 @@ window.ProjectsPage = (() => {
   }
 
   function render() {
+    // Before the first answer: the tab and page of the URL would be lost
+    if (!state.hasProjects) return;
     ProjectsTabs.render();
     ProjectsCategories.render();
     ProjectsAuthorisations.render();
@@ -48,34 +50,53 @@ window.ProjectsPage = (() => {
 
   async function read(url) {
     const response = await fetch(url);
-    const answer = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(answer.error || `Could not load (${response.status}).`);
+    const answer = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(answer?.error || `Could not load (${response.status}).`);
+    if (!answer) throw new Error('The answer of the server could not be read.');
     return answer;
   }
 
-  async function loadProjects() {
-    if (!state.isAdmin()) {
-      state.projects = await read('/api/projects');
-      state.people = [];  // External crew is for administrators
+  let latestLoad = 0;
+
+  // Reads all lists at once and draws them. Without the projects nothing is drawn; without another list its tables say
+  // so, or keep what was loaded before.
+  async function load() {
+    latestLoad += 1;
+    const thisLoad = latestLoad;
+    const isAdmin = state.isAdmin();
+    const [projects, people, operators, authorisations] = await Promise.allSettled([
+      read(isAdmin ? '/api/admin/projects' : '/api/projects'),
+      isAdmin ? read('/api/admin/people') : {users: []},  // for the external crew, only shown to administrators
+      read('/api/operators'),
+      read('/api/authorisations'),
+    ]);
+    if (thisLoad !== latestLoad) return;  // a later load has newer answers
+    if (!projects.value) {
+      state.showError(`Could not load projects: ${projects.reason.message}`);
       return;
     }
-    const [{projects}, {users}] = await Promise.all([read('/api/admin/projects'), read('/api/admin/people')]);
-    state.projects = projects;
-    state.people = users;
+    state.projects = isAdmin ? projects.value.projects : projects.value;
+    state.hasProjects = true;
+    if (people.value) state.people = people.value.users;
+    if (operators.value) takeOperators(operators.value);
+    if (authorisations.value) takeAuthorisations(authorisations.value);
+    showFailures({people, operators, authorisations});
+    render();
   }
 
-  async function load() {
-    try {
-      await loadProjects();
-      const {operators, countries = [], qualification_types: types = []} = await read('/api/operators');
-      Object.assign(state, {operators, countries, qualificationTypes: types});
-      const {authorisations, category_rules: categoryRules = {}} = await read('/api/authorisations');
-      Object.assign(state, {authorisations, categoryRules});
-      state.showError('');
-      render();
-    } catch (error) {
-      state.showError(`Could not load projects: ${error.message}`);
-    }
+  function takeOperators({operators, countries = [], qualification_types: types = []}) {
+    Object.assign(state, {operators, countries, qualificationTypes: types, hasOperators: true});
+  }
+
+  function takeAuthorisations({authorisations, category_rules: categoryRules = {}}) {
+    Object.assign(state, {authorisations, categoryRules, hasAuthorisations: true});
+  }
+
+  function showFailures(results) {
+    const failures = Object.entries(results)
+      .filter(([, result]) => result.status === 'rejected')
+      .map(([what, result]) => `Could not load the ${what}: ${result.reason.message}`);
+    state.showError(failures.join(' · '));
   }
 
   // The Edit dialog over the list; focus (optional): the part it starts at
@@ -84,10 +105,14 @@ window.ProjectsPage = (() => {
   }
 
   async function start() {
-    const response = await fetch('/api/me');
-    const {user} = await response.json();
-    state.me = user;
-    $('who').textContent = user.display_name + (user.is_admin ? ' (admin)' : '');
+    try {
+      const {user} = await read('/api/me');
+      state.me = user;
+      $('who').textContent = user.display_name + (user.is_admin ? ' (admin)' : '');
+    } catch (error) {
+      state.showError(`Could not load your account (reload the page): ${error.message}`);
+      return;
+    }
     load();
   }
 

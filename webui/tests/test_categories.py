@@ -206,6 +206,10 @@ class CategoryTests(LinkFixtures):
                     dict(name="Y", category="luc", valid_from="2026-02-30"),
                     dict(name="Y", category="luc", valid_from="2026-02-01", valid_until="2025-01-01")):
             self.assertIn(self.client.post("/api/admin/authorisations", json=bad).status_code, (400, 409), bad)
+        for bad, field in ((dict(valid_from="2026-02-30"), "valid_from"), (dict(name="OA-2"), None),
+                           (dict(valid_from="2026-02-01", valid_until="2025-01-01"), "valid_until")):
+            answer = self.client.post("/api/admin/authorisations", json=dict(dict(name="Y", category="luc"), **bad))
+            self.assertEqual(answer.json["field"], field, bad)  # where the dialog shows the error
         self.flight(1, "12:00:00")
         self.con.execute("UPDATE flights SET category='specific', authorisation_id=3 WHERE id=1")
         self.con.commit()
@@ -331,6 +335,25 @@ class PicQualificationTests(LinkFixtures):
         self.assertEqual(self.check(), "PIC had no valid T-STS on 2023-03-01")
         self.hold(903, "2023-01-01", "2023-12-31")
         self.assertIsNone(self.check())
+
+    def test_an_inactive_type_stays_listed_while_a_rule_needs_it(self):
+        """Without it the dialogs could not show it, and a save would drop it: everyone could then choose."""
+        self.con.execute("INSERT INTO operators(id,name,own,created_at) VALUES (2,'Partner',0,'now')")
+        self.con.execute("INSERT INTO choice_qualifications(kind,ref,type_id) VALUES ('operator','2',901)")
+        self.con.execute("INSERT INTO qualification_types(id,name,requires_evidence) VALUES (904,'T-unused',0)")
+        self.con.execute("UPDATE qualification_types SET active=0 WHERE id IN (901,903,904)")
+        self.con.commit()
+
+        def listed(url):
+            return {t["id"]: t["active"] for t in self.client.get(url).json["qualification_types"] if t["id"] > 900}
+
+        for url in ("/api/operators", "/api/authorisations"):
+            self.assertEqual(listed(url), {901: 0, 902: 1, 903: 0}, url)
+        saved = self.client.put("/api/admin/operators/2", json=dict(note="New note", qualification_types=[901]))
+        self.assertEqual(saved.status_code, 200, saved.json)
+        self.assertEqual(self.client.get("/api/operators").json["operators"][1]["qualification_types"], [901])
+        self.client.put("/api/admin/authorisations/3", json=dict(qualification_types=[]))  # removed on purpose
+        self.assertEqual(listed("/api/authorisations"), {901: 0, 902: 1})
 
     def test_what_is_not_checked(self):
         self.assertIsNotNone(self.check())

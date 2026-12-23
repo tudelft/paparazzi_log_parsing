@@ -21,7 +21,7 @@ window.ProjectsCrew = (() => {
   function render() {
     const crew = state.people.filter(person => person.is_external && person.is_active);
     const unsetCount = crew.filter(person => !person.operator_id).length;
-    $('crewOperators').hidden = !state.isAdmin() || !crew.length;
+    $('crewOperators').hidden = !state.isAdmin() || !state.hasOperators || !crew.length;
     $('crewCount').textContent = `· ${crew.length}${unsetCount ? ` (${unsetCount} not set)` : ''}`;
     $('crewRows').innerHTML = crew.map(rowHtml).join('');
   }

@@ -3972,7 +3972,9 @@ flight; for a logged flight the PIC set by hand, else the one matched from the l
 what). It is checked only for a new or changed value, so other edits of a flight with an earlier exception still
 save: in Plan flight (create, join, edit team), `PUT /api/logbook/records` (Edit flight) and the paper-record API.
 Admins set the rules on Directory → Projects: **Categories** (a table of the categories, then the authorisations) and
-**Operators**, column and dialog field **Who may choose**. Deleting an operator or authorisation removes its rules.
+**Operators**, column and dialog field **Who may choose**. A type made inactive still counts where it is listed: it is
+shown as "(inactive)", with a tick in the dialog of that item only. Deleting an operator or authorisation removes its
+rules.
 
 #### Qualifications of the PIC
 

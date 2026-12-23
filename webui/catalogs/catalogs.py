@@ -26,8 +26,10 @@ def list_operators():
 
 
 def qualification_type_list(con):
-    """The active qualification types, for the "Who may choose" fields."""
-    return [dict(r) for r in con.execute("SELECT id, name, grp FROM qualification_types WHERE active=1"
+    """The qualification types for the "Who may choose" fields: the active ones, and inactive ones that a rule still
+    needs (so that the dialog can show and keep them)."""
+    return [dict(r) for r in con.execute("SELECT id, name, grp, active FROM qualification_types WHERE active=1"
+                                         " OR id IN (SELECT type_id FROM choice_qualifications)"
                                          " ORDER BY sort_order, name COLLATE NOCASE")]
 
 
@@ -144,7 +146,7 @@ def admin_save_authorisation(authorisation_id=None):
                               choices.parse_types(con, body["qualification_types"]))
     except (categories.CategoryError, choices.ChoiceError) as exc:
         con.rollback()
-        return jsonify(error=str(exc)), exc.status
+        return jsonify(error=str(exc), field=getattr(exc, "field", None)), exc.status
     con.commit()
     return jsonify(id=authorisation_id)
 

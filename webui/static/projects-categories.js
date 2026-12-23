@@ -22,6 +22,10 @@ window.ProjectsCategories = (() => {
   }
 
   function render() {
+    if (!state.hasAuthorisations || !state.hasOperators) {  // the qualification types come with the operators
+      $('categoryRows').innerHTML = '<tr><td colspan="3" class="mute">Could not be loaded.</td></tr>';
+      return;
+    }
     $('categoryRows').innerHTML = Object.entries(CATEGORY_LABELS).map(rowHtml).join('');
   }
 

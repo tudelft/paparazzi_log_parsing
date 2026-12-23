@@ -32,16 +32,15 @@ window.ProjectsList = (() => {
   // ---- Order
 
   function compareValues(a, b) {
-    if (typeof a === 'number') return a - b;
-    if (a && b) return a.localeCompare(b);
-    return !a - !b;  // none after the others
+    const direction = isDescending ? -1 : 1;
+    if (typeof a === 'number') return direction * (a - b);
+    if (a && b) return direction * a.localeCompare(b);
+    return !a - !b;  // none after the others, in both directions
   }
 
   function sorted(projects) {
-    const valueOf = ProjectsColumns.find(sortKey).sortValue || (() => '');
-    const direction = isDescending ? -1 : 1;
-    return [...projects].sort((a, b) =>
-      direction * compareValues(valueOf(a), valueOf(b)) || a.name.localeCompare(b.name));
+    const valueOf = ProjectsColumns.find(sortKey).sortValue;
+    return [...projects].sort((a, b) => compareValues(valueOf(a), valueOf(b)) || a.name.localeCompare(b.name));
   }
 
   // A click on a header: the other way round, or by that column
@@ -117,6 +116,7 @@ window.ProjectsList = (() => {
   }
 
   function render() {
+    if (!state.hasProjects) return;
     const listed = listedProjects();
     const found = sorted(listed.filter(matchesSearch));
     const columns = ProjectsColumns.shown();
@@ -136,10 +136,13 @@ window.ProjectsList = (() => {
 
   // ---- Clicks
 
-  // In a new tab with Cmd or Ctrl
+  const MIDDLE_BUTTON = 1;
+  const isMiddleClick = event => event.button === MIDDLE_BUTTON;
+
+  // In a new tab with Cmd, Ctrl or the middle button
   function openProject(id, event) {
     const url = `/projects/${id}`;
-    if (event.metaKey || event.ctrlKey) open(url, '_blank');
+    if (event.metaKey || event.ctrlKey || isMiddleClick(event)) open(url, '_blank');
     else location.href = url;
   }
 
@@ -158,6 +161,19 @@ window.ProjectsList = (() => {
     else if (!event.target.closest('a, button, input')) openProject(id, event);
   };
 
+  // The row of a middle click, unless it is on the name (the browser opens the link itself) or a button
+  const middleClickedRow = event =>
+    isMiddleClick(event) && !event.target.closest('a, button') ? event.target.closest('tr[data-id]') : null;
+
+  $('projectRows').onmousedown = event => {
+    if (middleClickedRow(event)) event.preventDefault();  // no automatic scrolling (Windows)
+  };
+
+  $('projectRows').onauxclick = event => {
+    const row = middleClickedRow(event);
+    if (row) openProject(Number(row.dataset.id), event);
+  };
+
   $('projectSearch').oninput = () => showPage(0, false);
   $('projectShow').onchange = () => showPage(0);
 
@@ -168,7 +184,7 @@ window.ProjectsList = (() => {
     $('projectSearch').value = params.get('q') || '';
     $('projectShow').value = ['archived', 'all'].includes(show) ? show : '';
     const [key, direction] = (params.get('sort') || 'name-asc').split('-');
-    sortKey = ProjectsColumns.find(key) ? key : 'name';
+    sortKey = ProjectsColumns.find(key)?.sortValue ? key : 'name';
     isDescending = direction === 'desc';
     page = window.viewState.integer(params.get('page'), 1) - 1;
     pageSize = window.viewState.rowSize(params.get('size'));
