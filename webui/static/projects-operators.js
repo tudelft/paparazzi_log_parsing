@@ -1,47 +1,114 @@
-// The Operators table and its dialog, and the table of external crew.
-const countryName = code => (countries.find(c => c[0] === code) || [])[1] || code || '';
-const countryOptions = selected => '<option value="">—</option>' + countries.map(([code, name]) =>
-  `<option value="${code}"${code === selected ? ' selected' : ''}>${esc(code)} · ${esc(name)}</option>`).join('');
-function renderOperators() {
-  const admin = isAdmin();
-  $('addOperatorButton').hidden = !me;  // anyone adds a partner's operator; only admins change or mark our own
-  $('operatorCount').textContent = String(operators.length);
-  $('operatorHead').innerHTML = `<tr><th>Name</th><th>Registration number</th><th>Country</th><th>Own</th><th title="The qualification types needed to choose it in Plan flight and Edit flight">Who may choose</th></tr>`;
-  $('operatorRows').innerHTML = operators.map(o => `<tr${admin ? ` data-id="${o.id}" title="Click to change"` : ''}>
-    <td title="${esc([o.name, o.note].filter(Boolean).join(' · '))}">${esc(o.name)}</td>
-    <td class="mono" title="${esc(o.registration || '')}">${esc(o.registration || '')}</td><td title="${esc(countryName(o.country))}">${esc(o.country || '')}</td>
-    <td>${o.own ? '<span class="cat">Own operator</span>' : ''}</td>
-    <td title="${esc(o.own ? 'Everyone' : (o.qualification_types || []).map(typeName).join(' or ') || 'Everyone')}">${o.own ? '<span class="mute">Everyone</span>' : whoText(o.qualification_types)}</td></tr>`).join('')
-    || `<tr><td colspan="5" class="mute">No operators yet${admin ? '. Add our own operator registration first.' : '.'}</td></tr>`;
-  openRows($('operatorRows'), admin ? openOperator : null);
-  window.fitColumns($('operatorRows').closest('table'), {grow: {0: 1, 4: 1}, primary: [0]});
-  // external crew (admins): the operator each flies for, set through the selection bar
-  const crew = users.filter(u => u.is_external && u.is_active);
-  $('crewOperators').hidden = !admin || !crew.length;
-  const unset = crew.filter(u => !u.operator_id).length;
-  $('crewCount').textContent = `· ${crew.length}${unset ? ` (${unset} not set)` : ''}`;
-  $('crewRows').innerHTML = crew.map(u => {
-    const o = operators.find(x => x.id === u.operator_id);
-    return `<tr data-id="${u.id}" title="Click to set the operator"><td><a href="/people/${u.id}">${esc(u.display_name || u.username)}</a></td>
-      <td>${o ? esc(operatorLabel(o)) : '<span class="warn">Not set</span>'}</td></tr>`;
-  }).join('');
-  openRows($('crewRows'), openCrewOperator);
-}
-function openOperator(id) {
-  const o = operators.find(x => x.id === id) || {};
-  const admin = isAdmin();
-  editDialog(id ? `Edit operator ${o.name}` : 'Add operator', id ? '' : 'The UAS operator registration of a partner (or, for administrators, our own).', `<div class="edit-grid">
-    ${field('name', 'Name', `<input name="name" required maxlength="80" value="${esc(o.name || '')}">`)}
-    ${field('registration', 'Registration number', `<input name="registration" maxlength="40" value="${esc(o.registration || '')}">`)}
-    ${field('country', 'Country', `<select name="country">${countryOptions(o.country || '')}</select>`)}
-    ${admin ? `<label title="Our own registration: the default for every flight"><input type="checkbox" name="own"${o.own ? ' checked' : ''}> Our own operator</label>` : ''}
-    ${field('note', 'Note', `<input name="note" maxlength="400" placeholder="e.g. authorisation flown under" value="${esc(o.note || '')}">`, true)}
-    ${admin && !o.own ? typeChecks(o.qualification_types || []) : ''}</div>`, async out => {
-    const body = {name: val('name').value, registration: val('registration').value, country: val('country').value, note: val('note').value};
-    if (admin) body.own = val('own').checked;
-    if (admin && !o.own) body.qualification_types = checkedTypes();
-    if (id && ['name', 'registration', 'country', 'note'].every(k => (o[k] || '') === body[k]) && !!o.own === body.own
-        && (!('qualification_types' in body) || sameTypes(o.qualification_types, body.qualification_types))) return 0;
-    return await call(id ? 'PUT' : 'POST', id ? `/api/admin/operators/${id}` : '/api/operators', body, out('name')) ? 0 : 1;
-  }, null, id && admin && (() => deleteItem('operator', o, `/api/admin/operators/${id}`)));
-}
+// The Operators table and its dialog: the UAS operator registrations flights are flown under. Administrators click a
+// row to change or delete one.
+// From projects-state.js: ProjectsState, $. From projects-dialog.js: ProjectsDialog. From projects-types.js:
+// ProjectsTypes. From the theme: esc, fitColumns.
+window.ProjectsOperators = (() => {
+  const state = ProjectsState;
+  const {fieldHtml, optionHtml} = ProjectsDialog;
+
+  // ---- The table
+
+  const HEAD = `<tr>
+    <th>Name</th>
+    <th>Registration number</th>
+    <th>Country</th>
+    <th>Own</th>
+    <th title="The qualification types needed to choose it in Plan flight and Edit flight">Who may choose</th>
+  </tr>`;
+
+  function countryName(code) {
+    const [, name] = state.countries.find(([countryCode]) => countryCode === code) || [];
+    return name || code || '';
+  }
+
+  function rowHtml({id, name, registration, country, own, note, qualification_types: types}) {
+    const who = own ? [] : types;  // everyone may choose our own operator
+    return `<tr${state.isAdmin() ? ` data-id="${id}" title="Click to change"` : ''}>
+      <td title="${esc([name, note].filter(Boolean).join(' · '))}">${esc(name)}</td>
+      <td class="mono" title="${esc(registration || '')}">${esc(registration || '')}</td>
+      <td title="${esc(countryName(country))}">${esc(country || '')}</td>
+      <td>${own ? '<span class="cat">Own operator</span>' : ''}</td>
+      <td title="${esc(ProjectsTypes.whoText(who))}">${ProjectsTypes.whoHtml(who)}</td>
+    </tr>`;
+  }
+
+  function emptyHtml() {
+    const advice = state.isAdmin() ? '. Add our own operator registration first.' : '.';
+    return `<tr><td colspan="5" class="mute">No operators yet${advice}</td></tr>`;
+  }
+
+  function render() {
+    $('addOperatorButton').hidden = !state.me;  // anyone adds a partner's; only administrators change or mark our own
+    $('operatorCount').textContent = String(state.operators.length);
+    $('operatorHead').innerHTML = HEAD;
+    const body = $('operatorRows');
+    body.innerHTML = state.operators.map(rowHtml).join('') || emptyHtml();
+    ProjectsDialog.onRowClick(body, state.isAdmin() ? open : null);
+    window.fitColumns(body.closest('table'), {grow: {0: 1, 4: 1}, primary: [0]});  // Name and Who may choose
+  }
+
+  // ---- The dialog
+
+  const NEW_INTRO = 'The UAS operator registration of a partner (or, for administrators, our own).';
+  const TEXT_FIELDS = ['name', 'registration', 'country', 'note'];
+
+  function countryOptions(selected) {
+    const options = state.countries.map(([code, name]) => optionHtml(code, `${esc(code)} · ${esc(name)}`, selected));
+    return `<option value="">—</option>${options.join('')}`;
+  }
+
+  // Our own operator has no types: everyone may choose it
+  const hasTypes = operator => state.isAdmin() && !operator.own;
+
+  function fieldsHtml(operator) {
+    const {name, registration, country, own, note, qualification_types: types} = operator;
+    const inputHtml = (field, value, attributes) => `<input name="${field}" ${attributes} value="${esc(value || '')}">`;
+    const ownHtml = `<label title="Our own registration: the default for every flight">
+      <input type="checkbox" name="own"${own ? ' checked' : ''}> Our own operator</label>`;
+    return `<div class="edit-grid">
+      ${fieldHtml('name', 'Name', inputHtml('name', name, 'required maxlength="80"'))}
+      ${fieldHtml('registration', 'Registration number', inputHtml('registration', registration, 'maxlength="40"'))}
+      ${fieldHtml('country', 'Country', `<select name="country">${countryOptions(country)}</select>`)}
+      ${state.isAdmin() ? ownHtml : ''}
+      ${fieldHtml('note', 'Note',
+        inputHtml('note', note, 'maxlength="400" placeholder="e.g. authorisation flown under"'), {isWide: true})}
+      ${hasTypes(operator) ? ProjectsTypes.ticksHtml(types) : ''}
+    </div>`;
+  }
+
+  function enteredValues(operator) {
+    const entered = Object.fromEntries(TEXT_FIELDS.map(name => [name, ProjectsDialog.control(name).value]));
+    if (state.isAdmin()) entered.own = ProjectsDialog.control('own').checked;
+    if (hasTypes(operator)) entered.qualification_types = ProjectsTypes.ticked();
+    return entered;
+  }
+
+  function isUnchanged(operator, entered) {
+    const hasSameTypes = !entered.qualification_types
+      || ProjectsTypes.isSame(operator.qualification_types, entered.qualification_types);
+    return TEXT_FIELDS.every(name => (operator[name] || '') === entered[name])
+      && !!operator.own === entered.own
+      && hasSameTypes;
+  }
+
+  // id null: a new one
+  function open(id) {
+    const operator = state.operators.find(item => item.id === id) || {};
+    const url = `/api/admin/operators/${id}`;
+    async function save(errorOf) {
+      const entered = enteredValues(operator);
+      if (id && isUnchanged(operator, entered)) return true;
+      return state.send(id ? 'PUT' : 'POST', id ? url : '/api/operators', entered, errorOf('name'));
+    }
+    const mayDelete = id && state.isAdmin();
+    ProjectsDialog.open({
+      title: id ? `Edit operator ${operator.name}` : 'Add operator',
+      intro: id ? '' : NEW_INTRO,
+      fieldsHtml: fieldsHtml(operator),
+      save,
+      remove: mayDelete ? () => ProjectsDialog.confirmDelete('operator', operator, url) : null,
+    });
+  }
+
+  return {open, render};
+})();

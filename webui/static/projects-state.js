@@ -1,31 +1,47 @@
-// What the Projects page knows and the requests its parts share.
-const $ = id => document.getElementById(id);
-const realFetch = window.fetch;
-window.fetch = async (...args) => {
-  const r = await realFetch(...args);
-  if (r.status === 401) location.href = '/login';
-  return r;
-};
-let projects = [], users = [], me = null, operators = [], authorisations = [], countries = [], qualificationTypes = [], categoryRules = {};
-const isAdmin = () => !!me?.is_admin;
-// Project access, each level including the ones before it (role names as stored).
-const ACCESS = [['view', 'See'], ['add', 'See, upload'], ['edit', 'See, upload, edit'], ['full', 'See, upload, edit, delete'],
-  ['manager', 'Manager']];
-const ACCESS_HELP = 'Edit: change comments, crew and other details of the flights, logs and paper records of this project. Delete: also delete them. Manager: also manages the members and decides on aircraft requests of this project, and edits the details of its aircraft (only administrators appoint managers).';
-const accessLabel = role => (ACCESS.find(a => a[0] === role) || [, role])[1];
+// What the Projects page knows (the answers of the server) and small helpers.
+// Shared by the other projects-*.js files; the page of one project is in detail-*.js.
+// From theme-view-state.js: viewState.
 
-async function read(url) {
-  const r = await fetch(url);
-  const data = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(data.error || `Could not load (${r.status}).`);
-  return data;
-}
-// A change through the API: the error goes to out (or the page); true when it worked.
-async function call(method, url, body, out) {
-  try {
-    const r = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
-    if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || `Request failed (${r.status}).`);
-    if (out) out.textContent = '';
-    return true;
-  } catch (error) { (out || $('err')).textContent = error.message; return false; }
-}
+// Also for the handlers in the page's HTML
+window.$ = id => document.getElementById(id);
+
+window.ProjectsState = (() => {
+  const state = {
+    me: null,  // who is signed in, once known
+    projects: [],  // administrators: all; others: their own
+    people: [],  // for the external crew; stays empty for others than administrators
+    operators: [],
+    countries: [],  // [code, name], for the operators
+    qualificationTypes: [],
+    authorisations: [],
+    categoryRules: {},  // category: the qualification types that may choose it
+  };
+
+  const isAdmin = () => !!state.me?.is_admin;
+
+  const saveUrl = (isNewStep = false) => window.viewState.save(isNewStep);
+
+  // '' when it works after all
+  function showError(text) {
+    $('err').textContent = text;
+  }
+
+  // A change through the API; true when it worked. Its error goes to errorElement.
+  async function send(method, url, body, errorElement) {
+    const headers = {'Content-Type': 'application/json'};
+    try {
+      const response = await fetch(url, {method, headers, body: JSON.stringify(body || {})});
+      if (!response.ok) {
+        const answer = await response.json().catch(() => ({}));
+        throw new Error(answer.error || `Request failed (${response.status}).`);
+      }
+      errorElement.textContent = '';
+      return true;
+    } catch (error) {
+      errorElement.textContent = error.message;
+      return false;
+    }
+  }
+
+  return Object.assign(state, {isAdmin, saveUrl, send, showError});
+})();

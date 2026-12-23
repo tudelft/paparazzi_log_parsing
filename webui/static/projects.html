@@ -104,10 +104,10 @@
       <input type="search" id="projectSearch" aria-label="Search projects" placeholder="Search projects or members">
       <select id="projectShow" aria-label="Show projects" hidden><option value="">Active</option><option value="archived">Archived</option><option value="all">All</option></select>
       <span class="toolbar-end">
-        <button type="button" id="addProjectButton" hidden onclick="openAddProject()">Add project</button>
+        <button type="button" id="addProjectButton" hidden onclick="ProjectsAdd.openNew()">Add project</button>
         <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
           <div class="menu-pop" id="manageMenu" role="menu" hidden>
-            <button type="button" class="ext-item" role="menuitem" onclick="openImport()">Import CSV…</button>
+            <button type="button" class="ext-item" role="menuitem" onclick="ProjectsAdd.openImport()">Import CSV…</button>
             <a class="ext-item" role="menuitem" href="/api/admin/projects/template">Download CSV template</a>
           </div></span>
         <details><summary>Help</summary><p id="hint"></p></details></span></div>
@@ -125,7 +125,7 @@
     <div class="toolbar"><h2>Authorisations</h2><span class="count" id="authorisationCount"></span>
       <label id="showExpiredLabel"><input type="checkbox" id="showExpired"> Show expired</label>
       <span class="toolbar-end">
-        <button type="button" id="addAuthorisationButton" hidden onclick="openAuthorisation(null)">Add authorisation</button>
+        <button type="button" id="addAuthorisationButton" hidden onclick="ProjectsAuthorisations.open(null)">Add authorisation</button>
         <details><summary>Help</summary><p>The rules each flight was flown under (its category): national rules (ROC / ROC-light) before EU 2019/947, then OPEN, or SPECIFIC under an operational authorisation. A flight's category is, in this order: set on the flight (Edit flight), indoor, the planned slot, its project, its takeoff location, national rules by date, else OPEN. By date, flights before 31 Dec 2020 are under national rules, and for our own operations a national authorisation listed here that was valid that day gives national rules with it. Set SPECIFIC on the project, the location or the planned slot; an authorisation there only counts on the days it is valid. An exemption (such as a one-off BVLOS exemption) is left out of this date rule: it only applies where it is set. Leave the holder empty for our own authorisations. Who may choose: the qualification types needed to choose it (and those of its category); nothing listed: everyone. The logbook marks SPECIFIC flights without an authorisation, or outside its validity, with (check), and for administrators and the PIC also flights whose PIC had no listed qualification that day. Administrators click a row to change or delete it.</p></details></span></div>
     <div class="scroll"><table><colgroup id="authorisationCols"></colgroup><thead id="authorisationHead"></thead><tbody id="authorisationRows"></tbody></table></div>
   </section>
@@ -133,7 +133,7 @@
   <section class="card" id="operatorsCard">
     <div class="toolbar"><h2 class="tab-title">Operators</h2><span class="count tab-title" id="operatorCount"></span>
       <span class="toolbar-end">
-        <button type="button" id="addOperatorButton" hidden onclick="openOperator(null)">Add operator</button>
+        <button type="button" id="addOperatorButton" hidden onclick="ProjectsOperators.open(null)">Add operator</button>
         <details><summary>Help</summary><p>The UAS operator registrations flights are flown under. A flight is under, in this order: the operator set on the flight, that of its planned slot, the operator its PIC flies for, that of its project, that of its takeoff location (before the project's when the project names our own operator), or else our own operator. Nothing has to be filled in per flight: mark our own operator, then choose the operator of external crew below. Anyone can add the operator of a new partner (also from Edit flight and the paper-record form); only administrators change, delete or mark our own (click a row), and list the qualification types needed to choose an operator (Who may choose; nothing listed: everyone). Use the flight filters for own operations only.</p></details></span></div>
     <div class="scroll"><table><colgroup id="operatorCols"></colgroup><thead id="operatorHead"></thead><tbody id="operatorRows"></tbody></table></div>
     <details id="crewOperators" hidden><summary>External crew <span class="mute" id="crewCount"></span></summary>
@@ -163,6 +163,7 @@
 <script src="/projects-add.js"></script>
 <script src="/projects-manage-menu.js"></script>
 <script src="/projects-tabs.js"></script>
+<script src="/projects-columns.js"></script>
 <script src="/projects-list.js"></script>
 <script src="/projects-page.js"></script>
 </body>

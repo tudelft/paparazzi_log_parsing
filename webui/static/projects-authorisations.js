@@ -1,54 +1,165 @@
-// The Authorisations table and its dialog.
-const AUTH_CATEGORIES = ['national', 'specific', 'luc'];
-const today = () => Times.today();
-function renderAuthorisations() {
-  const admin = isAdmin();
-  const expired = authorisations.filter(a => a.valid_until && a.valid_until < today());
-  const shown = $('showExpired').checked ? authorisations : authorisations.filter(a => !expired.includes(a));
-  $('showExpiredLabel').hidden = !expired.length;
-  $('addAuthorisationButton').hidden = !admin;
-  $('authorisationCount').textContent = shown.length === authorisations.length ? String(authorisations.length) : `${shown.length} of ${authorisations.length}`;
-  const used = a => {
-    const u = a.used || {}, parts = [[u.flights, 'flight'], [u.paper_records, 'paper record'], [u.projects, 'project'], [u.locations, 'location'], [u.planned_slots, 'planned slot']]
-      .filter(([n]) => n).map(([n, w]) => `${n.toLocaleString()} ${w}${n === 1 ? '' : 's'}`);
-    return parts.join(' · ') || '—';
+// The Authorisations table and its dialog: the rules a flight can be flown under within a category. Administrators add
+// them and click a row to change or delete one.
+// From projects-state.js: ProjectsState, $. From projects-dialog.js: ProjectsDialog. From projects-types.js:
+// ProjectsTypes. From the theme: CATEGORY_LABELS, esc, fitColumns, operatorLabel, Times.
+window.ProjectsAuthorisations = (() => {
+  const state = ProjectsState;
+  const {fieldHtml, optionHtml} = ProjectsDialog;
+
+  const CATEGORIES = ['national', 'specific', 'luc'];  // those that can have one
+
+  // ---- The table
+
+  const USED_HELP = 'Where it is set by hand on flights, paper records, projects, locations or planned slots; flights '
+    + 'that get it by date are not counted';
+  const HEAD = `<tr>
+    <th>Name / number</th>
+    <th>Category</th>
+    <th>Holder</th>
+    <th>Valid</th>
+    <th title="The qualification types needed to choose it in Plan flight and Edit flight">Who may choose</th>
+    <th class="wide-only" title="${USED_HELP}">Used by</th>
+  </tr>`;
+
+  const isExpired = authorisation => !!authorisation.valid_until && authorisation.valid_until < Times.today();
+
+  function nameHtml({name, link, exemption}) {
+    const isWebLink = /^https?:\/\//.test(link || '');
+    const tag = '<span class="tag exemption" title="Only applies where it is set; never by date">exemption</span>';
+    return (isWebLink ? `<a href="${esc(link)}" target="_blank" rel="noopener">${esc(name)}</a>` : esc(name))
+      + (exemption ? tag : '');
+  }
+
+  function validHtml({valid_from: from, valid_until: until}) {
+    if (!from && !until) return '<span class="mute">Always</span>';
+    return `${esc(from || '…')} – ${esc(until || 'now')}`;
+  }
+
+  // '3 flights · 1 project'
+  function usedText(authorisation) {
+    const used = authorisation.used || {};
+    const counts = [
+      [used.flights, 'flight'],
+      [used.paper_records, 'paper record'],
+      [used.projects, 'project'],
+      [used.locations, 'location'],
+      [used.planned_slots, 'planned slot'],
+    ];
+    return counts.filter(([count]) => count)
+      .map(([count, what]) => `${count.toLocaleString()} ${what}${count === 1 ? '' : 's'}`)
+      .join(' · ') || '—';
+  }
+
+  function rowHtml(authorisation) {
+    const {id, name, note, link, category, operator_id: holderId, qualification_types: types} = authorisation;
+    const holder = state.operators.find(operator => operator.id === holderId);
+    return `<tr${state.isAdmin() ? ` data-id="${id}" title="Click to change"` : ''}${
+      isExpired(authorisation) ? ' class="mute"' : ''}>
+      <td title="${esc([name, note, link].filter(Boolean).join(' · '))}">${nameHtml(authorisation)}</td>
+      <td><span class="cat">${esc(CATEGORY_LABELS[category] || category)}</span></td>
+      <td>${esc(holder?.name || 'Our own operator')}</td>
+      <td>${validHtml(authorisation)}</td>
+      <td title="${esc(ProjectsTypes.whoText(types))}">${ProjectsTypes.whoHtml(types)}</td>
+      <td class="mute wide-only">${usedText(authorisation)}</td>
+    </tr>`;
+  }
+
+  function emptyHtml() {
+    const text = state.authorisations.length
+      ? 'Only expired authorisations; tick Show expired.'
+      : 'No authorisations yet.';
+    return `<tr><td colspan="6" class="mute">${text}</td></tr>`;
+  }
+
+  function render() {
+    const all = state.authorisations;
+    const shown = $('showExpired').checked ? all : all.filter(authorisation => !isExpired(authorisation));
+    $('showExpiredLabel').hidden = !all.some(isExpired);
+    $('addAuthorisationButton').hidden = !state.isAdmin();
+    $('authorisationCount').textContent = shown.length === all.length
+      ? String(all.length)
+      : `${shown.length} of ${all.length}`;
+    $('authorisationHead').innerHTML = HEAD;
+    const body = $('authorisationRows');
+    body.innerHTML = shown.map(rowHtml).join('') || emptyHtml();
+    ProjectsDialog.onRowClick(body, state.isAdmin() ? open : null);
+    window.fitColumns(body.closest('table'), {grow: {2: 1, 4: 1}, primary: [0]});  // Holder and Who may choose
+  }
+
+  $('showExpired').onchange = () => {
+    state.saveUrl(true);
+    render();
   };
-  $('authorisationHead').innerHTML = `<tr><th>Name / number</th><th>Category</th><th>Holder</th><th>Valid</th><th title="The qualification types needed to choose it in Plan flight and Edit flight">Who may choose</th>`
-    + '<th class="wide-only" title="Where it is set by hand on flights, paper records, projects, locations or planned slots; flights that get it by date are not counted">Used by</th></tr>';
-  $('authorisationRows').innerHTML = shown.map(a => {
-    const name = a.link && /^https?:\/\//.test(a.link) ? `<a href="${esc(a.link)}" target="_blank" rel="noopener">${esc(a.name)}</a>` : esc(a.name);
-    const valid = a.valid_from || a.valid_until ? `${esc(a.valid_from || '…')} – ${a.valid_until ? esc(a.valid_until) : 'now'}` : '<span class="mute">Always</span>';
-    return `<tr${admin ? ` data-id="${a.id}" title="Click to change"` : ''}${expired.includes(a) ? ' class="mute"' : ''}>
-      <td title="${esc([a.name, a.note, a.link].filter(Boolean).join(' · '))}">${name}${a.exemption ? '<span class="tag exemption" title="Only applies where it is set; never by date">exemption</span>' : ''}</td>
-      <td><span class="cat">${esc(CATEGORY_LABELS[a.category] || a.category)}</span></td>
-      <td>${esc(operators.find(o => o.id === a.operator_id)?.name || 'Our own operator')}</td><td>${valid}</td>
-      <td title="${esc((a.qualification_types || []).map(typeName).join(' or ') || 'Everyone')}">${whoText(a.qualification_types)}</td>
-      <td class="mute wide-only">${used(a)}</td></tr>`;
-  }).join('') || `<tr><td colspan="6" class="mute">${authorisations.length ? 'Only expired authorisations; tick Show expired.' : 'No authorisations yet.'}</td></tr>`;
-  openRows($('authorisationRows'), admin ? openAuthorisation : null);
-  window.fitColumns($('authorisationRows').closest('table'), {grow: {2: 1, 4: 1}, primary: [0]});
-}
-function openAuthorisation(id) {
-  const a = authorisations.find(x => x.id === id) || {category: 'specific'};
-  const holder = '<option value="">Our own operator</option>' + operators.map(o => `<option value="${o.id}"${o.id === a.operator_id ? ' selected' : ''}>${esc(operatorLabel(o))}</option>`).join('');
-  editDialog(id ? `Edit authorisation ${a.name}` : 'Add authorisation', '', `<div class="edit-grid">
-    ${field('name', 'Name / number', `<input name="name" required maxlength="80" value="${esc(a.name || '')}">`)}
-    ${field('category', 'Category', `<select name="category">${AUTH_CATEGORIES.map(k => `<option value="${k}"${k === a.category ? ' selected' : ''}>${CATEGORY_LABELS[k]}</option>`).join('')}</select>`)}
-    ${field('operator_id', 'Holder', `<select name="operator_id">${holder}</select>`)}
-    ${field('valid_from', 'Valid from', `<input type="date" name="valid_from" value="${esc(a.valid_from || '')}">`)}
-    ${field('valid_until', 'Valid until', `<input type="date" name="valid_until" value="${esc(a.valid_until || '')}">`)}
-    <label title="Only where it is set on a flight, project or location; never by date"><input type="checkbox" name="exemption"${a.exemption ? ' checked' : ''}> Exemption</label>
-    ${field('link', 'Link', `<input name="link" maxlength="500" value="${esc(a.link || '')}">`, true)}
-    ${field('note', 'Note', `<input name="note" maxlength="400" value="${esc(a.note || '')}">`, true)}
-    ${typeChecks(a.qualification_types || [])}</div>`, async out => {
-    const body = Object.fromEntries(['name', 'category', 'operator_id', 'valid_from', 'valid_until', 'link', 'note'].map(k => [k, val(k).value]));
-    body.operator_id = body.operator_id ? +body.operator_id : null;
-    body.exemption = val('exemption').checked;
-    body.qualification_types = checkedTypes();
-    if (id && ['name', 'category', 'valid_from', 'valid_until', 'link', 'note'].every(k => (a[k] || '') === body[k])
-        && (a.operator_id ?? null) === body.operator_id && !!a.exemption === body.exemption
-        && sameTypes(a.qualification_types, body.qualification_types)) return 0;  // nothing changed
-    return await call(id ? 'PUT' : 'POST', id ? `/api/admin/authorisations/${id}` : '/api/admin/authorisations', body, out('name')) ? 0 : 1;
-  }, null, id && (() => deleteItem('authorisation', a, `/api/admin/authorisations/${id}`)));
-}
-$('showExpired').onchange = () => { window.viewState.save(true); renderAuthorisations(); };
+
+  // ---- The dialog
+
+  const TEXT_FIELDS = ['name', 'category', 'valid_from', 'valid_until', 'link', 'note'];
+
+  function fieldsHtml(authorisation) {
+    const {name, category, valid_from: from, valid_until: until, exemption, link, note} = authorisation;
+    const categories = CATEGORIES.map(key => optionHtml(key, CATEGORY_LABELS[key], category));
+    const holders = state.operators.map(operator =>
+      optionHtml(operator.id, esc(operatorLabel(operator)), authorisation.operator_id));
+    const inputHtml = (field, value, attributes) => `<input name="${field}" ${attributes} value="${esc(value || '')}">`;
+    return `<div class="edit-grid">
+      ${fieldHtml('name', 'Name / number', inputHtml('name', name, 'required maxlength="80"'))}
+      ${fieldHtml('category', 'Category', `<select name="category">${categories.join('')}</select>`)}
+      ${fieldHtml('operator_id', 'Holder',
+        `<select name="operator_id"><option value="">Our own operator</option>${holders.join('')}</select>`)}
+      ${fieldHtml('valid_from', 'Valid from', inputHtml('valid_from', from, 'type="date"'))}
+      ${fieldHtml('valid_until', 'Valid until', inputHtml('valid_until', until, 'type="date"'))}
+      <label title="Only where it is set on a flight, project or location; never by date">
+        <input type="checkbox" name="exemption"${exemption ? ' checked' : ''}> Exemption</label>
+      ${fieldHtml('link', 'Link', inputHtml('link', link, 'maxlength="500"'), {isWide: true})}
+      ${fieldHtml('note', 'Note', inputHtml('note', note, 'maxlength="400"'), {isWide: true})}
+      ${ProjectsTypes.ticksHtml(authorisation.qualification_types)}
+    </div>`;
+  }
+
+  function enteredValues() {
+    const valueOf = name => ProjectsDialog.control(name).value;
+    return {
+      ...Object.fromEntries(TEXT_FIELDS.map(name => [name, valueOf(name)])),
+      operator_id: Number(valueOf('operator_id')) || null,
+      exemption: ProjectsDialog.control('exemption').checked,
+      qualification_types: ProjectsTypes.ticked(),
+    };
+  }
+
+  function isUnchanged(authorisation, entered) {
+    return TEXT_FIELDS.every(name => (authorisation[name] || '') === entered[name])
+      && (authorisation.operator_id ?? null) === entered.operator_id
+      && !!authorisation.exemption === entered.exemption
+      && ProjectsTypes.isSame(authorisation.qualification_types, entered.qualification_types);
+  }
+
+  // id null: a new one
+  function open(id) {
+    const existing = state.authorisations.find(authorisation => authorisation.id === id);
+    const authorisation = existing || {category: 'specific'};
+    const url = id ? `/api/admin/authorisations/${id}` : '/api/admin/authorisations';
+    async function save(errorOf) {
+      const entered = enteredValues();
+      if (id && isUnchanged(authorisation, entered)) return true;
+      return state.send(id ? 'PUT' : 'POST', url, entered, errorOf('name'));
+    }
+    ProjectsDialog.open({
+      title: id ? `Edit authorisation ${authorisation.name}` : 'Add authorisation',
+      fieldsHtml: fieldsHtml(authorisation),
+      save,
+      remove: id ? () => ProjectsDialog.confirmDelete('authorisation', authorisation, url) : null,
+    });
+  }
+
+  // ---- The URL
+
+  function restore(params) {
+    $('showExpired').checked = params.get('expired') === '1';
+  }
+
+  function save(params) {
+    window.viewState.set(params, 'expired', $('showExpired').checked ? '1' : '');
+  }
+
+  return {open, render, restore, save};
+})();

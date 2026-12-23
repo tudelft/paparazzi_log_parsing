@@ -1560,6 +1560,8 @@ they may see) and the members. Each member has one access select (See / See, upl
 changed member (`role: ""` removes). **Delete…** in the dialog (admins) deletes the project (logs stay): the list
 reloads, and on the project page it goes to the list. **Add project** then opens Edit project of the new project at
 its members.
+The scripts are `static/projects-*.js`, one per feature, in the order `projects.html` lists them: `projects-state.js`
+(what the others share) first, `projects-page.js` (loading, URL and history) last.
 
 **Archived projects** (`projects.archived_at`; `PUT /api/admin/projects/<id>` with `{"archived": true|false}`, admins
 only; archiving again keeps the first time) keep their flights, logs, paper records, members, aircraft periods and
