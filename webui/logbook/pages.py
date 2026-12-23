@@ -198,6 +198,11 @@ def preflight_js():
     return send_from_directory(web.PAGES_DIR, "preflight.js")
 
 
+@routes.get("/unregistered.js")
+def unregistered_js():
+    return send_from_directory(web.PAGES_DIR, "unregistered.js")
+
+
 @routes.get("/incomplete.js")
 def incomplete_js():
     return send_from_directory(web.PAGES_DIR, "incomplete.js")

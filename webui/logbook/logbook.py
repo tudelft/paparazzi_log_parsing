@@ -247,7 +247,7 @@ LOGBOOK_OVERVIEW_KEYS = (
     "can_edit_project", "can_edit_date", "linked_records", "conflicts", "possible_duplicates",
     "operator_id", "operator_name", "operator_registration", "operator_own", "operator_source", "operator_check",
     "category", "category_label", "category_source", "category_check", "pic_check", "authorisation_id", "authorisation_name",
-    "preflight", "preflight_by", "preflight_at", "preflight_special", "tags", "tags_hidden",
+    "preflight", "preflight_by", "preflight_at", "preflight_special", "tags", "tags_hidden", "unregistered",
 )
 
 

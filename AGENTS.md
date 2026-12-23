@@ -24,7 +24,7 @@
     paper records (`records.py`, rules in `historical.py`), Home/Statistics/Review (`overview.py`, `home.py`),
     downloads and MATLAB export, other telemetry formats (`mav_parse.py`), attachments, tags, links, weather,
     shared page assets (`pages.py`).
-  - `fleet/`: Aircraft page and fleet (`fleet.py`), an aircraft's `technical_log.py`,
+  - `fleet/`: Aircraft page and fleet (`fleet.py`), linking recordings (`recording_links.py`), an aircraft's `technical_log.py`,
     `configuration.py` and `aircraft_documents.py` (shared rules in `aircraft_shared.py`), Locations
     (`places.py`), UAS zones, ground risk.
   - `catalogs/`: operators, authorisations, category rules, choices, Projects (`projects.py`).

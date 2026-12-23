@@ -68,6 +68,22 @@ window.LogbookCells = (() => {
       <span class="warn">(not qualified)</span></span>`;
   }
 
+  // ---- Aircraft
+
+  const NOT_REGISTERED = 'Flown outdoors with an aircraft that is not in the fleet list, so without a serial number';
+  const MAYBE_OUTDOORS = 'Not in the fleet list. If it was flown outdoors, the aircraft needs a serial number';
+
+  // The aircraft, marked like the PIC when it is not in the fleet list for one of these flights (row field
+  // unregistered, see unregistered.py)
+  function aircraft(flights) {
+    const flight = flights.find(item => item.unregistered) || flights[0];
+    const name = link('aircraft', flight.drone_id, flight.aircraft);
+    if (!flight.unregistered) return `<span title="${esc(flight.aircraft_uid || '')}">${name}</span>`;
+    const isOutdoor = flight.unregistered === 'outdoor';
+    return `<span title="${isOutdoor ? NOT_REGISTERED : MAYBE_OUTDOORS}"><span class="warn">⚠</span> ${name}
+      <span class="warn">(${isOutdoor ? 'not registered' : 'outdoors?'})</span></span>`;
+  }
+
   // ---- Project, operator and category
 
   const project = item => link('projects', item.project_id, item.project_name || '');
@@ -169,6 +185,6 @@ window.LogbookCells = (() => {
   }
 
   return {
-    category, dateUnknown, link, marks, operator, person, pic, place, preflight, project, projectOfDay,
+    aircraft, category, dateUnknown, link, marks, operator, person, pic, place, preflight, project, projectOfDay,
   };
 })();

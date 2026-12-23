@@ -266,6 +266,7 @@ CREATE TABLE IF NOT EXISTS log_aircraft_links (
     log_id INTEGER NOT NULL REFERENCES logs(id) ON DELETE CASCADE,
     ac_id INTEGER NOT NULL,
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
+    learn_board INTEGER NOT NULL DEFAULT 1 CHECK(learn_board IN (0,1)),  -- 0: only this recording, not its board's others
     PRIMARY KEY(log_id, ac_id)
 );
 CREATE TABLE IF NOT EXISTS drone_projects (
@@ -402,6 +403,13 @@ CREATE TABLE IF NOT EXISTS drone_requests (   -- aircraft asked for by a project
     name TEXT NOT NULL,
     comments TEXT,
     created_at TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS drone_request_recordings (  -- recordings to link to the requested aircraft once approved
+    request_id INTEGER NOT NULL REFERENCES drone_requests(id) ON DELETE CASCADE,
+    log_id INTEGER NOT NULL REFERENCES logs(id) ON DELETE CASCADE,
+    ac_id INTEGER NOT NULL,
+    learn_board INTEGER NOT NULL DEFAULT 1 CHECK(learn_board IN (0,1)),
+    PRIMARY KEY(request_id, log_id, ac_id)
 );
 CREATE TABLE IF NOT EXISTS api_keys (
     id INTEGER PRIMARY KEY,
@@ -1231,6 +1239,9 @@ def init(path):
     ucols = {r[1] for r in con.execute("PRAGMA table_info(users)")}
     if "default_project_id" not in ucols:
         con.execute("ALTER TABLE users ADD COLUMN default_project_id INTEGER")
+    if "learn_board" not in {r[1] for r in con.execute("PRAGMA table_info(log_aircraft_links)")}:
+        con.execute("ALTER TABLE log_aircraft_links ADD COLUMN learn_board INTEGER NOT NULL DEFAULT 1"
+                    " CHECK(learn_board IN (0,1))")
     if "home_place_id" not in ucols:  # the place of the Home page's weather; NULL: the most-flown outdoor place
         con.execute("ALTER TABLE users ADD COLUMN home_place_id INTEGER REFERENCES places(id) ON DELETE SET NULL")
     if "home_cards" not in ucols:  # the cards on the Home page, chosen with Customize; NULL: the default
@@ -1475,7 +1486,7 @@ def init(path):
 # counts, including tables added later, so a missing entry here only costs a cache refresh, never stale data. Modules
 # add their own (core.logbook_unrelated).
 LOGBOOK_UNRELATED = {
-    "api_keys", "cli_logins", "module_scopes", "drone_requests", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
+    "api_keys", "cli_logins", "module_scopes", "drone_requests", "drone_request_recordings", "password_setup_tokens", "ingest", "bulk_reservations", "weather_cache",
     "firmware_cache", "qualification_audit", "admin_audit", "trainings", "training_questions", "training_choices", "training_images",
     "training_progress", "training_briefers", "training_extensions",
     "welcome_message", "welcome_seen", "notices", "notice_roles", "notice_dismissals", "module_message_dismissals", "document_settings", "document_groups", "documents", "document_profile_roles", "document_qualification_types",

@@ -67,12 +67,6 @@ window.LogbookRows = (() => {
       class="date-tip" aria-hidden="true">${ESTIMATED}</span></span>`;
   }
 
-  function aircraftHtml(flight) {
-    const tip = flight.aircraft_uid ? ` title="${esc(flight.aircraft_uid)}"` : '';
-    const name = LogbookCells.link('aircraft', flight.drone_id, flight.aircraft);
-    return `<span${tip}>${name}</span>${LogbookCells.marks(flight)}`;
-  }
-
   // The cells that a flight and a day fill in the same way. flight: the flight, or the first of the day; total: whose
   // landing, duration and distance it shows, the flight itself or its day; flights: all flights of the row; times:
   // the tooltip of a day's takeoff and landing.
@@ -83,7 +77,7 @@ window.LogbookRows = (() => {
     'Duration': duration(total.duration_s),
     'Flown': distance(total.distance_m),
     'Source': sources(flights),
-    'Aircraft': aircraftHtml(flight),
+    'Aircraft': LogbookCells.aircraft(flights) + LogbookCells.marks(flight),
     'Operator': LogbookCells.operator(flight),
     'Category': LogbookCells.category(flight),
     'Pre-flight': LogbookCells.preflight(flights),

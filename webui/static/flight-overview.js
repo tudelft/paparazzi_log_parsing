@@ -27,9 +27,18 @@ window.Overview = (() => {
     return isUnresolved ? noteHtml('Shared aircraft name; fleet identity unresolved.') : '';
   }
 
+  // Flown (or perhaps flown) outdoors with an aircraft that is not in the fleet list: see logbook/unregistered.py
+  function unregisteredHtml(entry) {
+    if (!entry.unregistered) return '';
+    const label = entry.unregistered === 'outdoor' ? 'not registered' : 'outdoors?';
+    return ` <span style="color:var(--err)" title="An aircraft flown outdoors must be in the fleet list, with a serial
+      number: choose or request it">⚠ (${label})</span>`;
+  }
+
   function aircraftHtml(entry) {
     const name = esc(entry.aircraft);
-    const link = entry.drone_id != null ? `<a href="/aircraft/${entry.drone_id}">${name}</a>` : name;
+    const link = entry.drone_id != null
+      ? `<a href="/aircraft/${entry.drone_id}">${name}</a>` : name + unregisteredHtml(entry);
     return `<div><span class="label">Aircraft</span><div class="value">${EditFlight.valueHtml('aircraft', link)}</div>
       ${entry.aircraft_uid ? muted(esc(entry.aircraft_uid)) : ''}${aircraftNoteHtml(entry)}</div>`;
   }

@@ -784,6 +784,30 @@ email (`/?incomplete=all`, optional like `?preflight=`). It saves with `PUT /api
 `incomplete.queue_reminders` in the daily mail run) goes to the uploaders only, not the PIC: from the day after the
 upload (UTC), when a flight was not in an earlier reminder or the last one is at least `REMIND_EVERY` (7) days old.
 
+#### Flights without a registered aircraft
+
+An aircraft flown outdoors needs a serial number, so it must be in the fleet list. `logbook/unregistered.py` gives each
+logbook row `unregistered`: `outdoor` for a real flight of one of our own operators from 2020-12-31 on, without a fleet
+aircraft and with a category other than indoor; `unknown` when it has no category (no usable date); else empty. Not
+counted: simulations, ground tests, uncertain flights, entries hidden by a tag, and flights without GPS or a location,
+which [count as indoor](#operation-category-per-flight). The Logbook and the flight page mark them like a PIC who is not qualified.
+
+The PIC and the uploaders who may change the flight are asked for `REMIND_DAYS` (30) days after the flight (after the upload
+when its date is unknown), also with `LOGDB_HIDE_UNLINKED_AIRCRAFT` (`GET /api/unregistered-flights`; `?overdue=1`,
+administrators only: everyone's still open after `ADMIN_DAYS`, 14). `static/unregistered.js` shows the notice above the Logbook
+(**Register…**) and the dialog **Register the aircraft**, also opened by `/?unregistered=<flight>`, `all` or `overdue`
+(optional, as `?preflight=`). Per flight:
+
+- a fleet aircraft: `PUT /api/flights/<id>/aircraft`. With `same_board` false (the dialog's default) the autopilot board
+  is not learned, so no other recording follows (`log_aircraft_links.learn_board`). The name in the log never becomes an
+  alias this way: names such as MAVLink-1 are on many aircraft.
+- a new aircraft: `POST /api/drone-requests` with `flight_ids` (and `same_board`). The recordings are kept in
+  `drone_request_recordings` and linked when the request is approved; until the decision their flights are not asked about.
+- flown indoors: sets the category (`PUT /api/logbook/records`).
+
+The reminder is a part of the pre-flight email, on the same days (`<user>:preflight:aircraft<flight>`). Home shows
+`unregistered` (your own) and, for administrators, `unregistered_overdue`. Uploads are never blocked.
+
 **Additional files.** Use the **Files** tab on a flight, **Additional files** on a paper record,
 or **Additional files** in an expanded upload. Photos, videos, wind-tunnel measurements, offboard
 computer logs and other files can be uploaded there. Search by aircraft, date, filename or numeric
@@ -1705,7 +1729,7 @@ into rows of 12 columns (small a third, Recent flights and Latest media half; on
 stretches each row to the full width, so a card without content leaves no gap; on a phone each card is full width.
 
 - **Needs your attention:** expired training passes; own approved qualification types (not internal ones) whose newest
-  validity ends within 30 days or ended at most 60 days ago; [incomplete flights](#incomplete-flights); own uploads
+  validity ends within 30 days or ended at most 60 days ago; [incomplete flights](#incomplete-flights); [aircraft to register](#flights-without-a-registered-aircraft); own uploads
   that failed (undated logs without flights are not counted); open review cases;
   for admins, training passes and qualifications to approve, and flights with a [category to check](#qualifications-of-the-pic).
 - **Flying:** with **Only mine** (on by default) real flights (no detected simulation, not judged ground/uncertain) where the user is PIC, including
@@ -2588,7 +2612,7 @@ name, a button for the link, the footer with a link to the email settings) with 
 |---|---|---|---|
 | Account | everyone | immediately (fixed) | the one-time link to set a password, when an admin ticks **Email the sign-in link** (Add user, New setup link) |
 | Expiry reminders | everyone | immediately | 30 and 7 days before an approved qualification ends (not when a newer approved or pending one of the type runs longer) and before the profile's expected end date (with person profiles on; it links to Request extension… of the trainings that offer one) |
-| Pre-flight reminders | everyone | daily summary (no Off) | flights of the last 30 days without a pre-flight inspection, or whose PIC had no valid qualification, where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
+| Pre-flight reminders | everyone | daily summary (no Off) | flights of the last 30 days without a pre-flight inspection, whose PIC had no valid qualification or whose aircraft [is not registered](#flights-without-a-registered-aircraft), where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
 | Bookings | everyone | immediately | own new booking; someone else changed or removed yours; a new or moved booking overlaps yours |
 | Aircraft requests | everyone | immediately | your aircraft request was approved or rejected (with the reason); project managers: a new request for their project |
 | Others' expiry reminders | admins | off | a copy of everyone's expiry reminders |

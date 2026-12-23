@@ -19,6 +19,7 @@ from logbook import links
 from logbook import tags
 from logbook import weather
 from fleet import configuration
+from fleet import recording_links
 from fleet import technical_log
 from fleet import fleet, places
 import web
@@ -437,7 +438,8 @@ def flight_aircraft_choices(flight_id):
 def set_flight_aircraft(flight_id):
     """Link the recording this flight is in (the log's aircraft) to a fleet aircraft, or clear that manual link
     (null) so the name decides again: the same per-log assignment as Aircraft Edit mode, for people who may edit
-    the flight. It applies to every flight of that recording and survives a re-parse."""
+    the flight. It applies to every flight of that recording and survives a re-parse. Its autopilot board then links the
+    unlinked recordings on that board too; not with same_board false."""
     web.session_required()
     con = web.conn()
     row, err = web.app_py.visible_editable_flight(con, flight_id)
@@ -452,14 +454,13 @@ def set_flight_aircraft(flight_id):
     if drone_id is not None and (type(drone_id) is not int
                                  or drone_id not in {d["id"] for d in drone_choices(con)}):
         return jsonify(error="choose a fleet aircraft of a project you may upload to"), 400
+    same_board = body.get("same_board", True)
+    if not isinstance(same_board, bool):
+        return jsonify(error="same_board must be true or false"), 400
     ac_id = con.execute("SELECT a.ac_id FROM flights f JOIN aircraft a ON a.id=f.aircraft_id WHERE f.id=?",
                         (flight_id,)).fetchone()["ac_id"]
     with con:
-        con.execute("DELETE FROM log_aircraft_links WHERE log_id=? AND ac_id=?", (row["log_id"], ac_id))
-        if drone_id is not None:
-            con.execute("INSERT INTO log_aircraft_links(log_id,ac_id,drone_id) VALUES(?,?,?)",
-                        (row["log_id"], ac_id, drone_id))
-        web.app_py.link_log_aircraft(con, row["log_id"], ac_id=ac_id)
+        recording_links.link(con, row["log_id"], ac_id, drone_id, same_board)
     return jsonify(ok=True)
 
 

@@ -50,6 +50,17 @@ window.HomeAttention = (() => {
     add('err', overdue.flights, title, detail, '/?preflight_overdue=1');
   }
 
+  function addUnregistered(add) {
+    const {unregistered, unregistered_overdue: overdue} = state.data;
+    if (unregistered) {
+      const detail = plural(unregistered, 'flight') + ' as PIC or uploader';
+      add('', unregistered, 'Aircraft to register', detail, '/?unregistered=all');
+    }
+    if (!overdue?.flights) return;  // for administrators
+    const detail = `Over ${overdue.days} days · ${overdue.names.join(', ')}`;
+    add('err', overdue.flights, 'Aircraft not registered', detail, '/?unregistered=overdue');
+  }
+
   function addFlights(add) {
     const {logs, preflight, category_check: toCheck, review} = state.data;
     if (logs.failed) {
@@ -62,6 +73,7 @@ window.HomeAttention = (() => {
       add('', preflight, title, 'As PIC or uploader · with the LMRA', '/?preflight=all');
     }
     addOverduePreflight(add);
+    addUnregistered(add);
     if (toCheck) {
       const url = '/?period=30d&nonflights=0&category=check';
       add('err', toCheck, plural(toCheck, 'flight') + ' to check', 'Last 30 days · PIC or authorisation', url);
