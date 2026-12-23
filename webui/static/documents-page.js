@@ -1,16 +1,51 @@
-async function load() {
-  const r = await fetch('/api/documents');
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText);
-  data = d;
-  paint();
-}
-window.viewState.setup(p => { tab = p.get('tab') || 'all'; query = (p.get('q') || '').trim().toLowerCase(); }, p => {
-  window.viewState.set(p, 'tab', tab === 'all' ? '' : tab, '');
-  window.viewState.set(p, 'q', query, '');
-}, () => { if (data) paint(); });
-fetch('/api/me').then(r => r.json()).then(d => {
-  me = d.user;
-  $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
-  return load();
-}).catch(e => { $('err').textContent = e.message; });
+// The Documents page itself: loads the account and the documents, draws the page and keeps its state in the URL.
+// Last of the documents-*.js files.
+// From the other documents-*.js files: DocumentsState, $, DocumentsTabs, DocumentsList. From the theme: viewState.
+window.DocumentsPage = (() => {
+  const state = DocumentsState;
+
+  // ---- Loading
+
+  async function load() {
+    const response = await fetch('/api/documents');
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.error || response.statusText);
+    state.data = answer;
+    DocumentsList.render();
+  }
+
+  async function start() {
+    try {
+      const response = await fetch('/api/me');
+      const answer = await response.json();
+      state.me = answer.user;
+      $('who').textContent = state.me.display_name + (state.me.is_admin ? ' (admin)' : '');
+      await load();
+    } catch (error) {
+      $('err').textContent = error.message;
+    }
+  }
+
+  // ---- The URL
+
+  function restore(params) {
+    DocumentsTabs.restore(params);
+    DocumentsList.restore(params);
+  }
+
+  function save(params) {
+    DocumentsTabs.save(params);
+    DocumentsList.save(params);
+  }
+
+  function redraw() {
+    if (state.data) DocumentsList.render();
+  }
+
+  // ---- Start
+
+  window.viewState.setup(restore, save, redraw);
+  start();
+
+  return {load};
+})();

@@ -1,23 +1,44 @@
-const $ = id => document.getElementById(id);
-let me = null, data = null, editingId = null;
-const admin = () => !!me?.is_admin;
+// What the Documents page knows (the answers of the server) and sending a change.
+// Shared by the other documents-*.js files.
+// From documents-page.js, once the page runs: DocumentsPage.
 
-const docsOf = id => data.documents.filter(d => d.group_id === id);
-// one request; on failure the error goes into out (an element) and false comes back
-async function call(url, method, body, out) {
-  const isForm = body instanceof FormData;
-  const r = await fetch(url, {method, body: isForm ? body : JSON.stringify(body),
-    headers: isForm ? {} : {'Content-Type': 'application/json'}});
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { out.textContent = d.error || r.statusText; return false; }
-  return true;
-}
-async function send(url, method, body, errorBox) {
-  const isForm = body instanceof FormData;
-  const r = await fetch(url, {method, body: isForm ? body : JSON.stringify(body),
-    headers: isForm ? {} : {'Content-Type': 'application/json'}});
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { $(errorBox).textContent = d.error || r.statusText; return false; }
-  await load();
-  return true;
-}
+// Also for the handlers in the page's HTML
+window.$ = id => document.getElementById(id);
+
+window.DocumentsState = (() => {
+  const state = {
+    me: null,  // who is signed in, once known
+    // The answer of /api/documents: intro, groups, documents and qualifications; for administrators also types, roles
+    // and profiles (whether person profiles are on)
+    data: null,
+    editingId: null,  // the document or group whose dialog was opened last; null for a new one
+  };
+
+  const isAdmin = () => !!state.me?.is_admin;
+
+  // groupId null: the documents without a group
+  const documentsIn = groupId => state.data.documents.filter(item => item.group_id === groupId);
+
+  // One change through the API; body is an object or FormData. False when it is refused: then the error is in
+  // errorElement.
+  async function send(url, method, body, errorElement) {
+    const isForm = body instanceof FormData;
+    const response = await fetch(url, {
+      method,
+      body: isForm ? body : JSON.stringify(body),
+      headers: isForm ? {} : {'Content-Type': 'application/json'},
+    });
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) errorElement.textContent = answer.error || response.statusText;
+    return response.ok;
+  }
+
+  // The same, and shows the new list when it worked
+  async function sendAndReload(url, method, body, errorElement) {
+    if (!await send(url, method, body, errorElement)) return false;
+    await DocumentsPage.load();
+    return true;
+  }
+
+  return Object.assign(state, {documentsIn, isAdmin, send, sendAndReload});
+})();

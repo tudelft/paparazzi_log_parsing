@@ -131,12 +131,12 @@
   <div id="err"></div>
   <section class="card">
     <div class="section-heading"><h2>Documents</h2><span id="count"></span><input type="search" id="q" placeholder="Search documents" aria-label="Search documents">
-    <span class="page-tools" id="pageTools" hidden><button type="button" onclick="editDocument()">Add document</button>
+    <span class="page-tools" id="pageTools" hidden><button type="button" onclick="DocumentsEdit.open()">Add document</button>
       <span class="menu-wrap"><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
         <div class="menu-pop" id="manageMenu" role="menu" hidden>
-          <button type="button" class="ext-item" role="menuitem" onclick="editGroup()">Add group…</button>
-          <button type="button" class="ext-item" role="menuitem" onclick="editIntro()">Edit text at the top…</button>
-          <button type="button" class="ext-item" role="menuitem" onclick="openImport()">Import ZIP…</button>
+          <button type="button" class="ext-item" role="menuitem" onclick="DocumentsGroups.open()">Add group…</button>
+          <button type="button" class="ext-item" role="menuitem" onclick="DocumentsIntro.open()">Edit text at the top…</button>
+          <button type="button" class="ext-item" role="menuitem" onclick="DocumentsImport.open()">Import ZIP…</button>
           <a class="ext-item" role="menuitem" href="/api/admin/documents/import/template">Download ZIP manifest template</a>
         </div></span></span>
     <details><summary>Help</summary><p>Shared documents, for example the ones to show when you are asked for them in the field, and your own licences and qualifications. Pick a group in the tabs, or All for everything you may see. Search finds documents by title, text or file name. A click on a document opens it in a new tab; the arrow saves it. Hover over a document for its full text and file name; the date is its expiry (orange within 60 days) or, without one, its release date. Some documents are only for administrators, for people with a current qualification of one of some types, or for some profile roles (when person profiles are on): you see a document only when you meet every limit set on it; administrators see all. My qualifications lists your own approved qualifications that are valid today; add or renew them in My account. Administrators see every group (also empty ones); 🔒 on a document shows its limits on hover. They add documents with <em>Add document</em>; <em>Manage ▾</em> adds a group, edits the text at the top (or click the text) and imports. ✎ next to a document (on hover) opens <em>Edit document</em>: its details, group and limits, a new file (for example a renewed certificate), and <em>Delete…</em> at the end. A group's heading has <em>Edit group</em> and ⋯ (<em>Delete group…</em>). <em>Import ZIP</em> adds or replaces many documents at once from a <span class="mono">manifest.csv</span> (<a href="/api/admin/documents/import/template">template</a>) and the files.</p></details></div>
@@ -179,11 +179,11 @@
       <label class="field">Valid until<input name="valid_until" type="date"></label>
     </div>
     <fieldset><legend>Who sees it (administrators always; others must meet every limit)</legend>
-      <label class="check"><input name="admin_only" type="checkbox" onchange="syncDocForm()"> Administrators only</label>
+      <label class="check"><input name="admin_only" type="checkbox" onchange="DocumentsLimits.update()"> Administrators only</label>
       <div id="otherLimits">
         <div class="field">One of these qualifications (none ticked: not needed)<div class="roles" id="typeList" style="margin-left:0"></div></div>
         <div id="roleLimit">
-          <label class="check"><input name="roles_limited" type="checkbox" onchange="syncDocForm()"> Only these profile roles</label>
+          <label class="check"><input name="roles_limited" type="checkbox" onchange="DocumentsLimits.update()"> Only these profile roles</label>
           <div class="roles" id="roleList"></div>
           <p class="mute" id="roleNote"></p>
         </div>
@@ -200,13 +200,15 @@
   <p class="mute">Upload a ZIP with <span class="mono">manifest.csv</span> (<a href="/api/admin/documents/import/template">template</a>) and the files; check the preview, then import. Columns: see the template; <em>title</em> and <em>file</em> are required, and a column left out keeps the existing document&#39;s value.</p>
   <p class="dialog-error" id="importError" role="alert"></p>
   <label class="field">ZIP<input type="file" id="importFile" accept=".zip,application/zip"></label>
-  <div class="panel-row"><button type="button" class="sec" onclick="previewImport()">Preview</button>
-    <button type="button" class="primary" id="importCommit" hidden onclick="commitImport()">Import</button>
+  <div class="panel-row"><button type="button" class="sec" onclick="DocumentsImport.preview()">Preview</button>
+    <button type="button" class="primary" id="importCommit" hidden onclick="DocumentsImport.commit()">Import</button>
     <span class="mute" id="importStatus" role="status"></span></div>
   <div class="scroll" id="importPreview"></div>
 </dialog>
 <script src="/documents-state.js"></script>
+<script src="/documents-limits.js"></script>
 <script src="/documents-rows.js"></script>
+<script src="/documents-tabs.js"></script>
 <script src="/documents-list.js"></script>
 <script src="/documents-menus.js"></script>
 <script src="/documents-intro.js"></script>

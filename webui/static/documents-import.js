@@ -1,67 +1,154 @@
-let importToken = null;
-function openImport() {
-  importToken = null;
-  $('importFile').value = '';
-  ['importError', 'importStatus', 'importPreview'].forEach(id => { $(id).textContent = ''; });
-  $('importCommit').hidden = true;
-  $('importDialog').showModal();
-}
-async function importApi(url, options) {
-  const r = await fetch(url, options);
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(d.error || r.statusText);
-  return d;
-}
-const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
-async function previewImport() {
-  importToken = null;
-  ['importError', 'importStatus', 'importPreview'].forEach(id => { $(id).textContent = ''; });
-  $('importCommit').hidden = true;
-  const file = $('importFile').files[0];
-  if (!file) { $('importError').textContent = 'Choose a ZIP first.'; return; }
-  const body = new FormData();
-  body.append('file', file);
-  $('importStatus').textContent = 'Checking…';
-  try {
-    const d = await importApi('/api/admin/documents/import', {method: 'POST', body});
-    importToken = d.token;
-    const plan = `${d.added} new, ${d.replaced} to replace, ${d.skipped} unchanged`
-      + (d.new_groups ? `, ${plural(d.new_groups, 'new group', 'new groups')}` : '');
-    $('importStatus').textContent = d.errors ? `${plan}; ${d.errors} with errors.` : `${plan}.`;
-    $('importCommit').hidden = !d.can_commit;
-    const outcome = {add: 'New', replace: 'Replace', skip: 'Unchanged'};
-    const cell = (text, cls = '') => `<td class="${cls}" title="${esc(text)}">${esc(text)}</td>`;
-    $('importPreview').innerHTML = `<table><thead><tr><th class="c-line">Line</th><th class="c-title">Title</th><th>Group</th><th class="c-valid">Valid</th><th class="c-limits">Limits</th><th class="c-file">File</th><th class="c-out"></th></tr></thead><tbody>
-      ${d.rows.map(r => {
-        const valid = [r.valid_from, r.valid_until].some(Boolean) ? `${r.valid_from || '…'} – ${r.valid_until || '…'}` : '';
-        const limits = [r.admin_only === true ? 'Administrators' : '', r.qualification, r.roles].filter(Boolean).join(' · ');
-        const changes = r.outcome === 'replace' && r.changes.length ? ` (${r.changes.join(', ')})` : '';
-        const removes = r.removes && r.removes.length ? ` · removes limit: ${r.removes.join(', ')}` : '';
-        const result = r.error || outcome[r.outcome] + changes + removes + (r.warning ? ` · ${r.warning}` : '');
-        return `<tr><td class="c-line">${r.line}</td><td title="${esc(r.description ? `${r.title}: ${r.description}` : r.title)}">${esc(r.title)}</td>
-        <td title="${esc(r.group || 'General')}">${esc(r.group || 'General')}${r.new_group && !r.error ? ' <span class="chip">New</span>' : ''}</td>
-        ${cell(valid, 'mono')}${cell(limits, 'c-limits')}<td class="mono c-file" title="${esc(r.path ? `${r.file} → ${r.path}` : r.file)}">${esc(r.file)}</td>
-        <td title="${esc(result)}"${r.error ? ' class="dialog-error"' : removes ? ' class="warn"' : ''}>${esc(result)}</td></tr>`;
-      }).join('')}</tbody></table>`;
-  } catch (error) { $('importError').textContent = error.message; $('importStatus').textContent = ''; }
-}
-async function commitImport() {
-  if (!importToken) { $('importError').textContent = 'Preview the ZIP first.'; return; }
-  $('importError').textContent = '';
-  $('importStatus').textContent = 'Importing…';
-  $('importCommit').disabled = true;
-  try {
-    const d = await importApi('/api/admin/documents/import/commit', {method: 'POST',
-      headers: {'Content-Type': 'application/json'}, body: JSON.stringify({token: importToken})});
-    $('importStatus').textContent = `Added ${d.added}, replaced ${d.replaced}, ${d.skipped} unchanged.`
-      + (d.new_groups ? ` Added ${plural(d.new_groups, 'group', 'groups')}.` : '');
+// Manage ▾ → Import ZIP… (administrators): many documents at once, first a preview, then the import.
+// From documents-state.js: $. From documents-page.js, once the page runs: DocumentsPage. From the theme: esc.
+window.DocumentsImport = (() => {
+  const API = '/api/admin/documents/import';
+
+  let previewToken = null;  // of the previewed ZIP, to import that one
+
+  async function request(url, options) {
+    const response = await fetch(url, options);
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(answer.error || response.statusText);
+    return answer;
+  }
+
+  const countOf = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+
+  function reset() {
+    previewToken = null;
+    for (const id of ['importError', 'importStatus', 'importPreview']) $(id).textContent = '';
     $('importCommit').hidden = true;
-    importToken = null;
-    await load();
-  } catch (error) {
+  }
+
+  function open() {
+    $('importFile').value = '';
+    reset();
+    $('importDialog').showModal();
+  }
+
+  function showError(error) {
     $('importError').textContent = error.message;
     $('importStatus').textContent = '';
-  } finally {
-    $('importCommit').disabled = false;
   }
-}
+
+  // ---- The preview
+
+  const HEAD = `<tr>
+    <th class="c-line">Line</th>
+    <th class="c-title">Title</th>
+    <th>Group</th>
+    <th class="c-valid">Valid</th>
+    <th class="c-limits">Limits</th>
+    <th class="c-file">File</th>
+    <th class="c-out"></th>
+  </tr>`;
+  const OUTCOMES = {add: 'New', replace: 'Replace', skip: 'Unchanged'};
+
+  function validText({valid_from: from, valid_until: until}) {
+    return from || until ? `${from || '…'} – ${until || '…'}` : '';
+  }
+
+  function limitsText(row) {
+    return [row.admin_only === true ? 'Administrators' : '', row.qualification, row.roles].filter(Boolean).join(' · ');
+  }
+
+  const hasRemovedLimits = row => !!row.removes?.length;
+
+  function outcomeText(row) {
+    if (row.error) return row.error;
+    const hasChanges = row.outcome === 'replace' && row.changes.length;
+    const changes = hasChanges ? ` (${row.changes.join(', ')})` : '';
+    const removed = hasRemovedLimits(row) ? ` · removes limit: ${row.removes.join(', ')}` : '';
+    const warning = row.warning ? ` · ${row.warning}` : '';
+    return OUTCOMES[row.outcome] + changes + removed + warning;
+  }
+
+  function outcomeClass(row) {
+    if (row.error) return ' class="dialog-error"';
+    return hasRemovedLimits(row) ? ' class="warn"' : '';
+  }
+
+  function rowHtml(row) {
+    const group = esc(row.group || 'General');
+    const newGroup = row.new_group && !row.error ? ' <span class="chip">New</span>' : '';
+    const valid = esc(validText(row));
+    const limits = esc(limitsText(row));
+    const outcome = esc(outcomeText(row));
+    const titleTip = row.description ? `${row.title}: ${row.description}` : row.title;
+    const fileTip = row.path ? `${row.file} → ${row.path}` : row.file;
+    return `<tr>
+      <td class="c-line">${row.line}</td>
+      <td title="${esc(titleTip)}">${esc(row.title)}</td>
+      <td title="${group}">${group}${newGroup}</td>
+      <td class="mono" title="${valid}">${valid}</td>
+      <td class="c-limits" title="${limits}">${limits}</td>
+      <td class="mono c-file" title="${esc(fileTip)}">${esc(row.file)}</td>
+      <td title="${outcome}"${outcomeClass(row)}>${outcome}</td>
+    </tr>`;
+  }
+
+  function planText({added, replaced, skipped, new_groups: newGroups, errors}) {
+    const groups = newGroups ? `, ${countOf(newGroups, 'new group', 'new groups')}` : '';
+    const plan = `${added} new, ${replaced} to replace, ${skipped} unchanged${groups}`;
+    return errors ? `${plan}; ${errors} with errors.` : `${plan}.`;
+  }
+
+  function showPlan(plan) {
+    previewToken = plan.token;
+    $('importStatus').textContent = planText(plan);
+    $('importCommit').hidden = !plan.can_commit;
+    const rowsHtml = plan.rows.map(rowHtml).join('');
+    $('importPreview').innerHTML = `<table><thead>${HEAD}</thead><tbody>${rowsHtml}</tbody></table>`;
+  }
+
+  async function preview() {
+    reset();
+    const [file] = $('importFile').files;
+    if (!file) {
+      $('importError').textContent = 'Choose a ZIP first.';
+      return;
+    }
+    const body = new FormData();
+    body.append('file', file);
+    $('importStatus').textContent = 'Checking…';
+    try {
+      showPlan(await request(API, {method: 'POST', body}));
+    } catch (error) {
+      showError(error);
+    }
+  }
+
+  // ---- The import
+
+  function resultText({added, replaced, skipped, new_groups: newGroups}) {
+    const groups = newGroups ? ` Added ${countOf(newGroups, 'group', 'groups')}.` : '';
+    return `Added ${added}, replaced ${replaced}, ${skipped} unchanged.${groups}`;
+  }
+
+  async function commit() {
+    if (!previewToken) {
+      $('importError').textContent = 'Preview the ZIP first.';
+      return;
+    }
+    $('importError').textContent = '';
+    $('importStatus').textContent = 'Importing…';
+    $('importCommit').disabled = true;
+    try {
+      const result = await request(`${API}/commit`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({token: previewToken}),
+      });
+      $('importStatus').textContent = resultText(result);
+      $('importCommit').hidden = true;
+      previewToken = null;
+      await DocumentsPage.load();
+    } catch (error) {
+      showError(error);
+    } finally {
+      $('importCommit').disabled = false;
+    }
+  }
+
+  return {commit, open, preview};
+})();

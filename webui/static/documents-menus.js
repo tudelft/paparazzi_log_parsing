@@ -1,19 +1,31 @@
-// One small confirmation dialog for rare and destructive actions; run returns true to close it.
-// Manage ▾ and a group's ⋯: small menus that close on a click elsewhere or Escape.
-document.addEventListener('click', e => {
-  const button = e.target.closest('#manageBtn, [data-group-more]');
-  if (button) {
-    const pop = button.nextElementSibling, open = pop.hidden;
+// Manage ▾ and the ⋯ of a group (administrators): small menus that close on a choice, a click elsewhere or Escape.
+// From the theme: closeMenus.
+(() => {
+  // The menu stands right after its button
+  function toggle(button) {
+    const menu = button.nextElementSibling;
+    const isOpening = menu.hidden;
     closeMenus();
-    pop.hidden = !open;
-    button.setAttribute('aria-expanded', String(open));
-    if (open) pop.querySelector('button, a')?.focus();
-    return;
+    menu.hidden = !isOpening;
+    button.setAttribute('aria-expanded', String(isOpening));
+    if (isOpening) menu.querySelector('button, a')?.focus();
   }
-  if (e.target.closest('.menu-pop .ext-item') || !e.target.closest('.menu-wrap')) closeMenus();
-});
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  const open = [...document.querySelectorAll('.menu-pop')].find(pop => !pop.hidden);
-  if (open) { closeMenus(); open.previousElementSibling.focus(); }
-});
+
+  document.addEventListener('click', event => {
+    const button = event.target.closest('#manageBtn, [data-group-more]');
+    if (button) {
+      toggle(button);
+      return;
+    }
+    const isChoice = event.target.closest('.menu-pop .ext-item');
+    if (isChoice || !event.target.closest('.menu-wrap')) closeMenus();
+  });
+
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape') return;
+    const openMenu = [...document.querySelectorAll('.menu-pop')].find(menu => !menu.hidden);
+    if (!openMenu) return;
+    closeMenus();
+    openMenu.previousElementSibling.focus();
+  });
+})();
