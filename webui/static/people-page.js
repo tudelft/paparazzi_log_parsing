@@ -26,20 +26,23 @@ window.PeoplePage = (() => {
 
   // ---- Loading
 
-  // Gives the text of what failed ('' when all is loaded)
+  // Gives the text of what failed besides the people ('' when all is loaded); without the people it throws
   async function loadForAdmin() {
-    // At the same time: one after the other they add up. A failure of the last two still shows the people.
-    const [response, rest] = await Promise.all([
-      fetch('/api/admin/people'),
-      Promise.all([state.request('/api/admin/qualification-types'), PeopleQueueState.load()]).catch(error => error),
+    const failures = [];
+    const optional = (what, request) => request.catch(error => {
+      failures.push(`Could not load ${what}: ${error.message}`);
+      return null;
+    });
+    // At the same time: one after the other they add up
+    const [people, typesAnswer, pending] = await Promise.all([
+      state.request('/api/admin/people'),
+      optional('the qualification types', state.request('/api/admin/qualification-types')),
+      optional('the approval queue', PeopleQueueState.load()),
     ]);
-    if (!response.ok) return 'Could not load people.';
-    state.people = await response.json();
-    if (rest instanceof Error) return rest.message;
-    const [{types}, pending] = rest;
-    state.types = types;
-    state.pending = pending;
-    return '';
+    state.people = people;
+    if (typesAnswer) state.types = typesAnswer.types;
+    if (pending) state.pending = pending;
+    return failures.join(' · ');
   }
 
   async function loadDirectory() {
@@ -49,10 +52,12 @@ window.PeoplePage = (() => {
   }
 
   async function load() {
-    const failure = await (state.isAdmin() ? loadForAdmin() : loadDirectory())
-      .catch(error => `Could not load people: ${error.message}`);
-    state.showError('load', failure);
-    if (failure) return;
+    try {
+      state.showError('load', await (state.isAdmin() ? loadForAdmin() : loadDirectory()));
+    } catch (error) {
+      state.showError('load', `Could not load people: ${error.message}`);
+      return;
+    }
     render();
     PeopleFlights.load();
   }

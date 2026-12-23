@@ -34,10 +34,13 @@ window.TrainingPage = (() => {
     show();
   }
 
-  // Back to the list
+  // Back to the list; the next training starts with nothing of this one
   function close() {
+    TrainingDetails.forget();
+    TrainingQuestions.forget();
     state.tab = 'training';
     state.passCount = null;
+    state.passUserId = 0;
     open(0);
   }
 

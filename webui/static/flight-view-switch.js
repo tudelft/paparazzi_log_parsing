@@ -2,6 +2,7 @@
 // instead.
 // From flight-*.js: D, map, marker, FlightMap, MapSetpoint, Scene3d, ViewOptions.
 window.ViewSwitch = (() => {
+  const TITLE_3D = $('view3d').title;
   let canShow3d = true;
 
   const is3d = () => canShow3d && getParam('view') !== 'map';
@@ -31,16 +32,22 @@ window.ViewSwitch = (() => {
     if (marker && D?.path?.length) MapSetpoint.place(+$('scrub').value);  // Setpoint as just set from the address
   }
 
-  // When 3D cannot be drawn (no positions, three.js or WebGL unavailable); the address stays the same
-  function disable3d() {
+  // When 3D cannot be drawn (no positions, three.js or WebGL unavailable); the address stays the same.
+  // canRetry: three.js did not load, a click on 3D tries again
+  function disable3d({canRetry = false} = {}) {
     if (!canShow3d) return;
     canShow3d = false;
     render(false);
-    $('view3d').disabled = true;
-    $('view3d').title = 'No 3D view for this flight (no positions, or the 3D viewer could not start)';
+    $('view3d').disabled = !canRetry;
+    $('view3d').title = canRetry ? 'The 3D viewer could not be loaded: click to try again'
+      : 'No 3D view for this flight (no positions, or the 3D viewer could not start)';
   }
 
   $('view2d').onclick = () => choose(false);
-  $('view3d').onclick = () => choose(true);
+  $('view3d').onclick = () => {
+    canShow3d = true;
+    $('view3d').title = TITLE_3D;
+    choose(true);
+  };
   return {apply, disable3d, is3d};
 })();

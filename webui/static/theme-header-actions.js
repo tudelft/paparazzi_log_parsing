@@ -6,24 +6,26 @@
 window.HeaderActions = (() => {
   // ---- The dialogs, in files of their own that load the first time they are needed
 
-  let uploadScript = null;
-  let downloadScript = null;
+  const loading = new Map();  // promises, by script
+
+  function loadOnce(src) {
+    if (!loading.has(src)) {
+      loading.set(src, loadThemeScript(src).catch(error => {
+        loading.delete(src);  // tried again at the next click
+        throw error;
+      }));
+    }
+    return loading.get(src);
+  }
 
   // dropEvent: with the files dropped on the page
   window.openUpload = function (dropEvent) {
-    if (!uploadScript) uploadScript = loadThemeScript('/upload.js');
-    return uploadScript.then(() => window.LogUpload.open(dropEvent));
+    return loadOnce('/upload.js').then(() => window.LogUpload.open(dropEvent));
   };
 
   // Python and MATLAB examples
   window.openDownload = function () {
-    if (!downloadScript) {
-      downloadScript = loadThemeScript('/download.js').catch(error => {
-        downloadScript = null;  // tried again at the next click
-        throw error;
-      });
-    }
-    return downloadScript.then(() => window.LogDownload.open());
+    return loadOnce('/download.js').then(() => window.LogDownload.open());
   };
 
   // ---- Buttons and name menu

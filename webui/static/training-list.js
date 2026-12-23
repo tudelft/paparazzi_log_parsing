@@ -63,6 +63,7 @@ window.TrainingList = (() => {
   // ---- The order
 
   async function saveOrder(ids) {
+    state.showError('');
     try {
       await api('/api/admin/trainings/order', state.jsonRequest('PUT', {training_ids: ids}));
       const byId = new Map(state.trainings.map(training => [training.id, training]));

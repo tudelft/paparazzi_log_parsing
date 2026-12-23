@@ -2,7 +2,7 @@
 // can be done with it. The clicks (data-log-action) are handled in logs-clicks.js.
 // From logs-state.js: LogsState, $. From logs-format.js: LogsFormat. From logs-date-field.js: LogsDateField. From
 // logs-aircraft.js: LogsAircraft. From logs-edit-dialog.js: LogsEditDialog. From matlab.js: MatlabExport. From the
-// theme: esc, Times, logLabel, timingEvidenceHTML, zipDownload.
+// theme: api, esc, Times, logLabel, timingEvidenceHTML, zipDownload.
 window.LogsDetail = (() => {
   const state = LogsState;
   const answers = new Map();  // log id -> the log, from /api/logs/<id>
@@ -116,8 +116,20 @@ window.LogsDetail = (() => {
     shownHtml.set(log.id, newHtml);
   }
 
+  // Details that are already on screen stay
+  function showFailure(id, message) {
+    const cell = $('d' + id);
+    if (cell && !shownHtml.has(id)) cell.textContent = `Could not load the details: ${message}`;
+  }
+
   async function load(id) {
-    const log = await (await fetch(`/api/logs/${id}`)).json();
+    let log;
+    try {
+      log = await api(`/api/logs/${id}`);
+    } catch (error) {
+      showFailure(id, error.message);
+      return;
+    }
     log.can_edit_project = state.isAdmin();  // PUT /api/logs/<id>/project is for administrators
     answers.set(id, log);
     draw(log);

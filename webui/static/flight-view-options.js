@@ -42,8 +42,8 @@ window.ViewOptions = (() => {
     const setpoints = (D?.path || []).map(point => point.setpoint).filter(Boolean);
     const hasTarget = setpoints.some(setpoint => setpoint.offset_m);
     $('carrotBox').hidden = !hasTarget;
-    $('setpointColorBox').hidden = $('ghostBox').hidden;
     $('ghostBox').hidden = !(is3d ? setpoints.length : hasTarget);
+    $('setpointColorBox').hidden = $('ghostBox').hidden;
     $('ghost').checked = getParam('ghost') === '1';
     TargetArrow.renderMenu();
   }

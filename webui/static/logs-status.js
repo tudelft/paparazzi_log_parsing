@@ -40,8 +40,12 @@ window.LogsStatus = (() => {
     badge.textContent = `${count} ${text}`;
   }
 
-  // status: GET /api/status
+  // status: GET /api/status, or {error} when that failed
   function paint(status) {
+    if (status.error) {
+      $('status').textContent = `Could not load the state of the parser: ${status.error}`;
+      return;
+    }
     const {counts = {}, co_uploaded: coUploaded = []} = status;
     isBusy = !!(counts.queued || counts.parsing || status.ingest_waiting);
     $('status').textContent = summary(status);

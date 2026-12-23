@@ -32,11 +32,16 @@ window.TrainingQuestions = (() => {
       'Discard changes', {isDanger: false});
   }
 
-  function forget() {
+  // Another training: without the input and the filter of the last one
+  function clear() {
     setDirty(false);
     TrainingQuestionForm.forget();
-    state.questionId = 0;
     filterText = '';
+  }
+
+  function forget() {
+    clear();
+    state.questionId = 0;
   }
 
   // ---- The list
@@ -146,14 +151,15 @@ window.TrainingQuestions = (() => {
 
   async function saveOrder(ids) {
     paintNumbers(ids);
+    state.showError('');
     try {
       await api(`/api/admin/trainings/${state.trainingId}/question-order`,
         state.jsonRequest('PUT', {question_ids: ids}));
       const byId = new Map(state.training.questions.map(question => [question.id, question]));
       state.training.questions = ids.map(id => byId.get(id));
     } catch (error) {
+      await TrainingDetail.load();
       state.showError(error.message);
-      TrainingDetail.load();
     }
   }
 
@@ -171,5 +177,7 @@ window.TrainingQuestions = (() => {
     });
   }
 
-  return {add, all, choose, chosen, filter, forget, isDirty, isNew, mayLeave, mount, reset, setDirty, step};
+  return {
+    add, all, choose, chosen, clear, filter, forget, isDirty, isNew, mayLeave, mount, reset, setDirty, step,
+  };
 })();

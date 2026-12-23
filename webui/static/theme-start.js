@@ -6,7 +6,7 @@
   let version = null;  // webui_version of /api/me; the answer can come just before the first drawing below
 
   window.logout = async function () {
-    Remembered.forgetAtSignOut();
+    Remembered.forget();
     await fetch('/logout', {method: 'POST'});
     location.href = '/login';
   };
@@ -27,7 +27,7 @@
   async function loadMe() {
     const response = await fetch('/api/me');
     if (response.status === 401) {
-      Remembered.forgetWhenSignedOut();
+      Remembered.forget();
       return;
     }
     if (!response.ok) throw new Error(`Could not load account and Web UI version (${response.status})`);

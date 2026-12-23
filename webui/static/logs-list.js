@@ -1,7 +1,7 @@
 // The list: loads a page of logs and draws it. It is loaded again and again (see logs-page.js), so the same rows are
 // left alone and an opened log keeps its details while they load: the page does not flicker.
 // From logs-state.js: LogsState, $. From logs-rows.js: LogsRows. From logs-detail.js: LogsDetail. From logs-status.js:
-// LogsStatus. From the theme: viewState, fitColumns.
+// LogsStatus. From the theme: api, viewState, fitColumns.
 window.LogsList = (() => {
   const state = LogsState;
   let isLoading = false;
@@ -36,11 +36,13 @@ window.LogsList = (() => {
     if (state.onlyLog) {
       $('pageInfo').innerHTML = `Showing log ${state.onlyLog} only · <a href="/logs">Show all logs</a>`;
     } else $('pageInfo').textContent = total ? '' : 'No matching results.';
+    if (state.startFailure) $('pageInfo').prepend(state.startFailure + ' ');
   }
 
   function showFailure(message) {
     $('pageInfo').textContent = message || 'Could not load logs';
     $('logs').innerHTML = '';
+    drawnRows = '';
   }
 
   // ---- The rows
@@ -56,13 +58,12 @@ window.LogsList = (() => {
 
   const loadDetails = rows => Promise.all(rows.filter(isOpenLog).map(row => LogsDetail.load(row.id)));
 
-  // False when the rows are not complete yet, or left as they are
+  // False when other rows were asked for in the meantime
   async function showRows(rows, shownQuery) {
     const newRows = JSON.stringify([rows, [...state.openLogs], state.isAdmin()]);
     if (newRows === drawnRows) {
       const isMenuOpen = document.querySelector('#logs .menu-pop:not([hidden])');
-      if (isMenuOpen) return false;
-      await loadDetails(rows);
+      if (!isMenuOpen) await loadDetails(rows);
       return true;
     }
     drawnRows = newRows;
@@ -78,7 +79,7 @@ window.LogsList = (() => {
   async function load() {
     const ownQuery = query();
     const [status, response] = await Promise.all([
-      fetch('/api/status').then(answer => answer.json()),
+      api('/api/status').catch(error => ({error: error.message})),
       fetch('/api/logs' + ownQuery),
     ]);
     const answer = await response.json();
@@ -112,6 +113,8 @@ window.LogsList = (() => {
     isLoading = true;
     try {
       await load();
+    } catch (error) {
+      $('pageInfo').textContent = `Could not load logs: ${error.message}`;  // the rows on screen stay
     } finally {
       isLoading = false;
       if (isOutOfDate) {

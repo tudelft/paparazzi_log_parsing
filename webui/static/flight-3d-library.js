@@ -15,11 +15,18 @@ window.ThreeLibrary = (() => {
   }
 
   async function loadAll() {
-    await loadFile('build/three.min.js');
+    if (!window.THREE) await loadFile('build/three.min.js');
     await loadFile('examples/js/controls/OrbitControls.js');
   }
 
-  const load = () => loading ||= loadAll();
+  // Once; after a failure the next call tries again
+  function load() {
+    loading ||= loadAll().catch(error => {
+      loading = null;
+      throw error;
+    });
+    return loading;
+  }
 
   return {load, loadFile};
 })();

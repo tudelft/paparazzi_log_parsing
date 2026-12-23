@@ -64,7 +64,11 @@ window.LogbookRecords = (() => {
       const link = {record_id: paperIds[0], flight_ids: flightIds, same: true};
       if (!await state.sendJson('POST', '/api/links', link, $('bulkMsg'))) return;
       const hasMoreLogs = entryCount > 2;
-      if (hasMoreLogs) await joinLogs({});  // a refusal is not shown
+      const failure = {textContent: ''};
+      if (hasMoreLogs && !await joinLogs(failure)) {
+        showDone(`The paper record is linked, but the logged flights are not joined: ${failure.textContent}`);
+        return;
+      }
     }
     showDone('Marked as one flight.');
   }

@@ -1,5 +1,5 @@
-// The menus Files ▾ and Manage ▾, and the clicks on a "date unknown" chip and on Re-parse of an open log. Manage ▾
-// holds the rarer tools and shows only those the account may use.
+// The menus Files ▾, Manage ▾ and ⋯ of an open entry, and the clicks on a "date unknown" chip and on Re-parse of an
+// open log. Manage ▾ holds the rarer tools and shows only those the account may use.
 // From logbook-state.js: LogbookState, $. From logbook-action-dialog.js: LogbookActionDialog. From
 // logbook-files-filter.js: LogbookFilesFilter. From logbook-page.js: LogbookPage. From the theme: closeMenus.
 window.LogbookMenus = (() => {
@@ -60,6 +60,7 @@ window.LogbookMenus = (() => {
     ['#filesBtn, #filesChipLabel', toggleFiles],
     ['[data-files]', choice => LogbookFilesFilter.choose(choice.dataset.files)],
     ['#manageBtn', button => toggle($('manageMenu'), button)],
+    ['[data-more]', button => toggle(button.nextElementSibling, button)],  // its menu: logbook-entry-menu.js
     ['#manageMenu, #filesMenu', () => {}],
   ];
 
@@ -76,8 +77,8 @@ window.LogbookMenus = (() => {
   // The button of the menu that is open
   function openMenuButton() {
     if (!$('manageMenu').hidden) return $('manageBtn');
-    if ($('filesMenu').hidden) return null;
-    return $('filesChip').hidden ? $('filesBtn') : $('filesChipLabel');
+    if (!$('filesMenu').hidden) return $('filesChip').hidden ? $('filesBtn') : $('filesChipLabel');
+    return document.querySelector('.row-more > .lb-menu:not([hidden])')?.previousElementSibling;
   }
 
   document.addEventListener('keydown', event => {

@@ -9,6 +9,7 @@ window.LogsState = (() => {
   const state = {
     me: null,  // the account, from /api/me
     projects: [],
+    startFailure: '',  // why the account or the projects are missing; stands above the list
 
     // In the page's URL or its history entry, see logs-page.js
     page: 0,  // from 0; from 1 in the URL

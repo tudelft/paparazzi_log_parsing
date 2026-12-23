@@ -54,9 +54,9 @@ window.api = async function (url, options) {
   throw error;
 };
 
-// Closes every menu of the page (Manage ▾, ⋯ and the like).
+// Closes every menu of the page (Manage ▾, ⋯ and the like; .lb-menu: those of the Logbook).
 window.closeMenus = function () {
-  for (const menu of document.querySelectorAll('.menu-pop')) menu.hidden = true;
+  for (const menu of document.querySelectorAll('.menu-pop, .lb-menu')) menu.hidden = true;
   for (const button of document.querySelectorAll('[aria-haspopup="menu"]')) {
     button.setAttribute('aria-expanded', 'false');
   }

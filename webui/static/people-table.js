@@ -215,13 +215,16 @@ window.PeopleTable = (() => {
     render();
   }
 
+  // Gives the page to show: the last one when there are fewer. filters.page keeps the page of the URL, because the
+  // table is also drawn while the people are still loading.
   function paintPager(count) {
     const lastPage = Math.max(0, Math.ceil(count / filters.size) - 1);
-    filters.page = Math.min(filters.page, lastPage);
-    window.viewState.rowsPager($('peoplePages'), filters.page, filters.size, count, showPage, size => {
+    const page = Math.min(filters.page, lastPage);
+    window.viewState.rowsPager($('peoplePages'), page, filters.size, count, showPage, size => {
       filters.size = size;
       showPage(0);
     });
+    return page;
   }
 
   // Short columns get the size of their content, Research / work and Supervisors (2:1) the rest
@@ -239,9 +242,9 @@ window.PeopleTable = (() => {
     totals = PeopleFlights.totals();
     sortedRows = sorted(PeopleList.matching($('directorySearch').value).filter(passesFilters));
     paintCount(sortedRows.length, PeopleList.allUsers().length);
-    paintPager(sortedRows.length);
+    const page = paintPager(sortedRows.length);
     paintHead(columns);
-    const first = filters.page * filters.size;
+    const first = page * filters.size;
     const cellCount = columns.length + (PeopleState.isAdmin() ? 1 : 0);
     const shown = sortedRows.slice(first, first + filters.size);
     $('directoryPeople').innerHTML = shown.map(user => rowHtml(user, columns)).join('')

@@ -1,6 +1,6 @@
 // What to do with the recordings and paper records of an open entry: its ⋯ menu, for who may change it, splits off a
 // recording that was merged by mistake or unlinks a paper record, and asks first. The buttons Same flight and Not the
-// same at a possible duplicate do it at once.
+// same at a possible duplicate do it at once. logbook-menus.js opens and closes the menu.
 // From logbook-state.js: LogbookState. From logbook-format.js: LogbookFormat. From logbook-action-dialog.js:
 // LogbookActionDialog. From logbook-page.js: LogbookPage. From the theme: esc.
 window.LogbookEntryMenu = (() => {
@@ -45,21 +45,6 @@ window.LogbookEntryMenu = (() => {
 
   // ---- Clicks
 
-  function closeOthers(button) {
-    for (const menu of document.querySelectorAll('.row-more > .lb-menu')) {
-      const ownButton = menu.previousElementSibling;
-      if (ownButton === button) continue;
-      menu.hidden = true;
-      ownButton.setAttribute('aria-expanded', 'false');
-    }
-  }
-
-  function toggleMenu(button) {
-    const menu = button.nextElementSibling;
-    menu.hidden = !menu.hidden;
-    button.setAttribute('aria-expanded', String(!menu.hidden));
-  }
-
   function askSplit({split, what}) {
     LogbookActionDialog.open({
       title: 'Not the same flight',
@@ -90,12 +75,6 @@ window.LogbookEntryMenu = (() => {
   }
 
   document.addEventListener('click', event => {
-    const moreButton = event.target.closest('[data-more]');
-    closeOthers(moreButton);
-    if (moreButton) {
-      toggleMenu(moreButton);
-      return;
-    }
     const split = event.target.closest('[data-split]');
     if (split) {
       askSplit(split.dataset);

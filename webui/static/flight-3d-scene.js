@@ -29,7 +29,7 @@ window.Scene3d = (() => {
       await ThreeLibrary.load();
       await Model3d.prepare();
     } catch {
-      ViewSwitch.disable3d();
+      ViewSwitch.disable3d({canRetry: true});
       return;
     }
     const flights = await Overlap.loadShown();
