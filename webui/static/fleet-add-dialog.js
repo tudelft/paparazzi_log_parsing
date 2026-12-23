@@ -1,31 +1,64 @@
-function projectOptions(selected) {
-  return '<option value="">No project</option>' + data.projects.filter(p => !p.archived || p.id === selected).map(p =>
-    `<option value="${p.id}"${p.id === selected ? ' selected' : ''}>${esc(p.name)}</option>`).join('');
-}
-function openAddAircraft() {
-  if (!$('uid').value && data?.next_serial) $('uid').value = data.next_serial;
-  if (!$('newManager').value && me && !me.is_external) { $('newManager').value = me.display_name; $('newManager').dataset.pid = me.id; }
-  $('addAircraftError').textContent = '';
-  $('addAircraftDialog').showModal();
-  $('name').focus();
-}
-async function addDrone(ev) {
-  ev.preventDefault();
-  const name = $('name').value.trim();
-  const unique_id = $('uid').value.trim();
-  if (!name) return;
-  const project = $('newProject').value;
-  const body = {name, unique_id, default_project_id: project ? +project : null,
-    status: $('newStatus').value, manager: $('newManager').value, current_user: $('newCurrentUser').value,
-    manager_id: $('newManager').dataset.pid ? +$('newManager').dataset.pid : null,
-    comments: $('newComments').value};
-  try {
-    const r = await fetch('/api/admin/drones', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
-    if (!r.ok) { $('addAircraftError').textContent = (await r.json()).error || 'Could not add aircraft'; return; }
+// The Add aircraft dialog (administrators).
+// From fleet-state.js: FleetState, $. From fleet-page.js: FleetPage. From the theme: esc.
+window.FleetAddDialog = (() => {
+  const state = FleetState;
+
+  // The projects to choose from, after each load
+  function fillProjects() {
+    const projects = state.data.projects.filter(project => !project.archived);
+    const options = projects.map(project => `<option value="${project.id}">${esc(project.name)}</option>`);
+    $('newProject').innerHTML = '<option value="">No project</option>' + options.join('');
+  }
+
+  // Suggests the next free serial and the user as manager; what was typed before stays
+  function open() {
+    const {data, me} = state;
+    if (!$('uid').value && data.next_serial) $('uid').value = data.next_serial;
+    if (!$('newManager').value && me && !me.is_external) {
+      $('newManager').value = me.display_name;
+      $('newManager').dataset.pid = me.id;
+    }
+    $('addAircraftError').textContent = '';
+    $('addAircraftDialog').showModal();
+    $('name').focus();
+  }
+
+  const numberOrNull = text => text ? Number(text) : null;
+
+  const filledIn = () => ({
+    name: $('name').value.trim(),
+    unique_id: $('uid').value.trim(),
+    default_project_id: numberOrNull($('newProject').value),
+    status: $('newStatus').value,
+    manager: $('newManager').value,
+    current_user: $('newCurrentUser').value,
+    manager_id: numberOrNull($('newManager').dataset.pid),
+    comments: $('newComments').value,
+  });
+
+  function closeEmpty() {
     $('addAircraftError').textContent = '';
     $('add').reset();
     $('newManager').dataset.pid = '';
     $('addAircraftDialog').close();
-    await load();
-  } catch (error) { $('addAircraftError').textContent = 'Could not add aircraft: ' + error.message; }
-}
+  }
+
+  async function submit(event) {
+    event.preventDefault();
+    const aircraft = filledIn();
+    if (!aircraft.name) return;
+    try {
+      const response = await state.sendJson('POST', '/api/admin/drones', aircraft);
+      if (!response.ok) {
+        $('addAircraftError').textContent = (await response.json()).error || 'Could not add aircraft';
+        return;
+      }
+      closeEmpty();
+      await FleetPage.load();
+    } catch (error) {
+      $('addAircraftError').textContent = `Could not add aircraft: ${error.message}`;
+    }
+  }
+
+  return {fillProjects, open, submit};
+})();

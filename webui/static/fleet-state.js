@@ -1,35 +1,52 @@
-const $ = id => document.getElementById(id);
-const realFetch = window.fetch;
-window.fetch = async (...args) => {
-  const r = await realFetch(...args);
-  if (r.status === 401) location.href = '/login';
-  return r;
-};
-// No Edit mode (UI rule, TECHNICAL.md#ui-rule): the overview table is the same for everyone; a row opens the
-// aircraft beside it, with "Edit aircraft" (one dialog with the fields the user may change) and ⋯ for rare actions.
-// Administrators also have Add aircraft, Manage ▾ and the Unlinked names / Shared names tabs; people with a project
-// that takes requests have Request aircraft. The server checks every change as before.
-let data = {drones: [], unlinked: [], projects: []};
-let me = null;
-const isAdmin = () => !!me?.is_admin;
-const mayEdit = d => !!d && (isAdmin() || !!d.can_edit);  // project managers and its manager: the details only
-const editAircraft = id => EditDialogs.open('aircraft', id, {saved: load, deleted: load});
-// a row's ⋯ (administrators): the rare actions of Edit aircraft's ⋯
-const moreOfAircraft = (id, button) => EditDialogs.more('aircraft', id, button, {saved: load, deleted: load});
+// What the Aircraft page knows (the account, the answer of /api/drones, and what is shown) and small helpers.
+// Shared by the other fleet-*.js files; those of the page of one aircraft are aircraft-*.js.
+// From fleet-page.js, once the page runs: FleetPage. From theme-view-state.js: viewState.
 
-// One small dialog for the Manage ▾ and request actions; OK runs the action and reloads.
+// Also for the handlers in the page's HTML
+window.$ = id => document.getElementById(id);
 
-async function load() {
-  const r = await fetch('/api/drones');
-  if (!r.ok) { $('err').textContent = 'Could not load aircraft.'; return; }
-  data = await r.json();
-  $('newProject').innerHTML = projectOptions(null);
-  render();
-}
-// A change: errors go to out (a field, a dialog) or the page; reload unless asked not to (the caller reloads).
-async function send(method, url, body, out = $('err'), reload = true) {
-  const r = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
-  out.textContent = r.ok ? '' : (((await r.json().catch(() => ({}))).error) || 'failed');
-  if (r.ok && reload) await load();
-  return r.ok;
-}
+window.FleetState = (() => {
+  const state = {
+    me: null,  // the account, from /api/me
+    data: {drones: [], unlinked: [], projects: []},  // from /api/drones; administrators get more
+
+    // In the page's URL, see fleet-page.js
+    tab: 'fleet',  // or 'unlinked', 'shared'
+    page: 0,  // from 0; from 1 in the URL
+    pageSize: 20,
+    sortKey: 'serial',  // see fleet-columns.js
+    isDescending: true,
+    openSharedName: '',  // the shared name whose boards are shown below its row
+  };
+
+  const isAdmin = () => !!state.me?.is_admin;
+
+  const saveUrl = isNewStep => window.viewState.save(isNewStep);
+
+  const sendJson = (method, url, body) => fetch(url, {
+    method,
+    headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify(body || {}),
+  });
+
+  // Why the server refused a request
+  async function refusal(response, fallback) {
+    const answer = await response.json().catch(() => ({}));
+    return answer.error || fallback;
+  }
+
+  // Sends one change; true when the server accepted it. The error goes to errorElement (of a dialog), or to the page.
+  async function send(method, url, body, errorElement = $('err')) {
+    const response = await sendJson(method, url, body);
+    errorElement.textContent = response.ok ? '' : await refusal(response, 'failed');
+    return response.ok;
+  }
+
+  async function sendAndReload(method, url, body, errorElement) {
+    const isAccepted = await send(method, url, body, errorElement);
+    if (isAccepted) await FleetPage.load();
+    return isAccepted;
+  }
+
+  return Object.assign(state, {isAdmin, refusal, saveUrl, send, sendAndReload, sendJson});
+})();

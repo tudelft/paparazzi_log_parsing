@@ -1,21 +1,48 @@
-function openImport() {
-  $('importAircraftError').textContent = $('importMsg').textContent = '';
-  $('importAircraftDialog').showModal();
-}
-async function importCsv() {
-  const f = $('csv').files[0];
-  if (!f) { $('importMsg').textContent = 'Choose a CSV file first.'; return; }
-  const fd = new FormData();
-  fd.append('file', f);
-  $('importMsg').textContent = 'Importing…';
-  $('importAircraftError').textContent = '';
-  try {
-    const r = await fetch('/api/admin/drones/import', {method: 'POST', body: fd});
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { $('importAircraftError').textContent = d.error || 'Import failed'; $('importMsg').textContent = ''; return; }
-    $('importAircraftError').textContent = (d.errors || []).join(' · ');
-    $('importMsg').textContent = `Added ${d.created}, updated ${d.updated}` + (d.skipped ? `, skipped ${d.skipped}` : '');
+// Import CSV… in Manage ▾ (administrators): adds aircraft and updates those with a known serial.
+// From fleet-state.js: $. From fleet-page.js: FleetPage.
+window.FleetImportDialog = (() => {
+  function show(message, error = '') {
+    $('importMsg').textContent = message;
+    $('importAircraftError').textContent = error;
+  }
+
+  function open() {
+    show('');
+    $('importAircraftDialog').showModal();
+  }
+
+  function showResult({created, updated, skipped, errors}) {
+    const skippedText = skipped ? `, skipped ${skipped}` : '';
+    show(`Added ${created}, updated ${updated}${skippedText}`, (errors || []).join(' · '));
+  }
+
+  async function upload(file) {
+    const form = new FormData();
+    form.append('file', file);
+    const response = await fetch('/api/admin/drones/import', {method: 'POST', body: form});
+    const answer = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      show('', answer.error || 'Import failed');
+      return;
+    }
+    showResult(answer);
     $('csv').value = '';
-    await load();
-  } catch (error) { $('importAircraftError').textContent = 'Import failed: ' + error.message; $('importMsg').textContent = ''; }
-}
+    await FleetPage.load();
+  }
+
+  async function submit() {
+    const file = $('csv').files[0];
+    if (!file) {
+      $('importMsg').textContent = 'Choose a CSV file first.';  // an earlier error stays
+      return;
+    }
+    show('Importing…');
+    try {
+      await upload(file);
+    } catch (error) {
+      show('', `Import failed: ${error.message}`);
+    }
+  }
+
+  return {open, submit};
+})();

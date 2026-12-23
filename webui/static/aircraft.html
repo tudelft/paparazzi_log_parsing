@@ -140,20 +140,20 @@
     <div class="scroll"><table><thead id="unlinkedHead"></thead><tbody id="unlinked"></tbody></table></div>
     <div id="unlinkedBar" class="sel-bar" hidden role="region" aria-label="Ticked names">
       <strong id="unlinkedSelCount"></strong>
-      <button type="button" onclick="openLink('unlinked')">Link to aircraft…</button>
-      <button type="button" class="x" onclick="clearTicks('unlinked')">Clear</button>
+      <button type="button" onclick="FleetLinkDialog.open('unlinked')">Link to aircraft…</button>
+      <button type="button" class="x" onclick="FleetTicks.clear('unlinked')">Clear</button>
     </div>
   </section>
   <section class="card" id="sharedCard" hidden>
     <div class="fleet-toolbar"><h2 class="tab-title">Shared names</h2><span class="fleet-count tab-title" id="sharedCount"></span>
-      <button type="button" class="sec" onclick="openMarkShared()">Mark a name as shared…</button>
+      <button type="button" class="sec" onclick="FleetShared.openMark()">Mark a name as shared…</button>
       <details><summary>Help</summary><p>Shared airframe names do not identify a physical aircraft. SD recordings may inherit a uniquely matched GCS identity in the logbook. Click a name for its boards and recordings (Remove ambiguous status… is at the bottom). Tick boards or recordings and link them to an aircraft: a board links every recording on it, now and in later uploads; a recording without a board ID is assigned on its own. Both survive reparsing.</p></details></div>
     <div id="ambiguousNames"></div>
     <div id="excludedBoards"></div>
     <div id="sharedBar" class="sel-bar" hidden role="region" aria-label="Ticked boards and recordings">
       <strong id="sharedSelCount"></strong>
-      <button type="button" onclick="openLink('shared')">Link to aircraft…</button>
-      <button type="button" class="x" onclick="clearTicks('shared')">Clear</button>
+      <button type="button" onclick="FleetLinkDialog.open('shared')">Link to aircraft…</button>
+      <button type="button" class="x" onclick="FleetTicks.clear('shared')">Clear</button>
     </div>
   </section>
   <section class="card" id="fleetCard">
@@ -166,13 +166,13 @@
       <span class="col-menu" id="colMenu"><button type="button" class="sec" id="colButton" aria-expanded="false" aria-controls="colForm">Columns</button>
         <form id="colForm" hidden aria-label="Shown columns"></form></span>
       <span class="toolbar-end">
-        <button id="requestSection" type="button" class="sec" hidden onclick="openRequest()">Request aircraft</button>
-        <button id="addSection" type="button" hidden onclick="openAddAircraft()">Add aircraft</button>
+        <button id="requestSection" type="button" class="sec" hidden onclick="FleetRequests.open()">Request aircraft</button>
+        <button id="addSection" type="button" hidden onclick="FleetAddDialog.open()">Add aircraft</button>
         <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
           <div class="menu-pop" id="manageMenu" role="menu" hidden>
-            <button type="button" class="ext-item" role="menuitem" onclick="openImport()">Import CSV…</button>
+            <button type="button" class="ext-item" role="menuitem" onclick="FleetImportDialog.open()">Import CSV…</button>
             <a class="ext-item" role="menuitem" href="/api/admin/drones/template">Download CSV template</a>
-            <button type="button" class="ext-item" role="menuitem" onclick="openMarkShared()">Mark a name as shared…</button>
+            <button type="button" class="ext-item" role="menuitem" onclick="FleetShared.openMark()">Mark a name as shared…</button>
           </div></span>
         <details><summary>Help</summary><p id="fleetHint">Each aircraft has a unique serial (TUDxxxxx) that stays with it if the name changes. Names in the logs that differ from the nice name are aliases.</p></details>
       </span></div>
@@ -184,14 +184,14 @@
 
   <dialog class="entry-dialog" id="addAircraftDialog" aria-labelledby="addAircraftTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="addAircraftTitle">Add aircraft</h2><button type="button" onclick="$('addAircraftDialog').close()" aria-label="Close Add aircraft">Close</button></div>
-  <form id="add" class="dialog-fields" onsubmit="addDrone(event)">
+  <form id="add" class="dialog-fields" onsubmit="FleetAddDialog.submit(event)">
     <div class="edit-grid">
     <label class="field">Name<input id="name" required maxlength="80" autocomplete="off"></label>
     <label class="field">Serial<input id="uid" maxlength="40" autocomplete="off" placeholder="Next free TUD number" title="Filled with the lowest free TUD number from TUD00401 on; empty also gives the next free one"></label>
     <label class="field">Status<select id="newStatus"><option value="">—</option><option>Ready</option><option>Maintenance</option><option>Development</option><option>Discard</option></select></label>
     <label class="field">Project<select id="newProject"></select></label>
-    <label class="field">Manager<input id="newManager" list="managerNames" maxlength="80" autocomplete="off" required oninput="matchManager(this)" title="The responsible person: pick a registered person"></label>
-    <label class="field">Current user<input id="newCurrentUser" list="peopleNames" maxlength="80" autocomplete="off" onchange="matchPerson(this)" title="Pick a registered user, or type a name for someone without an account"></label>
+    <label class="field">Manager<input id="newManager" list="managerNames" maxlength="80" autocomplete="off" required oninput="FleetPeople.linkManager(this)" title="The responsible person: pick a registered person"></label>
+    <label class="field">Current user<input id="newCurrentUser" list="peopleNames" maxlength="80" autocomplete="off" onchange="FleetPeople.writeDisplayName(this)" title="Pick a registered user, or type a name for someone without an account"></label>
     <label class="field wide">Comments<input id="newComments" maxlength="400" autocomplete="off"></label>
     </div>
     <p class="dialog-error" id="addAircraftError" role="alert"></p>
@@ -203,7 +203,7 @@
   <dialog class="entry-dialog" id="requestDialog" aria-labelledby="requestTitle" style="width:min(420px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="requestTitle">Request aircraft</h2><button type="button" onclick="$('requestDialog').close()" aria-label="Close Request aircraft">Close</button></div>
   <p class="mute">A project manager or an administrator approves it; then it is added to the fleet with the next free serial and you as its manager.</p>
-  <form id="requestForm" class="dialog-fields" onsubmit="sendRequest(event)">
+  <form id="requestForm" class="dialog-fields" onsubmit="FleetRequests.submit(event)">
     <label class="field">Project<select id="reqProject" required></select></label>
     <label class="field">Name<input id="reqName" required maxlength="80" autocomplete="off" placeholder="Name as in the logs"></label>
     <label class="field">Details (optional)<input id="reqComments" maxlength="400" autocomplete="off" placeholder="Type, purpose, …"></label>
@@ -213,7 +213,7 @@
   </dialog>
   <dialog class="entry-dialog" id="rejectDialog" aria-labelledby="rejectTitle" style="width:min(420px,calc(100% - 32px))" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
   <div class="dialog-header"><h2 id="rejectTitle">Reject request</h2><button type="button" onclick="$('rejectDialog').close()" aria-label="Close Reject request">Close</button></div>
-  <form class="dialog-fields" onsubmit="rejectRequest(event)">
+  <form class="dialog-fields" onsubmit="FleetRequests.reject(event)">
     <p id="rejectWhat" style="margin:0"></p>
     <label class="field">Reason (optional, mailed to the requester)<input id="rejectReason" maxlength="400" autocomplete="off"></label>
     <div class="row"><button type="submit" class="primary">Reject</button> <button type="button" class="sec" onclick="$('rejectDialog').close()">Cancel</button></div>
@@ -228,7 +228,7 @@
     <label class="field">Import CSV<input id="csv" type="file" accept=".csv,text/csv"></label>
     <p class="dialog-error" id="importAircraftError" role="alert"></p>
     <span id="importMsg" class="mute"></span>
-    <div class="row"><button type="button" class="primary" onclick="importCsv()">Import</button> <button type="button" class="sec" onclick="$('importAircraftDialog').close()">Close</button></div>
+    <div class="row"><button type="button" class="primary" onclick="FleetImportDialog.submit()">Import</button> <button type="button" class="sec" onclick="$('importAircraftDialog').close()">Close</button></div>
   </div>
   </dialog>
 </main>
@@ -246,6 +246,7 @@
 <script src="/fleet-unlinked.js"></script>
 <script src="/fleet-shared.js"></script>
 <script src="/fleet-link-dialog.js"></script>
+<script src="/fleet-tabs.js"></script>
 <script src="/fleet-page.js"></script>
 </body>
 </html>
