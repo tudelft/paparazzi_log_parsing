@@ -31,6 +31,13 @@ def part_rows(con, drone_id):
     return {rows[-1]["part"]: rows for _, rows in sorted(parts.items())}
 
 
+def in_order(con, drone_id, names):
+    """Part names in the order set by hand; those without a place in it follow as they were."""
+    places = {row["part"].casefold(): row["position"]
+              for row in con.execute("SELECT part, position FROM drone_part_order WHERE drone_id=?", (drone_id,))}
+    return sorted(names, key=lambda name: places.get(name.casefold(), len(places)))
+
+
 def fitted_at(rows, moment):
     """The row of a part that was fitted at a moment (a day or a UTC time, as text: a day counts from its start)."""
     earlier = [row for row in rows if (row["fitted_on"] or "")[:SECOND] <= moment[:SECOND]]
@@ -138,7 +145,7 @@ def drone_configuration(drone_id):
     known = {part.casefold() for part in parts}
     only_configured = {key: line["part"] for _, lines in entries for key, line in lines.items() if key not in known}
     parts.update({part: [] for part in only_configured.values()})
-    return jsonify(hardware=[part_payload(part, rows, counted) for part, rows in parts.items()],
+    return jsonify(hardware=[part_payload(part, parts[part], counted) for part in in_order(con, drone_id, parts)],
                    configurations=named.totals(configurations, choices), software=software_payload(con, flights),
                    can_change=shared.can_add(con, drone))
 
@@ -150,15 +157,17 @@ def of_flight(con, entry):
     fitted = {part: fitted_at(rows, takeoff) for part, rows in parts.items()}
     hardware = {part.casefold(): dict(part=part, value=row["value"]) for part, row in fitted.items() if row}
     named_payload = {}
+    order = []
     if entry.get("drone_id"):
         configurations = named.of_drone(con, entry["drone_id"])
         chosen = named.choices_for(con, configurations, [entry])[0]
         hardware.update(named.parts_of(chosen, configurations))
+        order = in_order(con, entry["drone_id"], hardware)
         choices = [{key: row[key] for key in ("id", "name", "description")} for row in configurations.values()]
         named_payload = dict(named=configurations.get(chosen.configuration_id), source=chosen.source,
                              unknown=chosen.unknown, choices=choices)
     software = flown_with(entry, software_of(con, [source["flight_id"] for source in entry.get("sources") or []]))
-    return {**named_payload, "hardware": list(hardware.values()),
+    return {**named_payload, "hardware": [hardware[part] for part in order],
             "software": [dict(item=label, value=software[key]) for key, label in SOFTWARE if software[key]]}
 
 
@@ -279,6 +288,33 @@ def rename_part(drone_id):
         if not named.rename_in_parts(con, drone_id, part, name) and not rows:
             raise AircraftError(f"This aircraft has no {part}.", 404)
         con.executemany("UPDATE drone_parts SET part=? WHERE id=?", [(name, row["id"]) for row in rows])
+        # Replaces the place of a part of that name that is no longer there
+        con.execute("UPDATE OR REPLACE drone_part_order SET part=? WHERE drone_id=? AND part=?",
+                    (name, drone_id, part))
+    return jsonify(ok=True)
+
+
+@routes.put("/api/drones/<int:drone_id>/part-order")
+@answers_errors
+def order_parts(drone_id):
+    """{parts: [names]}: the order in which the parts show, here and on the flight page."""
+    con = web.conn()
+    shared.drone_to_change(con, drone_id, shared.can_add)
+    names = (request.get_json(silent=True) or {}).get("parts")
+    if not isinstance(names, list):
+        raise AircraftError("The parts must be a list of names.")
+    names = [shared.text_field(name, "The part", 60) for name in names]
+    if len({name.casefold() for name in names}) < len(names):
+        raise AircraftError("Each part can be in the order only once.")
+    with db.write_lock, con:
+        con.execute("BEGIN IMMEDIATE")
+        fitted = {part.casefold() for part in part_rows(con, drone_id)}
+        for name in names:
+            if name.casefold() not in fitted and not named.lists_part(con, drone_id, name):
+                raise AircraftError(f"This aircraft has no {name}.", 409)
+        con.execute("DELETE FROM drone_part_order WHERE drone_id=?", (drone_id,))
+        con.executemany("INSERT INTO drone_part_order(drone_id,part,position) VALUES (?,?,?)",
+                        [(drone_id, name, position) for position, name in enumerate(names)])
     return jsonify(ok=True)
 
 

@@ -642,6 +642,12 @@ CREATE TABLE IF NOT EXISTS drone_parts (  -- fleet/configuration.py: the hardwar
     created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS ix_drone_parts_drone ON drone_parts(drone_id, part, fitted_on);
+CREATE TABLE IF NOT EXISTS drone_part_order (  -- fleet/configuration.py: the parts put in an order by hand
+    drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
+    part TEXT NOT NULL COLLATE NOCASE,
+    position INTEGER NOT NULL,
+    PRIMARY KEY(drone_id, part)
+);
 CREATE TABLE IF NOT EXISTS drone_configurations (  -- fleet/named_configurations.py
     id INTEGER PRIMARY KEY,
     drone_id INTEGER NOT NULL REFERENCES drones(id) ON DELETE CASCADE,
@@ -1499,7 +1505,7 @@ LOGBOOK_UNRELATED = {
     # files and bookkeeping: shown on their own pages, not in the logbook read model
     "attachments", "attachment_links", "attachment_media", "camera_origin", "setting_changes", "flight_plots", "flight_plot_sets",
     "deleted_records", "uas_zones", "drone_boards", "data_migrations", "module_migrations",
-    "technical_log", "technical_log_files", "drone_parts", "drone_configurations", "drone_documents",
+    "technical_log", "technical_log_files", "drone_parts", "drone_part_order", "drone_configurations", "drone_documents",
 }
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the
 # logbook cache each time. Modules add theirs (core.logbook_unrelated).

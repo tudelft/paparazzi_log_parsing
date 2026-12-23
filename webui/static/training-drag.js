@@ -1,5 +1,5 @@
 // Dragging the items of a list into another order by their handle: the trainings, the questions in the editor, the
-// answers of a ranking question, the charts of a flight and the cards in Customize Home.
+// answers of a ranking question, the charts of a flight, the parts of an aircraft and the cards in Customize Home.
 window.TrainingDrag = (() => {
   const SCROLL_EDGE = 60;  // px from the edge of what scrolls: an item held there scrolls it
   const SCROLL_SPEED = 900;  // px/s at the edge itself and beyond
