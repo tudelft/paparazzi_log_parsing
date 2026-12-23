@@ -63,7 +63,7 @@ def request_json(path, token):
             raise LookupError("invalid_response", "GitHub returned an oversized response.")
         return json.loads(raw)
     except HTTPError as exc:
-        if exc.code == 404:
+        if exc.code == 404 or (exc.code == 409 and "is empty" in github_message(exc)):  # a repository without commits
             return None
         if exc.code in (403, 429):
             delay = 300
