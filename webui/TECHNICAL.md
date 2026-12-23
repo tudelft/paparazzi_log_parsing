@@ -780,7 +780,7 @@ as co-uploader) or flew as PIC:
 `static/incomplete.js` shows the notice above the Logbook (**Fill in…**) and the dialog **Complete your flights**, also
 opened after an upload (before the pre-flight dialog, which only knows dated flights), from Home and by the link in the
 email (`/?incomplete=all`, optional like `?preflight=`). It saves with `PUT /api/logs/<id>/date` per log and
-`PUT /api/logbook/records` per location. The reminder email (kind `incomplete`, default daily summary;
+`PUT /api/logbook/records` per location. The reminder email (kind `incomplete`, default daily summary, no Off;
 `incomplete.queue_reminders` in the daily mail run) goes to the uploaders only, not the PIC: from the day after the
 upload (UTC), when a flight was not in an earlier reminder or the last one is at least `REMIND_EVERY` (7) days old.
 
@@ -2613,6 +2613,7 @@ name, a button for the link, the footer with a link to the email settings) with 
 | Account | everyone | immediately (fixed) | the one-time link to set a password, when an admin ticks **Email the sign-in link** (Add user, New setup link) |
 | Expiry reminders | everyone | immediately | 30 and 7 days before an approved qualification ends (not when a newer approved or pending one of the type runs longer) and before the profile's expected end date (with person profiles on; it links to Request extension… of the trainings that offer one) |
 | Pre-flight reminders | everyone | daily summary (no Off) | flights of the last 30 days without a pre-flight inspection, whose PIC had no valid qualification or whose aircraft [is not registered](#flights-without-a-registered-aircraft), where you are PIC or uploaded the log: the morning after, the next morning, then every 3 days while any is open ([Pre-flight reminders](#pre-flight-reminders)) |
+| Incomplete flights | everyone | daily summary (no Off) | flights you uploaded without a date or location: the morning after the upload, then weekly while any is open ([Incomplete flights](#incomplete-flights)) |
 | Bookings | everyone | immediately | own new booking; someone else changed or removed yours; a new or moved booking overlaps yours |
 | Aircraft requests | everyone | immediately | your aircraft request was approved or rejected (with the reason); project managers: a new request for their project |
 | Others' expiry reminders | admins | off | a copy of everyone's expiry reminders |

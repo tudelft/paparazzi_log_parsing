@@ -79,7 +79,8 @@ class IncompleteFlightTests(test_historical.AppTests):
             queue(self.con, self.today)
             queue(self.con, self.today + datetime.timedelta(days=1))
             self.assertEqual(len(sent()), 1)
-            queue(self.con, self.today + datetime.timedelta(days=7))
+            self.con.execute("INSERT INTO mail_prefs(user_id, kind, mode) VALUES (5, 'incomplete', 'off')")  # from before
+            queue(self.con, self.today + datetime.timedelta(days=7))  # still sent: this mail has no Off any more
             self.assertEqual(len(sent()), 2)
             self.con.execute("INSERT INTO log_uploaders(log_id,user_id,uploaded_at) VALUES(1,2,?)",
                              (self.today.isoformat() + "T08:00:00Z",))

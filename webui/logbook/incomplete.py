@@ -125,8 +125,6 @@ def queue_reminders(con, today=None):
         return
     concerned = seen_by(admin, lambda: {uid for _, sources, _, _ in open_entries(con) for s in sources for uid in s["uploads"]})
     for uid in sorted(u for u in concerned if u in users):
-        if mail.mode_for(con, uid, "incomplete") == "off":
-            continue
         due = [e for e in seen_by(users[uid], lambda: missing(con)[0])
                if e["uploaded_at"] is not None and e["uploaded_at"][:10] < today.isoformat()]
         if not due:

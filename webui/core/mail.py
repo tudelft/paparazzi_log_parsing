@@ -36,7 +36,8 @@ KINDS = {
                   "not in the fleet list: the morning after the flight, the next morning, then every 3 days while any is open. Cannot be turned off.",
                   ("daily", "immediate"), "daily", False),
     "incomplete": ("Incomplete flights", "Flights you uploaded without a date or location: the morning after the "
-                   "upload, then weekly while any is open.", ("daily", "immediate", "off"), "daily", False),
+                   "upload, then weekly while any is open. Cannot be turned off.",
+                   ("daily", "immediate"), "daily", False),
     "expiry_all": ("Others' expiry reminders", "A copy of everyone's expiry reminders (30 and 7 days before).",
                    ("off", "immediate", "daily"), "off", True),
     "admin": ("Administrator notices", "Qualifications waiting for approval and logs that failed to parse.",

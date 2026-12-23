@@ -49,7 +49,6 @@
   input, select { max-width:100%; }
   select { font:inherit; padding:3px 6px; border:1px solid var(--line); border-radius:6px; background:var(--card); color:var(--txt); }
   .mail-top { display:flex; align-items:center; gap:8px 12px; flex-wrap:wrap; }
-  .mail-prefs { max-width:900px; }
   .mail-list { table-layout:fixed; }
   .mail-list th, .mail-list td { padding:5px 8px; }
   .mail-list .mode { width:104px; text-align:center; }
@@ -96,7 +95,7 @@
       <span class="mute" id="emailTo"></span><span class="mute" id="emailSaved" role="status"></span>
       <span style="margin-left:auto"><span class="mute" id="emailTest" role="status"></span>
         <button type="button" class="sec" id="emailTestButton" hidden>Send me a test email</button></span></div>
-    <div class="mail-prefs" id="emailPrefs"></div>
+    <div id="emailPrefs"></div>
   </section>
   <details class="card" id="passwordCard" data-pane="account" data-only hidden>
     <summary>Change password</summary>
