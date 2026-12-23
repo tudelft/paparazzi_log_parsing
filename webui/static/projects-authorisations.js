@@ -64,21 +64,29 @@ window.ProjectsAuthorisations = (() => {
     </tr>`;
   }
 
+  // The holders and qualification types come with the operators
+  const isLoaded = () => state.hasAuthorisations && state.hasOperators;
+
+  function emptyText() {
+    if (!isLoaded()) return 'Could not be loaded.';
+    return state.authorisations.length ? 'Only expired authorisations; tick Show expired.' : 'No authorisations yet.';
+  }
+
   function emptyHtml() {
-    const text = state.authorisations.length
-      ? 'Only expired authorisations; tick Show expired.'
-      : 'No authorisations yet.';
-    return `<tr><td colspan="6" class="mute">${text}</td></tr>`;
+    return `<tr><td colspan="6" class="mute">${emptyText()}</td></tr>`;
+  }
+
+  function countText(shownCount, allCount) {
+    if (!isLoaded()) return '';
+    return shownCount === allCount ? String(allCount) : `${shownCount} of ${allCount}`;
   }
 
   function render() {
-    const all = state.authorisations;
+    const all = isLoaded() ? state.authorisations : [];
     const shown = $('showExpired').checked ? all : all.filter(authorisation => !isExpired(authorisation));
     $('showExpiredLabel').hidden = !all.some(isExpired);
-    $('addAuthorisationButton').hidden = !state.isAdmin();
-    $('authorisationCount').textContent = shown.length === all.length
-      ? String(all.length)
-      : `${shown.length} of ${all.length}`;
+    $('addAuthorisationButton').hidden = !state.isAdmin() || !isLoaded();
+    $('authorisationCount').textContent = countText(shown.length, all.length);
     $('authorisationHead').innerHTML = HEAD;
     const body = $('authorisationRows');
     body.innerHTML = shown.map(rowHtml).join('') || emptyHtml();
@@ -141,7 +149,7 @@ window.ProjectsAuthorisations = (() => {
     async function save(errorOf) {
       const entered = enteredValues();
       if (id && isUnchanged(authorisation, entered)) return true;
-      return state.send(id ? 'PUT' : 'POST', url, entered, errorOf('name'));
+      return state.send(id ? 'PUT' : 'POST', url, entered, errorOf('name'), errorOf);
     }
     ProjectsDialog.open({
       title: id ? `Edit authorisation ${authorisation.name}` : 'Add authorisation',

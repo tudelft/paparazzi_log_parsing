@@ -36,9 +36,10 @@ TABLES = ("flights", "flight_records", "projects", "places")  # and modules' (th
 
 
 class CategoryError(ValueError):
-    def __init__(self, message, status=400):
+    def __init__(self, message, status=400, field=None):
         super().__init__(message)
         self.status = status
+        self.field = field  # the field it is about, when the dialog should show it there
 
 
 def catalog(con):
@@ -51,11 +52,11 @@ def _day(value, key):
     if value in (None, ""):
         return None
     if not isinstance(value, str) or len(value) != 10:
-        raise CategoryError(f"{key} must be a date (YYYY-MM-DD).")
+        raise CategoryError(f"{key} must be a date (YYYY-MM-DD).", field=key)
     try:
         return date.fromisoformat(value).isoformat()
     except ValueError:
-        raise CategoryError(f"{key} must be a date (YYYY-MM-DD).") from None
+        raise CategoryError(f"{key} must be a date (YYYY-MM-DD).", field=key) from None
 
 
 def validate(con, body, authorisation_id=None):
@@ -86,7 +87,7 @@ def validate(con, body, authorisation_id=None):
     out["valid_from"] = _day(body.get("valid_from"), "valid_from")
     out["valid_until"] = _day(body.get("valid_until"), "valid_until")
     if out["valid_from"] and out["valid_until"] and out["valid_from"] > out["valid_until"]:
-        raise CategoryError("valid_until is before valid_from.")
+        raise CategoryError("valid_until is before valid_from.", field="valid_until")
     out["operator_id"] = operators.parse_id(con, body.get("operator_id"))
     if out["operator_id"] is False:
         raise CategoryError("No such operator.")

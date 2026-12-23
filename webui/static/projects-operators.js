@@ -32,14 +32,19 @@ window.ProjectsOperators = (() => {
     </tr>`;
   }
 
+  function emptyText() {
+    if (!state.hasOperators) return 'Could not be loaded.';
+    return state.isAdmin() ? 'No operators yet. Add our own operator registration first.' : 'No operators yet.';
+  }
+
   function emptyHtml() {
-    const advice = state.isAdmin() ? '. Add our own operator registration first.' : '.';
-    return `<tr><td colspan="5" class="mute">No operators yet${advice}</td></tr>`;
+    return `<tr><td colspan="5" class="mute">${emptyText()}</td></tr>`;
   }
 
   function render() {
-    $('addOperatorButton').hidden = !state.me;  // anyone adds a partner's; only administrators change or mark our own
-    $('operatorCount').textContent = String(state.operators.length);
+    // anyone adds a partner's; only administrators change or mark our own
+    $('addOperatorButton').hidden = !state.hasOperators;
+    $('operatorCount').textContent = state.hasOperators ? String(state.operators.length) : '';
     $('operatorHead').innerHTML = HEAD;
     const body = $('operatorRows');
     body.innerHTML = state.operators.map(rowHtml).join('') || emptyHtml();

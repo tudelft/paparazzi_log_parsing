@@ -6,7 +6,13 @@ window.ProjectsTypes = (() => {
 
   // ---- As text
 
-  const nameOf = id => state.qualificationTypes.find(type => type.id === id)?.name ?? '?';
+  const labelOf = ({name, active}) => active ? name : `${name} (inactive)`;
+
+  function nameOf(id) {
+    const type = state.qualificationTypes.find(item => item.id === id);
+    return type ? labelOf(type) : '?';
+  }
+
   const namesOf = ids => (ids || []).map(nameOf).join(' or ');
 
   const whoText = ids => namesOf(ids) || 'Everyone';
@@ -24,8 +30,7 @@ window.ProjectsTypes = (() => {
 
   // ---- As ticks in the edit dialog
 
-  function groupsHtml(tickHtml) {
-    const types = state.qualificationTypes;
+  function groupsHtml(types, tickHtml) {
     const hasGroups = types.some(type => (type.grp || '').trim());
     if (!hasGroups) return types.map(tickHtml).join('');
     return window.typeGroups(types)
@@ -38,12 +43,16 @@ window.ProjectsTypes = (() => {
     label = 'Who may choose it',
     hint = 'a current qualification of one of these; none ticked: everyone',
   ) {
-    const tickHtml = ({id, name}) => `<label>
-      <input type="checkbox" name="qt" value="${id}"${ids?.includes(id) ? ' checked' : ''}> ${esc(name)}</label>`;
+    const isTicked = type => !!ids?.includes(type.id);
+    // An inactive type only where it is still needed: without its tick, a save would remove it
+    const types = state.qualificationTypes.filter(type => type.active || isTicked(type));
+    const tickHtml = type => `<label>
+      <input type="checkbox" name="qt" value="${type.id}"${isTicked(type) ? ' checked' : ''}> ${
+        esc(labelOf(type))}</label>`;
     const noTypes = '<span class="mute">No qualification types yet (People → Qualifications).</span>';
     return `<div class="field wide">
       <span>${label} <span class="mute">(${hint})</span></span>
-      <div class="type-checks">${groupsHtml(tickHtml) || noTypes}</div>
+      <div class="type-checks">${groupsHtml(types, tickHtml) || noTypes}</div>
       <span class="field-error" data-error="qualification_types"></span>
     </div>`;
   }

@@ -14,14 +14,14 @@ window.ProjectsTabs = (() => {
 
   let current = 'projects';
 
-  // [key, label, count]
+  // [key, label, count]; no count when it could not be loaded
   function shownTabs() {
     const projects = ['projects', 'Projects', state.projects.filter(project => !project.archived).length];
     if (!state.isAdmin()) return [projects];
     return [
       projects,
-      ['authorisations', 'Categories', state.authorisations.length],
-      ['operators', 'Operators', state.operators.length],
+      ['authorisations', 'Categories', state.hasAuthorisations ? state.authorisations.length : null],
+      ['operators', 'Operators', state.hasOperators ? state.operators.length : null],
     ];
   }
 

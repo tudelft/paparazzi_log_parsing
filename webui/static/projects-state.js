@@ -15,6 +15,11 @@ window.ProjectsState = (() => {
     qualificationTypes: [],
     authorisations: [],
     categoryRules: {},  // category: the qualification types that may choose it
+    // What was loaded at least once. Without it the tables that need it stay empty and nothing can be changed there: a
+    // dialog without its choices would clear them on Save.
+    hasProjects: false,
+    hasOperators: false,  // with the countries and qualification types
+    hasAuthorisations: false,  // with the category rules
   };
 
   const isAdmin = () => !!state.me?.is_admin;
@@ -26,20 +31,23 @@ window.ProjectsState = (() => {
     $('err').textContent = text;
   }
 
-  // A change through the API; true when it worked. Its error goes to errorElement.
-  async function send(method, url, body, errorElement) {
+  // A change through the API; the answer when it worked, else null. Its error goes to errorElement, or with errorOf (of
+  // the edit dialog) to the field the server names.
+  async function send(method, url, body, errorElement, errorOf) {
     const headers = {'Content-Type': 'application/json'};
     try {
       const response = await fetch(url, {method, headers, body: JSON.stringify(body || {})});
+      const answer = await response.json().catch(() => ({}));
       if (!response.ok) {
-        const answer = await response.json().catch(() => ({}));
-        throw new Error(answer.error || `Request failed (${response.status}).`);
+        const message = answer.error || `Request failed (${response.status}).`;
+        throw Object.assign(new Error(message), {field: answer.field});
       }
       errorElement.textContent = '';
-      return true;
+      return answer;
     } catch (error) {
-      errorElement.textContent = error.message;
-      return false;
+      const element = errorOf && error.field ? errorOf(error.field) : errorElement;
+      element.textContent = error.message;
+      return null;
     }
   }
 

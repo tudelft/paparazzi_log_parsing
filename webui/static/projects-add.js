@@ -10,11 +10,10 @@ window.ProjectsAdd = (() => {
 
   async function add(errorElement) {
     const name = $('actBody').querySelector('[name=name]').value.trim();
-    const knownIds = new Set(state.projects.map(project => project.id));
-    if (!await state.send('POST', '/api/admin/projects', {name}, errorElement)) return false;
+    const created = await state.send('POST', '/api/admin/projects', {name}, errorElement);
+    if (!created) return false;
     await ProjectsPage.load();
-    const created = state.projects.find(project => !knownIds.has(project.id));
-    if (created) setTimeout(() => ProjectsPage.editProject(created.id, 'members'));  // once this dialog is closed
+    if (created.id) setTimeout(() => ProjectsPage.editProject(created.id, 'members'));  // once this dialog is closed
     return true;
   }
 

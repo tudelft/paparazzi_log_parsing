@@ -6,7 +6,7 @@ window.DetailBreakdowns = (() => {
   const state = DetailState;
   const FIRST_ROWS = 5;
 
-  // ---- What a flight counts for: {key, name, html}, or null for none
+  // ---- What a flight counts for: {key, name, html}, or null for none; isNone: the row of flights without one
 
   function aircraftOf(flight) {
     const name = flight.aircraft || '';
@@ -19,6 +19,7 @@ window.DetailBreakdowns = (() => {
 
   const projectOf = flight => ({
     key: flight.project_id ?? 'none',
+    isNone: flight.project_id == null,
     name: flight.project_name || 'No project',
     html: DetailLinks.project(flight),
   });
@@ -27,6 +28,7 @@ window.DetailBreakdowns = (() => {
     const {takeoff_place_id: id, takeoff_place: name} = flight;
     return {
       key: id ?? 'none',
+      isNone: id == null,
       name: name || 'Unnamed location',
       html: id != null ? DetailLinks.item('locations', id, name) : '<span class="mute">Unnamed location</span>',
     };
@@ -89,10 +91,11 @@ window.DetailBreakdowns = (() => {
   function cardHtml(card, flights) {
     const {title, nameLabel, help} = card;
     const groups = groupsOf(flights, card.groupOf);
+    const count = groups.filter(group => !group.isNone).length;
     const isOpen = state.openBreakdowns.has(title);
     const rows = groups.map((group, index) => rowHtml(group, index, isOpen)).join('');
     const helpHtml = help ? `<details class="help-text"><summary>Help</summary><p>${help}</p></details>` : '';
-    return `<section class="card breakdown"><h2>${title} ${DetailFormat.countHtml(groups.length)}</h2>${helpHtml}
+    return `<section class="card breakdown"><h2>${title} ${DetailFormat.countHtml(count)}</h2>${helpHtml}
       <table>
         <thead><tr><th>${nameLabel}</th><th class="num">Flights</th><th class="num">Hours</th></tr></thead>
         <tbody>${rows || '<tr><td colspan="3" class="mute">No flights.</td></tr>'}</tbody>
