@@ -22,7 +22,7 @@
   /* List left, map right; on narrow screens the map comes first. */
   .places-grid { display:grid; grid-template-columns:minmax(300px, 2fr) 3fr; gap:16px; align-items:start; }
   .places-grid > .map-wrap { grid-column:2; grid-row:1; position:relative; }
-  /* the list is as tall as the map, the pager at its bottom; the rows per page fit that height (placePageSize) */
+  /* the list is as tall as the map, the pager at its bottom; the rows per page fit that height (pageSize in locations-list.js) */
   .places-side { grid-column:1; grid-row:1; min-width:0; display:flex; flex-direction:column; height:560px; }
   .places-side .place-list { flex:1; min-height:0; }
   #placePages { margin-top:auto; padding-top:8px; }
@@ -104,18 +104,18 @@
       <label id="unnamedFilter" hidden title="Positions outside every named place, to draw and name new places"><input type="checkbox" id="unnamedOnly"> Only unnamed dots</label>
       <span id="pointSummary" class="mute" role="status" hidden></span>
       <span class="toolbar-end">
-        <button type="button" id="addPlaceBtn" hidden onclick="startAdd()">Add location</button>
+        <button type="button" id="addPlaceBtn" hidden onclick="LocationsDraw.start()">Add location</button>
         <span class="menu-wrap" id="manageWrap" hidden><button type="button" class="sec" id="manageBtn" aria-haspopup="menu" aria-expanded="false">Manage ▾</button>
           <div class="menu-pop" id="manageMenu" role="menu" hidden>
-            <button type="button" class="ext-item" role="menuitem" onclick="openImport()">Import CSV…</button>
+            <button type="button" class="ext-item" role="menuitem" onclick="LocationsImport.open()">Import CSV…</button>
             <a class="ext-item" role="menuitem" href="/api/admin/places/template">Download CSV template</a>
-            <button type="button" class="ext-item" role="menuitem" onclick="openZones()">Drone zones…</button>
+            <button type="button" class="ext-item" role="menuitem" onclick="LocationsZones.open()">Drone zones…</button>
           </div></span>
         <details><summary>Help</summary><p><span id="intro"></span> Blue dots are positions where flights took off or landed, grouped to about 100 m. Click a location in the list or on the map to open its page; click a numbered group to zoom in. Boundaries appear when zoomed in. <span id="unnamedHelp" hidden>Only unnamed dots lists positions outside named places: select one or use Previous / Next to visit it, then Add location and draw a boundary around it; covered positions leave the list after saving.</span></p></details></span></div>
     <div id="pointReview" hidden>
-      <button type="button" id="pointPrev" class="sec" onclick="visitPoint(selectedPoint - 1)">Previous</button>
-      <select id="pointSelect" aria-label="Unnamed location" onchange="visitPoint(Number(this.value))"></select>
-      <button type="button" id="pointNext" class="sec" onclick="visitPoint(selectedPoint + 1)">Next</button>
+      <button type="button" id="pointPrev" class="sec" onclick="LocationsDots.step(-1)">Previous</button>
+      <select id="pointSelect" aria-label="Unnamed location" onchange="LocationsDots.visit(Number(this.value))"></select>
+      <button type="button" id="pointNext" class="sec" onclick="LocationsDots.step(1)">Next</button>
       <span id="pointHint" class="mute"></span>
     </div>
     <div class="places-grid">
@@ -127,7 +127,7 @@
       <div class="map-wrap"><div id="map"></div>
         <div class="map-bar" id="drawBar" hidden><span>New location: draw a</span>
           <select id="drawType" aria-label="Shape"><option value="polygon">polygon (click the corners)</option><option value="rectangle">rectangle (drag)</option><option value="circle">circle (drag)</option></select>
-          <span>on the map, then name it.</span> <button type="button" class="sec" onclick="stopAdd()">Cancel</button></div>
+          <span>on the map, then name it.</span> <button type="button" class="sec" onclick="LocationsDraw.stop()">Cancel</button></div>
       </div>
     </div>
     <div id="mapMsg" class="mute" style="margin-top:6px"></div>
@@ -137,8 +137,8 @@
       <p class="mute" style="font-size:13px">Download the newest zone file (JSON, ED-318 or ED-269) from the ministry's <a href="https://www.nieuwsienw.nl/home_old1717146098/2647026.aspx?t=drone-zones-" target="_blank" rel="noopener">Drone Zones ↗</a> page and import it here. It replaces the zones on the Locations and Plan flight maps; Plan flight warns when a flight area or its buffer reaches a zone. Import the new file when the government publishes one.</p>
       <p class="dialog-error" id="zonesError" role="alert"></p>
       <div class="dialog-fields"><label class="field">Zone file<input id="zonesFile" type="file" accept=".json,application/json"></label></div>
-      <p style="display:flex;gap:8px;margin:14px 0 0"><button type="button" class="primary" onclick="importZones()">Import</button>
-        <button type="button" class="danger" id="zonesRemove" onclick="removeZones()">Stop showing zones</button></p>
+      <p style="display:flex;gap:8px;margin:14px 0 0"><button type="button" class="primary" onclick="LocationsZones.submit()">Import</button>
+        <button type="button" class="danger" id="zonesRemove" onclick="LocationsZones.remove()">Stop showing zones</button></p>
     </dialog>
     <dialog class="entry-dialog" id="importPlacesDialog" aria-labelledby="importPlacesTitle" onkeydown="if(event.key==='Escape'){event.preventDefault();this.close();}">
     <div class="dialog-header"><h2 id="importPlacesTitle">Import places from CSV</h2><button type="button" onclick="$('importPlacesDialog').close()" aria-label="Close CSV import">Close</button></div>
@@ -146,11 +146,11 @@
     <p><a href="/api/admin/places/template">Download CSV template</a></p>
     <p class="dialog-error" id="importPlacesError" role="alert"></p>
     <div class="dialog-fields">
-      <label class="field">CSV file<input id="placesCsv" type="file" accept=".csv,text/csv" onchange="$('importPlaces').hidden = true; $('placesPreview').innerHTML = ''"></label>
-      <button type="button" class="sec" onclick="importPlaces(true)">Check CSV</button>
+      <label class="field">CSV file<input id="placesCsv" type="file" accept=".csv,text/csv" onchange="LocationsImport.clearPreview()"></label>
+      <button type="button" class="sec" onclick="LocationsImport.check()">Check CSV</button>
     </div>
     <div class="scroll" id="placesPreview"></div>
-    <p><button type="button" id="importPlaces" hidden onclick="importPlaces(false)"></button> <span id="importPlacesMsg" class="mute"></span></p>
+    <p><button type="button" id="importPlaces" hidden onclick="LocationsImport.submit()"></button> <span id="importPlacesMsg" class="mute"></span></p>
     </dialog>
   </section>
 </main>
@@ -158,439 +158,15 @@
 <script src="https://unpkg.com/leaflet-draw@1.0.4/dist/leaflet.draw.js"></script>
 <script src="/area_editor.js"></script>
 <script src="/uas_zones.js"></script>
-<script>
-const $ = id => document.getElementById(id);
-const realFetch = window.fetch;
-window.fetch = async (...args) => {
-  const r = await realFetch(...args);
-  if (r.status === 401) location.href = '/login';
-  return r;
-};
-
-async function send(method, url, body) {
-  const r = await fetch(url, {method, headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
-  $('err').textContent = r.ok ? '' : ((await r.json()).error || 'failed');
-  if (r.ok) loadPlaces();
-}
-
-let map, layers, placeData = {places: [], points: [], admin: false}, fitted = false;
-let placesGeneration = 0, filtersPending = false;
-let reviewPoints = [], pointMarkers = [], selectedPoint = 0;
-let namedMarkers, visibleBoundaries;
-let selectedPlace = null;  // the location just added: its boundary and name stay shown on the map
-const layerById = new Map();
-// No Edit mode (UI rule): administrators get Add location, Manage ▾ and the Edit button of a row (edit-dialogs.js:
-// Edit location with ⋯ for the boundary and Delete). A row, a boundary or a marker opens the location page.
-const isAdmin = () => !!placeData.admin;
-let adding = null;  // the drawer while a new location is being drawn
-const showAll = () => !!adding;  // all boundaries while drawing one
-const fmtHours = s => {
-  const t = Math.max(0, Math.round(s || 0));
-  return `${Math.floor(t / 3600)}h ${String(Math.floor((t % 3600) / 60)).padStart(2, '0')}m`;
-};
-
-function shapeOf(layer) {
-  if (layer instanceof L.Circle) { const c = layer.getLatLng(); return {type: 'circle', center: [c.lat, c.lng], radius_m: layer.getRadius()}; }
-  const ring = layer.getLatLngs()[0];
-  return {type: 'polygon', points: ring.map(p => [p.lat, p.lng])};
-}
-function layerOf(sh) {
-  return sh.type === 'circle' ? L.circle(sh.center, {radius: sh.radius_m}) : L.polygon(sh.points);
-}
-function boundaryBounds(layer) {
-  return layer instanceof L.Circle ? layer.getLatLng().toBounds(2 * layer.getRadius()) : layer.getBounds();
-}
-
-let pendingLayer = null;
-const editPlace = id => EditDialogs.open('location', id, {saved: loadPlaces, deleted: loadPlaces});
-// a row's ⋯: Edit boundary… and the rare actions of Edit location's ⋯ (a second click closes it)
-const moreOfPlace = (id, button) => EditDialogs.more('location', id, button, {saved: loadPlaces, deleted: loadPlaces});
-// Add location: draw one shape on the map (the bar on the map picks its kind), then name it (New location, the same
-// dialog as Edit location).
-function startAdd() {
-  if (!map || !isAdmin()) return;
-  stopAdd();
-  const type = $('drawType').value;
-  const Draw = {polygon: L.Draw.Polygon, rectangle: L.Draw.Rectangle, circle: L.Draw.Circle}[type];
-  adding = new Draw(map, type === 'polygon' ? {allowIntersection: false} : {});
-  adding.enable();
-  $('drawBar').hidden = false;
-  renderNamedPlaces();
-  $('map').scrollIntoView({behavior: 'smooth', block: 'nearest'});
-}
-function stopAdd() {
-  if (!adding) return;
-  const drawer = adding;
-  adding = null;
-  drawer.disable();
-  $('drawBar').hidden = true;
-  renderNamedPlaces();
-}
-$('drawType').onchange = () => { if (adding) startAdd(); };
-
-function initMap() {
-  if (typeof L === 'undefined') { $('mapMsg').textContent = 'The map library (Leaflet) could not be loaded; the server needs internet access for the map and tiles in your browser.'; return; }
-  map = L.map('map').setView([52.0, 4.4], 8);
-  L.tileLayer('/api/world/tile/map/{z}/{x}/{y}', {maxZoom: 19, attribution: '© OpenStreetMap contributors'}).addTo(map);
-  layers = new L.FeatureGroup();
-  visibleBoundaries = L.layerGroup().addTo(map);
-  namedMarkers = L.layerGroup().addTo(map);
-  layers.on('layerremove', e => visibleBoundaries.removeLayer(e.layer));
-  layers.on('layeradd', e => {
-    if (showAll() || map.getZoom() >= 13 || e.layer.placeId === selectedPlace)
-      visibleBoundaries.addLayer(e.layer);
-  });
-  map.on('zoomend', renderNamedPlaces);
-  UasZones.attach(map);
-  map.on(L.Draw.Event.CREATED, e => {
-    stopAdd();
-    pendingLayer = e.layer.addTo(map);
-    EditDialogs.open('location', null, {shape: shapeOf(e.layer),
-      saved: id => { if (id) pendingPlace = id; return loadPlaces(); },
-      closed: () => { if (pendingLayer) { pendingLayer.remove(); pendingLayer = null; } }});
-  });
-  map.on(L.Draw.Event.DRAWSTOP, () => {
-    if (adding) stopAdd();  // Escape while drawing a new location
-  });
-}
-
-// Admin tools: Add location, Manage ▾, Only unnamed dots and the Edit button of each row.
-function paintMode() {
-  const admin = isAdmin();
-  $('unnamedFilter').hidden = $('pointSummary').hidden = $('unnamedHelp').hidden = !admin;
-  if (!admin) $('unnamedOnly').checked = false;
-  renderPoints();
-  $('intro').textContent = admin
-    ? 'Takeoffs and landings inside a place show its name in the logbook (the smallest matching shape wins). Add location draws a polygon, rectangle or circle on the map and names it. Click a location for its page. Edit (in its row, or on its page) changes its name, country, operator, category and indoors; ⋯ in that dialog changes its boundary (the location keeps its name and linked records) or deletes it. Manage ▾ → Import CSV adds circles from a CSV.'
-    : 'Places where flights you have access to took off or landed.';
-  if (!admin) stopAdd();
-  $('addPlaceBtn').hidden = $('manageWrap').hidden = !admin;
-  renderTable();
-  renderNamedPlaces();
-  $('pointHint').textContent = admin ? 'Add location, then draw a boundary around the selected dot.' : '';
-}
-
-function visitPoint(index) {
-  selectedPoint = Math.max(0, Math.min(index, reviewPoints.length - 1));
-  $('pointSelect').value = String(selectedPoint);
-  $('pointPrev').disabled = !reviewPoints.length || selectedPoint === 0;
-  $('pointNext').disabled = !reviewPoints.length || selectedPoint === reviewPoints.length - 1;
-  pointMarkers.forEach((marker, i) => {
-    marker.closeTooltip();
-    marker.setStyle({
-      radius: i === selectedPoint ? 7 : 4,
-      color: i === selectedPoint ? '#cf222e' : '#1f6feb',
-      fillOpacity: i === selectedPoint ? .85 : .25,
-      opacity: i === selectedPoint ? 1 : .4,
-    });
-  });
-  if (map && reviewPoints.length) {
-    const p = reviewPoints[selectedPoint];
-    map.setView([p.lat, p.lon], Math.max(map.getZoom(), 16));
-    pointMarkers[selectedPoint].openTooltip();
-  }
-}
-
-function renderPoints(focus = false) {
-  const previous = reviewPoints[selectedPoint];
-  const only = isAdmin() && $('unnamedOnly').checked;
-  reviewPoints = placeData.points.filter(p => p.unnamed_count > 0)
-    .sort((a, b) => b.unnamed_count - a.unnamed_count || a.lat - b.lat || a.lon - b.lon);
-  const preserved = previous ? reviewPoints.findIndex(p => p.lat === previous.lat && p.lon === previous.lon) : -1;
-  selectedPoint = preserved >= 0 ? preserved : Math.min(selectedPoint, Math.max(0, reviewPoints.length - 1));
-  const total = reviewPoints.reduce((n, p) => n + p.unnamed_count, 0);
-  $('pointSummary').textContent = `${reviewPoints.length} unnamed dot${reviewPoints.length === 1 ? '' : 's'} (${total} takeoffs/landings)`;
-  $('pointReview').hidden = !only;
-  $('pointSelect').innerHTML = reviewPoints.map((p, i) =>
-    `<option value="${i}">${i + 1} / ${reviewPoints.length}: ${p.lat.toFixed(3)}, ${p.lon.toFixed(3)} (${p.unnamed_count} takeoffs/landings)</option>`).join('')
-    || '<option>No unnamed dots</option>';
-  $('pointSelect').disabled = !reviewPoints.length;
-  $('pointSelect').value = reviewPoints.length ? String(selectedPoint) : '';
-  $('pointPrev').disabled = !reviewPoints.length || selectedPoint === 0;
-  $('pointNext').disabled = !reviewPoints.length || selectedPoint === reviewPoints.length - 1;
-  if (!map) return;
-  if (window.pointLayer) window.pointLayer.remove();
-  pointMarkers = (only ? reviewPoints : placeData.points).map((p, i) => {
-    const selected = only && i === selectedPoint;
-    const marker = L.circleMarker([p.lat, p.lon], {
-      radius: selected ? 7 : 4, weight: 1, color: selected ? '#cf222e' : '#1f6feb',
-      fillOpacity: only && !selected ? .25 : .6, opacity: only && !selected ? .4 : 1,
-    }).bindTooltip(`${only ? p.unnamed_count : p.count} takeoffs/landings at ${p.lat.toFixed(3)}, ${p.lon.toFixed(3)}`);
-    if (only) marker.on('click', () => visitPoint(i));
-    return marker;
-  });
-  window.pointLayer = L.layerGroup(pointMarkers).addTo(map);
-  if (only && focus) visitPoint(selectedPoint);
-}
-
-// Compact list (search and country first) with Name, Flights and Time columns, paged at the bottom; as many rows per
-// page as fit beside the map (12 on a phone). The selected location's details and actions are a card on the map.
-// Page, sort, search, country and selection are kept in the URL.
-let placePage = 0, placeSort = 'name', placeDesc = false;
-function placePageSize() {
-  if (matchMedia('(max-width: 820px)').matches) return 12;
-  // measured from the rendered list when there is one (row, header and pager heights), else estimated
-  const side = document.querySelector('.places-side');
-  const rowBorder = 1;  // the first row, measured here, is the only one without it
-  const row = (document.querySelector('.place-row')?.getBoundingClientRect().height || 35) + rowBorder;
-  const head = document.querySelector('.place-head')?.getBoundingClientRect().height || 30;
-  const pager = 44;
-  return Math.max(5, Math.floor((side.clientHeight - pager - head - 2) / row));
-}
-let resizeFrame = 0;  // once per frame while the window is resized
-addEventListener('resize', () => { cancelAnimationFrame(resizeFrame); resizeFrame = requestAnimationFrame(() => { if (placeData) renderTable(); }); });
-const PLACE_SORTS = {name: (a, b) => a.name.localeCompare(b.name, undefined, {sensitivity: 'base'}),
-  flights: (a, b) => a.flights - b.flights, time: (a, b) => a.seconds - b.seconds};
-const sortedPlaces = () => shownPlaces().sort((a, b) => (placeDesc ? -1 : 1) * PLACE_SORTS[placeSort](a, b) || PLACE_SORTS.name(a, b));
-function sortPlace(key) {
-  if (placeSort === key) placeDesc = !placeDesc; else { placeSort = key; placeDesc = key !== 'name'; }
-  placePage = 0; saveState(true); renderTable();
-}
-let countryNames = {list: null, byCode: null};  // looked up per place while searching: a map, not a search
-const countryName = code => {
-  if (countryNames.list !== placeData.countries) countryNames = {list: placeData.countries, byCode: new Map(placeData.countries || [])};
-  return countryNames.byCode.get(code) || code;
-};
-function shownPlaces() {
-  const query = $('placeSearch').value.trim().toLocaleLowerCase(), country = $('placeCountry').value;
-  return placeData.places.filter(p => (!country || p.country === country)
-    && [p.name, p.country, p.country && countryName(p.country)].join(' ').toLocaleLowerCase().includes(query));
-}
-let countriesOf = null;  // the places the country choices were made for: only new places change them
-function renderTable() {
-  if (countriesOf !== placeData.places) {
-    countriesOf = placeData.places;
-    const used = [...new Set(placeData.places.map(p => p.country).filter(Boolean))].sort((a, b) => countryName(a).localeCompare(countryName(b)));
-    const chosen = $('placeCountry').value || pendingCountry;
-    $('placeCountry').innerHTML = '<option value="">All countries</option>'
-      + used.map(c => `<option value="${esc(c)}">${esc(c)} · ${esc(countryName(c))}</option>`).join('');
-    $('placeCountry').value = used.includes(chosen) ? chosen : '';
-    $('placeCountry').hidden = !used.length;
-    if (placeData.places.length) pendingCountry = '';
-  }
-  const list = sortedPlaces();
-  const PLACE_PAGE = placePageSize();
-  $('placeCount').textContent = list.length === placeData.places.length ? String(list.length) : `${list.length} of ${placeData.places.length}`;
-  placePage = Math.min(placePage, Math.max(0, Math.ceil(list.length / PLACE_PAGE) - 1));
-  const query = $('placeSearch').value.trim();
-  const arrow = key => placeSort === key ? (placeDesc ? ' ▼' : ' ▲') : '';
-  const admin = isAdmin();  // the Edit button of each row (only administrators edit locations)
-  $('placeList').classList.toggle('with-edit', admin);
-  const head = `<div class="place-head"><button type="button" onclick="sortPlace('name')">Name${arrow('name')}</button>
-    <button type="button" class="num" onclick="sortPlace('flights')">Flights${arrow('flights')}</button><button type="button" class="num" onclick="sortPlace('time')">Time${arrow('time')}</button>${admin ? '<span></span>' : ''}</div>`;
-  const time = s => { const t = fmtHours(s); return t.startsWith('0h ') ? t.slice(3) : t; };
-  $('placeList').innerHTML = (list.length ? head : '') + list.slice(placePage * PLACE_PAGE, (placePage + 1) * PLACE_PAGE).map(p => `
-    <div class="place-row" data-id="${p.id}" title="Open the location page of ${esc(p.name)}">
-      <span class="name">${esc(p.name)}${p.country ? ` <span class="mute" title="${esc(countryName(p.country))}">· ${esc(p.country)}</span>` : ''}${p.indoor ? ' <span class="mute">· indoors</span>' : ''}</span>
-      <span class="num mute" title="${p.flights ? `${p.flights} flight${p.flights === 1 ? '' : 's'}, ${esc(time(p.seconds))}` : 'No flights'}">${p.flights || '—'}</span><span class="num mute">${p.flights ? time(p.seconds) : ''}</span>
-      ${admin ? `<span class="row-edit"><button type="button" class="sec" data-row-edit title="Edit location ${esc(p.name)}">Edit</button>
-        <button type="button" class="sec" data-row-more aria-haspopup="menu" aria-expanded="false" aria-label="More actions for ${esc(p.name)}" title="Edit boundary, delete">⋯</button></span>` : ''}</div>`).join('')
-    || `<div class="empty mute">${query || $('placeCountry').value ? 'No matching locations.' : placeData.admin ? 'No places yet.' : 'No named places on your flights yet.'}</div>`;
-  // a row opens the location page; its Edit button opens Edit location over the list, its ⋯ the rare actions
-  for (const row of $('placeList').querySelectorAll('.place-row')) row.onclick = e => {
-    const more = e.target.closest('[data-row-more]');
-    if (more) moreOfPlace(+row.dataset.id, more);
-    else if (e.target.closest('[data-row-edit]')) editPlace(+row.dataset.id); else openPlace(+row.dataset.id, e);
-  };
-  window.viewState.pager($('placePages'), placePage, PLACE_PAGE, list.length, n => { placePage = n; saveState(true); renderTable(); });
-  $('placePages').hidden = list.length <= PLACE_PAGE;
-}
-const openPlace = (id, e) => { const url = `/locations/${id}`; if (e?.metaKey || e?.ctrlKey) open(url, '_blank'); else location.href = url; };
-let pendingCountry = '', pendingPlace = null;
-function saveState(push = false) { window.viewState.save(push); }
-
-function bindPlace(layer, place) {
-  layer.bindTooltip(esc(place.name), {permanent: place.id === selectedPlace, direction: 'top'});
-  layer.on('click', e => openPlace(place.id, e.originalEvent));
-  return layer;
-}
-
-function renderNamedPlaces() {
-  if (!map || !visibleBoundaries) return;
-  const local = map.getZoom() >= 13, editing = showAll();
-  for (const layer of visibleBoundaries.getLayers()) {
-    if (!layers.hasLayer(layer) || (!local && !editing && layer.placeId !== selectedPlace))
-      visibleBoundaries.removeLayer(layer);
-  }
-  for (const layer of layers.getLayers()) {
-    const selected = layer.placeId === selectedPlace;
-    if (local || editing || selected) visibleBoundaries.addLayer(layer);
-    if (layer.getTooltip().options.permanent !== selected) {
-      const content = layer.getTooltip().getContent();
-      layer.unbindTooltip().bindTooltip(content, {permanent: selected, direction: 'top'});
-    }
-  }
-  namedMarkers.clearLayers();
-  if (local || editing) return;
-  const groups = new Map();
-  for (const place of placeData.places) {
-    if (place.id === selectedPlace) continue;
-    const center = boundaryBounds(layerById.get(place.id)).getCenter();
-    const pixel = map.project(center);
-    const key = `${Math.floor(pixel.x / 64)},${Math.floor(pixel.y / 64)}`;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push({place, center});
-  }
-  for (const group of groups.values()) {
-    const bounds = L.latLngBounds(group.map(p => p.center));
-    const marker = L.marker(bounds.getCenter(), {
-      icon: L.divIcon({className: 'place-marker', html: group.length > 1 ? String(group.length) : '', iconSize: [34, 34]}),
-      title: group.length > 1 ? `${group.length} locations: click to zoom in` : group[0].place.name,
-    }).addTo(namedMarkers);
-    marker.bindTooltip(group.length > 1 ? `${group.length} locations` : esc(group[0].place.name));
-    marker.on('click', () => {
-      if (group.length === 1) openPlace(group[0].place.id);
-      else map.fitBounds(bounds.pad(.3), {maxZoom: Math.min(13, map.getZoom() + 3), animate: false});
-    });
-  }
-}
-
-async function loadPlaces() {
-  filtersPending = false;
-  const generation = ++placesGeneration;
-  const r = await fetch('/api/places?' + window.flightFilters.params());
-  if (generation !== placesGeneration) return;
-  if (!r.ok) { $('err').textContent = (await r.json()).error || 'Could not load the places.'; return; }
-  const data = await r.json();
-  if (generation !== placesGeneration) return;
-  placeData = data;
-  $('err').textContent = '';
-  if (!map) { paintMode(); return; }
-  layers.clearLayers(); layerById.clear();
-  if (pendingPlace != null && placeData.places.some(p => p.id === pendingPlace)) { selectedPlace = pendingPlace; fitted = true; }
-  if (!placeData.places.some(p => p.id === selectedPlace)) selectedPlace = null;
-  for (const p of placeData.places) {
-    const layer = bindPlace(layerOf(p.shape), p);
-    layer.placeId = p.id; layers.addLayer(layer); layerById.set(p.id, layer);
-  }
-  paintMode();
-  renderPoints($('unnamedOnly').checked);
-  if (!fitted && !$('unnamedOnly').checked) {
-    // Where most flying happens: the most-flown places that together hold 90% of the flights (all places and dots
-    // when there are no flights yet), so a few far-away places do not zoom the map out to the whole world.
-    const b = L.latLngBounds([]);
-    const flown = [...placeData.places].filter(p => p.flights > 0).sort((x, y) => y.flights - x.flights);
-    const total = flown.reduce((n, p) => n + p.flights, 0);
-    let sum = 0;
-    for (const p of flown) { if (sum >= 0.9 * total) break; sum += p.flights; if (layerById.has(p.id)) b.extend(boundaryBounds(layerById.get(p.id))); }
-    if (!b.isValid()) {
-      layers.getLayers().forEach(layer => b.extend(boundaryBounds(layer)));
-      pointMarkers.forEach(marker => b.extend(marker.getLatLng()));
-    }
-    if (b.isValid()) { map.fitBounds(b.pad(0.2), {maxZoom: 16}); fitted = true; }
-  }
-  if (pendingPlace != null) { const id = pendingPlace; pendingPlace = null; if (id === selectedPlace) zoomPlace(id); }
-}
-// A location just added: the map zooms to it and the list pages to it.
-function zoomPlace(id) {
-  const layer = layerById.get(id);
-  selectedPlace = id;
-  if (!layer || !map) { renderTable(); return; }  // without the map (library not loaded) the list still works
-  const index = sortedPlaces().findIndex(p => p.id === id);
-  if (index >= 0) placePage = Math.floor(index / placePageSize());
-  map.fitBounds(boundaryBounds(layer).pad(.3), {maxZoom: 18, animate: false});
-  renderNamedPlaces();
-  renderTable();
-  saveState();
-  layer.openTooltip();
-}
-function openImport() {
-  $('placesCsv').value = ''; $('placesPreview').innerHTML = ''; $('importPlaces').hidden = true;
-  $('importPlacesError').textContent = $('importPlacesMsg').textContent = '';
-  $('importPlacesDialog').showModal();
-}
-// Check first (preview=1 writes nothing), then import the same file.
-async function importPlaces(preview) {
-  const f = $('placesCsv').files[0];
-  $('importPlacesError').textContent = $('importPlacesMsg').textContent = '';
-  if (!f) { $('importPlacesError').textContent = 'Choose a CSV file first.'; return; }
-  const fd = new FormData();
-  fd.append('file', f);
-  if (preview) fd.append('preview', '1');
-  try {
-    const r = await fetch('/api/admin/places/import', {method: 'POST', body: fd});
-    const d = await r.json().catch(() => ({}));
-    if (!r.ok) { $('importPlacesError').textContent = d.error || 'Import failed'; $('importPlaces').hidden = true; return; }
-    const label = {create: 'New', update: 'Update', unchanged: 'Unchanged'};
-    $('placesPreview').innerHTML = `<table><thead><tr><th>Row</th><th>Place</th><th>Action</th><th>Type</th><th>Circle</th></tr></thead><tbody>${d.rows.map(row => `<tr>
-      <td>${row.line}</td><td>${esc(row.name)}</td><td>${label[row.action]}${row.warning ? `<br><span class="dialog-error">${esc(row.warning)}</span>` : ''}</td>
-      <td>${row.indoor ? 'Indoors' : 'Outdoors'}</td><td class="mute">${row.shape.center.map(v => v.toFixed(5)).join(', ')}, ${Math.round(row.shape.radius_m)} m</td></tr>`).join('')}</tbody></table>`;
-    const changes = d.created + d.updated;
-    if (preview) {
-      $('importPlaces').textContent = `Import ${changes} place${changes === 1 ? '' : 's'}`;
-      $('importPlaces').hidden = !changes;
-      $('importPlacesMsg').textContent = changes ? '' : 'Nothing to change.';
-    } else {
-      $('importPlaces').hidden = true;
-      $('importPlacesMsg').textContent = `Added ${d.created}, updated ${d.updated}, unchanged ${d.unchanged}.`;
-      $('placesCsv').value = '';
-      await loadPlaces();
-    }
-  } catch (error) { $('importPlacesError').textContent = 'Import failed: ' + error.message; }
-}
-// Drone zones (uas_zones.py): an administrator imports the government's ED-318 or ED-269 JSON file; it replaces the zones in use.
-async function openZones() {
-  const d = await UasZones.load(true);
-  $('zonesNow').innerHTML = d.info ? `In use: <b>${esc(d.info.title)}</b> (${d.info.count} zones), imported ${esc(Times.date(d.info.uploaded_at))}${d.info.uploaded_by ? ' by ' + esc(d.info.uploaded_by) : ''}.`
-    : 'No drone zones are imported yet.';
-  $('zonesRemove').hidden = !d.info;
-  $('zonesFile').value = ''; $('zonesError').textContent = '';
-  $('zonesDialog').showModal();
-}
-async function importZones() {
-  const f = $('zonesFile').files[0];
-  if (!f) { $('zonesError').textContent = 'Choose the zone file first.'; return; }
-  const fd = new FormData();
-  fd.append('file', f);
-  const r = await fetch('/api/admin/uas-zones', {method: 'POST', body: fd}).catch(e => ({ok: false, json: async () => ({error: e.message})}));
-  const d = await r.json().catch(() => ({}));
-  if (!r.ok) { $('zonesError').textContent = d.error || 'Import failed'; return; }
-  location.reload();  // draw the new zones
-}
-async function removeZones() {
-  const r = await fetch('/api/admin/uas-zones', {method: 'DELETE'});
-  if (!r.ok) { $('zonesError').textContent = 'Could not remove the zones'; return; }
-  location.reload();
-}
-// Manage ▾: a small menu that closes on a click elsewhere or Escape.
-for (const [b, p] of [['manageBtn', 'manageMenu']]) {
-  $(b).onclick = e => { e.stopPropagation(); const open = $(p).hidden; closeMenus(); $(p).hidden = !open; $(b).setAttribute('aria-expanded', String(open)); if (open) $(p).querySelector('button, a')?.focus(); };
-  $(p).addEventListener('click', e => { if (e.target.closest('.ext-item')) closeMenus(); });
-}
-document.addEventListener('click', e => { if (!e.target.closest('.menu-wrap')) closeMenus(); });
-document.addEventListener('keydown', e => {
-  if (e.key !== 'Escape') return;
-  if (!$('manageMenu').hidden) { closeMenus(); $('manageBtn').focus(); }
-});
-
-fetch('/api/me').then(r => r.json()).then(d => {
-  $('who').textContent = d.user.display_name + (d.user.is_admin ? ' (admin)' : '');
-});
-// Old links: ?place=<id> (the location once opened beside the list, also with &edit=1) open the location page.
-{
-  const place = window.viewState.integer(new URLSearchParams(location.search).get('place'), null);
-  if (place) location.replace(`/locations/${place}`);
-}
-window.viewState.setup(p => {
-  $('placeSearch').value = p.get('q') || '';
-  pendingCountry = p.get('country') || '';
-  $('placeCountry').value = pendingCountry;
-  placePage = window.viewState.integer(p.get('page'), 1) - 1;
-  const [sortKey, sortDir] = (p.get('sort') || 'name-asc').split('-');
-  placeSort = PLACE_SORTS[sortKey] ? sortKey : 'name'; placeDesc = sortDir === 'desc';
-}, p => {
-  const set = window.viewState.set;
-  set(p, 'q', $('placeSearch').value); set(p, 'country', $('placeCountry').value || pendingCountry);
-  set(p, 'page', placePage + 1, 1);
-  set(p, 'sort', `${placeSort}-${placeDesc ? 'desc' : 'asc'}`, 'name-asc');
-}, () => renderTable(), {usesFilters: true});
-let searchTimer = 0;  // the list redraws once typing pauses
-$('placeSearch').oninput = () => { clearTimeout(searchTimer); searchTimer = setTimeout(() => { placePage = 0; saveState(); renderTable(); }, 150); };
-$('placeCountry').onchange = () => { placePage = 0; pendingCountry = ''; saveState(true); renderTable(); };
-initMap();
-window.addEventListener('flightfilterschange', () => loadPlaces().catch(e => { $('err').textContent = e.message; }));
-$('unnamedOnly').onchange = () => renderPoints(true);
-loadPlaces();
-</script>
+<script src="/locations-state.js"></script>
+<script src="/locations-filter.js"></script>
+<script src="/locations-list.js"></script>
+<script src="/locations-map.js"></script>
+<script src="/locations-dots.js"></script>
+<script src="/locations-draw.js"></script>
+<script src="/locations-import.js"></script>
+<script src="/locations-zones.js"></script>
+<script src="/locations-manage-menu.js"></script>
+<script src="/locations-page.js"></script>
 </body>
 </html>

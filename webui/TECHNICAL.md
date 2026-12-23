@@ -3524,6 +3524,8 @@ The Locations unnamed-dot review is available only to admins. It filters on `unn
 keeps named boundaries visible as context. It uses the same accessible flights and
 non-flight toggle as the normal map. Saving a place refreshes the review without changing
 flight records or requiring reparse.
+The scripts are `static/locations-*.js`, one per feature, in the order `locations.html` lists them: `locations-state.js`
+(what the others share) first, `locations-page.js` (loading, URL and history) last.
 
 <a id="location-3d-model"></a>**3D model of a location** (`fleet/places.py`). An administrator adds one in **Edit location**
 (**3D model**: Upload…/Replace…, removed with ⋯ → **Remove 3D model…**): a GLB, STL or OBJ file of at most 10 MB, such as an
