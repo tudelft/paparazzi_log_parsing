@@ -40,6 +40,28 @@ def flights_of(drone_id):
     return [row for row in web.app_py.logbook_rows(copy=False) if row.get("drone_id") == drone_id]
 
 
+def run_start(values, is_same):
+    """The index from which on all values are the same as the last one."""
+    start = len(values) - 1
+    while start and is_same(values[start - 1], values[-1]):
+        start -= 1
+    return start
+
+
+def flight_ref(flight):
+    return {key: flight[key] for key in ("flight_id", "takeoff_utc")}
+
+
+def unchanged(steps, is_same):
+    """{since: the flight from which on the value is the same, before: the value before it (left out when it was never
+    another)} or None when it is new on the last flight. steps: [(flight, value)] by takeoff."""
+    start = run_start([value for _, value in steps], is_same)
+    if start == len(steps) - 1:
+        return None
+    before = dict(before=steps[start - 1][1]) if start else {}
+    return dict(since=flight_ref(steps[start][0]), **before)
+
+
 def visible_drone(con, drone_id):
     """The aircraft, or 404 for who may not open its page (the rules of /api/detail/aircraft)."""
     drone = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()

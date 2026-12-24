@@ -1,5 +1,6 @@
 // The Configuration tab of the flight: the parts and software it flew with, next to those of the aircraft's flight
-// before it, the changed ones first; and the line about them on the Overview.
+// before it, the changed ones first, the others with since which flight they are the same; and the line about them on
+// the Overview.
 // From flight-*.js: D, kv(), EditFlight. From aircraft-part-value.js: PartValue.
 // From aircraft-software-file.js: SoftwareFile. From theme.js: esc(), Times.
 window.FlightConfiguration = (() => {
@@ -10,7 +11,8 @@ window.FlightConfiguration = (() => {
   const data = () => D.configuration || {};
   const hasNamed = () => data().choices?.length > 0 || Boolean(data().unknown);
 
-  // ---- The rows: {name, html, lastHtml, changed}
+  // ---- The rows: {name, html, lastHtml, changed, unchanged, beforeHtml}
+  // unchanged: {since, before} of the server, when it is the same as on the previous flight; beforeHtml: of before
 
   function namedText() {
     const {named, unknown} = data();
@@ -32,15 +34,21 @@ window.FlightConfiguration = (() => {
       html: EditFlight.valueHtml('configuration', namedHtml() || NONE),
       lastHtml: esc(last),
       changed: Boolean(data().last_flight) && last !== namedText(),
+      unchanged: data().unchanged_named,
+      beforeHtml: name => name ? esc(name) : NOT_SET,
     };
   }
+
+  const partHtml = line => line ? esc(PartValue.text(line)) : NONE;
 
   function partRow(row) {
     return {
       name: row.part,
-      html: row.value ? esc(PartValue.text(row)) : NONE,
-      lastHtml: row.last ? esc(PartValue.text(row.last)) : NONE,
+      html: partHtml(row.value && row),
+      lastHtml: partHtml(row.last),
       changed: row.changed,
+      unchanged: row.unchanged,
+      beforeHtml: line => line ? partHtml(line) : 'not fitted',
     };
   }
 
@@ -53,11 +61,11 @@ window.FlightConfiguration = (() => {
     return SoftwareFile.buttonHtml({key, id: side.aircraft_id, label: labelOf(side)}, side.value) + number;
   }
 
-  function changesHtml({key, last, changed, ...side}) {
-    if (!changed || key === 'autopilot' || !side.aircraft_id || !last.aircraft_id) return '';
-    const previous = {id: last.aircraft_id, label: last.number ? `v${last.number}` : last.value};
+  // What changed in a file since another one of the aircraft
+  function changesHtml({key, ...side}, other) {
+    if (key === 'autopilot' || !side.aircraft_id || !other.aircraft_id) return '';
     const button = SoftwareFile.buttonHtml(
-      {key, id: side.aircraft_id, label: labelOf(side), previous, opensChanges: true}, 'Changes');
+      {key, id: side.aircraft_id, label: labelOf(side), previous: other.aircraft_id, opensChanges: true}, 'Changes');
     return ` · ${button}`;
   }
 
@@ -65,9 +73,11 @@ window.FlightConfiguration = (() => {
     const valueHtml = row.commits ? SoftwareFile.commitsHtml(row.commits) : fileHtml(row.key, row);
     return {
       name: row.item,
-      html: valueHtml + changesHtml(row),
+      html: valueHtml + (row.changed ? changesHtml(row, row.last) : ''),
       lastHtml: row.last ? fileHtml(row.key, row.last) : NONE,
       changed: row.changed,
+      unchanged: row.unchanged,
+      beforeHtml: side => fileHtml(row.key, side) + changesHtml(row, side),
     };
   }
 
@@ -78,14 +88,25 @@ window.FlightConfiguration = (() => {
 
   // ---- The tab
 
-  function rowHtml({name, html, lastHtml, changed}) {
+  const flightLinkHtml = ({flight_id: id, takeoff_utc: takeoff}) =>
+    `<a href="/flight/${id}#configuration" title="Flight ${id}">${esc(Times.dateTime(takeoff))}</a>`;
+
+  // "Same since 2026-12-10 11:20 · before: 2× 6S 16000mAh"; without before when it was never another
+  function sameHtml({unchanged, beforeHtml}) {
+    if (!unchanged) return '<span class="mute">Same</span>';
+    const before = 'before' in unchanged ? ` <span class="mute">· before:</span> ${beforeHtml(unchanged.before)}` : '';
+    return `<span class="mute">Same since</span> ${flightLinkHtml(unchanged.since)}${before}`;
+  }
+
+  function rowHtml(row) {
+    const {name, html, lastHtml, changed} = row;
     const mark = changed ? ' <span class="changed-mark">changed</span>' : '';
-    const last = changed || lastHtml === NONE ? lastHtml : '<span class="mute">Same</span>';
+    const last = changed || lastHtml === NONE ? lastHtml : sameHtml(row);
     return `<tr><td>${esc(name)}${mark}</td><td>${html}</td>${data().last_flight ? `<td>${last}</td>` : ''}</tr>`;
   }
 
   function lastHeadHtml({flight_id: id, takeoff_utc: takeoff}) {
-    return `<th><a href="/flight/${id}#configuration" title="Flight ${id}">On the last flight</a>
+    return `<th><a href="/flight/${id}#configuration" title="Flight ${id}">On the previous flight</a>
       <span class="mute">${esc(Times.dateTime(takeoff))}</span></th>`;
   }
 
@@ -106,11 +127,11 @@ window.FlightConfiguration = (() => {
     link.href = `/aircraft/${D.entry.drone_id}?tab=configuration`;
   }
 
-  // ---- The line on the Overview: the name of the configuration, and how much changed since the last flight
+  // ---- The line on the Overview: the name of the configuration, and how much changed since the previous flight
 
   function changesLinkHtml(count) {
-    const tip = 'Compared with the last flight of this aircraft: open the Configuration tab';
-    const text = count ? `${count} changed` : 'Same as last flight';
+    const tip = 'Compared with the previous flight of this aircraft: open the Configuration tab';
+    const text = count ? `${count} changed` : 'Same as previous flight';
     return `<a href="#configuration" class="${count ? 'changed-mark' : ''}" title="${tip}">${text}</a>`;
   }
 

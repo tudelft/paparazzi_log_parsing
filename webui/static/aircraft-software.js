@@ -9,7 +9,7 @@ window.AircraftSoftware = (() => {
 
   // version: that of the airframe or flight plan to open; label: the name with its number
   function buttonHtml(key, version, label, text, opensChanges) {
-    const previous = version.previous && {id: version.previous.aircraft_id, label: `v${version.previous.number}`};
+    const previous = version.previous?.aircraft_id;
     return SoftwareFile.buttonHtml({key, id: version.aircraft_id, label, previous, opensChanges}, text);
   }
 
