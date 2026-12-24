@@ -579,6 +579,11 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
     def attachments_script():
         return send_from_directory(Path(__file__).parent.parent / "static", "attachments.js")
 
+    @app.get("/attachment-<part>.js")
+    def attachment_script(part):
+        """The parts of the file manager; the pages that show files load them before /attachments.js."""
+        return send_from_directory(Path(__file__).parent.parent / "static", f"attachment-{part}.js")
+
     @app.get("/api/attachments/targets")
     def attachment_targets():
         con = connection()

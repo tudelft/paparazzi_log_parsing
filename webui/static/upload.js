@@ -8,6 +8,9 @@
   const PAIRS_PER_POST = 20;
   const MAX_POST_BYTES = 64 * 1024 * 1024;
   let sendTotal = 0, sendDone = 0, sendActive = 0, recentTimer = null, back = null, tagField = null, afterUpload = null;
+  // The attachment-*.js files in order, as in logbook.html; attachments.js comes after them
+  const ATTACHMENT_PARTS = ['base', 'info', 'list', 'summary', 'category', 'targets', 'sending', 'upload-targets',
+    'upload', 'edit-links', 'edit-media', 'edit', 'photo-time', 'video-time', 'file-time', 'review-rows', 'review'];
   const $ = id => document.getElementById(id);
 
   function build() {
@@ -357,10 +360,13 @@
   function reviewFiles(files) {
     const go = () => window.AttachmentFiles.review(files);
     if (window.AttachmentFiles?.review) { go(); return; }
-    const tag = document.createElement('script');
-    tag.src = '/attachments.js';
-    tag.onload = go;
-    document.head.appendChild(tag);
+    for (const src of [...ATTACHMENT_PARTS.map(part => `/attachment-${part}.js`), '/attachments.js']) {
+      const tag = document.createElement('script');
+      tag.src = src;
+      tag.async = false;  // they run in this order
+      if (src === '/attachments.js') tag.onload = go;
+      document.head.appendChild(tag);
+    }
   }
 
   async function fromDrop(e) {

@@ -435,7 +435,7 @@ class MatlabExportRouteTests(MatlabRouteFixture):
 
     def test_pages_and_scripts_from_disk_are_gzipped(self):
         static = Path(__file__).parent.parent / "static"
-        for src, name in (("/attachments.js", "attachments.js"), ("/theme.css", "theme.css")):
+        for src, name in (("/upload.js", "upload.js"), ("/theme.css", "theme.css")):
             plain = self.client.get(src)
             self.assertNotIn("Content-Encoding", plain.headers)
             self.assertEqual(plain.data, (static / name).read_bytes())
