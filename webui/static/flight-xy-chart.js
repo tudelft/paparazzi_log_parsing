@@ -27,8 +27,9 @@ window.XyChart = (() => {
   // [{name, color, maxGap, points: [{time, x, y}]}] in the time shown: a line for each of Y
   function pairsOf(xSeries, ySeries) {
     const xLines = linesOf(xSeries);
+    const yLines = linesOf(ySeries);  // also without X: this starts reading them
     if (!xLines.length) return [];
-    return linesOf(ySeries).map(line => {
+    return yLines.map(line => {
       const xLine = xLines.find(({name}) => name === line.name) || xLines[0];
       return {name: line.name, color: line.color, maxGap: line.maxGap, points: pointsOf(xLine, line, xSeries.unit)};
     });
