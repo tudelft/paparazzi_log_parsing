@@ -20,6 +20,7 @@ window.MediaPanels = (() => {
   const DRAG_OUT_PX = 30;    // let go this far outside the view: opens in its own window
   const CLICK_MOVE_PX = 5;   // a press that moves less is a click, not a drag
 
+  let isStarted = false;     // Path & charts was opened: until then no video is loaded, so it does not slow the page
   const panels = new Map();  // video id -> VideoPanel
   let windowsKey = '';       // the windows drawn last, to see when a video starts or ends
   let layoutKey = '';
@@ -284,7 +285,7 @@ window.MediaPanels = (() => {
     return {show, keep, key: `${ids(show).join()}|${ids(keep).sort().join()}`};
   }
   function render(time = MediaSync.time ?? D.path[0]?.time_s) {
-    if (time == null) return;
+    if (!isStarted || time == null) return;
     const {show, keep, key} = windowsAt(time);
     windowsKey = key;
     for (const [id, panel] of panels) {
@@ -301,6 +302,11 @@ window.MediaPanels = (() => {
     }
     layOut();
     MediaOffline.paint();
+  }
+  function start() {
+    if (isStarted) return;
+    isStarted = true;
+    render();
   }
   function layOut() {
     const twoScreens = window.TwoScreens?.layout();  // in a row, under the view or on the other screen
@@ -331,5 +337,5 @@ window.MediaPanels = (() => {
     if (panel) MediaOffline.setSource(panel.video, file);
   }
 
-  return {render, layOut, sync, setLook, reloadSource};
+  return {start, render, layOut, sync, setLook, reloadSource};
 })();

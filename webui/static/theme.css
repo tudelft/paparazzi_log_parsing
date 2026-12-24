@@ -22,6 +22,13 @@ html.night {
 
 html.night header { background:#1b2a3d; border-bottom:1px solid #34495f; box-shadow:0 1px 6px rgba(0,0,0,.45); }
 main a { color:var(--acc); }
+/* A page that shows its content in one go: <main class="loading"> until the script takes the class away (also when
+   loading fails). The footer stays below the screen; the last resort, when a script breaks, is showing it after 10 s */
+main.loading { min-height:100vh; }
+main.loading > * { visibility:hidden; animation:loading-show 0s 10s forwards; }
+main.loading::before { content:'Loading…'; display:block; height:0; color:var(--mute); font-size:13px;
+  visibility:hidden; animation:loading-show 0s .4s forwards; }
+@keyframes loading-show { to { visibility:visible; } }
 /* The page's last block keeps no bottom margin: main's padding alone separates it from the footer. Not a dialog:
    its automatic margins centre it on the screen. */
 main > :last-child:not(dialog) { margin-bottom:0; }
