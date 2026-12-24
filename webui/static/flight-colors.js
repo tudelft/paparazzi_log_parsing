@@ -30,6 +30,7 @@ window.LayerColors = (() => {
     return Object.fromEntries(pairs.map(([layer, hex]) => [layer, '#' + (hex || '').toLowerCase()]));
   }
 
+  const isChanged = () => Object.keys(changed).length > 0;
   const toLink = () => Object.entries(changed).map(([layer, color]) => `${layer}-${color.slice(1)}`).join('.');
 
   // ---- For the layers
@@ -48,7 +49,7 @@ window.LayerColors = (() => {
 
   function renderMenu() {
     for (const swatch of swatches) swatch.value = of(swatch.dataset.color);
-    $('defaultColors').hidden = !Object.keys(changed).length;
+    $('defaultColors').hidden = !isChanged();
     document.documentElement.style.setProperty('--carrot-dist', darker(of('arrow')));
   }
 
@@ -75,7 +76,8 @@ window.LayerColors = (() => {
   for (const swatch of swatches) {
     swatch.onchange = () => change({...changed, [swatch.dataset.color]: swatch.value.toLowerCase()});
   }
-  $('defaultColors').onclick = () => change({});
+  const reset = () => change({});
+  $('defaultColors').onclick = reset;
   renderMenu();
-  return {chosen, darker, of, toLink};
+  return {chosen, darker, isChanged, of, reset, toLink};
 })();

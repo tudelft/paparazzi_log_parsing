@@ -1101,7 +1101,9 @@ change its length, double-click for all; playing past the end moves the zoom alo
 in another window than the charts, the slider keeps the whole flight. **Flight mode:** the band under it has a part per `ap_mode`, and per block in
 NAV and AUTO2 (hover for the name and times, click to go there), with a fixed colour per mode (`COLORS` in `flight-modes.js`). It zooms with the
 charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ → Colours in the charts** (off by default,
-kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies a link (`flight-link.js`; time, zoom (also vertical, `scale`), 3D camera, view options,
+kept in the browser) puts the same colours behind the charts. **View ▾ → Default view** (`flight-view-reset.js`, shown when
+something differs) puts all options of the menu, the colours and the instruments back to the defaults in the HTML; charts, zoom,
+camera, Follow and Setpoint stay. **🔗 Link to this view** copies a link (`flight-link.js`; time, zoom (also vertical, `scale`), 3D camera, view options,
 overlapping flights, charts) and says so over the view.
 
 **Instruments ▾** (`flight-instruments.js`, its horizon in `flight-horizon.js`) shows a panel over the map or 3D view

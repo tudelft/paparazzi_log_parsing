@@ -364,6 +364,7 @@
   #showMenu #carrotArrow + input.swatch { margin-left:4px; }
   #showMenu button.link { justify-self:start; border:0; background:none; padding:0; color:var(--accent, #1f6feb); font:inherit; cursor:pointer; }
   #showMenu button.link:hover { text-decoration:underline; }
+  #showMenu .whole { grid-column:1 / -1; }
   .src a.cur { font-weight:600; text-decoration:none; color:var(--txt); }
   tr.out td { color:var(--mute); }
   textarea.comment { width:100%; max-width:520px; min-height:72px; font:inherit; padding:6px 8px; border:1px solid var(--line); border-radius:6px; resize:vertical; }
@@ -593,7 +594,7 @@
               <option value="60">1 min before and after</option>
               <option value="300">5 min before and after</option></select>
             <select id="pathSource" hidden aria-label="Path source" title="Which position the map shows: the GPS receiver, or the aircraft's own INS estimate (OptiTrack indoors)">
-        <option value="gps">GPS path</option><option value="ins">OptiTrack / INS path</option></select></div>
+        <option value="gps">GPS path</option><option value="ins" selected>OptiTrack / INS path</option></select></div>
           <div class="group" id="carrotBox" hidden><b>Setpoint</b>
             <label title="With Setpoint on: an arrow from the aircraft to the position target (the carrot), to scale"><input type="checkbox" id="carrotArrow" checked> Arrow to the target<input type="color" class="swatch" data-color="arrow" aria-label="Arrow colour" title="Colour of the arrow"></label>
             <label title="The distance to the position target in metres, on the arrow (3D: in space; map: over the ground)"><input type="checkbox" id="carrotDist" checked> Distance on the arrow</label></div>
@@ -618,6 +619,7 @@
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
 </div>
           </div>
+          <button type="button" class="link whole" id="defaultView" hidden title="All options of this menu, the colours and the instruments back to their defaults; the charts and the zoom stay">Default view</button>
         </div></span>
       <button type="button" class="sec" id="fsBtn" aria-pressed="false" title="Fullscreen: the view, the play bar and the charts fill the screen (F; Esc leaves)">⛶ <span class="btn-text">Fullscreen</span></button>
       <span class="show-wrap" id="twoWrap" hidden><button type="button" class="sec" id="twoBtn" aria-haspopup="true" aria-expanded="false" aria-pressed="false"
@@ -846,6 +848,7 @@
 <script src="/flight-checklist.js"></script>
 <script src="/flight-software.js"></script>
 <script src="/flight-show-menu.js"></script>
+<script src="/flight-view-reset.js"></script>
 <script src="/flight-events.js"></script>
 <script src="/flight-fullscreen.js"></script>
 <script src="/flight-modes.js"></script>
