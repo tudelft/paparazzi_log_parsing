@@ -82,7 +82,7 @@ class AttachmentTests(test_historical.AppTests):
             self.assertEqual(loaded[-1], "attachments.js", page)  # it joins the parts, so it comes last
             self.assertEqual(sorted(loaded[:-1]), on_disk, page)
             orders.append(loaded[:-1])
-        upload = (web.PAGES_DIR / "upload.js").read_text()  # the other pages load them when needed
+        upload = (web.PAGES_DIR / "upload-other-files.js").read_text()  # the other pages load them when needed
         listed = re.search(r"ATTACHMENT_PARTS = \[([^\]]*)\]", upload).group(1)
         orders.append([f"attachment-{part}.js" for part in re.findall(r"'([\w-]+)'", listed)])
         self.assertTrue(all(order == orders[0] for order in orders))

@@ -743,10 +743,10 @@ someone else or with an API key. `static/preflight.js` uses it for these prompts
 - the item on Home's Needs your attention (`preflight` in `GET /api/home`, linking to `/?preflight=all`);
 - the dialog when the person opens the site (`theme-start.js` loads `preflight.js` and calls `Preflight.visit()`): once per
   browser session and person (`sessionStorage` `preflight.asked.<user id>`), not over another open dialog nor while an upload is sending
-  or waiting for its logs (`LogUpload.busy()`); once an upload has sent everything, `upload.js` keeps its `since` in
+  or waiting for its logs (`LogUpload.busy()`); once an upload has sent everything, `upload-questions.js` keeps its `since` in
   `preflight.upload`: a page opened after leaving the upload page asks about those logs once none of the person's logs
   is queued or parsing (for up to two hours), even when already asked that session;
-- the dialog after an upload (`upload.js`, once the uploaded logs are parsed, with the upload's start minus 10 minutes
+- the dialog after an upload (`upload-questions.js`, once the uploaded logs are parsed, with the upload's start minus 10 minutes
   as `since` to allow for a clock offset); **Later** closes it;
 - the links in the reminder email: `/?preflight=<flight id>` (that entry) and `/?preflight=all`. The query is
   optional and is removed when the dialog closes; `/` without it stays the plain Logbook (Operations Manual link).
@@ -908,8 +908,8 @@ to); a click on the row of a file the user may change opens its Edit dialog (no 
 viewer, a click on the caption the Edit dialog). Uploading and linking to more flights/logs happen in dialogs. A
 flight's Files tab also lists the files of its log and, for a logbook entry with several sources (a GCS and an onboard
 log), those of the other source flights and their logs that the user may see. There is no separate attachments page.
-`attachments.js` comes after its parts, `attachment-*.js`: the pages with files list them all, and `upload.js`
-(`ATTACHMENT_PARTS`) loads them on the other pages when files need a review. A new part is added to both.
+`attachments.js` comes after its parts, `attachment-*.js`: the pages with files list them all, and
+`upload-other-files.js` (`ATTACHMENT_PARTS`) loads them on the other pages when files need a review. A new part is added to both.
 
 **Matching files to flights.** The general **Upload** (header, or files dropped on a page) sends logs as before;
 other files (not hidden ones) open a review (`AttachmentFiles.review`). The browser reads when each file was made:
@@ -1987,6 +1987,9 @@ The upload dialog (`upload.js`, loaded on first use) takes files, zips and folde
 sends them in batches to `/api/upload` and lists **Your recent uploads** (`/api/logs?mine=1`) with their parsing
 status; the open page refreshes on its `logsuploaded` event. `/logbook` remains a working alias; `/uploads` was
 replaced by `/logs` (log-detail anchors `/logs#log<id>`).
+`/upload.js` is one script, joined by the server from `static/upload-*.js` (one per feature) in the order of
+`UPLOAD_PARTS` (`logbook/pages.py`) and then `upload.js`, as for the [shared script](#shared-script); a new part is added
+to `UPLOAD_PARTS`.
 The Logs list has one line per log (date, log with its size, aircraft, project, flights, flight time, status;
 admins also see who uploaded it and when; on a phone only date, log, flights and status). A log with one flight links straight to its flight page; several open
 the log, where each flight links to its page. Status shows only what needs attention (queued, parsing, error,

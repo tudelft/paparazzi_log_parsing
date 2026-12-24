@@ -27,6 +27,9 @@ THEME_PARTS = (
     "filter-choice", "flight-filters", "filter-panel", "pager", "view-state", "menu", "nav", "header-actions", "copy",
     "footer", "brand", "view-as", "start", "tabs", "profile", "columns", "header-fit", "dialog",
 )
+# The upload-*.js files that come before upload.js in /upload.js. One script too: it is loaded at the first upload, and
+# then either all of it is there or the next click tries again (theme-header-actions.js).
+UPLOAD_PARTS = ("files", "batches", "status", "sending", "recent", "questions", "other-files", "dialog")
 
 
 @routes.get("/theme.css")
@@ -34,11 +37,10 @@ def theme_css():
     return send_from_directory(web.PAGES_DIR, "theme.css")
 
 
-def theme_source():
-    """The theme-*.js files as one script; the line above each part names its file."""
+def joined_source(names):
+    """These files of static/ as one script; the line above each part names its file."""
     source = []
-    for part in THEME_PARTS:
-        name = f"theme-{part}.js"
+    for name in names:
         with open(os.path.join(web.PAGES_DIR, name), encoding="utf-8") as f:
             source.append(f"// ==== {name}\n{f.read()}")
     return "\n".join(source)
@@ -50,7 +52,8 @@ def theme_js():
     branding.py)."""
     site = json.dumps(branding.site()).replace("<", "\\u003c")
     scripts = json.dumps(web.MODULES.scripts()).replace("<", "\\u003c")  # page scripts of modules (theme-modules.js loads them)
-    resp = Response(f"window.SITE = {site};\nwindow.MODULE_SCRIPTS = {scripts};\n{theme_source()}", mimetype="text/javascript")
+    source = joined_source(f"theme-{part}.js" for part in THEME_PARTS)
+    resp = Response(f"window.SITE = {site};\nwindow.MODULE_SCRIPTS = {scripts};\n{source}", mimetype="text/javascript")
     resp.add_etag()  # with Cache-Control: no-cache the browser asks again and gets 304 while unchanged
     return resp.make_conditional(request)
 
@@ -226,7 +229,11 @@ def detail_js(part):
 
 @routes.get("/upload.js")
 def upload_js():
-    return send_from_directory(web.PAGES_DIR, "upload.js")
+    """The Upload dialog: its parts and upload.js, as one script."""
+    source = joined_source([*(f"upload-{part}.js" for part in UPLOAD_PARTS), "upload.js"])
+    resp = Response(source, mimetype="text/javascript")
+    resp.add_etag()  # as for /theme.js: 304 while unchanged
+    return resp.make_conditional(request)
 
 
 @routes.get("/preflight.js")
