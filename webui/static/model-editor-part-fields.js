@@ -1,25 +1,34 @@
 // Typing, choosing and clicking in the cards of the moving parts (model-editor-part-card.js).
-// From model-editor-*.js: ModelEditorPanel, ModelEditorParts, ModelEditorState, ModelEditorValues, ModelEditorView.
+// From model-editor-*.js: ModelEditorDialog, ModelEditorPanel, ModelEditorParts, ModelEditorState, ModelEditorValues,
+// ModelEditorView.
 window.ModelEditorPartFields = (() => {
-  const {parseCurve, testText, toNumber} = ModelEditorValues;
-  const CURVE_ERROR = 'Give 2 or more points value:angle, each value once.';
+  const {CURVE_ADVICE, isGoodCurve, parseCurve, testText, toNumber} = ModelEditorValues;
+  const LIMITS = ['min', 'neutral', 'max'];
 
   // ---- What each field (data-k) does with the part. Gives true when the card has to be drawn again; isDone: the value
   // is complete (a change event), not still being typed
 
+  // Other messages stay
+  function clearCurveError() {
+    if (document.getElementById('meError').textContent.endsWith(CURVE_ADVICE)) ModelEditorDialog.showError('');
+  }
+
   function setActuator(part, field, isDone) {
     const {servos, ranges} = ModelEditorState.current;
+    part.typedLimits = ModelEditorParts.typedLimits(part);  // before the actuator changes
     part.actuator = field.value.trim();
     const isKnown = servos.some(servo => servo.name === part.actuator) || ranges[part.actuator];
-    if (!isDone || !isKnown) return false;
+    if (!isDone || !isKnown || part.curve) return false;
     ModelEditorParts.fillLimits(part);
     return true;
   }
 
   function setMotion(part, field) {
+    part.typedLimits = ModelEditorParts.typedLimits(part).filter(key => key !== 'neutral');
     part.motion = field.value;
     part.neutral = field.value === 'spin' ? null : (part.min + part.max) / 2;
     part.curve = null;
+    clearCurveError();
     return true;
   }
 
@@ -34,15 +43,20 @@ window.ModelEditorPartFields = (() => {
   function setShape(part, field) {
     part.curve = field.value === 'curve' ? curveFromLimits(part) : null;
     delete part.curveText;
+    clearCurveError();
     return true;
   }
 
   function setCurve(part, field, isDone) {
     const curve = parseCurve(field.value);
     part.curveText = field.value;
-    field.setCustomValidity(curve ? '' : CURVE_ERROR);
-    if (!curve) return false;
+    if (!isGoodCurve(curve)) {
+      if (isDone) ModelEditorDialog.showError(`${ModelEditorParts.nameOf(part)}: ${CURVE_ADVICE}`);
+      return false;
+    }
+    if (isDone) clearCurveError();
     part.curve = curve;
+    part.typedLimits = ['min', 'max'];
     part.min = curve[0][0];
     part.max = curve.at(-1)[0];
     if (isDone) delete part.curveText;
@@ -51,6 +65,7 @@ window.ModelEditorPartFields = (() => {
 
   function setHost(part, field) {
     part.on = field.value === '' ? null : +field.value;
+    ModelEditorPanel.renderParts();  // the others may not be attached in a circle
     return false;
   }
 
@@ -60,7 +75,9 @@ window.ModelEditorPartFields = (() => {
   }
 
   function setNumber(part, field, isDone) {
-    part[field.dataset.k] = toNumber(field.value);
+    const key = field.dataset.k;
+    part[key] = toNumber(field.value);
+    if (LIMITS.includes(key)) part.typedLimits = [...new Set([...ModelEditorParts.typedLimits(part), key])];
     return isDone;
   }
 
@@ -75,10 +92,14 @@ window.ModelEditorPartFields = (() => {
 
   // ---- The events of the cards
 
-  // Only a complete point counts
+  // Only a complete point counts; until then it stays as it was typed
   function setPivot(part, card) {
-    const point = [0, 1, 2].map(axis => toNumber(card.querySelector(`[data-pivot="${axis}"]`).value));
-    part.pivot = point.includes(null) ? null : point;
+    const texts = [0, 1, 2].map(axis => card.querySelector(`[data-pivot="${axis}"]`).value.trim());
+    const point = texts.map(toNumber);
+    const isComplete = !point.includes(null);
+    part.pivot = isComplete ? point : null;
+    if (isComplete || !texts.some(Boolean)) delete part.pivotText;
+    else part.pivotText = texts;
   }
 
   function setTestValue(index, slider) {
@@ -104,7 +125,7 @@ window.ModelEditorPartFields = (() => {
       setPivot(part, card);
     } else if ((SETTERS[field.dataset.k] || setNumber)(part, field, isDone)) {
       delete editor.testValues[index];
-      ModelEditorPanel.render();
+      ModelEditorPanel.renderPart(index);
     }
     if (isDone || isPivot || field.tagName === 'SELECT') ModelEditorView.rebuild();
   }

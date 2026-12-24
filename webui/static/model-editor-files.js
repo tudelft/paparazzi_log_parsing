@@ -12,28 +12,34 @@ window.ModelEditorFiles = (() => {
     return {format, template: await Model3d.parse(await file.arrayBuffer(), format)};
   }
 
+  // While a file is read, the dialog can be closed and opened for another aircraft
+  const isClosed = editor => ModelEditorState.current !== editor;
+
   // The fields of a part for this file
-  async function readPart(file) {
+  async function readPart(editor, file) {
     const {format, template} = await read(file);
-    const editor = ModelEditorState.current;
     const key = `k${++editor.lastKey}`;
     editor.partTemplates.set(key, template);
     return {key, upload: file, file_name: file.name, format};
   }
 
-  const showReadError = (file, error) => showError(error.message || `${file.name} could not be read as a 3D model.`);
+  function showReadError(editor, error) {
+    if (!isClosed(editor)) showError(error.message);
+  }
 
   // Gives whether the file could be read. Parts that are objects of the old file and not of this one are left out
-  async function setModel(file) {
+  async function setModel(editor, file) {
     try {
       const {format, template} = await read(file);
-      const editor = ModelEditorState.current;
+      if (isClosed(editor)) return false;
       const objectNames = new Set(Model3d.names(template));
-      Object.assign(editor, {file, template, isRemoved: false, name: file.name, axes: Model3d.defaultAxes(format)});
+      ModelEditorView.stopPicking();  // the numbers of the parts change
+      Object.assign(editor, {file, template, isRemoved: false, isUnreadable: false, name: file.name,
+        axes: Model3d.defaultAxes(format)});
       editor.parts = ModelEditorParts.filter(editor.parts, part => !part.node || objectNames.has(part.node));
       showError('');
     } catch (error) {
-      showReadError(file, error);
+      showReadError(editor, error);
       return false;
     }
     ModelEditorPanel.render();
@@ -42,34 +48,42 @@ window.ModelEditorFiles = (() => {
   }
 
   async function addPart(file) {
+    const editor = ModelEditorState.current;
+    showError('');
     try {
-      ModelEditorParts.add(await readPart(file));
+      const part = await readPart(editor, file);
+      if (!isClosed(editor)) ModelEditorParts.add(part);
     } catch (error) {
-      showReadError(file, error);
+      showReadError(editor, error);
     }
   }
 
   // Files chosen or dropped together. isDescriptionOnly: from Load description…, for the model that is there
   async function take(files, isDescriptionOnly = false) {
+    const editor = ModelEditorState.current;
     showError('');
     const descriptionFile = files.find(file => /\.json$/i.test(file.name));
     if (isDescriptionOnly && !descriptionFile) {
       showError('Choose a description file (.json), with its part files.');
       return;
     }
-    const description = descriptionFile && await ModelEditorDescription.read(descriptionFile);
-    if (descriptionFile && !description) return;
     const models = files.filter(file => Model3d.formatOf(file.name));
+    if (!descriptionFile && !models.length) {
+      showError(`${files[0].name}: choose a .glb, .stl or .obj file.`);
+      return;
+    }
+    const description = descriptionFile && await ModelEditorDescription.read(editor, descriptionFile);
+    if (isClosed(editor) || (descriptionFile && !description)) return;
     const partFiles = new Set((description?.parts || []).map(part => part.file_name).filter(Boolean));
     const model = isDescriptionOnly ? null : models.find(file => !partFiles.has(file.name));
-    if (model && !await setModel(model)) return;
+    if (model && !await setModel(editor, model)) return;
     if (!description) return;
-    if (!ModelEditorState.current.template) {
+    if (!editor.template) {
       showError('Upload the model with its description.');
       return;
     }
-    ModelEditorDescription.apply(description, models.filter(file => file !== model));
+    ModelEditorDescription.apply(editor, description, models.filter(file => file !== model));
   }
 
-  return {addPart, readPart, take};
+  return {addPart, isClosed, readPart, take};
 })();

@@ -1,9 +1,10 @@
 // The preview of the 3D model dialog (three.js): the model with its moving parts, a grid and an arrow at the nose, the
 // marks of the part in focus, and picking a pivot on the model.
 // From theme-base.js: loadThemeScript(). From model3d.js: Model3d, THREE. From model-editor-*.js: ModelEditorDialog,
-// ModelEditorFlight, ModelEditorPanel, ModelEditorParts, ModelEditorState.
+// ModelEditorFlight, ModelEditorPanel, ModelEditorParts, ModelEditorState, ModelEditorValues.
 window.ModelEditorView = (() => {
   const CONTROLS_URL = 'https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js';
+  const CLICK_MOVE_PX = 4;  // moved further with the button down: turning the view, not a click
   const RED = 0xcf222e;
   const BLUE = 0x1f6feb;
   const $ = id => document.getElementById(id);
@@ -47,7 +48,8 @@ window.ModelEditorView = (() => {
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.target.set(0, 0, 0);
-    return {renderer, scene, camera, controls, light, ...createMarks(scene), model: null, markedPart: null};
+    return {renderer, scene, camera, controls, light, ...createMarks(scene), model: null, markedPart: null,
+      pressedAt: null};
   }
 
   function fitToDialog({renderer, camera}) {
@@ -72,16 +74,18 @@ window.ModelEditorView = (() => {
     view.renderer.render(view.scene, view.camera);
   }
 
-  async function start() {
+  async function start(editor) {
     await Model3d.prepare();
     if (!THREE.OrbitControls) await loadThemeScript(CONTROLS_URL);
-    const editor = ModelEditorState.current;
-    if (!editor) return;
+    if (ModelEditorState.current !== editor) return;
     const view = createView();
     editor.view = view;
     view.resize = new ResizeObserver(() => fitToDialog(view));
     view.resize.observe($('meView'));
     fitToDialog(view);
+    view.renderer.domElement.addEventListener('pointerdown', ({clientX, clientY}) => {
+      view.pressedAt = [clientX, clientY];
+    });
     view.renderer.domElement.addEventListener('click', pick);
     view.frame = requestAnimationFrame(now => drawFrame(view, now));
     rebuild();
@@ -89,7 +93,9 @@ window.ModelEditorView = (() => {
 
   function stop() {
     const editor = ModelEditorState.current;
-    if (!editor?.view) return;
+    if (!editor) return;
+    stopPicking();
+    if (!editor.view) return;
     const {frame, resize, light, renderer} = editor.view;
     cancelAnimationFrame(frame);
     resize.disconnect();
@@ -114,9 +120,11 @@ window.ModelEditorView = (() => {
     highlight(editor.focusedPart);
   }
 
-  function createModel({template, axes, parts, partTemplates}) {
+  function createModel(editor) {
+    const {template, parts, partTemplates} = editor;
+    if (ModelEditorValues.areAcross(...editor.axes.split(','))) editor.drawnAxes = editor.axes;
     const templateOf = part => part.key ? partTemplates.get(part.key) : Model3d.loaded(part);
-    const model = Model3d.instance(template, {axes, parts}, 1, null, true, templateOf);
+    const model = Model3d.instance(template, {axes: editor.drawnAxes, parts}, 1, null, true, templateOf);
     model.traverse(object => { object.castShadow = object.isMesh; });
     return model;
   }
@@ -158,6 +166,14 @@ window.ModelEditorView = (() => {
 
   const togglePicking = index => setPicking(ModelEditorState.current.pickingPart === index ? null : index);
 
+  function stopPicking() {
+    if (ModelEditorState.current.pickingPart != null) setPicking(null);
+  }
+
+  function hasTurned({clientX, clientY}, {pressedAt}) {
+    return !!pressedAt && Math.hypot(clientX - pressedAt[0], clientY - pressedAt[1]) > CLICK_MOVE_PX;
+  }
+
   // The clicked point of the model, in the file's coordinates; null next to the model
   function pointAt(event, {camera, model}) {
     const area = event.currentTarget.getBoundingClientRect();
@@ -172,9 +188,10 @@ window.ModelEditorView = (() => {
   function pick(event) {
     const editor = ModelEditorState.current;
     const index = editor.pickingPart;
-    if (index == null || !editor.view.model) return;
+    if (index == null || !editor.view.model || hasTurned(event, editor.view)) return;
     const point = pointAt(event, editor.view);
     if (!point) return;
+    delete editor.parts[index].pivotText;
     editor.parts[index].pivot = point.toArray().map(value => +value.toPrecision(6));
     editor.focusedPart = index;
     setPicking(null);
@@ -182,5 +199,5 @@ window.ModelEditorView = (() => {
     rebuild();
   }
 
-  return {highlight, rebuild, start, stop, togglePicking};
+  return {highlight, rebuild, start, stop, stopPicking, togglePicking};
 })();

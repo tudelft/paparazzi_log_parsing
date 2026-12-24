@@ -75,8 +75,9 @@ window.ModelEditorPartCard = (() => {
   function pivotHtml(part) {
     const whenEmpty = part.node ? "the object's origin" : 'the middle of the part';
     const help = `The point it turns around, in the file's coordinates; empty: ${whenEmpty}`;
+    const text = index => part.pivotText?.[index] ?? numberText(part.pivot?.[index]);
     return ['x', 'y', 'z'].map((axis, index) => `<input class="n" data-pivot="${index}"
-          value="${numberText(part.pivot?.[index])}" placeholder="${axis}" aria-label="Pivot ${axis}"
+          value="${esc(text(index))}" placeholder="${axis}" aria-label="Pivot ${axis}"
           title="${help}">`).join('');
   }
 

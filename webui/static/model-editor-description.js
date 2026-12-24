@@ -16,6 +16,10 @@ window.ModelEditorDescription = (() => {
 
   function download() {
     const {name, axes, parts} = ModelEditorState.current;
+    if (!areAcross(...axes.split(','))) {
+      ModelEditorDialog.showError('Choose different axes for the nose and up.');
+      return;
+    }
     const text = JSON.stringify({model: name, axes, parts: parts.map(describePart)}, null, 2) + '\n';
     const link = document.createElement('a');
     link.download = `${(name || 'model').replace(/\.[^.]*$/, '')}.json`;
@@ -27,7 +31,7 @@ window.ModelEditorDescription = (() => {
   // ---- Load
 
   // null, with an error shown, when it is not a description
-  async function read(file) {
+  async function read(editor, file) {
     let description = null;
     try {
       description = JSON.parse(await file.text());
@@ -35,17 +39,18 @@ window.ModelEditorDescription = (() => {
       // not JSON: the same message
     }
     if (Array.isArray(description?.parts)) return description;
+    if (ModelEditorFiles.isClosed(editor)) return null;
     ModelEditorDialog.showError(`${file.name} is not a description of a 3D model.`);
     return null;
   }
 
   // The object, the part file given with the description, or the one that the model already has; null when not found
-  async function findSource({node, file_name: fileName}, objectNames, files) {
+  async function findSource(editor, {node, file_name: fileName}, objectNames, files) {
     if (typeof node === 'string' && objectNames.has(node)) return {node};
     if (typeof fileName !== 'string' || !fileName) return null;
     const file = files.find(({name}) => name === fileName);
-    if (file) return ModelEditorFiles.readPart(file);
-    const known = ModelEditorState.current.parts.find(part => part.file_name === fileName && (part.file || part.key));
+    if (file) return ModelEditorFiles.readPart(editor, file);
+    const known = editor.parts.find(part => part.file_name === fileName && (part.file || part.key));
     if (!known) return null;
     const {file: stored, url, format, key, upload} = known;
     return {file: stored, url, format, key, upload, file_name: fileName};
@@ -84,15 +89,15 @@ window.ModelEditorDescription = (() => {
   }
 
   // {parts, missing}: missing has the names of the parts that were not found or could not be read
-  async function readParts(described, files) {
-    const objectNames = new Set(Model3d.names(ModelEditorState.current.template));
+  async function readParts(editor, described, files) {
+    const objectNames = new Set(Model3d.names(editor.template));
     const parts = [], missing = [];
     const newNumbers = new Map();  // "on" counts the parts of the file, also those left out here
     for (const [index, item] of described.entries()) {
       if (!item || typeof item !== 'object') continue;
       let source = null;
       try {
-        source = await findSource(item, objectNames, files);
+        source = await findSource(editor, item, objectNames, files);
       } catch (error) {
         missing.push(`${item.file_name} (${error.message})`);
         continue;
@@ -110,9 +115,10 @@ window.ModelEditorDescription = (() => {
   }
 
   // files: the part files given with it
-  async function apply(description, files) {
-    const {parts, missing} = await readParts(description.parts, files);
-    const editor = ModelEditorState.current;
+  async function apply(editor, description, files) {
+    const {parts, missing} = await readParts(editor, description.parts, files);
+    if (ModelEditorFiles.isClosed(editor)) return;
+    ModelEditorView.stopPicking();  // these are other parts
     const [nose, up] = String(description.axes || '').split(',');
     if (AXES.includes(nose) && AXES.includes(up) && areAcross(nose, up)) editor.axes = `${nose},${up}`;
     Object.assign(editor, {parts, testValues: {}, focusedPart: null});

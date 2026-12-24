@@ -13,7 +13,10 @@ window.Model3d = (() => {
   const scripts = new Map(), parsed = new Map(), ready = new Map();
   const script = src => scripts.get(src) || scripts.set(src, new Promise((ok, fail) => {
     const s = document.createElement('script'); s.src = src; s.onload = ok; document.head.append(s);
-    s.onerror = error => { scripts.delete(src); fail(error); };  // the next call tries again
+    s.onerror = () => {
+      scripts.delete(src);  // the next call tries again
+      fail(new Error('The 3D viewer could not be loaded: no connection. Try again.'));
+    };
   })).get(src);
   const three = () => window.THREE ? Promise.resolve() : script(BASE + 'build/three.min.js');
   async function loader(format) {
@@ -23,13 +26,17 @@ window.Model3d = (() => {
     if (!THREE[name]) await script(`${BASE}examples/js/loaders/${name}.js`);
     return new THREE[name]();
   }
+  async function read(load, buffer, format) {
+    if (format === 'stl') return new THREE.Mesh(load.parse(buffer));
+    if (format === 'obj') return load.parse(new TextDecoder().decode(buffer));
+    return new Promise((ok, fail) => load.parse(buffer, '', gltf => ok(gltf.scene), fail));
+  }
   // The file as it is (its coordinates, named objects kept). Only a GLB has colours: other meshes get the body colour.
   async function parse(buffer, format) {
     const load = await loader(format);
-    let root;
-    if (format === 'glb') root = await new Promise((ok, fail) => load.parse(buffer, '', gltf => ok(gltf.scene), fail));
-    else if (format === 'stl') root = new THREE.Mesh(load.parse(buffer));
-    else root = load.parse(new TextDecoder().decode(buffer));
+    const root = await read(load, buffer, format).catch(() => {
+      throw new Error('The file could not be read as a 3D model.');  // the loader's own message is a technical one
+    });
     let meshes = 0;
     root.traverse(o => {
       if (!o.isMesh || !o.geometry?.attributes?.position) return;
@@ -212,7 +219,11 @@ window.Model3d = (() => {
     if (!parsed.has(entry.url)) parsed.set(entry.url, fetch(entry.url)
       .then(r => { if (!r.ok) throw new Error(r.statusText); return r.arrayBuffer(); })
       .then(buffer => parse(buffer, entry.format)).catch(() => null)
-      .then(template => { ready.set(entry.url, template); return template; }));
+      .then(template => {
+        if (!template) parsed.delete(entry.url);  // the next call tries again
+        ready.set(entry.url, template);
+        return template;
+      }));
     return parsed.get(entry.url);
   }
   return {

@@ -3,10 +3,13 @@
 // result; the Test sliders or a flight move the parts. Nothing is saved before Save, which sends everything at once.
 //   ModelEditor.open(drone, {saved(model)})   drone: {id, name, model} from /api/drones; saved(null) after Remove
 // The server sends this file after its parts, model-editor-*.js, as one script: MODEL_EDITOR_PARTS in logbook/pages.py.
-// It needs model3d.js (Model3d).
+// From theme-base.js: closeMenus(). From model3d.js: Model3d.
 window.ModelEditor = (() => {
   const $ = id => document.getElementById(id);
   const {showError} = ModelEditorDialog;
+  const CLOSE_QUESTION = 'Close without saving the changes to the 3D model?';
+  const UNREADABLE = 'The saved model could not be loaded. Close and open this dialog to try again, or upload it again.';
+  const NO_PREVIEW = 'The preview could not be loaded: no connection. Close and open this dialog to try again.';
 
   // ---- The buttons and fields of the dialog, once, when it is made
 
@@ -27,6 +30,7 @@ window.ModelEditor = (() => {
     onFiles($('meDescInput'), files => ModelEditorFiles.take(files, true));
     view.addEventListener('dragover', event => {
       event.preventDefault();
+      event.stopPropagation();
       view.classList.add('drop');
     });
     view.addEventListener('dragleave', () => view.classList.remove('drop'));
@@ -36,44 +40,62 @@ window.ModelEditor = (() => {
       const files = [...event.dataTransfer.files];
       if (files.length) ModelEditorFiles.take(files);
     });
+    refuseDropsBeside();
   }
 
-  function bindMenu(button, menu, otherMenu) {
+  // Beside the preview files cannot be dropped; the page behind it would open its Upload dialog for them
+  function refuseDropsBeside() {
+    const dialog = $('meDialog');
+    const hasFiles = event => [...(event.dataTransfer?.types || [])].includes('Files');
+    dialog.addEventListener('dragover', event => {
+      if (!hasFiles(event)) return;
+      event.preventDefault();
+      event.dataTransfer.dropEffect = 'none';
+    });
+    dialog.addEventListener('drop', event => {
+      if (hasFiles(event)) event.preventDefault();
+    });
+  }
+
+  function bindMenu(button, menu) {
     button.onclick = event => {
       event.stopPropagation();
-      menu.hidden = !menu.hidden;
-      if (otherMenu) otherMenu.hidden = true;
+      const isOpening = menu.hidden;
+      closeMenus();
+      menu.hidden = !isOpening;
       button.setAttribute('aria-expanded', String(!menu.hidden));
     };
   }
 
   function bindMenus() {
     const addMenu = $('meAddMenu');
-    const moreMenu = $('meMoreMenu');
     bindMenu($('meAdd'), addMenu);
-    bindMenu($('meMore'), moreMenu, addMenu);
+    bindMenu($('meMore'), $('meMoreMenu'));
     $('meDialog').addEventListener('click', event => {
-      if (!event.target.closest('.menu-wrap')) addMenu.hidden = moreMenu.hidden = true;
+      if (!event.target.closest('.menu-wrap')) closeMenus();
     });
     addMenu.onclick = event => {
       const item = event.target.closest('[data-node], [data-file]');
       if (!item) return;
-      addMenu.hidden = true;
+      closeMenus();
       if (item.dataset.file != null) $('mePartInput').click();
       else ModelEditorParts.add({node: item.dataset.node});
     };
     $('meLoadDesc').onclick = () => {
-      moreMenu.hidden = true;
+      closeMenus();
       $('meDescInput').click();
     };
     $('meSaveDesc').onclick = () => {
-      moreMenu.hidden = true;
+      closeMenus();
       ModelEditorDescription.download();
     };
   }
 
   function removeModel() {
-    Object.assign(ModelEditorState.current, {isRemoved: true, file: null, template: null, parts: []});
+    showError('');
+    ModelEditorView.stopPicking();
+    Object.assign(ModelEditorState.current, {isRemoved: true, isUnreadable: false, file: null, template: null,
+      parts: []});
     ModelEditorPanel.render();
     ModelEditorView.rebuild();
   }
@@ -81,12 +103,12 @@ window.ModelEditor = (() => {
   function setAxes() {
     const nose = $('meNose').value;
     const up = $('meUp').value;
+    ModelEditorState.current.axes = `${nose},${up}`;
     if (!ModelEditorValues.areAcross(nose, up)) {
       showError('Choose different axes for the nose and up.');
       return;
     }
     showError('');
-    ModelEditorState.current.axes = `${nose},${up}`;
     ModelEditorView.rebuild();
   }
 
@@ -109,13 +131,36 @@ window.ModelEditor = (() => {
     });
   }
 
+  // Asks first when there are changes; not while they are being saved
+  function close() {
+    const editor = ModelEditorState.current;
+    if (!editor.isSaving && ModelEditorState.isChanged(editor) && !confirm(CLOSE_QUESTION)) return;
+    $('meDialog').close();
+  }
+
+  // Closes the open menu, else the dialog
+  function onEscape() {
+    const menu = $('meDialog').querySelector('.menu-pop:not([hidden])');
+    if (!menu) {
+      close();
+      return;
+    }
+    closeMenus();
+    menu.previousElementSibling.focus();
+  }
+
   function bindDialog() {
     const dialog = $('meDialog');
-    $('meClose').onclick = $('meCancel').onclick = () => dialog.close();
+    $('meClose').onclick = $('meCancel').onclick = close;
     dialog.addEventListener('keydown', event => {
-      if (event.key !== 'Escape' || event.target.closest('.menu-pop')) return;
+      if (event.key !== 'Escape') return;
       event.preventDefault();
-      dialog.close();
+      onEscape();
+    });
+    dialog.addEventListener('cancel', event => {  // the back button of a phone; file inputs have this event as well
+      if (event.target !== dialog) return;
+      event.preventDefault();
+      close();
     });
     dialog.addEventListener('close', () => {
       ModelEditorView.stop();
@@ -148,21 +193,32 @@ window.ModelEditor = (() => {
 
   async function open(aircraft, {saved} = {}) {
     if (!$('meDialog')) build();
-    const {model} = aircraft;
-    const editor = ModelEditorState.open(aircraft, saved);
+    let editor = ModelEditorState.open(aircraft, saved);
     $('meTitle').textContent = `3D model of ${aircraft.name}`;
+    $('meSave').disabled = false;
     showError('');
     ModelEditorFlight.showFlights([]);
     ModelEditorPanel.render();
     $('meDialog').showModal();
+    if (ModelEditorSaving.done(aircraft)) {  // closed during Save, and opened again: its model is about to change
+      await ModelEditorSaving.done(aircraft);
+      if (ModelEditorState.current !== editor) return;
+      editor = ModelEditorState.open(aircraft, saved);
+    }
+    const {model} = aircraft;
     const [template, {servos = [], flights = []}] = await Promise.all([model ? Model3d.load(model) : null,
       fetchActuators(aircraft)]);
     if (ModelEditorState.current !== editor) return;
-    if (model && !template) showError('The saved model could not be loaded; upload it again.');
-    Object.assign(editor, {template, servos, flights});
+    const isUnreadable = !!model && !template;
+    if (isUnreadable) showError(UNREADABLE);
+    Object.assign(editor, {template, servos, flights, isUnreadable});
     ModelEditorFlight.showFlights(flights);
     ModelEditorPanel.render();
-    ModelEditorView.start();
+    try {
+      await ModelEditorView.start(editor);
+    } catch {
+      if (ModelEditorState.current === editor) showError(NO_PREVIEW);
+    }
   }
 
   return {open};
