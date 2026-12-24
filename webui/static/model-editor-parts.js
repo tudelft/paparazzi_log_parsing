@@ -15,16 +15,28 @@ window.ModelEditorParts = (() => {
     return servos.find(servo => servo.name.toLowerCase() === name) || servos.find(isLike);
   }
 
-  // Its lowest, neutral and highest value: the limits of the servo, else the range in the tested flights, else 0 to 1
-  function fillLimits(part) {
+  // {min, neutral, max} for its actuator: the limits of the servo, else the range in the tested flights, else 0 to 1
+  function limitsFor(part) {
     const {servos, ranges} = ModelEditorState.current;
     const servo = servos.find(({name}) => name === part.actuator);
     const hasLimits = servo && servo.min != null && servo.max != null;
     const limits = hasLimits ? servo : ranges[part.actuator] || {min: 0, max: 1};
     const middle = part.motion === 'spin' ? null : (limits.min + limits.max) / 2;
-    part.min = limits.min;
-    part.max = limits.max;
-    part.neutral = limits.neutral ?? middle;
+    return {min: limits.min, neutral: limits.neutral ?? middle, max: limits.max};
+  }
+
+  // Which of its limits were typed. Of a saved part this is not known: those that are not of its actuator
+  function typedLimits(part) {
+    const limits = limitsFor(part);
+    const typed = part.typedLimits || Object.keys(limits).filter(key => part[key] !== limits[key]);
+    return typed.filter(key => part[key] != null);
+  }
+
+  // The limits of its actuator, for those that were not typed
+  function fillLimits(part) {
+    for (const [key, value] of Object.entries(limitsFor(part))) {
+      if (!part.typedLimits.includes(key)) part[key] = value;
+    }
   }
 
   // source: {node} or the {key, upload, file_name, format} of a part file. A rotor spins around the up axis, any other
@@ -47,6 +59,7 @@ window.ModelEditorParts = (() => {
       angle_max: 25,
       curve: null,
       on: null,
+      typedLimits: [],
     };
     fillLimits(part);
     editor.parts.push(part);
@@ -67,6 +80,7 @@ window.ModelEditorParts = (() => {
 
   function remove(index) {
     const editor = ModelEditorState.current;
+    ModelEditorView.stopPicking();  // the numbers of the parts change
     editor.parts = filter(editor.parts, (part, number) => number !== index);
     editor.testValues = {};
     editor.focusedPart = null;
@@ -89,5 +103,5 @@ window.ModelEditorParts = (() => {
     return [...parts.keys()].filter(other => !movesWith(parts, other, index));
   }
 
-  return {add, fillLimits, filter, hostsFor, nameOf, remove};
+  return {add, fillLimits, filter, hostsFor, nameOf, remove, typedLimits};
 })();

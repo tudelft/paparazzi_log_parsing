@@ -1874,7 +1874,7 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
 uploaded model (`model_3d` `custom`). **Edit model…** (`static/model-editor.js` and its parts `model-editor-*.js`, joined
 in the order of `MODEL_EDITOR_PARTS` in `logbook/pages.py`) opens its own dialog: a preview to
 rotate, pan and zoom, the file (one `.glb`, `.stl` or `.obj` of at most 10 MB, checked by extension and content; drop it
-on the preview or **Upload…**), **Nose** and **Up** (the file's axes pointing forward and up, `model_axes`, e.g.
+on the preview, not beside it, or **Upload…**), **Nose** and **Up** (the file's axes pointing forward and up, `model_axes`, e.g.
 `+x,+z`; default `+z,+y` for GLB, the glTF convention, and `+x,+z` for STL/OBJ; a red arrow marks the nose) and its
 **moving parts**. OBJ is read without its `.mtl` materials, so STL and OBJ are drawn in the body colour; a GLB keeps its
 own. The 3D view turns the model to its axes, centres it and scales its largest size to the built-in models' size, so
@@ -1893,7 +1893,9 @@ rotor in a tilting motor) follows it; so does a part set to **Moves with** anoth
 objects side by side in the file and part files (an aileron on a tilting wing; no circles). A new part guesses its actuator from its name and starts with that servo's
 `min`/`neutral`/`max` from the newest airframe of the aircraft's logs (Paparazzi, `GET /api/drones/<id>/actuators`),
 else the range in the tested flight, else 0–1, and ±25°; all editable. Each part has a test slider, and **Test with**
-plays the actuators of one of the aircraft's last 20 flights. Save sends everything at once
+plays the actuators of one of the aircraft's last 20 flights. Another actuator brings its own `min`/`neutral`/`max`,
+except for those typed by hand (of a saved part: those that differ from its actuator's) and a part with a curve. Closing
+asks first when there are changes. Save sends everything at once
 (`POST /api/drones/<id>/model`: optional `file`, `axes`, `parts`, part files as `part:<key>` named by the part's
 `upload`; 30 MB together). **⋯ → Download description** saves the axes and parts as JSON (`{"axes", "parts"}`, each
 part with `node` or `file_name` and the fields above); **Load description…**, or dropping a description with the model

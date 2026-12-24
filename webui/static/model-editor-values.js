@@ -1,6 +1,8 @@
 // Axes, numbers and curves of the 3D model dialog as text, and back.
 window.ModelEditorValues = (() => {
   const AXES = ['+x', '-x', '+y', '-y', '+z', '-z'];
+  const MAX_CURVE_POINTS = 20;  // as the server
+  const CURVE_ADVICE = `give its curve 2 to ${MAX_CURVE_POINTS} points value:angle, each value once.`;
 
   // "+x" as "+X", "local-x" (the part's own axis) as "part −X"
   function axisLabel(axis) {
@@ -36,5 +38,8 @@ window.ModelEditorValues = (() => {
     return isRepeated ? null : points;
   }
 
-  return {AXES, areAcross, axisLabel, curveText, numberText, parseCurve, testText, toNumber};
+  const isGoodCurve = curve => !!curve && curve.length <= MAX_CURVE_POINTS;
+
+  return {AXES, CURVE_ADVICE, areAcross, axisLabel, curveText, isGoodCurve, numberText, parseCurve, testText,
+    toNumber};
 })();

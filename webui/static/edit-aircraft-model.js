@@ -43,9 +43,8 @@ window.EditAircraftModel = (() => {
   }
 
   // The choice after the model was saved in its own dialog: a new file makes it the 3D model
-  function showSaved(aircraft, model) {
+  function showSaved(select, aircraft, model) {
     const previous = aircraft.model;
-    const select = control('model_3d');
     const option = select.querySelector('[value=custom]');
     const isNewFile = model && previous?.url !== model.url;
     aircraft.model = model;
@@ -60,10 +59,16 @@ window.EditAircraftModel = (() => {
   // closed(): the dialog closes after that, so that the page shows the new model
   function attach(aircraft, {saved, closed}) {
     let isSaved = false;
+    const select = control('model_3d');
 
     function modelSaved(model) {
-      showSaved(aircraft, model);
-      saved(control('model_3d').value);
+      if (!select.isConnected || !$('edDialog').open) {  // closed meanwhile, or open for another aircraft
+        aircraft.model = model;
+        closed();
+        return;
+      }
+      showSaved(select, aircraft, model);
+      saved(select.value);
       if (!isSaved) $('edDialog').addEventListener('close', closed, {once: true});
       isSaved = true;
     }

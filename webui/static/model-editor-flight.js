@@ -8,9 +8,14 @@ window.ModelEditorFlight = (() => {
     return window.Times ? Times.dateTime(takeoff) : takeoff;
   }
 
+  // The flights to choose from, with none chosen
   function showFlights(flights) {
     const options = flights.map(flight => `<option value="${flight.id}">${esc(flightLabel(flight))}</option>`);
     $('meFlight').innerHTML = `<option value="">a flight…</option>${options.join('')}`;
+    setPlaying(false);
+    setEnabled(false);
+    $('meScrub').value = $('meScrub').max = 0;
+    showTime();
   }
 
   function setPlaying(isPlaying) {
@@ -36,34 +41,35 @@ window.ModelEditorFlight = (() => {
     }
   }
 
-  // The samples with actuators, and the number of the one at takeoff
+  // The samples with actuators, and the number of the one at takeoff; null when the flight cannot be loaded
   async function fetchFlight(id) {
     const detail = await fetch(`/api/flights/${id}/detail`)
       .then(response => response.ok ? response.json() : null)
       .catch(() => null);
-    const path = (detail?.path || []).filter(({actuators, time_s: time}) => actuators && Number.isFinite(time));
-    const takeoff = detail?.takeoff_time_s ?? -Infinity;
+    if (!detail) return null;
+    const path = (detail.path || []).filter(({actuators, time_s: time}) => actuators && Number.isFinite(time));
+    const takeoff = detail.takeoff_time_s ?? -Infinity;
     return {path, takeoffIndex: Math.max(0, path.findIndex(({time_s: time}) => time >= takeoff))};
   }
 
   // The flight that is chosen in Test with
   async function load() {
-    Object.assign(ModelEditorState.current, {flightPath: null, flightSample: null});
+    const editor = ModelEditorState.current;
+    Object.assign(editor, {flightPath: null, flightSample: null});
     setPlaying(false);
     setEnabled(false);
     const id = $('meFlight').value;
     $('meTime').textContent = id ? 'Loading…' : '';
     if (!id) return;
-    const {path, takeoffIndex} = await fetchFlight(id);
-    const editor = ModelEditorState.current;
-    if (!editor || $('meFlight').value !== id) return;
-    if (!path.length) {
-      $('meTime').textContent = 'No actuators logged';
+    const flight = await fetchFlight(id);
+    if (ModelEditorState.current !== editor || $('meFlight').value !== id) return;
+    if (!flight?.path.length) {
+      $('meTime').textContent = flight ? 'No actuators logged' : 'Could not be loaded';
       return;
     }
+    const {path, takeoffIndex} = flight;
     addRanges(path);
-    editor.flightPath = path;
-    editor.testValues = {};
+    Object.assign(editor, {flightPath: path, takeoffIndex, testValues: {}});
     $('meScrub').max = path.length - 1;
     $('meScrub').value = takeoffIndex;
     setEnabled(true);
@@ -97,7 +103,17 @@ window.ModelEditorFlight = (() => {
     showTime();
   }
 
-  const togglePlay = () => setPlaying(!ModelEditorState.current.isPlaying);
+  // At the end of the flight it starts again at takeoff
+  function togglePlay() {
+    const editor = ModelEditorState.current;
+    const isAtEnd = $('meScrub').value === $('meScrub').max;
+    if (!editor.isPlaying && isAtEnd) {
+      $('meScrub').value = editor.takeoffIndex;
+      editor.testValues = {};
+      showTime();
+    }
+    setPlaying(!editor.isPlaying);
+  }
 
   // For each frame of the preview: goes on to the sample of this moment. now: the time of the frame in ms
   function play(now) {
