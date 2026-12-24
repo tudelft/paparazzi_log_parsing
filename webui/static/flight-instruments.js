@@ -61,6 +61,19 @@ window.Instruments = (() => {
     change({shown: true, keys: isChosen ? [...others, key] : others});
   }
 
+  // Whether the choice or the place of the panel differs from the default; the order of the keys does not matter
+  function isChanged() {
+    const {shown, keys, left, top} = DEFAULTS;
+    const hasSameKeys = choice.keys.length === keys.length && keys.every(key => choice.keys.includes(key));
+    return choice.shown !== shown || !hasSameKeys || choice.left !== left || choice.top !== top;
+  }
+
+  function reset() {
+    Object.assign(choice, DEFAULTS);
+    renderMenu();
+    change({});
+  }
+
   // ---- The menu
 
   function boxHtml(key) {
@@ -192,5 +205,5 @@ window.Instruments = (() => {
     render();
   }
 
-  return {setup, show, toLink};
+  return {isChanged, reset, setup, show, toLink};
 })();
