@@ -92,6 +92,22 @@ def user_for_key(key):
     return row
 
 
+def note_use(user):
+    """Keep when a signed-in person last used the website (Last used on People), written at most once per clock hour.
+    Reads of the API do not count: an open page may repeat them by itself."""
+    if request.method == "GET" and request.path.startswith("/api/"):
+        return
+    stamp = web.now()
+    if (user["last_used"] or "")[:13] == stamp[:13]:
+        return
+    con = web.conn()
+    try:
+        con.execute("UPDATE users SET last_used=? WHERE id=?", (stamp, user["id"]))
+        con.commit()
+    except sqlite3.OperationalError:  # database busy: the next page notes it
+        con.rollback()
+
+
 def safe_next(target):
     """A page of this site to return to after signing in; nothing or anything else (other sites, //host) goes to
     the Home page (/home)."""

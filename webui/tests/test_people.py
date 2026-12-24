@@ -112,6 +112,25 @@ class PeopleDirectoryTests(AppTests):
         self.sign_in(2)
         self.assertTrue(all("last_login" not in u for u in self.client.get("/api/people-directory").json["users"]))
 
+    def test_last_used_counts_pages_and_changes_at_most_hourly(self):
+        used = lambda uid: self.con.execute("SELECT last_used FROM users WHERE id=?", (uid,)).fetchone()[0]
+        self.sign_in(1)
+        self.client.get("/api/me")  # an open page may repeat API reads
+        self.assertIsNone(used(1))
+        with unittest.mock.patch("web.now", return_value="2026-11-20T08:05:00Z"):
+            self.client.get("/people")
+        with unittest.mock.patch("web.now", return_value="2026-11-20T08:55:00Z"):
+            self.client.get("/people")
+        self.assertEqual(used(1), "2026-11-20T08:05:00Z")
+        with unittest.mock.patch("web.now", return_value="2026-11-20T09:01:00Z"):
+            self.client.get("/people")
+        self.assertEqual(used(1), "2026-11-20T09:01:00Z")
+        users = {u["id"]: u for u in self.client.get("/api/admin/people").json["users"]}
+        self.assertEqual(users[1]["last_used"], "2026-11-20T09:01:00Z")
+        self.assertIsNone(users[2]["last_used"])
+        directory = self.client.get("/api/people-directory").json["users"]
+        self.assertTrue(all("last_used" not in u for u in directory))
+
     def test_admin_role_changes_and_self_demotion_guard(self):
         url = "/api/admin/users/2/admin"
         self.assertEqual(self.client.put(url, json={"is_admin": True}).status_code, 403)
