@@ -37,8 +37,7 @@ window.UploadOtherFiles = (() => {
       ${filesToReview.length} other file(s) not opened: no connection.
       <button type="button">Try again</button></div>`);
     document.querySelector('#uploadReviewError button').onclick = () => {
-      UploadDialog.close();
-      review([]);
+      if (UploadDialog.close()) review([]);
     };
   }
 

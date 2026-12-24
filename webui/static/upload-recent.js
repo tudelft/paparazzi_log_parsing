@@ -7,10 +7,11 @@ window.UploadRecent = (() => {
 
   const isBusy = log => log.status === 'queued' || log.status === 'parsing';
 
-  // Your last uploaded logs; none when the server cannot be reached
+  // Your last uploaded logs; fails when the server cannot be reached or refuses
   async function read(limit) {
     const response = await fetch(`/api/logs?mine=1&limit=${limit}`);
-    return response.ok ? (await response.json()).logs || [] : [];
+    if (!response.ok) throw Error(`server error ${response.status}`);
+    return (await response.json()).logs || [];
   }
 
   function statusHtml(log) {

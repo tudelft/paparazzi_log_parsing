@@ -18,9 +18,12 @@ window.HeaderActions = (() => {
     return loading.get(src);
   }
 
-  // dropEvent: with the files dropped on the page
-  window.openUpload = function (dropEvent) {
-    return loadOnce('/upload.js').then(() => window.LogUpload.open(dropEvent));
+  const waitingDrops = [];  // files dropped while /upload.js loads, or before a load that failed
+
+  // drop: of takeDrop(), the files dropped on the page
+  window.openUpload = function (drop) {
+    if (drop) waitingDrops.push(drop);
+    return loadOnce('/upload.js').then(() => window.LogUpload.open(waitingDrops.splice(0)));
   };
 
   // Python and MATLAB examples
@@ -117,14 +120,23 @@ window.HeaderActions = (() => {
     return hasFiles && !event.defaultPrevented && button && !button.hidden;
   }
 
+  // What was dropped: {entries, files}. Called before anything that waits: the browser empties dataTransfer after the
+  // event. Also for drops on the upload dialog (upload-dialog.js)
+  function takeDrop({dataTransfer}) {
+    const entries = [...(dataTransfer?.items || [])].map(item => item.webkitGetAsEntry?.()).filter(Boolean);
+    return {entries, files: entries.length ? [] : [...(dataTransfer?.files || [])]};
+  }
+
   document.addEventListener('dragover', event => {
     if (isForUpload(event)) event.preventDefault();
   });
   document.addEventListener('drop', event => {
     if (!isForUpload(event)) return;
     event.preventDefault();
-    window.openUpload(event);
+    window.openUpload(takeDrop(event)).catch(() => {
+      alert('Upload could not be opened: no connection. Your files are kept: press Upload to try again.');
+    });
   });
 
-  return {paint, paintUpload};
+  return {paint, paintUpload, takeDrop};
 })();

@@ -19,7 +19,7 @@ window.UploadStatus = (() => {
   }
 
   function finishedHtml({logCount, sentCount}) {
-    const failed = `<span class="badge error">${logCount - sentCount} failed — see above</span>`;
+    const failed = `<span class="badge error">${logCount - sentCount} failed — see below</span>`;
     return `<strong>Upload finished: ${sentCount} of ${logCount} logs sent.</strong>
       <span class="mute">Checking and parsing continue on the server; you can close this dialog.</span>
       ${sentCount < logCount ? failed : ''}`;
