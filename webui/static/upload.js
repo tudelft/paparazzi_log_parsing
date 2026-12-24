@@ -5,10 +5,17 @@
 window.LogUpload = (() => {
   const CLOCK_MARGIN_MS = 10 * 60000;  // the clocks of this computer and the server may differ
 
-  // With logs: once those are parsed, so their flights can be found
-  async function reviewOthers(files, hasLogs) {
-    if (!hasLogs) {
-      UploadDialog.close();
+  // Whether the other files need not wait for logs. The review then replaces this dialog, unless that has to say which
+  // logs were skipped or the user keeps it open while an earlier upload is sent
+  function canReviewNow(logs, logsToSend) {
+    if (logsToSend.length) return false;
+    if (logs.length) return !UploadSending.isSending();
+    return UploadDialog.close();
+  }
+
+  // Else once the logs are parsed, so their flights can be found
+  async function reviewOthers(files, isNow) {
+    if (isNow) {
       UploadOtherFiles.review(files);
       return;
     }
@@ -19,14 +26,10 @@ window.LogUpload = (() => {
     UploadOtherFiles.review(files);
   }
 
-  function completeLogs(logs) {
-    const complete = logs.filter(UploadBatches.isComplete);
-    const skippedCount = logs.length - complete.length;
-    if (skippedCount) {
-      UploadStatus.noteError('rejected',
-        `${skippedCount} skipped — Paparazzi logs need both a .data and a matching .log file`);
-    }
-    return complete;
+  function noteSkipped(skippedCount) {
+    if (!skippedCount) return;
+    UploadStatus.noteError('rejected',
+      `${skippedCount} skipped — Paparazzi logs need both a .data and a matching .log file`);
   }
 
   async function upload(items) {
@@ -34,8 +37,9 @@ window.LogUpload = (() => {
     UploadStatus.showPreparing(items.length, items.length);
     await UploadFiles.letPageDraw();
     const {logs, others} = UploadBatches.group(items);
-    if (others.length) reviewOthers(others, logs.length > 0);
-    const logsToSend = completeLogs(logs);
+    const logsToSend = logs.filter(UploadBatches.isComplete);
+    if (others.length) reviewOthers(others, canReviewNow(logs, logsToSend));
+    noteSkipped(logs.length - logsToSend.length);
     if (!logsToSend.length) {
       UploadSending.showProgress();
       return;
@@ -47,11 +51,11 @@ window.LogUpload = (() => {
     UploadQuestions.askOnceParsed(since);
   }
 
-  // dropEvent: with the files dropped on the page
-  async function open(dropEvent) {
+  // drops: files dropped on the page (HeaderActions.takeDrop)
+  async function open(drops = []) {
     UploadDialog.open(upload);
-    if (dropEvent) upload(await UploadFiles.fromDrop(dropEvent));
-    else document.getElementById('uploadPickFiles').focus();
+    if (!drops.length) document.getElementById('uploadPickFiles').focus();
+    for (const drop of drops) upload(await UploadFiles.fromDrop(drop));
   }
 
   // Sending, or waiting for this upload's logs to be parsed: then this page asks about them itself (preflight.js)

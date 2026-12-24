@@ -3493,6 +3493,8 @@ Run its tests with `python -m unittest discover -s python/mavlab-logbook-client/
 ## How it works
 
 **Uploads.** A `.data` file is paired with the `.log` of the same name in the same folder.
+The Upload dialog also pairs names that differ only in capitals, when no other file has that name, and sends the `.log`
+under the name of its `.data`.
 Single-file PX4 `.ulg`, ArduPilot `.bin`, MAVLink `.tlog` and Betaflight/INDIFlight `.bfl`/`.bbl` logs are stored
 on their own. An ArduPilot text `.log` is accepted without a `.data` companion.
 The upload returns as soon as the files are on disk; hashing, duplicate checks, unzipping and parsing run in the

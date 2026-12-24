@@ -25,22 +25,53 @@ window.UploadFiles = (() => {
     return items;
   }
 
-  // ---- A folder of showDirectoryPicker()
+  // ---- Files and folders that the browser cannot read: the others still go on
 
-  async function addFolder(folder, prefix, items) {
-    for await (const child of folder.values()) {
-      const path = prefix + child.name;
-      if (child.kind === 'directory') await addFolder(child, `${path}/`, items);
-      else if (child.kind === 'file') items.push({file: await child.getFile(), path});
-      if (items.length && items.length % 40 === 0) await showCount(items);
+  // Reads one file or folder; adds its path to unreadablePaths when that fails
+  async function tryRead(path, unreadablePaths, read) {
+    try {
+      await read();
+    } catch (error) {
+      unreadablePaths.push(path);
     }
   }
 
+  // Notes them; gives the items without the .log of an unreadable .data, which would be sent as a log of its own
+  function withoutUnreadable(items, unreadablePaths) {
+    const missingLogs = new Set();
+    for (const path of unreadablePaths) {
+      UploadStatus.noteError('error', `${path} — cannot be read`);
+      if (/\.data$/i.test(path)) missingLogs.add(path.toLowerCase().replace(/\.data$/, '.log'));
+    }
+    return items.filter(({path}) => {
+      if (!missingLogs.has(path.toLowerCase())) return true;
+      UploadStatus.noteError('skipped', `${path} — its .data file cannot be read`);
+      return false;
+    });
+  }
+
+  // ---- A folder of showDirectoryPicker()
+
+  async function addFolder(folder, path, items, unreadablePaths) {
+    await tryRead(path, unreadablePaths, async () => {
+      for await (const child of folder.values()) {
+        await addChild(child, `${path}/${child.name}`, items, unreadablePaths);
+        if (items.length && items.length % 40 === 0) await showCount(items);
+      }
+    });
+  }
+
+  async function addChild(child, path, items, unreadablePaths) {
+    if (child.kind === 'directory') await addFolder(child, path, items, unreadablePaths);
+    if (child.kind !== 'file') return;
+    await tryRead(path, unreadablePaths, async () => items.push({file: await child.getFile(), path}));
+  }
+
   async function fromFolder(folder) {
-    const items = [];
+    const items = [], unreadablePaths = [];
     UploadStatus.showPreparing(0);
-    await addFolder(folder, `${folder.name}/`, items);
-    return items;
+    await addFolder(folder, folder.name, items, unreadablePaths);
+    return withoutUnreadable(items, unreadablePaths);
   }
 
   // ---- Dropped files and folders
@@ -48,29 +79,28 @@ window.UploadFiles = (() => {
   const fileOf = entry => new Promise((resolve, reject) => entry.file(resolve, reject));
   const nextEntries = reader => new Promise((resolve, reject) => reader.readEntries(resolve, reject));
 
-  async function addEntry(entry, prefix, items) {
-    const path = prefix + entry.name;
-    if (entry.isFile) {
-      items.push({file: await fileOf(entry), path});
-      if (items.length % 40 === 0) await showCount(items);
-      return;
-    }
-    const reader = entry.createReader();
-    // a reader gives a folder in parts, an empty one at the end
-    for (let entries = await nextEntries(reader); entries.length; entries = await nextEntries(reader)) {
-      for (const child of entries) await addEntry(child, `${path}/`, items);
-    }
+  async function addEntry(entry, path, items, unreadablePaths) {
+    await tryRead(path, unreadablePaths, async () => {
+      if (entry.isFile) {
+        items.push({file: await fileOf(entry), path});
+        if (items.length % 40 === 0) await showCount(items);
+        return;
+      }
+      const reader = entry.createReader();
+      // a reader gives a folder in parts, an empty one at the end
+      for (let entries = await nextEntries(reader); entries.length; entries = await nextEntries(reader)) {
+        for (const child of entries) await addEntry(child, `${path}/${child.name}`, items, unreadablePaths);
+      }
+    });
   }
 
-  async function fromDrop({dataTransfer}) {
-    // Before anything that waits: the browser empties dataTransfer after the event
-    const entries = [...(dataTransfer?.items || [])].map(item => item.webkitGetAsEntry?.()).filter(Boolean);
-    const files = entries.length ? [] : [...(dataTransfer?.files || [])];
-    const items = [];
+  // drop: of HeaderActions.takeDrop()
+  async function fromDrop({entries, files}) {
+    const items = [], unreadablePaths = [];
     UploadStatus.showPreparing(0);
-    for (const entry of entries) await addEntry(entry, '', items);
+    for (const entry of entries) await addEntry(entry, entry.name, items, unreadablePaths);
     for (const file of files) items.push({file, path: file.name});
-    return items;
+    return withoutUnreadable(items, unreadablePaths);
   }
 
   return {fromDrop, fromFolder, fromInput, letPageDraw};

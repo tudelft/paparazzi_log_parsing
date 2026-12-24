@@ -1,6 +1,6 @@
 // The Upload dialog itself: its HTML, opening and closing, and the ways to give it files.
 // From upload-files.js, upload-recent.js, upload-sending.js, upload-status.js: UploadFiles, UploadRecent,
-// UploadSending, UploadStatus. From the theme: tagInput().
+// UploadSending, UploadStatus. From the theme: tagInput(), HeaderActions.
 window.UploadDialog = (() => {
   const TAGS_HELP = 'The flights of the logs you upload next get these tags (#368); a new name makes a new tag';
   const ZONE_HTML = `<div class="upload-zone" id="uploadZone">
@@ -50,10 +50,12 @@ window.UploadDialog = (() => {
   const isOpen = () => !!backdrop && !backdrop.hidden;
   const tags = () => tagField ? tagField.values : [];
 
+  // Gives false when the user keeps it open
   function close() {
-    if (UploadSending.isSending() && !confirm(CLOSE_WARNING)) return;
+    if (UploadSending.isSending() && !confirm(CLOSE_WARNING)) return false;
     backdrop.hidden = true;
     UploadRecent.stop();
+    return true;
   }
 
   // ---- Ways to give it files; onItems gets the {file, path} list of upload-files.js
@@ -90,7 +92,7 @@ window.UploadDialog = (() => {
     for (const type of ['dragleave', 'drop']) backdrop.addEventListener(type, markZone(false));
     backdrop.addEventListener('drop', async event => {
       event.stopPropagation();  // else the page takes it too (theme-header-actions.js)
-      onItems(await UploadFiles.fromDrop(event));
+      onItems(await UploadFiles.fromDrop(HeaderActions.takeDrop(event)));
     });
   }
 
