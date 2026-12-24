@@ -14,7 +14,7 @@
 //
 // flight-page.js calls setup() once the flight is loaded, at(time) whenever the shown time changes (play loop, seeking),
 // map2d() after drawing the map, scene3d() after building the 3D view, and link(url) for "Link to this view".
-// From flight-*.js: D, playing, show(), nearestIndex().
+// From flight-*.js: D, playing, show(), nearestIndex(), TimeSlider.
 window.MediaSync = (() => {
   let flightId = null;
   let isLoaded = false;
@@ -79,6 +79,7 @@ window.MediaSync = (() => {
     MediaPhotos.update(time);
   }
   function goTo(time) {
+    TimeSlider.bringIntoView(time);
     show(nearestIndex(time), time);
     if (playing) playing.t = time;
   }

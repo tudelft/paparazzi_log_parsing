@@ -1,5 +1,6 @@
 // The media lane under the time slider: a band per chosen video and a thumbnail per photo, each at its time. A click
-// goes there. From flight-*.js: D, sliderAt() (the place of a flight time on the slider, in %).
+// goes there. From flight-*.js: D, sliderAt() (the place of a flight time on the slider, in %),
+// sliderSpan(), isOnSlider().
 window.MediaLane = (() => {
   const MAX_ROWS = 2, ROW_PX = 4;  // overlapping videos go on a row below
   const THUMB_GAP_PX = 40;         // photos closer together than this fold into the first one (+n)
@@ -11,13 +12,21 @@ window.MediaLane = (() => {
     renderPhotos();
   }
 
+  // The slider shows another part of the flight. Photos only move, so their images are not made again.
+  function place() {
+    renderBands();
+    placePhotos();
+  }
+
   // ---- Videos
   function renderBands() {
     const lane = $('mediaLane');
     const files = MediaFiles.chosenVideos().filter(MediaFiles.isDuringFlight)
       .sort((a, b) => flightTime(a) - flightTime(b));
     const rows = rowsOf(files);
-    lane.innerHTML = files.map((file, i) => bandHtml(file, rows[i])).join('');
+    const [from, to] = sliderSpan();
+    const isShown = file => flightTime(file) < to && endTime(file) > from;
+    lane.innerHTML = files.map((file, i) => isShown(file) ? bandHtml(file, rows[i]) : '').join('');
     lane.hidden = !files.length;
     lane.parentElement.classList.toggle('lane', !lane.hidden);
     lane.onclick = event => {
@@ -36,7 +45,8 @@ window.MediaLane = (() => {
   }
   function bandHtml(file, row) {
     const start = flightTime(file), end = endTime(file);
-    const shownStart = Math.max(start, D.path[0].time_s), shownEnd = Math.min(end, D.path.at(-1).time_s);
+    const [from, to] = sliderSpan();
+    const shownStart = Math.max(start, from), shownEnd = Math.min(end, to);
     const left = sliderAt(shownStart), width = Math.max(.5, sliderAt(shownEnd) - left);
     const place = `left:${left.toFixed(2)}%;width:${width.toFixed(2)}%;top:${row * ROW_PX}px`;
     return `<button type="button" class="ms-band" data-t="${shownStart}" tabindex="-1"
@@ -65,14 +75,22 @@ window.MediaLane = (() => {
     strip.innerHTML = files.map(thumbHtml).join('');
     strip.hidden = !files.length;
     strip.parentElement.classList.toggle('strip', !strip.hidden);
-    foldPhotos();
+    placePhotos();
     markPhoto();
+  }
+  function placePhotos() {
+    for (const thumb of $('photoStrip')?.querySelectorAll('.ph') || []) {
+      const time = +thumb.dataset.t;
+      thumb.style.left = sliderAt(time).toFixed(2) + '%';
+      thumb.classList.toggle('off', !isOnSlider(time));
+    }
+    foldPhotos();
   }
   function thumbHtml(file) {
     const time = flightTime(file), origin = MediaFiles.isOnboard(file) ? 'onboard' : 'ground';
     const tooltip = `${flightTimeText(time)} · ${file.filename} (${origin})`;
     return `<button type="button" class="ph ${file.origin}" data-id="${file.id}" data-t="${time}" tabindex="-1"
-      style="left:${sliderAt(time).toFixed(2)}%" title="${esc(tooltip)}"
+      title="${esc(tooltip)}"
       ><img src="${MediaFiles.thumbUrl(file)}" alt="" loading="lazy" onerror="this.remove()"
       ><span class="ph-n" hidden></span></button>`;
   }
@@ -86,7 +104,7 @@ window.MediaLane = (() => {
       count.hidden = !folded;
       count.textContent = `+${folded}`;
     };
-    for (const thumb of strip.querySelectorAll('.ph')) {
+    for (const thumb of strip.querySelectorAll('.ph:not(.off)')) {
       const x = parseFloat(thumb.style.left) / 100 * strip.clientWidth;
       thumb.hidden = x - firstX < THUMB_GAP_PX;
       if (thumb.hidden) {
@@ -107,5 +125,5 @@ window.MediaLane = (() => {
     }
   }
 
-  return {render, markPhoto};
+  return {markPhoto, place, render};
 })();

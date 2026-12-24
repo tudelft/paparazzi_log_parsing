@@ -29,7 +29,7 @@ window.ViewSwitch = (() => {
     }
     Scene3d.dispose();
     if (map) FlightMap.onShown();
-    if (marker && D?.path?.length) MapSetpoint.place(+$('scrub').value);  // Setpoint as just set from the address
+    if (marker && D?.path?.length) MapSetpoint.place(shownTime);  // Setpoint as just set from the address
   }
 
   // When 3D cannot be drawn (no positions, three.js or WebGL unavailable); the address stays the same.

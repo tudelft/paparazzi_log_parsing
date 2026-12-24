@@ -1,5 +1,6 @@
 // The keys of the player on Path & charts, in this page and in its other windows (two-screens.js, media-windows.js).
-// From flight-*.js: D, activeTab, playing, shownAt, show(), nearestIndex(), fullT(), Replay.
+// From flight-*.js: D, activeTab, playing, shownAt, shownTime, show(), nearestIndex(), fullT(), Replay,
+// TimeSlider.
 // From media-sync.js: MediaSync.
 window.PlayerKeys = (() => {
   const HELP = `Space or K: play / pause
@@ -19,20 +20,21 @@ A click on a video also plays / pauses.`;
 
   function goTo(time) {
     const t = clamp(time, ...fullT());
+    TimeSlider.bringIntoView(t);
     show(nearestIndex(t), t);
     if (playing) playing.t = t;
     else MediaSync.at(t);
   }
 
-  function goBy(seconds, isOnSlider) {
-    const sliderTime = +$('scrub').value;
-    const shownTime = isOnSlider ? sliderTime : Math.max(sliderTime, fullT()[0]);
-    goTo((playing ? playing.t : shownTime) + seconds);
+  function goBy(seconds) {
+    goTo((playing ? playing.t : shownTime ?? fullT()[0]) + seconds);
   }
 
   function stepPoint(by) {
     Replay.stop();
-    show(clamp(shownAt + by, 0, D.path.length - 1));
+    const i = clamp(shownAt + by, 0, D.path.length - 1);
+    TimeSlider.bringIntoView(D.path[i].time_s);
+    show(i);
   }
 
   function changeSpeed(by) {
@@ -56,8 +58,8 @@ A click on a video also plays / pauses.`;
     const actions = {
       ' ': togglePlay,
       k: togglePlay,
-      ArrowLeft: () => goBy(-STEP_S, isOnSlider),
-      ArrowRight: () => goBy(STEP_S, isOnSlider),
+      ArrowLeft: () => goBy(-STEP_S),
+      ArrowRight: () => goBy(STEP_S),
       ',': () => stepPoint(-1),
       '.': () => stepPoint(1),
       '<': () => changeSpeed(-1),

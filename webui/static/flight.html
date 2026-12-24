@@ -108,6 +108,7 @@
   .scrubwrap.strip:not(.lane) .photo-strip { top:calc(100% + 10px); }
   .scrubwrap.strip:not(.lane) { margin-bottom:54px; }
   .photo-strip .ph { position:absolute; top:0; width:48px; height:36px; padding:0; border:2px solid #1a7f37; border-radius:5px; overflow:hidden; background:var(--line); transform:translateX(-50%); cursor:pointer; }
+  .photo-strip .ph.off { display:none; }
   .photo-strip .ph.onboard { border-color:#1f6feb; }
   .photo-strip .ph.on { box-shadow:0 0 0 2px var(--card), 0 0 0 4px currentColor; color:var(--acc); z-index:1; }
   .photo-strip .ph img { width:100%; height:100%; object-fit:cover; display:block; }
@@ -256,6 +257,13 @@
   #msgs .warning td:last-child { color:var(--warn); } #msgs .error td:last-child { color:var(--err); }
   .playbar { margin-top:6px; font-size:13px; }
   .play-row { display:flex; align-items:center; gap:8px; }
+  /* The whole flight, beside the play button while the slider is zoomed (flight-slider.js) */
+  .slider-overview { position:relative; flex:1; min-width:120px; height:18px; margin-left:8px; border-radius:4px; overflow:hidden; background:var(--line); cursor:pointer; touch-action:none; }
+  .slider-overview > span { position:absolute; top:0; bottom:0; opacity:.45; }
+  .slider-overview > .so-window { box-sizing:border-box; left:min(var(--from), calc(100% - 26px)); width:max(var(--length), 26px); border:2px solid var(--txt); border-radius:4px; background:#fff3; opacity:1; cursor:grab; }
+  .so-window:active { cursor:grabbing; } .so-window i { position:absolute; top:0; bottom:0; width:8px; cursor:ew-resize; }
+  .so-window i[data-side="from"] { left:-2px; } .so-window i[data-side="to"] { right:-2px; }
+  .slider-overview > b { position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--err); pointer-events:none; }
   .modes { position:relative; height:17px; margin:8px 58px 2px; border-radius:4px; overflow:hidden; background:var(--line); cursor:pointer; }
   .modes span { position:absolute; inset:0 auto 0 0; box-sizing:border-box; padding:0 5px; border-right:1px solid var(--card); background:var(--c); color:#fff;
     font:600 11px/17px system-ui, sans-serif; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -279,6 +287,10 @@
   .chartTip .sw { display:inline-block; width:8px; height:8px; border-radius:2px; margin-right:6px; }
   .chartTip b { font-weight:600; font-variant-numeric:tabular-nums; }
   .chartBlock canvas { width:100%; height:var(--chart-h, 150px); display:block; cursor:crosshair; margin-top:6px; touch-action:pan-y; }  /* a sideways drag zooms, up/down scrolls */
+  /* over the numbers of an axis (flight-chart-scale.js); the last pixels before the plot still start a zoom in time */
+  .chartAxis { position:absolute; top:6px; width:46px; height:calc(var(--chart-h, 150px) - 16px); cursor:ns-resize; touch-action:pan-y; }
+  .chartAxis[data-side="left"] { left:0; } .chartAxis[data-side="right"] { right:0; }
+  .chartAxis i { position:absolute; left:0; right:0; background:rgba(31, 111, 235, .3); pointer-events:none; display:none; }
   .chartSel { position: absolute; top: 6px; height: var(--chart-h, 150px); background: rgba(31, 111, 235, .22); pointer-events: none; display: none; }
   .chartOpts { display:flex; flex-wrap:wrap; gap:6px; margin:14px 0 0; font-size:13px; align-items:center; }
   .chip-series { display:inline-flex; align-items:center; gap:6px; padding:1px 2px 1px 8px; border:1px solid var(--line); border-radius:12px; }
@@ -416,7 +428,7 @@
     .cols > div { min-width:0; width:100%; }
     .kv { grid-template-columns:minmax(90px, max-content) minmax(0, 1fr); overflow-wrap:anywhere; }
     #map, #map3d { height:360px; }
-    .play-row { gap:6px; }
+    .play-row { gap:6px; flex-wrap:wrap; } .slider-overview { flex-basis:100%; margin:2px 0 0; }  /* on a line of its own */
     #playEnd { display:none; }
     body .btn-text { display:none; } body .btn-icon { display:inline; }
     .photo-pip .mp-count, .photo-pip .mp-time { display:none; }
@@ -638,6 +650,8 @@
         <template data-slot="flight.play_buttons"></template>
         <label class="toggle" title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow" checked> <span class="btn-text">Follow</span><span class="btn-icon" aria-hidden="true">⌖</span></label>
         <span class="mute" id="playKeys" role="img" aria-label="Keys">⌨</span>
+        <span class="slider-overview" id="sliderOverview" hidden
+          title="The whole flight. Drag the window to move the zoom, its sides to make it longer or shorter; double-click for the whole flight"></span>
       </div>
       <span class="scrubwrap"><template data-slot="flight.slider"></template><input type="range" id="scrub" min="0" max="0" step="any" value="0" aria-label="Time"><span class="event-ticks" id="eventTicks"></span><span class="media-lane" id="mediaLane" hidden></span></span>
       <div class="modes" id="modes" hidden></div>
@@ -654,10 +668,10 @@
       <span class="show-wrap" id="savedPlotsWrap" hidden><button type="button" class="sec" id="savedPlotsBtn" aria-haspopup="true" aria-expanded="false"
         title="Charts kept for the project or aircraft of this flight">Saved plots ▾</button>
         <div class="menu-pop" id="savedPlotsMenu" hidden></div></span>
-      <button type="button" class="sec" id="resetZoom" disabled title="Show the whole flight in the charts">Reset zoom</button>
+      <button type="button" class="sec" id="resetZoom" disabled title="Show the whole flight in the charts, with automatic vertical axes">Reset zoom</button>
       <template data-slot="flight.chart_options"></template>
       <span class="mute" id="setNote" role="status"></span>
-      <span class="mute" id="chartHint">Drag or scroll on a graph to zoom</span>
+      <span class="mute" id="chartHint">Drag or scroll on a graph to zoom, on its numbers to zoom vertically</span>
       <span class="show-wrap" id="exportWrap"><button type="button" class="sec" id="exportBtn" aria-haspopup="true" aria-expanded="false"
         title="Saves the charts as you see them now, with the 3D view when it is open">Export ▾</button>
         <div class="menu-pop" id="exportMenu" hidden>
@@ -797,6 +811,7 @@
 <script src="/flight-readout.js"></script>
 <script src="/flight-horizon.js"></script>
 <script src="/flight-instruments.js"></script>
+<script src="/flight-slider.js"></script>
 <script src="/flight-replay.js"></script>
 <script src="/flight-keys.js"></script>
 <script src="/flight-path-window.js"></script>
@@ -805,6 +820,7 @@
 <script src="/flight-map-setpoint.js"></script>
 <script src="/flight-map-markers.js"></script>
 <script src="/flight-plot-axes.js"></script>
+<script src="/flight-chart-scale.js"></script>
 <script src="/flight-charts.js"></script>
 <script src="/flight-chart-pointer.js"></script>
 <script src="/flight-message-dialog.js"></script>

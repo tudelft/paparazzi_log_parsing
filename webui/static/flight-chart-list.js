@@ -2,8 +2,8 @@
 // A chart: {canvas, head, block, keys, kind (of Series.KINDS, or none: over time), title}. The keys of an
 // X/Y chart are [X, Y], '' when not chosen yet. A discharge chart also has tiles (the figures beside it).
 // From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartExport, ChartHead, ChartPlot, ChartPointer,
-// DischargeChart, FlightModes, MessageDialog, MessageSeries, SavedPlotsDialog, Series, SpectrumChart, XyChart. From
-// training-drag.js: TrainingDrag.
+// ChartScale, DischargeChart, FlightModes, MessageDialog, MessageSeries, SavedPlotsDialog, Series, SpectrumChart,
+// TimeSlider, XyChart. From training-drag.js: TrainingDrag.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
   const charts = [];
@@ -17,6 +17,7 @@ window.Charts = (() => {
 
   // cursor: the path point to mark
   function draw(cursor) {
+    TimeSlider.draw();
     FlightModes.draw(cursor);
     for (const chart of charts) drawChart(chart, cursor);
   }
@@ -126,7 +127,10 @@ window.Charts = (() => {
       chart.block = createDiv('chartBlock discharge', head, createDiv('discharge-body', plot, chart.tiles));
     } else chart.block = createDiv(`chartBlock ${kind || ''}`.trim(), head, plot);
     if (kind) plotOf(kind).bindPointer(chart, {hover, tip});
-    else ChartPointer.bind(canvas, {selection, hover, tip, keys: () => shownKeys(chart)});
+    else {
+      ChartPointer.bind(canvas, {selection, hover, tip, keys: () => shownKeys(chart)});
+      ChartScale.bind(canvas, plot);
+    }
     $('charts').appendChild(chart.block);
     bindHead(chart);
     charts.push(chart);
@@ -244,15 +248,20 @@ window.Charts = (() => {
   // ---- For an export (flight-chart-export.js), without the empty charts
 
   function toExport(chart) {
-    return {title: chart.title, name: ChartHead.nameOf(chart), keys: shownKeys(chart), kind: chart.kind};
+    const {title, kind, canvas} = chart;
+    return {title, name: ChartHead.nameOf(chart), keys: shownKeys(chart), kind, original: canvas};
   }
 
   const allToExport = () => charts.filter(isFilled).map(toExport);
 
   // paper: {width, height, scale}
-  function drawOnPaper(canvas, {keys, kind}, paper) {
-    if (kind) plotOf(kind).draw({canvas, shown: keys}, null, paper);
-    else ChartPlot.draw(canvas, keys, null, paper);
+  function drawOnPaper(canvas, {keys, kind, original}, paper) {
+    if (kind) {
+      plotOf(kind).draw({canvas, shown: keys}, null, paper);
+      return;
+    }
+    ChartScale.copy(original, canvas);
+    ChartPlot.draw(canvas, keys, null, paper);
   }
 
   // ---- In a link to this view (flight-link.js): the kind and series of each chart, with the names given,
@@ -285,7 +294,8 @@ window.Charts = (() => {
   addEventListener('nightchange', redrawWhenShown);
   for (const keys of Series.DEFAULTS) add(keys);
   return {
-    addSaved, allToExport, draw, drawOnPaper, fromLink, redraw, renderHeads, renderMenus, replaceAll, setup, showNewest,
+    addSaved, allToExport, canvases: () => charts.map(({canvas}) => canvas), draw,
+    drawOnPaper, fromLink, redraw, renderHeads, renderMenus, replaceAll, setup, showNewest,
     showStandard, toLink, toSet,
   };
 })();

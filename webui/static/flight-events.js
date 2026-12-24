@@ -2,7 +2,7 @@
 // a few seconds after they happen, and as ticks under the time slider. View ▾ → Events chooses the kinds; "Link to
 // this view" carries that choice as events=mode,setting,waypoint,message:level.
 // After flight-show-menu.js, which restores the choice kept in this browser: the one of a link goes before it.
-// From flight-*.js: D, playing, rel(), sliderAt(), show(), nearestIndex(), FlightLists,
+// From flight-*.js: D, playing, rel(), sliderAt(), isOnSlider(), show(), nearestIndex(), FlightLists,
 // MessageLevel, ViewLink, WaypointMoves.
 window.FlightEvents = (() => {
   // Checkbox of each kind of event; a message, warning or error also needs the level chosen in #evLevel
@@ -144,7 +144,9 @@ window.FlightEvents = (() => {
 
   function drawTicks() {
     if (!events) return;
-    $('eventTicks').innerHTML = events.map((event, i) => isShown(event) ? tickHtml(event, i) : '').join('');
+    $('eventTicks').innerHTML = events
+      .map((event, i) => isShown(event) && isOnSlider(event.t) ? tickHtml(event, i) : '')
+      .join('');
   }
 
   const isProblem = event => event.kind === 'error' || event.kind === 'warning';

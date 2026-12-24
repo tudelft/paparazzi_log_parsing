@@ -38,11 +38,14 @@ window.PlotAxes = (() => {
     axis.high = low + TICKS * step;
   }
 
-  // Fewer decimals for larger values, and 2.5 rather than 2.50
-  function text(value) {
+  // Fewer decimals for larger values, and 2.5 rather than 2.50. step: between the values on an axis; with a small one
+  // they get the decimals to tell them apart.
+  function text(value, step) {
     const size = Math.abs(value);
     const small = size >= 10 ? 1 : 2;
-    return String(parseFloat(value.toFixed(size >= 100 ? 0 : small)));
+    const usual = size >= 100 ? 0 : small;
+    const needed = step ? 1 - Math.floor(Math.log10(step)) : 0;
+    return String(parseFloat(value.toFixed(Math.max(usual, needed))));
   }
 
   // In the middle of the plot, when there is nothing to draw (yet)

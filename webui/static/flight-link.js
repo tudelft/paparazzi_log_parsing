@@ -2,9 +2,10 @@
 // and reads such a link. What only the link carries is taken out of the address once, so later changes are not mixed
 // up with it; the rest (?view=, ?ghost=, ...) stays there.
 // From flight-*.js: D, map, view3d, shownAt, viewT0, viewT1, show(), nearestIndex(), zoomCharts(), the path source of
-// flight-track.js, Charts, FlightEvents, Instruments, LayerColors. From media-sync.js: MediaSync.
+// flight-track.js, Charts, ChartScale, FlightEvents, Instruments, LayerColors, TimeSlider. From media-sync.js:
+// MediaSync.
 window.ViewLink = (() => {
-  const PARAMS = ['charts', 't', 'zoom', 'cam', 'plan', 'wp', 'sectors', 'follow', 'events'];
+  const PARAMS = ['charts', 't', 'zoom', 'scale', 'cam', 'plan', 'wp', 'sectors', 'follow', 'events'];
   const COPIED_MS = 2500;
   const asked = takeFromAddress();  // {parameter: text}, until it is used
   const hasCharts = asked.charts != null;  // the link says which charts there are
@@ -41,7 +42,9 @@ window.ViewLink = (() => {
 
   function applyCharts() {
     const charts = take('charts');
+    const scales = take('scale');
     if (charts != null) Charts.fromLink(charts);
+    if (scales) ChartScale.fromLink(scales, Charts.canvases());
   }
 
   // The zoom of the charts and the time shown, once the map is there
@@ -55,6 +58,7 @@ window.ViewLink = (() => {
   // Path & charts at a time; when it was not opened yet, the time is shown once the map is there
   function showOnPath(time) {
     location.hash = 'path';
+    TimeSlider.bringIntoView(time);
     if (map) show(nearestIndex(time));
     else asked.t = time;
     selectTab('path');
@@ -73,6 +77,8 @@ window.ViewLink = (() => {
     set('charts', Charts.toLink());
     if (point) set('t', rounded(point.time_s, 2));
     if (viewT0 != null) set('zoom', [viewT0, viewT1].map(time => rounded(time, 2)).join(','));
+    const scales = ChartScale.toLink(Charts.canvases());
+    if (scales) set('scale', scales);
     if (view3d) set('cam', cameraText());
     if (!$('showPlan').checked) set('plan', '0');
     if ($('showHiddenWaypoints').checked) set('wp', '1');
