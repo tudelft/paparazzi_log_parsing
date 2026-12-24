@@ -276,7 +276,7 @@ def link_targets(con, user, attachment_id):
             if exc.status != 404:
                 raise
             continue  # Do not disclose the names or IDs of links in inaccessible projects.
-        links.append(dict(item, link_id=row["id"]))
+        links.append(dict(item, link_id=row["id"], superseded=row["superseded_by"] is not None))
     return links
 
 

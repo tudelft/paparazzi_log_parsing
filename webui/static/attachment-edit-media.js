@@ -95,7 +95,8 @@ window.AttachmentEditMedia = (() => {
     const origin = byId('afOrigin').value, projection = byId('afProjection').value;
     if (origin !== media.origin) changed.origin = origin;
     if (media.kind !== 'photo' && projection !== (media.projection || 'auto')) changed.projection = projection;
-    return {...changed, ...place};
+    // A photo taken onboard is shown on the flight's path; a point stored before stays, for when it is ground again
+    return origin === 'ground' ? {...changed, ...place} : changed;
   }
 
   return {changes, show};

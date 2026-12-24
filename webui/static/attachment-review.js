@@ -65,43 +65,57 @@ window.AttachmentReview = (() => {
     return {newRows, categories: options.categories};
   }
 
-  async function open(files) {
-    prepare();
-    const list = byId('afReviewList');
+  function reset(files) {
+    rows = [];
+    byId('afReviewList').replaceChildren();
     byId('afReviewTitle').textContent = `Upload ${filesText(files.length)}`;
     byId('afReviewDescription').value = '';
     byId('afReviewUpload').disabled = true;
     byId('afReviewStatus').textContent = '';
     state.isFinished = false;
     state.isCancelled = false;
-    list.innerHTML = '<p class="mute">Reading when the files were made…</p>';
-    if (!byId('afReview').open) byId('afReview').showModal();
+  }
+
+  // Files that come while the dialog is open (a second drop, or logs that are parsed now) are added to its list
+  async function open(files) {
+    prepare();
+    if (!byId('afReview').open) {
+      reset(files);
+      byId('afReview').showModal();
+    }
+    const usedRows = rows;
+    const note = document.createElement('p');  // in the place of the new rows
+    note.className = 'mute';
+    note.textContent = 'Reading when the files were made…';
+    byId('afReviewList').append(note);
     try {
       const {newRows, categories} = await matchFiles(files);
-      rows = newRows;
-      showRows(categories);
+      if (rows === usedRows) addRows(newRows, categories, note);  // else closed and opened again meanwhile
     } catch (error) {
-      list.innerHTML = `<p class="dialog-error">${esc(error.message)}</p>`;
+      note.className = 'dialog-error';
+      note.textContent = error.message;
     }
   }
 
-  function showRows(categories) {
-    const list = byId('afReviewList');
-    list.innerHTML = rows.map((row, index) => AttachmentReviewRows.html(row, index, categories)).join('');
-    for (const select of list.querySelectorAll('[data-target]')) {
-      const row = rows[+select.dataset.target];
-      select.value = row.isRefused ? '' : row.options[0].value;
-      select.disabled = row.isRefused;
-      select.onchange = update;
+  function addRows(newRows, categories, note) {
+    for (const row of newRows) {
+      const index = rows.push(row) - 1;
+      note.insertAdjacentHTML('beforebegin', AttachmentReviewRows.html(row, index, categories));
+      prepareCard(note.previousElementSibling, row);
     }
-    for (const button of list.querySelectorAll('[data-remove]')) {
-      button.onclick = () => {
-        if (state.isBusy) return;
-        button.closest('.af-row').remove();
-        update();
-      };
-    }
+    note.remove();
     update();
+  }
+  function prepareCard(card, row) {
+    const select = targetSelect(card);
+    select.value = row.isRefused ? '' : row.options[0].value;
+    select.disabled = row.isRefused;
+    select.onchange = update;
+    card.querySelector('[data-remove]').onclick = () => {
+      if (state.isBusy) return;
+      card.remove();
+      update();
+    };
   }
 
   const cardsLeft = () => [...byId('afReviewList').querySelectorAll('.af-row:not(.af-done)')];
@@ -118,7 +132,8 @@ window.AttachmentReview = (() => {
     const cards = cardsLeft();
     const count = cards.filter(card => targetSelect(card).value).length;
     const list = byId('afReviewList');
-    if (!list.querySelector('.af-row')) list.innerHTML = '<p class="mute">No files left.</p>';
+    list.querySelector('.af-none')?.remove();
+    if (!list.children.length) list.innerHTML = '<p class="mute af-none">No files left.</p>';
     byId('afReviewTitle').textContent = titleText(cards.length);
     byId('afReviewUpload').textContent = count ? `Upload ${filesText(count)}` : 'Upload';
     byId('afReviewUpload').disabled = isBusy || !count;
@@ -141,6 +156,8 @@ window.AttachmentReview = (() => {
     const status = byId('afReviewStatus'), progress = byId('afReviewProgress');
     const {file, options} = rows[+card.dataset.row];
     const {targets} = options.find(option => option.value === targetSelect(card).value);
+    const failedText = card.querySelector('[data-failed]');
+    failedText.textContent = '';
     progress.value = 0;
     status.textContent = `Uploading ${file.name}…`;
     try {
@@ -151,7 +168,7 @@ window.AttachmentReview = (() => {
       return answer.duplicate ? 'linked' : 'saved';
     } catch (error) {
       if (error.cancelled) return 'stopped';
-      card.querySelector('.af-row-time').textContent += ` · failed: ${error.message}`;
+      failedText.textContent = ` · failed: ${error.message}`;
       return 'failed';
     }
   }

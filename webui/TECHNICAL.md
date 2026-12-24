@@ -877,7 +877,8 @@ stored again: the existing file is linked and the response is HTTP 200 with `dup
 A file whose name matches a current file on a target but whose content differs supersedes it there:
 the old link stays with `superseded_by`/`superseded_at` set, the list returns it with `superseded`, and the pages
 fold it under "Show earlier versions". Removing the newer file's link on that target makes the earlier version
-current again; other targets are unaffected. At startup, attachments stored more than once with the same name and
+current again; other targets are unaffected. Each of a file's `links` has `superseded` (true or false) for its own
+target; the Upload dialog warns before a file is replaced on a chosen target, as far as the page lists it. At startup, attachments stored more than once with the same name and
 content (for example an upload retried after a restart) are merged into the oldest copy and the extra stored files
 removed. An upload whose connection drops is refused (fewer bytes than its `Content-Length`). Once after the update
 that added this check, in the background, `attachments.repair_versions` deletes the cut-off video and audio files stored
@@ -924,7 +925,8 @@ user may add files to, using the logbook date (after a log's date correction). T
 the overlapped flights, the flight, all flights that day, or nothing; the user can change each, or drop a file with ×,
 before uploading. In the Upload dialog the chosen files are listed with × as well. On phones both dialogs fill the
 screen with the heading and buttons kept in view. When
-logs are in the same upload, matching waits until they are parsed (at most 15 minutes).
+logs are in the same upload, matching waits until they are parsed (at most 15 minutes). Files that come while the
+review is open are added to its list.
 
 The Upload dialog starts with a drop zone (drop files or choose them); files dropped
 on a file list open the Upload dialog with them. The logbook shows an opened entry's files read-only (`AttachmentFiles.summary`): **Media**,

@@ -148,6 +148,9 @@ class AttachmentTests(test_historical.AppTests):
         files = {f["id"]: f for f in self.client.get(f'/api/attachments?kind=flight&id={flight["id"]}').json["files"]}
         self.assertEqual(files[first.json["id"]]["superseded"]["by"], newer.json["id"])
         self.assertIsNone(files[newer.json["id"]]["superseded"])
+        # Each link tells whether it is superseded, for the warning before an upload that replaces a file
+        old_links = {link["id"]: link["superseded"] for link in files[first.json["id"]]["links"]}
+        self.assertEqual(old_links, {flight["id"]: True, other["id"]: False})
         # The other flight keeps its current copy; removing the newer file restores the earlier version.
         self.assertTrue(all(f["superseded"] is None for f in
                             self.client.get(f'/api/attachments?kind=flight&id={other["id"]}').json["files"]))

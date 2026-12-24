@@ -34,6 +34,7 @@ window.AttachmentFiles = (() => {
     const params = new URLSearchParams(url ? location.search : '');
     const status = document.createElement('p'), list = document.createElement('div');
     const tools = document.createElement('span');
+    let category = params.get('files_category') || '';  // the chosen one, kept when the list is read again
     const manager = {data: null, categories: [], status, reload};  // what the dialogs use
     tools.className = 'files-tools';
     tools.innerHTML = TOOLS_HTML;
@@ -46,6 +47,7 @@ window.AttachmentFiles = (() => {
     if (toolbar) toolbar.replaceChildren(tools);
 
     function show() {
+      if (!manager.data) return;  // not read yet, or that failed
       const files = manager.data.files;
       const shown = matching(files, filter.value, search.value);
       if (files.length && !shown.length) list.innerHTML = '<p class="mute">No files match.</p>';
@@ -54,19 +56,19 @@ window.AttachmentFiles = (() => {
     }
     function showFilter() {
       const {data, categories} = manager;
-      const wanted = filter.value || params.get('files_category') || '';
       const names = [...categories, ...AttachmentInfo.unlistedCategories(data.files, categories)];
       filter.replaceChildren(option('', 'All categories'), ...names.map(name => option(name, name)),
         option(UNCATEGORISED, 'Uncategorised'));
-      filter.value = [...filter.options].some(item => item.value === wanted) ? wanted : '';
+      filter.value = [...filter.options].some(item => item.value === category) ? category : '';
     }
     async function reload() {
       manager.data = await api(`/api/attachments?kind=${encodeURIComponent(kind)}&id=${encodeURIComponent(id)}`);
       manager.categories = manager.data.categories || [];
       showFilter();
-      const isSingle = manager.data.files.length <= 1;  // search and filter only help with more than one file
-      search.hidden = isSingle;
-      filter.hidden = isSingle;
+      // Search and filter only help with more than one file, but never hide one that leaves out the only file
+      const count = manager.data.files.length;
+      const isFiltered = !!(search.value.trim() || filter.value);
+      search.hidden = filter.hidden = count <= 1 && !(count && isFiltered);
       upload.hidden = !AttachmentTargets.scopesFor(manager.data).length;
       show();
     }
@@ -76,7 +78,8 @@ window.AttachmentFiles = (() => {
       show();
     };
     filter.onchange = () => {
-      if (url) keepInUrl('files_category', filter.value);
+      category = filter.value;
+      if (url) keepInUrl('files_category', category);
       show();
     };
     upload.onclick = () => AttachmentUpload.open(manager);
