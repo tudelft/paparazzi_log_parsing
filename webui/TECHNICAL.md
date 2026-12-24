@@ -1111,6 +1111,10 @@ file may only use what earlier ones define. The choices of **View ▾** are kept
 the browser (`flight-view-prefs.js`, `flight-show-menu.js`). The 3D view is `flight-3d-scene.js` (builds it, and
 lists the state its parts share in `view3d`) with a `flight-3d-*.js` file per part.
 
+The page appears in one go: `<main class="loading">` (`theme.css`; also on Home) keeps the content hidden until the script
+takes the class away, at the latest after 10 s. The videos load when Path & charts is first opened
+(`MediaPanels.start()`), so they do not hold up the rest of the page.
+
 **Two screens** (`static/two-screens.js`, next to Fullscreen). The page fills this screen and a second window takes part of
 it: the play bar and charts (**View and charts**, videos under the view, a single one beside it), the videos and charts (**Drone big**) or the videos
 (**Videos big**). As with ⧉, the page's own elements move into that window with its styles, so play, zoom and hover work
@@ -1731,7 +1735,8 @@ their own qualifications, logs and bookings. Trainings (`/api/trainings`), the u
 endpoints; `theme-early-requests.js` starts `/api/trainings` next to `/api/home` (when trainings are on, as last seen in the
 browser), and `/api/documents` is asked for only when Your qualifications or Documents is on; each once. Empty cards are hidden.
 The scripts are `static/home-*.js`, one per feature, in the order `home.html` lists them: `home-state.js` (what the
-others share) first, `home-page.js` (loading and drawing) last.
+others share) first, `home-page.js` (loading and drawing) last. The cards appear in one go when all requests are
+answered, or 1.5 s after `/api/home` (`MAX_WAIT_MS`); what is later, such as a slow forecast, comes in then.
 
 **Cards and Customize.** The messages and Needs your attention are always at the top. The other cards (`HOME_CARDS` in
 `overview.py`) come in the user's order: **Customize** (next to the greeting, for everyone) ticks and orders them (dragging, or the arrow keys on ↕) and saves

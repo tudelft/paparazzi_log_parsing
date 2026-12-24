@@ -81,12 +81,13 @@ window.HomeWeather = (() => {
     }
   }
 
-  function paint() {
+  // Done when the forecast is there
+  async function paint() {
     const hasPlaces = state.data.places.length > 0;
     $('weatherCard').hidden = !hasPlaces;
     if (!hasPlaces) return;
     paintPlaces();
-    paintForecast();
+    await paintForecast();
   }
 
   // ---- Below the forecast, e.g. the agenda's bookings of today

@@ -2,6 +2,7 @@
 // files. From the other files: what they draw. From the theme: api, Times.
 (() => {
   const state = HomeState;
+  const MAX_WAIT_MS = 1500;  // the page is shown at the latest this long after /api/home; what is later comes in then
 
   function partOfDay() {
     const hour = new Date().getHours();
@@ -25,20 +26,28 @@
     HomeRecent.paint();
     HomeMedia.paint();
     HomeWeather.paintToday();
-    HomeWeather.paint();
     HomeLists.paintAircraft();
     HomeLists.paintProjects();
     HomeCards.layout();
   }
 
-  // Each with its own requests; the page does not wait for them
-  function paintLater() {
-    HomeAttention.paint().catch(error => {
+  // Each with its own requests, all at the same time
+  function paintAsked() {
+    const attention = HomeAttention.paint().catch(error => {
       state.showError('attention', `Could not load all that needs your attention: ${error.message}`);
     });
-    HomeLists.paintQualifications();
-    HomeLists.paintTraining();
-    HomeLists.paintDocuments();
+    return Promise.allSettled([
+      attention,
+      HomeWeather.paint(),
+      HomeLists.paintQualifications(),
+      HomeLists.paintTraining(),
+      HomeLists.paintDocuments(),
+    ]);
+  }
+
+  // The cards are shown in one go, in their final place
+  function showContent() {
+    document.querySelector('main').classList.remove('loading');
   }
 
   function useUser(user) {
@@ -63,8 +72,9 @@
     $('customizeBtn').disabled = false;  // only now is the user's own choice known
     paintGreeting();
     HomeWeather.readPlace();
+    const asked = paintAsked();
     paintCards();
-    paintLater();
+    await Promise.race([asked, new Promise(done => { setTimeout(done, MAX_WAIT_MS); })]);
   }
 
   // Without the account the cards are still shown, without what needs its switches (trainings, documents)
@@ -75,7 +85,7 @@
     } catch (error) {
       state.showError('account', `Could not load your account (reload the page): ${error.message}`);
     }
-    load();
+    await load();
   }
 
   state.optionReverted = () => {
@@ -89,5 +99,5 @@
     HomeWeather.paint();
   });
 
-  start();
+  start().finally(showContent);
 })();

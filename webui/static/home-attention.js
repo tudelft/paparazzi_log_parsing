@@ -87,7 +87,10 @@ window.HomeAttention = (() => {
 
   async function addApprovals(add) {
     if (!state.me.is_admin) return;
-    const pending = await api('/api/admin/qualification-pending').catch(() => null);
+    const [pending, waiting] = await Promise.all([
+      api('/api/admin/qualification-pending').catch(() => null),
+      state.flags.training ? api('/api/admin/extension-pending').catch(() => null) : null,
+    ]);
     const submissions = pending?.submissions || [];
     const passes = submissions.filter(submission => submission.training_id).length;
     const others = submissions.length - passes;
@@ -96,8 +99,6 @@ window.HomeAttention = (() => {
     }
     if (others) add('info', others, plural(others, 'qualification') + ' to review', QUEUE, QUEUE_URL);
 
-    if (!state.flags.training) return;
-    const waiting = await api('/api/admin/extension-pending').catch(() => null);
     const extensions = (waiting?.extensions || []).length;
     if (!extensions) return;
     const title = plural(extensions, 'access extension') + ' to approve';
@@ -129,14 +130,15 @@ window.HomeAttention = (() => {
       </span></a>`;
   }
 
+  // The parts ask the server at the same time; their lines stay in this order
   async function paint() {
-    const items = [];
-    const add = (kind, count, title, detail, href) => items.push({kind, count, title, detail, href});
-    addQualifications(add);
-    await addExpiredTrainings(add);
-    addFlights(add);
-    await addApprovals(add);
-    await addFromModules(add);
+    const parts = [addQualifications, addExpiredTrainings, addFlights, addApprovals, addFromModules];
+    const lines = await Promise.all(parts.map(async part => {
+      const items = [];
+      await part((kind, count, title, detail, href) => items.push({kind, count, title, detail, href}));
+      return items;
+    }));
+    const items = lines.flat();
     $('todoCard').hidden = !items.length;
     $('todoCount').textContent = items.length || '';
     $('todo').innerHTML = items.map(itemHtml).join('');
