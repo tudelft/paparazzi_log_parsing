@@ -37,7 +37,7 @@ window.MediaPanels = (() => {
       <button type="button" class="mp-btn mp-pop" hidden aria-label="Own window"
         title="${POP_HELP}">⧉</button>
       <button type="button" class="mp-btn mp-more" aria-haspopup="menu" aria-label="More for this video"
-        title="Sync…, onboard or ground, open">⋯</button>
+        title="Sync…, onboard or ground, open, brightness and contrast">⋯</button>
       <button type="button" class="mp-btn mp-close" aria-label="Hide this video"
         title="Hide (Video ▾ shows it again)">×</button>
     </div>
@@ -58,6 +58,7 @@ window.MediaPanels = (() => {
       this.box.innerHTML = PANEL_HTML;
       $('mediaPanels').append(this.box);
       this.video = this.find('video');
+      this.body = this.find('.mp-body');  // kept: it may move to a window of its own
       MediaOffline.setSource(this.video, file);
       this.update(file);
       // Phones and tablets have no windows of their own: there the browser's picture in picture is used
@@ -80,6 +81,7 @@ window.MediaPanels = (() => {
       this.file = file;
       this.startTime = MediaFiles.flightTime(file);
       this.box.style.setProperty('--c', this.color);
+      this.showPicture();
       const name = this.find('.mp-name');
       name.textContent = file.filename;
       name.title = `${file.filename}\n${MediaFiles.describe(file)}`;
@@ -87,6 +89,7 @@ window.MediaPanels = (() => {
       this.find('.mp-time').textContent = mark + MediaFiles.offsetText(file.offset_s);
     }
     resized() { this.view360?.resize(); }
+    showPicture() { MediaPicture.apply(this.file, this.body); }  // its brightness and contrast
 
     // ---- Place in the view
     place(count) {  // picture in picture: top right, the second one under it; all within the view
@@ -333,10 +336,11 @@ window.MediaPanels = (() => {
   function setLook(look) {
     for (const panel of panels.values()) panel.view360?.setLook(look);
   }
+  function showPicture(file) { panels.get(file.id)?.showPicture(); }
   function reloadSource(file) {  // an open window goes over to the kept copy, and on loading back to its time
     const panel = panels.get(file.id);
     if (panel) MediaOffline.setSource(panel.video, file);
   }
 
-  return {start, render, layOut, sync, setLook, reloadSource};
+  return {start, render, layOut, sync, setLook, showPicture, reloadSource};
 })();

@@ -32,6 +32,7 @@
 <script src="/media-offline.js"></script>
 <script src="/media-windows.js"></script>
 <script src="/media-sphere.js"></script>
+<script src="/media-picture.js"></script>
 <script src="/media-panels.js"></script>
 <script src="/media-lane.js"></script>
 <script src="/media-photos.js"></script>
@@ -127,7 +128,7 @@
   .mp-head .mute { color:#c9d1d9; }
   .mp-btn { background:none; border:0; color:#fff; padding:0 4px; font-size:14px; line-height:20px; cursor:pointer; }
   .mp-body { position:relative; flex:1; min-height:0; aspect-ratio:16/9; }
-  .mp-body video, .mp-body canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; }
+  .mp-body video, .mp-body canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; display:block; filter:var(--picture, none); }
   .mp-body video.mp-src { visibility:hidden; }
   .mp-say { position:absolute; inset:28px 0 0; display:flex; align-items:center; justify-content:center; padding:8px; text-align:center; background:rgba(20,25,35,.75); color:#fff; pointer-events:none; }
   .mp-say[hidden] { display:none; }
@@ -165,6 +166,10 @@
   #mediaMenu .ms-origin .ext-item { padding:2px 8px; border:1px solid var(--line); border-radius:10px; }
   #mediaMenu .ms-origin .ext-item.on { background:var(--accent, #1f6feb); color:#fff; border-color:transparent; }
   #mediaMenu .ext-item { display:block; width:100%; text-align:left; }
+  #mediaMenu .ms-picture { border-top:1px solid var(--line); margin-top:4px; padding-top:4px; }
+  #mediaMenu .ms-picture label { display:grid; grid-template-columns:66px 100px 38px; align-items:center; gap:6px; padding:2px 6px; font-size:12px; }
+  #mediaMenu .ms-picture input { width:100%; margin:0; }
+  #mediaMenu .ms-picture output { text-align:right; font-variant-numeric:tabular-nums; }
   .ms-sync[open] { position:fixed; inset:64px 16px auto auto; margin:0; z-index:1200; width:min(520px, calc(100vw - 32px)); max-height:calc(100dvh - 80px); padding:0 14px; overflow:auto; box-shadow:0 4px 20px rgba(0,0,0,.3); }
   .ms-head { position:sticky; top:0; z-index:1; display:flex; align-items:center; gap:8px; margin:0 -14px 8px; padding:4px 6px 4px 14px;
     background:var(--sec); border-bottom:1px solid var(--line); cursor:move; user-select:none; touch-action:none; }

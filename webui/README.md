@@ -90,7 +90,8 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 - **Instruments ▾** shows an artificial horizon and values such as airspeed, height and heading over the map or 3D view.
   Tick what to show, and drag the panel by its title.
 - **Videos and photos** attached to the flight play along with the replay; **🎬 Video ▾** sets the layout and
-  **⛶ Fullscreen** (F) or **🖥 Two screens ▾** give more room. When a video's time is off, use **⋯ → Sync…** on it.
+  **⛶ Fullscreen** (F) or **🖥 Two screens ▾** give more room. When a video's time is off, use **⋯ → Sync…** on it;
+  when it is dark, the **Brightness** and **Contrast** sliders in the same menu (the file itself does not change).
   On a slow link (eduVPN, 4G), **Video ▾ → Keep
   offline** first downloads the videos into your browser, so the replay plays them without the network. 360° Insta360 clips: export them as an
   equirectangular MP4 first ([media sync](TECHNICAL.md#media-sync)).

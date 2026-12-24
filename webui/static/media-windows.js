@@ -11,7 +11,8 @@ window.MediaWindows = (() => {
     html, body { margin:0; height:100%; background:#000; overflow:hidden; font:13px system-ui, sans-serif; color:#fff; }
     [hidden] { display:none !important; }
     .mp-body { position:fixed; inset:0; }
-    .mp-body video, .mp-body canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+    .mp-body video, .mp-body canvas { position:absolute; inset:0; width:100%; height:100%; object-fit:contain;
+      filter:var(--picture, none); }
     .mp-body video.mp-src { visibility:hidden; }
     .mp-hint { display:none; }
     .bar { position:fixed; right:8px; top:8px; display:flex; gap:4px; opacity:0; transition:opacity .2s; }
