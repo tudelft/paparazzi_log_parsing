@@ -30,6 +30,10 @@ THEME_PARTS = (
 # The upload-*.js files that come before upload.js in /upload.js. One script too: it is loaded at the first upload, and
 # then either all of it is there or the next click tries again (theme-header-actions.js).
 UPLOAD_PARTS = ("files", "batches", "status", "sending", "recent", "questions", "other-files", "dialog")
+# The model-editor-*.js files that come before model-editor.js in /model-editor.js, loaded when Edit model… is first
+# opened (edit-aircraft-model.js).
+MODEL_EDITOR_PARTS = ("state", "values", "dialog", "parts", "part-card", "part-fields", "panel", "files", "description",
+                      "view", "flight", "saving")
 
 
 @routes.get("/theme.css")
@@ -44,6 +48,13 @@ def joined_source(names):
         with open(os.path.join(web.PAGES_DIR, name), encoding="utf-8") as f:
             source.append(f"// ==== {name}\n{f.read()}")
     return "\n".join(source)
+
+
+def send_joined(names):
+    """These files of static/ as the answer: one script."""
+    resp = Response(joined_source(names), mimetype="text/javascript")
+    resp.add_etag()  # as for /theme.js: 304 while unchanged
+    return resp.make_conditional(request)
 
 
 @routes.get("/theme.js")
@@ -132,8 +143,9 @@ def two_screens_js():
 
 @routes.get("/model-editor.js")
 def model_editor_js():
-    """The 3D model dialog of Edit aircraft: model file, axes and moving parts."""
-    return send_from_directory(web.PAGES_DIR, "model-editor.js")
+    """The 3D model dialog of Edit aircraft (model file, axes and moving parts): its parts and model-editor.js, as one
+    script."""
+    return send_joined([*(f"model-editor-{part}.js" for part in MODEL_EDITOR_PARTS), "model-editor.js"])
 
 
 @routes.get("/edit-<part>.js")
@@ -230,10 +242,7 @@ def detail_js(part):
 @routes.get("/upload.js")
 def upload_js():
     """The Upload dialog: its parts and upload.js, as one script."""
-    source = joined_source([*(f"upload-{part}.js" for part in UPLOAD_PARTS), "upload.js"])
-    resp = Response(source, mimetype="text/javascript")
-    resp.add_etag()  # as for /theme.js: 304 while unchanged
-    return resp.make_conditional(request)
+    return send_joined([*(f"upload-{part}.js" for part in UPLOAD_PARTS), "upload.js"])
 
 
 @routes.get("/preflight.js")
