@@ -1,9 +1,8 @@
 // ⛶ Fullscreen Path & charts: ?fs=1, with the charts below the view (default) or beside it (?fslayout=side). A phone
 // turned on its side goes fullscreen by itself, and back when turned upright. The browser's own fullscreen is asked for
 // where it exists; else (iPhone) the page only fills the window.
-// From flight-*.js: map, activeTab. From two-screens.js: TwoScreens.
+// From flight-*.js: map, activeTab, landscapePhone. From two-screens.js: TwoScreens.
 window.Full = (() => {
-  const landscapePhone = matchMedia('(orientation: landscape) and (max-height: 500px)');
   let isByPhone = false;  // fullscreen because the phone was turned
 
   const isOn = () => document.body.classList.contains('fs');

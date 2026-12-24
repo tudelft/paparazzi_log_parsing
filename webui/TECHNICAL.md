@@ -1095,10 +1095,13 @@ the part 5 s to 5 min before and after the time shown (`?around=<seconds>`, `fli
 the camera. The play bar under the view has ▶, the time from takeoff and the end time, the speed and
 **Follow** (on by default; a link turns it off with `follow=0`), and below them the time slider (event ticks
 below). The slider is in seconds and has the margins of the charts, so a moment is at the same place in
-both; it always shows the whole flight, also when the charts are zoomed. **Flight mode:** the band under it has a part per `ap_mode`, and per block in
+both, also when the charts are zoomed: the slider, event ticks, videos and photos then show the same part, and a strip
+beside ▶ (`flight-slider.js`) shows the whole flight. Drag the window on the strip to move the zoom, its sides to
+change its length, double-click for all; playing past the end moves the zoom along. Beside the charts (fullscreen) or
+in another window than the charts, the slider keeps the whole flight. **Flight mode:** the band under it has a part per `ap_mode`, and per block in
 NAV and AUTO2 (hover for the name and times, click to go there), with a fixed colour per mode (`COLORS` in `flight-modes.js`). It zooms with the
 charts; beside the charts (fullscreen) it spans the whole flight. **View ▾ → Colours in the charts** (off by default,
-kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies a link (`flight-link.js`; time, zoom, 3D camera, view options,
+kept in the browser) puts the same colours behind the charts. **🔗 Link to this view** copies a link (`flight-link.js`; time, zoom (also vertical, `scale`), 3D camera, view options,
 overlapping flights, charts) and says so over the view.
 
 **Instruments ▾** (`flight-instruments.js`, its horizon in `flight-horizon.js`) shows a panel over the map or 3D view
@@ -3294,6 +3297,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   groups of View ▾, over the map or 3D view, in the play bar, on the time slider, next to the chart options; put in
   before the page's own scripts run), `.start(D)` (the flight is there), `.at(t)` (the time shown changed, in seconds
   of the log), `.play(t)` (each frame while playing), `.pause()`, `.view_changed()` (a View ▾ option changed),
+  `.slider_zoom()` (the time slider shows another part of the flight: place marks again with `sliderAt(time)`, without
+  those that are not `isOnSlider(time)`),
   `.chart_marks()` (`[{from, to, color, html}]`: bars on the time axis of the charts, `html` at the pointer; asked for
   each time the charts are drawn); `PlayerKeys.add(key, help, action)` adds a key;
   `files.chips(files, flightId)` (`[{icon, label, href, files}]`: these files of an opened Logbook row as one chip);
@@ -4319,7 +4324,8 @@ takeoff and landing the other log's points fill gaps of more than 1.5 s. The map
 other log; distances stay this log's own. Wind speed and
 direction come from the per-point `wind` estimate. Hovering shows the exact values at that time; axes use four
 rounded steps (wind direction 0–360°). Click moves the map marker; drag or scroll zooms (on a touch screen: tap,
-drag sideways, double-tap for all).
+drag sideways, double-tap for all). Over the numbers of an axis it zooms vertically (`flight-chart-scale.js`; charts
+over time only, not on a touch screen); double-click there for the automatic scale.
 
 **Database.** `logs` (hash, files, status, parser version) → `aircraft` (crew, goal, versions, messages, config) →
 `flights` (takeoff/landing, index into the paths file) and `setting_changes`.

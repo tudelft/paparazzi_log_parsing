@@ -2,7 +2,7 @@
 // orange: measured under load; gray: at rest (+ I·R); dashed: the alarm levels; shaded: the reserve. The dot is the
 // time of the slider; hover shows the values, a click moves the slider there.
 // A chart is one of flight-chart-list.js; `geom` is added here: what the pointer needs of the last drawing.
-// From flight-*.js: D, rel(), show(), FlightBattery. From battery.js: Battery.
+// From flight-*.js: D, rel(), show(), FlightBattery, TimeSlider. From battery.js: Battery.
 window.DischargeChart = (() => {
   // Pixels around the plot
   const LEFT = 52;
@@ -234,7 +234,9 @@ window.DischargeChart = (() => {
     chart.canvas.addEventListener('pointerleave', () => { tip.style.display = 'none'; });
     chart.canvas.addEventListener('click', event => {
       const point = nearestPoint(chart, event);
-      if (point) show(D.path.indexOf(point));
+      if (!point) return;
+      TimeSlider.bringIntoView(point.time_s);
+      show(D.path.indexOf(point));
     });
   }
 

@@ -1,6 +1,7 @@
 // Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
 // per unit, the battery's alarm levels, the marks of modules and the time shown.
-// From flight-*.js: D, viewT0, spanT(), rel(), FlightBattery, FlightModes, Overlap, PlotAxes, Series.
+// From flight-*.js: D, viewT0, spanT(), rel(), ChartScale, FlightBattery, FlightModes, Overlap, PlotAxes,
+// Series.
 window.ChartPlot = (() => {
   // Pixels around the plot; the time slider has the same sides
   const LEFT = 58;
@@ -39,6 +40,12 @@ window.ChartPlot = (() => {
     return area.t0 + fraction * (area.t1 - area.t0);
   }
 
+  // Where a height is in the plot: 0 at the top, 1 at the bottom
+  function heightAt(canvas, clientY) {
+    const {top, height} = canvas.getBoundingClientRect();
+    return Math.min(Math.max((clientY - top - TOP) / (height - TOP - BOTTOM), 0), 1);
+  }
+
   // ---- Drawing
 
   // keys: of Series.all; cursor: the path point to mark; paper: {width, height, scale} for an exported chart, always
@@ -50,6 +57,7 @@ window.ChartPlot = (() => {
     if (!paper) area = {t0: plot.t0, t1: plot.t1, width: plot.width};
     if ($('modeColors').checked) drawModes(plot);
     const axes = findAxes(keys, plot);
+    ChartScale.apply(canvas, axes);
     const cellAxis = axes.find(axis => axis.unit === CELL_UNIT);
     plot.ctx.font = '11px system-ui';
     plot.ctx.textBaseline = 'middle';
@@ -227,7 +235,7 @@ window.ChartPlot = (() => {
     const isBeside = i => path[i + 1]?.time_s < t0 || path[i - 1]?.time_s > t1;
     ctx.save();
     ctx.beginPath();
-    ctx.rect(LEFT, 0, right - LEFT, bottom + 1);
+    ctx.rect(LEFT, TOP - 1, right - LEFT, bottom - TOP + 2);
     ctx.clip();
     ctx.strokeStyle = color;
     ctx.lineWidth = isOther ? 1.25 : 1.5;
@@ -256,9 +264,10 @@ window.ChartPlot = (() => {
     const {ctx, width, bottom} = plot;
     ctx.fillStyle = axis.lines[0].color;
     ctx.textAlign = isLeft ? 'left' : 'right';
+    const step = (axis.high - axis.low) / TICKS;
     for (let k = 0; k <= TICKS; k++) {
       const value = axis.high - (axis.high - axis.low) * k / TICKS;
-      const text = PlotAxes.text(value) + (k === 0 ? ' ' + axis.unit : '');
+      const text = PlotAxes.text(value, step) + (k === 0 ? ' ' + axis.unit : '');
       const y = Math.min(Math.max(tickY(plot, k), TOP + 4), bottom - 2);
       ctx.fillText(text, isLeft ? 2 : width - 2, y);
     }
@@ -300,5 +309,5 @@ window.ChartPlot = (() => {
     ctx.stroke();
   }
 
-  return {clampX, contains, draw, isDrawn, marks, secondsPerPixel, timeAt};
+  return {clampX, contains, draw, heightAt, isDrawn, marks, secondsPerPixel, timeAt};
 })();

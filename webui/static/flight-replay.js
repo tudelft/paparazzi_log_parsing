@@ -1,7 +1,7 @@
 // Plays the flight: moves the time slider in real time × the chosen speed; dragging the slider stops it.
 // Sets playing (flight-base.js): {t: the flight time, last: performance.now() of the last frame, frame}, null when not.
-// From flight-*.js: D, shownAt, rel(), show(), showCaptions(), nearestIndex(), fullT(), Instruments, MapMarkers,
-// Overlap.
+// From flight-*.js: D, shownAt, shownTime, rel(), show(), showCaptions(), nearestIndex(), fullT(), sliderSpan(),
+// isOnSlider(), Instruments, MapMarkers, Overlap, TimeSlider.
 // From media-sync.js: MediaSync.
 window.Replay = (() => {
   const MAX_FRAME_S = .25;  // no jump after a hidden tab
@@ -14,8 +14,8 @@ window.Replay = (() => {
   function start() {
     if (!D?.path?.length) return;
     const isAtEnd = shownAt >= D.path.length - 1;
-    const from = isAtEnd ? 0 : shownAt;
-    playing = {t: D.path[from].time_s, last: performance.now()};
+    const from = D.path[isAtEnd ? 0 : shownAt].time_s;
+    playing = {t: isOnSlider(from) ? from : sliderSpan()[0], last: performance.now()};
     setButton('⏸', 'Pause');
     playing.frame = requestAnimationFrame(playFrame);
   }
@@ -41,6 +41,7 @@ window.Replay = (() => {
     playing.last = now;
     const end = fullT()[1];
     const t = Math.min(playing.t, end);
+    TimeSlider.follow(t);
     moveTo(t);
     Modules.call('flight.play', t);  // for each frame
     MediaSync.at(t);
@@ -55,7 +56,8 @@ window.Replay = (() => {
       show(i, t);
       return;
     }
-    $('scrub').value = t;
+    shownTime = t;
+    TimeSlider.draw();
     Overlap.moveMarkers(i, t);
     MapMarkers.place(i, t);
     Instruments.show(i, t);
@@ -65,7 +67,7 @@ window.Replay = (() => {
   // The play bar for the flight's path
   function setupBar() {
     const hasPath = D.path.length > 0;
-    if (hasPath) [$('scrub').min, $('scrub').max] = fullT();
+    TimeSlider.draw();
     $('playEnd').textContent = hasPath ? '/ ' + rel(fullT()[1]).replace(/\.\d$/, '') : '';
     $('scrub').disabled = $('play').disabled = !hasPath;
     $('scrub').oninput = () => {

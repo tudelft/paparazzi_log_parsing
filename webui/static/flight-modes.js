@@ -1,6 +1,6 @@
 // Flight modes as a band under the time slider, on the time axis of the charts (zoomed along with them; beside the
 // charts it spans the whole flight, as the slider). two-screens.js draws a second band (#modesSecond).
-// From flight-*.js: D, shownAt, playing, rel(), show(), nearestIndex(), fullT(), spanT().
+// From flight-*.js: D, shownAt, playing, rel(), show(), nearestIndex(), timeSpanOf().
 window.FlightModes = (() => {
   const COLORS = {
     NAV: '#2f6fdb', AUTO2: '#2f6fdb',
@@ -50,17 +50,11 @@ window.FlightModes = (() => {
   function bind(band) {
     band.onclick = event => {
       const box = band.getBoundingClientRect();
-      const [t0, t1] = timeSpan(band);
+      const [t0, t1] = timeSpanOf(band);
       const t = t0 + (event.clientX - box.left) / box.width * (t1 - t0);
       show(nearestIndex(t), t);
       if (playing) playing.t = t;
     };
-  }
-
-  // The time axis of the charts when they are under the band, else the whole flight
-  function timeSpan(band) {
-    const isBesideCharts = document.body.matches('.fs.fs-side') || band.ownerDocument !== $('charts').ownerDocument;
-    return isBesideCharts ? fullT() : spanT();
   }
 
   // i: the path point to mark (default: the one shown)
@@ -78,7 +72,7 @@ window.FlightModes = (() => {
   }
 
   function drawBand(band, i) {
-    const [t0, t1] = timeSpan(band);
+    const [t0, t1] = timeSpanOf(band);
     const percentAt = t => (Math.min(Math.max(t, t0), t1) - t0) / (t1 - t0 || 1) * 100;
     const width = band.clientWidth;
     const drawnFor = [t0, t1, width].join(' ');
