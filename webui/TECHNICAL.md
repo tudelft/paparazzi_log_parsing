@@ -1094,7 +1094,7 @@ the part 5 s to 5 min before and after the time shown (`?around=<seconds>`, `fli
 (ground, buildings, waypoints, aircraft); **Height ×**, the path source and overlapping flights rebuild it, keeping
 the camera. The play bar under the view has ▶, the time from takeoff and the end time, the speed and
 **Follow** (on by default; a link turns it off with `follow=0`), and below them the time slider (event ticks
-below). The slider is in seconds and has the margins of the charts, so a moment is at the same place in
+below it with **View ▾ → Ticks below the time slider**, off by default). The slider is in seconds and has the margins of the charts, so a moment is at the same place in
 both, also when the charts are zoomed: the slider, event ticks, videos and photos then show the same part, and a strip
 beside ▶ (`flight-slider.js`) shows the whole flight. Drag the window on the strip to move the zoom, its sides to
 change its length, double-click for all; playing past the end moves the zoom along. Beside the charts (fullscreen) or
