@@ -633,7 +633,8 @@
         <button type="button" class="sec" id="play" aria-label="Play" title="Play or pause (Space)">▶</button>
         <span><span class="mono time" id="playNow" title="Time from takeoff">+0:00</span> <span class="mono time mute" id="playEnd" title="End of the path, from takeoff"></span></span>
         <select id="playSpeed" aria-label="Playback speed" title="Playback speed">
-          <option value="1">1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
+          <option value="0.1">0.1×</option><option value="0.25">0.25×</option><option value="0.5">0.5×</option>
+          <option value="1" selected>1×</option><option value="2">2×</option><option value="5">5×</option><option value="10">10×</option><option value="30">30×</option></select>
         <template data-slot="flight.play_buttons"></template>
         <label class="toggle" title="Keep the aircraft in view: the map or 3D camera moves with it"><input type="checkbox" id="follow" checked> <span class="btn-text">Follow</span><span class="btn-icon" aria-hidden="true">⌖</span></label>
         <span class="mute" id="playKeys" role="img" aria-label="Keys">⌨</span>
