@@ -54,6 +54,16 @@ class CompressionAndCachingTests(AppTests):
             self.assertIn((static / name).read_text(encoding="utf-8"), source, name)
         self.assertTrue(source.endswith((static / "upload.js").read_text(encoding="utf-8")))  # it uses the parts
 
+    def test_model_editor_js_has_every_part(self):
+        static = Path(pages.__file__).resolve().parents[1] / "static"
+        files = {path.name for path in static.glob("model-editor-*.js")}
+        self.assertEqual(files, {f"model-editor-{part}.js" for part in pages.MODEL_EDITOR_PARTS})
+        self.assertEqual(len(files), len(pages.MODEL_EDITOR_PARTS))
+        source = self.client.get("/model-editor.js").get_data(as_text=True)
+        for name in files:
+            self.assertIn((static / name).read_text(encoding="utf-8"), source, name)
+        self.assertTrue(source.endswith((static / "model-editor.js").read_text(encoding="utf-8")))
+
 
 class PageScriptTests(AppTests):
     """The script files of a page are sent joined, one script per group (core/page_scripts.py)."""

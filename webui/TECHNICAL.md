@@ -1866,7 +1866,8 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
 - **Documents** (`drone_documents`): a title, a file and an optional last valid day.
 
 <a id="aircraft-3d-model"></a>**3D model.** Built-in quad or plane, Auto (guessed per flight from the airspeed), or an
-uploaded model (`model_3d` `custom`). **Edit model…** (`static/model-editor.js`) opens its own dialog: a preview to
+uploaded model (`model_3d` `custom`). **Edit model…** (`static/model-editor.js` and its parts `model-editor-*.js`, joined
+in the order of `MODEL_EDITOR_PARTS` in `logbook/pages.py`) opens its own dialog: a preview to
 rotate, pan and zoom, the file (one `.glb`, `.stl` or `.obj` of at most 10 MB, checked by extension and content; drop it
 on the preview or **Upload…**), **Nose** and **Up** (the file's axes pointing forward and up, `model_axes`, e.g.
 `+x,+z`; default `+z,+y` for GLB, the glTF convention, and `+x,+z` for STL/OBJ; a red arrow marks the nose) and its
