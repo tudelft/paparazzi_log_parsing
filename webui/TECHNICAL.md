@@ -1913,8 +1913,11 @@ shared-name recording in `GET /api/drones`). Pending requests show **Approve**/*
 and **Withdraw** to the requester. Dialogs close with Cancel, Close or Escape.
 <a id="people-page"></a>**People page** ([UI rule](#ui-rule)). A table like Aircraft, the
 same for everyone: Name, Flights, Hours and Last flight as PIC within the flight filters
-(from `/api/people-pic-flights`), and for admins Current licences (approved, not expired), Sign-in and Last sign-in
-(`users.last_login`, returned only by `GET /api/admin/people`); others see licences on the pilot page. The profile (one per person, `user_profiles`; none yet for people who have not signed in
+(from `/api/people-pic-flights`), and for admins Current licences (approved, not expired), Sign-in and Last used
+(`users.last_used`: pages opened and changes made in a browser session, written at most once an hour by `note_use`; not
+API reads, which an open page may repeat, nor API keys; while viewing as another user it counts for the administrator).
+Its tooltip has the last sign-in, also a column under Columns, off by default (`users.last_login`; both returned only by
+`GET /api/admin/people`); others see licences on the pilot page. The profile (one per person, `user_profiles`; none yet for people who have not signed in
 since profiles were turned on, external crew and imported people) adds Role and Department for everyone (`role` and
 `department` in `GET /api/people-directory`), and the other columns for viewers who see profiles (admins:
 everyone; a supervisor: the people they supervise, from `GET /api/profiles`, also those who share no project with
@@ -1925,11 +1928,13 @@ viewers who see profiles, for admins Sign-in (Administrators, TU Delft SSO, Loca
 disabled; `access`) and Qualification (a current approved qualification of that type), Show external
 and Only with flights (everyone is shown by default; ticked, people without logs, paper records or approved qualifications are hidden). Manage ▾ → **Download profiles (CSV)**
 exports the profiles of the rows shown (supervisors get Manage ▾ with only this). This replaces the former Profiles
-tab (`?tab=profiles` now opens People). Headers sort (Last sign-in: never counts as oldest; Role in the order of Profile options, then the furthest expected
-end first); the Columns choice is per browser (`people.columns`, [order](#column-menu) in `people.columnOrder`); 20 rows
+tab (`?tab=profiles` now opens People). Headers sort (Last used and Last sign-in: never counts as oldest; Role in the order of Profile options, then the furthest expected
+end first); the Columns choice is per browser (`people.columns`, [order](#column-menu) in `people.columnOrder`),
+starting for administrators with Name, Role, Research / work, Current licences and Last used (`onForAdmin` in
+`people-columns.js`), for others with Name, Role, Department, Flights, Hours and Last flight; 20 rows
 per page with the pager at the bottom. Search, filters (`role`, `dept`, `status`, `access`, `qual`), Show external, Only with flights,
 sort, page and rows per page are in the URL (`search`, `external`, `flown`, `sort`, `pg`, `size`). On a phone only
-Name, Flights and Last flight are shown. A row opens the person page (`/people/<id>`) for everyone. For admins, the
+Name, Flights and Last flight are shown (administrators: Name and Last used). A row opens the person page (`/people/<id>`) for everyone. For admins, the
 row's last column has a small **Edit** that opens the **Edit person** dialog over the list (`person=<id>`, `ptab=<tab>`
 in the URL, so Back returns to it; for others `?person=<id>` opens the page, and an old `?edit_person=<id>` link opens
 the person page; `static/person-dialog.js` and the other `person-*.js`, loaded through `EditDialogs.open('person', id)`), and a **⋯** with the

@@ -653,7 +653,7 @@ def admin_people():
             id=u["id"], username=u["username"], display_name=u["display_name"], email=u["email"],
             is_admin=bool(u["is_admin"]), is_external=bool(u["is_external"]), has_password=bool(u["password_hash"]),
             password_until=u["password_until"], password_ended=password_ended(u), has_sso=bool(u["subject"]), sso_synced=sso_synced(u),
-            is_active=bool(u["is_active"]), last_login=u["last_login"],
+            is_active=bool(u["is_active"]), last_login=u["last_login"], last_used=u["last_used"],
             provider=prov, pending=prov == "log", has_logs=u["id"] in with_logs,
             default_project_id=u["default_project_id"], operator_id=u["operator_id"],
             module_roles=roles.get(u["id"], []), aliases=aliases.get(u["id"], []), qualifications=quals[u["id"]]))

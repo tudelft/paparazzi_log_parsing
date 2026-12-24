@@ -99,7 +99,7 @@ from fleet import places
 from catalogs import projects
 from logbook import records
 from logbook import world
-from accounts.accounts import SSO_CHECKED, user_for_key, view_as_target
+from accounts.accounts import SSO_CHECKED, note_use, user_for_key, view_as_target
 from web import admin_required, session_required
 from core.config import env, env_bool, env_float, env_int, env_path, parse_categories
 
@@ -1056,6 +1056,7 @@ def require_login():
         if request.method == "GET":  # also "/": the Operations Manual links the logbook there, not the Home page
             return redirect("/login?" + urlencode({"next": request.full_path.rstrip("?")}))
         return redirect("/login")
+    note_use(user)  # the administrator, also while viewing as another user
     g.user = user
     if session.get("view_as"):
         target = view_as_target(conn(), user, session["view_as"])

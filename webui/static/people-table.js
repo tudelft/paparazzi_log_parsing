@@ -58,6 +58,7 @@ window.PeopleTable = (() => {
     hours: (a, b) => totalsOf(a).seconds - totalsOf(b).seconds,
     last: (a, b) => totalsOf(a).last.localeCompare(totalsOf(b).last),
     account: byText(PeopleList.signInText),
+    used: (a, b) => (a.last_used || '').localeCompare(b.last_used || ''),  // never used counts as the oldest
     login: (a, b) => (a.last_login || '').localeCompare(b.last_login || ''),  // never signed in counts as the oldest
   };
 
@@ -90,6 +91,15 @@ window.PeopleTable = (() => {
   function licencesCell(user) {
     const held = PeopleList.currentQualifications(user);
     return {html: held.map(PeopleList.licenceChip).join(''), title: held.map(item => item.category).join(', ')};
+  }
+
+  function usedCell(user) {
+    const signIn = user.last_login
+      ? 'Last sign-in: ' + Times.dateTime(user.last_login, {seconds: true, label: true})
+      : 'Never signed in';
+    if (!user.last_used) return {html: muted('never'), title: signIn};
+    const used = 'Last used: ' + Times.dateTime(user.last_used, {label: true});
+    return {html: muted(esc(Times.date(user.last_used))), title: used + '\n' + signIn};
   }
 
   function loginCell(user) {
@@ -159,6 +169,7 @@ window.PeopleTable = (() => {
     number: ofProfile(profile => textCell(profile.number || '')),
     confirmed: ofProfile(profile => ({html: muted(esc(Times.date(profile.updated_at)))})),
     account: user => ({html: muted(esc(PeopleList.signInText(user))), title: PeopleList.signInText(user)}),
+    used: usedCell,
     login: loginCell,
   };
 

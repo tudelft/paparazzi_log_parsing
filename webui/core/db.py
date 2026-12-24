@@ -196,6 +196,7 @@ CREATE TABLE IF NOT EXISTS users (
     subject TEXT,                      -- id of the user at the external provider
     created_at TEXT NOT NULL,
     last_login TEXT,
+    last_used TEXT,                    -- last page opened or change made in a browser, to the hour (accounts.note_use)
     default_project_id INTEGER,        -- used when a flight has no aircraft default
     is_external INTEGER NOT NULL DEFAULT 0 CHECK(is_external IN (0,1)),  -- crew from another operator; cannot sign in
     operator_id INTEGER,               -- operators.id this person flies for (external crew); NULL = our own
@@ -1267,6 +1268,9 @@ def init(path):
     if "saml_attributes" not in ucols:  # what TU Delft sent at the last sign-in; filled at the next one
         con.execute("ALTER TABLE users ADD COLUMN saml_attributes TEXT")
         con.execute("ALTER TABLE users ADD COLUMN saml_attributes_at TEXT")
+    if "last_used" not in ucols:  # last use of the website; starts at the last sign-in
+        con.execute("ALTER TABLE users ADD COLUMN last_used TEXT")
+        con.execute("UPDATE users SET last_used=last_login")
     fcols = {r[1] for r in con.execute("PRAGMA table_info(flights)")}
     for col in ("pic_user_id", "pac_user_id", "gcs_user_id"):
         if col not in fcols:
@@ -1522,7 +1526,7 @@ LOGBOOK_UNRELATED = {
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the
 # logbook cache each time. Modules add theirs (core.logbook_unrelated).
 LOGBOOK_UNRELATED_COLUMNS = {
-    "users": {"last_login", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
+    "users": {"last_login", "last_used", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
     "logs": {"timing"},  # clock evidence and firmware commits; "Find firmware commits" writes it log after log
     "aircraft": {"airframe_name", "flight_plan_name", "airframe_hash", "flight_plan_hash"},
     "flights": {"configuration_id", "configuration_parts"},

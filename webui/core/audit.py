@@ -32,7 +32,7 @@ PAGE_MAX = 200
 # view argument -> what it names; snapshot() reads it before and after the change
 TARGETS = {"drone_id": "aircraft", "project_id": "project", "user_id": "person", "place_id": "location",
            "operator_id": "operator", "authorisation_id": "authorisation"}
-USER_HIDDEN = {"password_hash", "last_login", "home_cards", "saml_attributes", "saml_attributes_at"}
+USER_HIDDEN = {"password_hash", "last_login", "last_used", "home_cards", "saml_attributes", "saml_attributes_at"}
 
 
 def _plain(value):
