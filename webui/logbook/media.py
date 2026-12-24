@@ -248,7 +248,7 @@ def probe_video(source, compressed, size_bytes, ffprobe):
     return parse_probe(info)
 
 
-# ---- EXIF (photos): the reader of attachments.js (exifTime/tiffTime), with GPS and camera added.
+# ---- EXIF (photos): the reader of attachment-photo-time.js, with GPS and camera added.
 TYPE_SIZE = {1: 1, 2: 1, 3: 2, 4: 4, 5: 8, 7: 1, 9: 4, 10: 8}
 
 

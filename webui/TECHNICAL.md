@@ -907,6 +907,8 @@ to); a click on the row of a file the user may change opens its Edit dialog (no 
 viewer, a click on the caption the Edit dialog). Uploading and linking to more flights/logs happen in dialogs. A
 flight's Files tab also lists the files of its log and, for a logbook entry with several sources (a GCS and an onboard
 log), those of the other source flights and their logs that the user may see. There is no separate attachments page.
+`attachments.js` comes after its parts, `attachment-*.js`: the pages with files list them all, and `upload.js`
+(`ATTACHMENT_PARTS`) loads them on the other pages when files need a review. A new part is added to both.
 
 **Matching files to flights.** The general **Upload** (header, or files dropped on a page) sends logs as before;
 other files (not hidden ones) open a review (`AttachmentFiles.review`). The browser reads when each file was made:
@@ -978,7 +980,7 @@ Paparazzi Center upload writes in its comment (`start_unix_time=<s.mmm>`, the se
 when that is within 5 s of its name; otherwise (older uploads) at the local time in its name, whole seconds
 (`26_12_14__11_47_05__video__Top_view.mp4`, `LOGDB_TIME_ZONE`; `media.gcs_start`), also filled in at start-up for
 videos read earlier, except those synced by hand (`fill_gcs_times`). Without ffmpeg there is no video sync and a
-video stays a plain file. **Photos**: the EXIF reader of `attachments.js` in Python (no dependency): DateTimeOriginal
+video stays a plain file. **Photos**: the EXIF reader of `attachment-photo-time.js` in Python (no dependency): DateTimeOriginal
 with OffsetTimeOriginal, else GPS time, else the local time in `LOGDB_TIME_ZONE`; GPS position and Make/Model. When a
 file's time does not touch the flight but a whole number of hours (≤ 14) would, the answer has `suggest_offset_s` and
 the Sync dialog proposes it (never applied by itself); not for a photo whose time is certain (EXIF with its time zone,

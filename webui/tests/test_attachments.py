@@ -3,6 +3,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -18,6 +19,7 @@ from urllib.parse import quote
 from logbook import attachments
 from core import db
 from core import storage
+import web
 from . import test_historical
 
 
@@ -71,6 +73,23 @@ class AttachmentTests(test_historical.AppTests):
             (aircraft, project)).lastrowid
         self.con.commit()
         return dict(kind="log", id=log_id), dict(kind="flight", id=fid)
+
+    def test_pages_and_upload_load_every_attachment_script(self):
+        on_disk = sorted(path.name for path in web.PAGES_DIR.glob("attachment-*.js"))
+        orders = []
+        for page in ("flight.html", "historical.html", "index.html", "logbook.html"):
+            loaded = re.findall(r'src="/(attachment(?:s|-[\w-]+)\.js)"', (web.PAGES_DIR / page).read_text())
+            self.assertEqual(loaded[-1], "attachments.js", page)  # it joins the parts, so it comes last
+            self.assertEqual(sorted(loaded[:-1]), on_disk, page)
+            orders.append(loaded[:-1])
+        upload = (web.PAGES_DIR / "upload.js").read_text()  # the other pages load them when needed
+        listed = re.search(r"ATTACHMENT_PARTS = \[([^\]]*)\]", upload).group(1)
+        orders.append([f"attachment-{part}.js" for part in re.findall(r"'([\w-]+)'", listed)])
+        self.assertTrue(all(order == orders[0] for order in orders))
+        for name in [*on_disk, "attachments.js"]:
+            with self.client.get("/" + name) as response:
+                self.assertEqual(response.status_code, 200, name)
+                self.assertEqual(response.headers["Cache-Control"], "no-cache", name)
 
     def test_file_sent_in_pieces(self):
         paper, content = self.paper(), b"wind speed,temperature\n1,20\n" * 100
