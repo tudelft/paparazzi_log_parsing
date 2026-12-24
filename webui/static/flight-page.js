@@ -6,8 +6,14 @@ async function loadFlight() {
   return response.json();
 }
 
+// The page is drawn in one go: all of startPage() runs before the browser shows anything of it
+function showContent() {
+  document.querySelector('main').classList.remove('loading');
+}
+
 // The order matters: the first ones prepare D, and selectTab() may build the map from what the ones before it set up
 function startPage() {
+  showContent();
   deriveGroundspeed(D.path || []);
   WaypointMoves.setup();
   FlightBattery.analyse();
@@ -43,6 +49,7 @@ function renderDownloads(sources) {
 
 function showError(error) {
   console.error(error);
+  showContent();
   const isStatus = typeof error === 'number';
   $('summary').textContent = isStatus ? 'Flight not found (or not yours).' : 'Error: ' + error;
 }
