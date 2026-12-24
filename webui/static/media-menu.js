@@ -117,18 +117,26 @@ window.MediaMenu = (() => {
   function openMore(file, button) {
     const menu = $('mediaMenu'), page = button.ownerDocument;  // the second window has its own
     menu.innerHTML = moreHtml(file);
+    MediaPicture.setUpSliders(menu, file, () => MediaPanels.showPicture(file));
     if (menu.ownerDocument !== page) page.body.append(menu);
     if (page !== document) page.addEventListener('click', closeMore);  // added once: the same function
-    const rect = button.getBoundingClientRect();
-    menu.style.left = `${Math.max(8, rect.right - 220 + scrollX)}px`;
-    menu.style.top = `${rect.bottom + 4 + scrollY}px`;
     menu.hidden = false;
+    placeMore(menu, button);
     menu.onclick = event => {
       const item = event.target.closest('[data-act]');
       if (!item) return;
       menu.hidden = true;
       runAction(file, item.dataset.act);
     };
+  }
+  function placeMore(menu, button) {  // left of the video, so the sliders show their effect; no room: under the button
+    const buttonRect = button.getBoundingClientRect(), panelRect = button.closest('.media-pip').getBoundingClientRect();
+    const beside = panelRect.left - menu.offsetWidth - 4;
+    const hasRoom = beside >= 8;
+    const left = hasRoom ? beside : Math.max(8, buttonRect.right - 220);
+    const top = hasRoom ? panelRect.top : buttonRect.bottom + 4;
+    menu.style.left = `${left + scrollX}px`;
+    menu.style.top = `${top + scrollY}px`;
   }
   function moreHtml(file) {
     const originButton = (origin, text) => `<button type="button"
@@ -138,7 +146,8 @@ window.MediaMenu = (() => {
         ${originButton('ground', 'Ground')}</div>`;
     return `${file.can_sync ? sync : ''}${MediaOffline.isAvailable() ? offlineHtml(file) : ''}
       <a class="ext-item" href="${MediaFiles.viewUrl(file)}" target="_blank" rel="noopener">Open in a new tab</a>
-      <a class="ext-item" href="${MediaFiles.downloadUrl(file)}">Download</a>`;
+      <a class="ext-item" href="${MediaFiles.downloadUrl(file)}">Download</a>
+      ${MediaPicture.slidersHtml(file)}`;
   }
   function offlineHtml(file) {
     if (MediaOffline.isKept(file)) {

@@ -27,6 +27,8 @@ window.MediaSphere = (() => {
       hint.textContent = 'No WebGL';
       return;
     }
+    // The texture is decoded from sRGB (createBall): without this the picture is much darker than the video
+    if ('outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
     hint.textContent = 'Drag to look · scroll to zoom';
     body.prepend(renderer.domElement);
     panel.view360 = createView(panel, body, renderer);
