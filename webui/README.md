@@ -65,7 +65,7 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 - **Configuration** lists the parts and software the aircraft flew with next to those of its previous flight, what
   changed first; for the others, since which flight they are the same and what it was before. **Changes** shows the
   changed lines of the airframe or flight plan.
-- **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (1×–30×), **Follow**, the time slider and the
+- **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (0.1×–30×), **Follow**, the time slider and the
   flight modes. **View ▾** sets how much of the path shows (all, or only around the time shown), the flight plan,
   model, ground, buildings and events (which kinds, and from which message level); **+ Add chart** chooses what is
   plotted (also **Battery**); **Overlapping flights ▾** adds aircraft that flew at the same time; **🔗 Link to this

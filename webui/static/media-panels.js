@@ -247,7 +247,8 @@ window.MediaPanels = (() => {
     }
     playAlong(target, speed) {
       const {video} = this, behind = target - video.currentTime;
-      const allowed = (this.nudge ? NUDGE_STOP_S : NUDGE_START_S) * speed;
+      // Not stricter in slow motion: a video's time is only as exact as its frames
+      const allowed = (this.nudge ? NUDGE_STOP_S : NUDGE_START_S) * Math.max(1, speed);
       const canNudge = !video.paused && !video.seeking && speed <= MAX_NUDGE_SPEED;
       this.nudge = canNudge && Math.abs(behind) > allowed ? Math.sign(behind) : 0;
       const rate = speed * (1 + NUDGE_RATE * this.nudge);
