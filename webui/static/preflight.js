@@ -126,8 +126,8 @@
   }
 
   // When the person opens the site (theme.js): once per browser session, or after an upload left before its logs were
-  // parsed (upload.js keeps the upload's since in UPLOAD_KEY), ask about their open flights. Never while viewing as
-  // someone else (the server answers nothing then) or over another dialog.
+  // parsed (upload-questions.js keeps the upload's since in UPLOAD_KEY), ask about their open flights. Never while
+  // viewing as someone else (the server answers nothing then) or over another dialog.
   const UPLOAD_KEY = 'preflight.upload';
   const store = (k, v) => { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, v); } catch (e) {} };
   const stored = k => { try { return sessionStorage.getItem(k); } catch (e) { return null; } };

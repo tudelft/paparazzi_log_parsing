@@ -28,7 +28,7 @@ class CompressionAndCachingTests(AppTests):
         self.assertNotIn("Content-Encoding", small.headers)
 
     def test_page_scripts_are_revalidated(self):
-        for path in ("/theme.js", "/theme.css"):
+        for path in ("/theme.js", "/theme.css", "/upload.js"):
             first = self.client.get(path)
             self.assertEqual(first.status_code, 200)
             self.assertEqual(first.headers["Cache-Control"], "no-cache")
@@ -43,6 +43,16 @@ class CompressionAndCachingTests(AppTests):
         source = self.client.get("/theme.js").get_data(as_text=True)
         for name in files:
             self.assertIn((static / name).read_text(encoding="utf-8"), source, name)
+
+    def test_upload_js_has_every_upload_file(self):
+        static = Path(pages.__file__).resolve().parents[1] / "static"
+        files = {path.name for path in static.glob("upload-*.js")}
+        self.assertEqual(files, {f"upload-{part}.js" for part in pages.UPLOAD_PARTS})
+        self.assertEqual(len(files), len(pages.UPLOAD_PARTS))
+        source = self.client.get("/upload.js").get_data(as_text=True)
+        for name in files:
+            self.assertIn((static / name).read_text(encoding="utf-8"), source, name)
+        self.assertTrue(source.endswith((static / "upload.js").read_text(encoding="utf-8")))  # it uses the parts
 
 
 class PageScriptTests(AppTests):
