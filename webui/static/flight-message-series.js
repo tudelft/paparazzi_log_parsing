@@ -4,6 +4,8 @@
 // From flight-*.js: flightId, Charts, MessageDetail, Series.
 window.MessageSeries = (() => {
   const ASK_AGAIN_MS = 1500;
+  const MAX_WAIT_MS = 30000;  // for the start of an answer; then the request is sent again
+  const MAX_TRIES = 3;
   const PLOT_KEY = /^plot:(\w+)$/;
   const FIELD_KEY = /^msg:(\w+)\.(\w+)$/;
   const MIN_GAP_S = 5;  // a longer time without values breaks the line, unless the message comes that rarely
@@ -11,15 +13,32 @@ window.MessageSeries = (() => {
   const COLORS = ['#1f6feb', '#cf222e', '#1a7f37', '#8250df', '#e36209', '#0891b2', '#d63384', '#9a6700',
     '#57606a', '#0a7d6f', '#6639ba', '#bc4c00'];
   const answers = {};  // {message name: promise of its groups}
+  const watchers = {};  // {path: [onProgress]} of what is being read: several series can wait for the same message
   let listing = null;  // promise of the messages and plots of this log
   let list = null;  // {status, plots, messages}, once known
 
   // ---- From the server
 
+  // A request can stay without an answer (a lost connection): the chart would wait for it forever
+  async function fetchAnswer(url) {
+    for (let tries = 0; tries < MAX_TRIES; tries++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), MAX_WAIT_MS);
+      try {
+        return await fetch(url, {signal: controller.signal});
+      } catch (error) {
+        if (!controller.signal.aborted) throw error;
+      } finally {
+        clearTimeout(timer);  // the values themselves may take longer
+      }
+    }
+    throw new Error('The server did not answer.');
+  }
+
   // Asks until the log is read; onProgress gets the part that is done (0 to 1)
   async function ask(path, onProgress) {
     for (;;) {
-      const response = await fetch(`/api/flights/${flightId}/messages${path}`);
+      const response = await fetchAnswer(`/api/flights/${flightId}/messages${path}`);
       if (response.status === 404) throw new Error('This log does not have this message.');
       if (!response.ok) throw new Error(`The server answered ${response.status}.`);
       const answer = await response.json();
@@ -30,9 +49,20 @@ window.MessageSeries = (() => {
     }
   }
 
+  // As ask(), with the progress for everyone who called watch()
+  function askForAll(path) {
+    return ask(path, part => watchers[path]?.forEach(onProgress => onProgress(part)))
+      .finally(() => delete watchers[path]);
+  }
+
+  function watch(path, onProgress) {
+    if (onProgress) (watchers[path] ??= []).push(onProgress);
+  }
+
   // Once: which messages this log has. The charts then offer them.
   function start(onProgress) {
-    listing ??= ask('', onProgress).then(answer => {
+    if (!list) watch('', onProgress);
+    listing ??= askForAll('').then(answer => {
       list = answer;
       addPlots(answer.plots);
       Charts.renderMenus();
@@ -45,7 +75,8 @@ window.MessageSeries = (() => {
   }
 
   function groupsOf(message, onProgress) {
-    answers[message] ??= ask('/' + message, onProgress).then(answer => answer.groups);
+    watch('/' + message, onProgress);
+    answers[message] ??= askForAll('/' + message).then(answer => answer.groups);
     answers[message].catch(() => delete answers[message]);
     return answers[message];
   }
@@ -106,7 +137,10 @@ window.MessageSeries = (() => {
   }
 
   async function load(key, series) {
-    const showProgress = part => setNote(series, `Reading the log… ${Math.round(part * 100)}%`);
+    const showProgress = part => {
+      setNote(series, `Reading the log… ${Math.round(part * 100)}%`);
+      Charts.redraw();  // an X/Y chart shows it in the plot too
+    };
     series.state = 'reading';
     setNote(series, 'Reading the log…');
     try {
