@@ -324,12 +324,49 @@ class ConfigurationTests(TechnicalLogCase):
                             for v in h["versions"]]) for h in airframe["history"]],
                          [("Quad", 1, True, [(1, 1, 2)]), ("Other", 1, False, [(1, 1, None)]),
                           ("Quad", 3, True, [(2, 1, 1), (1, 2, None)])])
-        contents = self.client.get("/api/aircraft/3/software/airframe?compare=1").json
-        self.assertIn('value="2"', contents["text"])
-        self.assertEqual([line for line in contents["changes"] if line[0] in "+-"],
+        changes = self.client.get("/api/aircraft/3/software/airframe?compare=1").json["changes"]
+        self.assertEqual([line for line in changes if line[0] in "+-"],
                          ['-  <define name="P" value="1"/>', '+  <define name="P" value="2"/>'])
         for url in ("3/software/flight_plan", "3/software/settings", "99/software/airframe"):
             self.assertEqual(self.client.get(f"/api/aircraft/{url}").status_code, 404, url)
+
+    def test_a_version_has_the_flights_in_a_row_with_it_and_the_version_before(self):
+        for number, (name, gain) in enumerate((("Quad", 1), ("Quad", 1), ("Quad", 2), ("Other", 5), ("Quad", 1)), 1):
+            self.add_flight(number, f"2026-10-0{number}", airframe=name)
+            self.set_airframe(number, gain)
+
+        def read(number):
+            file = self.client.get(f"/api/aircraft/{number}/software/airframe").json
+            self.assertIn("<airframe", file["text"])
+            self.assertEqual([(v["value"], v["number"], v["aircraft_ids"]) for v in file["versions"]],
+                             [("Other", None, [4]), ("Quad", 2, [3]), ("Quad", 1, [1, 2, 5])])
+            run = file["run"]
+            return (run["first"]["flight_id"], run["last"]["flight_id"], run["flights"], run["is_latest"],
+                    file["previous"])
+        self.assertEqual([read(number) for number in range(1, 6)],
+                         [(1, 2, 2, False, None), (1, 2, 2, False, None), (3, 3, 1, False, 2), (4, 4, 1, False, 3),
+                          (5, 5, 1, True, 3)])
+
+    def test_a_flight_shows_since_when_each_part_and_version_is_the_same(self):
+        self.change("6S", "2026-10-02", part="Batteries", amount=2)
+        self.change("6S", "2026-10-03", part="Batteries", amount=4)
+        self.change("APC", None, part="Propellers")
+        flights = []
+        for number, plan in enumerate(("Field", "Field B", "Field B", "Field B"), 1):
+            self.add_flight(number, f"2026-10-0{number}", plan=plan)
+            flights.append(dict(drone_id=1, flight_id=number, takeoff_utc=f"2026-10-0{number}T10:00:10Z",
+                                sources=[{"flight_id": number}]))
+
+        def of(number):
+            flown = configuration.of_flight(self.con, flights[number - 1], flights)
+            rows = {row.get("part") or row["key"]: row["unchanged"] for row in [*flown["hardware"], *flown["software"]]}
+            return {name: row and (row["since"]["flight_id"], row.get("before", "never")) for name, row in rows.items()}
+        fourth = of(4)
+        self.assertEqual(fourth["Batteries"], (3, dict(value="6S", amount=2, arrangement="")))
+        self.assertEqual((fourth["Propellers"], fourth["autopilot"]), ((1, "never"), (1, "never")))
+        self.assertEqual((fourth["flight_plan"][0], fourth["flight_plan"][1]["value"]), (2, "Field"))
+        self.assertEqual((of(2)["Batteries"], of(3)["Batteries"], of(2)["flight_plan"]), (None, None, None))
+        self.assertNotIn("unchanged", configuration.of_flight(self.con, flights[0], flights)["software"][0])
 
     def test_layout_and_the_case_of_attribute_names_are_no_new_version(self):
         old = '<airframe name="Quad">\n  <define name="P" value="a"/>\n  <define name="D" value="1"/>\n</airframe>'

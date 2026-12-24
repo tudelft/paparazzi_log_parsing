@@ -58,12 +58,13 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 ### Flight page
 
 - **Overview** shows the aircraft, crew, project, operator and category, the flight plan, distance, battery, wind and
-  how many parts and versions changed since the last flight.
+  how many parts and versions changed since the previous flight.
   **Edit flight** changes them in one dialog (click a value to open it at that field); **⋯** re-parses or deletes the log.
   **⋯ → Add to technical log…** writes down
   what happened to the aircraft on this flight.
-- **Configuration** lists the parts and software the aircraft flew with next to those of its last flight, what
-  changed first; **Changes** shows the changed lines of the airframe or flight plan.
+- **Configuration** lists the parts and software the aircraft flew with next to those of its previous flight, what
+  changed first; for the others, since which flight they are the same and what it was before. **Changes** shows the
+  changed lines of the airframe or flight plan.
 - **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (1×–30×), **Follow**, the time slider and the
   flight modes. **View ▾** sets how much of the path shows (all, or only around the time shown), the flight plan,
   model, ground, buildings and events (which kinds, and from which message level); **+ Add chart** chooses what is
@@ -149,7 +150,8 @@ tabs. The **Audit log** (admins) lists every admin change, deletion and sent ema
   - **Configuration**: the parts fitted by date and, from the logs, the airframe, autopilot version and flight plan.
     Click an airframe or flight plan to read it as it was flown, or an autopilot version for its commit on GitHub. When
     the contents changed under the same name, the versions are numbered: open **… versions** to see each,
-    and **Changes** for what is different from the version flown before it. The periods run from the first to the last
+    and **Changes** for what is different from the version flown before it, or from another one
+    that you choose there. The periods run from the first to the last
     takeoff; click the number of flights to see them.
     **Change part** for a new part, with an amount when there is more than one (8× shows before it)
     and then, when useful, their arrangement, such as 4× 6S 11000mAh (12S2P).

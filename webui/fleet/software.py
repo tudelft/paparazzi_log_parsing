@@ -7,6 +7,7 @@ import re
 from flask import abort, jsonify, request
 
 from core import db
+from fleet import aircraft_shared as shared
 import web
 
 routes = web.Routes()
@@ -160,6 +161,10 @@ def is_changed(item, last):
     return item["value"] != last["value"] or bool(item["hash"] and last["hash"] and item["hash"] != last["hash"])
 
 
+def is_same(item, other):
+    return not is_changed(item, other)
+
+
 def software_side(key, item, entries):
     """What a flight flew with of one item: its value; number: of its version, None when the aircraft flew only one of
     that name; aircraft_id: of the log to open the file from, None without its contents."""
@@ -168,9 +173,20 @@ def software_side(key, item, entries):
                 aircraft_id=item["aircraft_id"] if item["hash"] else None)
 
 
+def unchanged_side(key, entry, entries):
+    """shared.unchanged() of one item up to this flight, with before as software_side(). Flights whose log lacks the item
+    do not count."""
+    steps = [(flight, found[key]) for flight, found in entries
+             if found[key] and flight["takeoff_utc"] <= entry["takeoff_utc"]]
+    found = shared.unchanged(steps, is_same) if steps else None
+    if found and "before" in found:
+        found["before"] = software_side(key, found["before"], entries)
+    return found
+
+
 def of_flight(con, entry, last_flight, flights):
-    """[{key, item, software_side(), commits, last, changed}] of a flight. last and changed: against last_flight, left
-    out without one. flights: the logbook entries of the aircraft."""
+    """[{key, item, software_side(), commits, last, changed, unchanged}] of a flight. The last three: against
+    last_flight, left out without one. flights: the logbook entries of the aircraft."""
     def of(flight):
         return flown_with(flight, software_of(con, [source["flight_id"] for source in flight.get("sources") or []]))
 
@@ -185,7 +201,8 @@ def of_flight(con, entry, last_flight, flights):
         if key == "autopilot":
             row["commits"] = commit_links(item["value"], commits_of(con, item["aircraft_id"]))
         if last_flight:
-            row.update(last=last and software_side(key, last, entries), changed=is_changed(item, last))
+            row.update(last=last and software_side(key, last, entries), changed=is_changed(item, last),
+                       unchanged=unchanged_side(key, entry, entries))
         rows.append(row)
     return rows
 
@@ -221,12 +238,57 @@ def changed_lines(old, new):
     return lines
 
 
+def versions_of(flown):
+    """[{value, number, aircraft_id, aircraft_ids, since}], the last first flown first: every version of an airframe or
+    flight plan of the aircraft. number: None when only one of that name was flown; aircraft_ids: of all logs with it;
+    since: its first takeoff."""
+    numbers = version_numbers(flown)
+    versions = {}
+    for flight, item in flown:
+        if not item["hash"]:
+            continue
+        known = numbers[item["value"]]
+        version = versions.setdefault((item["value"], item["hash"]), dict(
+            value=item["value"], number=known[item["hash"]] if len(known) > 1 else None,
+            aircraft_id=item["aircraft_id"], aircraft_ids=[], since=flight["takeoff_utc"]))
+        version["aircraft_ids"].append(item["aircraft_id"])
+    return list(versions.values())[::-1]
+
+
+def version_before(items, start):
+    """The log of the version flown before items[start]: of the same name, else of another; None for the first."""
+    current = items[start]
+    earlier = [item for item in items[:start][::-1] if item["hash"] and is_changed(item, current)]
+    same_name = [item for item in earlier if item["value"] == current["value"]]
+    return next((item["aircraft_id"] for item in [*same_name, *earlier]), None)
+
+
+def flown_versions(con, ac_pk, kind):
+    """{versions, run, previous} of the airframe or flight plan of a log, among the flights of its aircraft that this
+    user may see. run: the flights in a row with the same version around it ({first, last, flights, is_latest}), None
+    when it has no flight in the logbook; previous: version_before()."""
+    drone_id = con.execute("SELECT drone_id FROM aircraft WHERE id=?", (ac_pk,)).fetchone()["drone_id"]
+    entries = entries_of(con, shared.flights_of(drone_id)) if drone_id else []
+    flown = [(flight, found[kind]) for flight, found in entries if found[kind]]
+    items = [item for _, item in flown]
+    place = max((index for index, item in enumerate(items) if item["aircraft_id"] == ac_pk), default=None)
+    if place is None:
+        return dict(versions=versions_of(flown), run=None, previous=None)
+    start = shared.run_start(items[:place + 1], is_same)
+    end = len(items) - 1 - shared.run_start(items[place:][::-1], is_same)
+    run = dict(first=shared.flight_ref(flown[start][0]), last=shared.flight_ref(flown[end][0]),
+               flights=end - start + 1, is_latest=end == len(items) - 1)
+    return dict(versions=versions_of(flown), run=run, previous=version_before(items, start))
+
+
 @routes.get("/api/aircraft/<int:ac_pk>/software/<kind>")
 def software_contents(ac_pk, kind):
-    """{text, changes}: the airframe or flight_plan of a log; changes: its lines that differ from those of another log
-    (?compare=<its aircraft number>)."""
+    """The airframe or flight_plan of a log: {text, versions, run, previous}, or with ?compare=<aircraft number of
+    another log> {changes}: its lines that differ from those of that log."""
     if kind not in FILES:
         abort(404)
     text = contents_of(ac_pk, kind)
     other = request.args.get("compare", type=int)
-    return jsonify(text=text, changes=None if other is None else changed_lines(contents_of(other, kind), text))
+    if other is not None:
+        return jsonify(changes=changed_lines(contents_of(other, kind), text))
+    return jsonify(text=text, **flown_versions(web.conn(), ac_pk, kind))

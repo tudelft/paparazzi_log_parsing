@@ -662,7 +662,7 @@ time, then the Operation and Flight groups, the comment and a small non-interact
 Classification shows only when it is not simply a flight; battery and logged wind are takeoff → landing rows,
 coordinates are on hover over the place name, and INS values are under Log sources; log sources, upload details
 and raw-data links are folded away. The **Configuration** tab (hidden when there is nothing to show) puts parts and
-software next to those of the last flight of the aircraft. Changes are made with **Edit flight** ([below](#flight-page-changes));
+software next to those of the previous flight of the aircraft. Changes are made with **Edit flight** ([below](#flight-page-changes));
 the Files tab is the file manager described under attachments (compact list, search, category filter, **Upload files**, a click on a file's row to edit it). Autopilot software is shown in the Configuration tab with the decoded version, Git commit and base tag links,
 and warnings for local (dirty) changes. Multiple reported builds remain visible; raw version messages
 can be expanded. Commit links use `paparazzi/paparazzi` and may not resolve for private forks.
@@ -1830,7 +1830,8 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   the order in which they show (`drone_part_order`); a part without a place in it, such as a new one, comes last. The
   flight page shows both (`configuration` of the flight detail), each line with `last` (its value on the last flight
   of the aircraft before this one that the viewer may see, `last_flight`) and `changed`; a part that only the last
-  flight had is a line without a value.
+  flight had is a line without a value. A line that is the same has `unchanged`: `since`, the first flight in a row with
+  it, and `before`, its value before that (left out when it was never another).
   Another value, amount or arrangement is a change; the totals of a part add up its arrangements.
 - **Software** (`fleet/software.py`) comes from the logs: `autopilot_versions`, `airframe_name`, `flight_plan_name`,
   `airframe_hash` and `flight_plan_hash` of `aircraft`; the last four are filled once, in the background after an
@@ -1838,8 +1839,9 @@ editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
   (`db.HASH_RULES`). A hash is of the contents (`db.contents_hash`): layout, comments, and the order and upper or lower
   case of attribute names do not count (nor do indentation and that case in the changed lines), and changes in other
   files (modules, settings) do not show in it. Versions of one name are numbered in the order flown, counting only
-  flights the viewer may see. `GET /api/aircraft/<id>/software/airframe|flight_plan` gives the XML of a log and, with
-  `?compare=<id>`, the changed lines; both logs must be visible to the user. A version links to the commit that the
+  flights the viewer may see. `GET /api/aircraft/<id>/software/airframe|flight_plan` gives the XML of a log, the
+  `versions` its aircraft flew, the flights in a row with this one (`run`) and the version before it (`previous`); with
+  `?compare=<id>` only the changed lines; both logs must be visible to the user. A version links to the commit that the
   firmware lookup found. A period or version runs from its first to its last takeoff (`since`, `until`) and lists its
   flights (`flight_ids`), which the page shows from the flights it already has.
 - **Named configurations** (`fleet/named_configurations.py`, `drone_configurations`): a short name (unique per aircraft,
