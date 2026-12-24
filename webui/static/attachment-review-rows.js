@@ -75,7 +75,7 @@ window.AttachmentReviewRows = (() => {
     return `<div class="af-row" data-row="${index}">
       <div class="af-row-info">
         <div class="af-row-name" title="${name}">${name}</div>
-        <div class="mute af-row-time" title="${esc(row.time.source)}">${timeHtml(row)}</div>
+        <div class="mute af-row-time" title="${esc(row.time.source)}">${timeHtml(row)}<span data-failed></span></div>
       </div>
       <div class="af-row-pick">
         <select data-target="${index}" aria-label="Upload ${name} to">${row.options.map(targetHtml).join('')}</select>

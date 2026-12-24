@@ -113,8 +113,8 @@ window.AttachmentUpload = (() => {
     byId('afStatus').textContent = '';
     state.isFinished = false;
     state.isCancelled = false;
-    setPicked(files);
     isCategoryChosen = false;
+    setPicked(files);
     byId('afLimit').textContent = `At most ${sizeText(manager.data.max_bytes)} per file. Files upload one at a time: ` +
       'keep this dialog open until they are done; a large file resumes after a lost connection.';
     byId('afUpload').showModal();
@@ -163,9 +163,12 @@ window.AttachmentUpload = (() => {
     }
     return '';
   }
-  // A file with the name of a current one replaces it on that flight/log; the old file stays as an earlier version
-  function confirmReplacing(files, storedFiles) {
-    const current = storedFiles.filter(AttachmentInfo.isCurrent);
+  // A file with the name of a current one on a chosen flight/log replaces it there; the old file stays as an earlier
+  // version. Only the files of this page are known here.
+  function confirmReplacing(files, storedFiles, targets) {
+    const chosen = new Set(targets.map(AttachmentTargets.key));
+    const isCurrentThere = file => file.links.some(link => !link.superseded && chosen.has(AttachmentTargets.key(link)));
+    const current = storedFiles.filter(isCurrentThere);
     const sameName = file => current.filter(old => old.filename.toLowerCase() === file.name.toLowerCase());
     const replaced = files.flatMap(sameName)
       .map(old => `${old.filename} uploaded on ${Times.date(old.uploaded_at)}`);
@@ -212,7 +215,7 @@ window.AttachmentUpload = (() => {
       status.textContent = problem;
       return;
     }
-    if (!confirmReplacing(files, usedManager.data.files)) return;
+    if (!confirmReplacing(files, usedManager.data.files, targets)) return;
     state.isCancelled = false;
     setBusy(true);
     const {left, text} = await sendAll(files, targets);

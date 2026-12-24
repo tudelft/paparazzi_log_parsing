@@ -11,6 +11,8 @@
   // The attachment-*.js files in order, as in logbook.html; attachments.js comes after them
   const ATTACHMENT_PARTS = ['base', 'info', 'list', 'summary', 'category', 'targets', 'sending', 'upload-targets',
     'upload', 'edit-links', 'edit-media', 'edit', 'photo-time', 'video-time', 'file-time', 'review-rows', 'review'];
+  const filesToReview = [];  // not opened yet
+  let isReviewLoading = false;
   const $ = id => document.getElementById(id);
 
   function build() {
@@ -357,16 +359,46 @@
     document.head.appendChild(tag);
   }
 
-  function reviewFiles(files) {
-    const go = () => window.AttachmentFiles.review(files);
-    if (window.AttachmentFiles?.review) { go(); return; }
-    for (const src of [...ATTACHMENT_PARTS.map(part => `/attachment-${part}.js`), '/attachments.js']) {
+  function loadAttachmentScripts() {
+    const load = src => new Promise((resolve, reject) => {
       const tag = document.createElement('script');
       tag.src = src;
       tag.async = false;  // they run in this order
-      if (src === '/attachments.js') tag.onload = go;
+      tag.onload = resolve;
+      tag.onerror = reject;
       document.head.appendChild(tag);
+    });
+    const sources = [...ATTACHMENT_PARTS.map(part => `/attachment-${part}.js`), '/attachments.js'];
+    return Promise.allSettled(sources.map(load)).then(results => results.every(({status}) => status === 'fulfilled'));
+  }
+
+  // Files that come while the scripts load, or before a load that failed, wait for the next one
+  async function reviewFiles(files) {
+    filesToReview.push(...files);
+    if (isReviewLoading || !filesToReview.length) return;
+    if (!window.AttachmentFiles?.review) {
+      isReviewLoading = true;
+      const isLoaded = await loadAttachmentScripts();
+      isReviewLoading = false;
+      if (!isLoaded) {
+        delete window.AttachmentFiles;  // a part of it is missing
+        showReviewError();
+        return;
+      }
     }
+    $('uploadReviewError')?.remove();
+    window.AttachmentFiles.review(filesToReview.splice(0));
+  }
+  function showReviewError() {
+    open();
+    $('uploadReviewError')?.remove();
+    note(`<div id="uploadReviewError"><span class="badge error">error</span>
+      ${filesToReview.length} other file(s) not opened: no connection.
+      <button type="button">Try again</button></div>`);
+    $('uploadReviewError').querySelector('button').onclick = () => {
+      close();
+      reviewFiles([]);
+    };
   }
 
   async function fromDrop(e) {

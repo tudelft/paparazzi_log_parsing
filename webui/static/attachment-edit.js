@@ -57,7 +57,7 @@ window.AttachmentEdit = (() => {
         <p>The file is stored once and shared by all its links: a change shows on every flight / log it is linked to.
           Only links you can access are listed; removing the last link deletes the stored file.</p>
       </details>
-      <button type="submit">Save</button>
+      <button type="submit" id="afEditSave">Save</button>
     </div>
   </form>
   ${LINKS_HTML}
@@ -93,23 +93,31 @@ window.AttachmentEdit = (() => {
     byId('afEdit').showModal();
   }
 
-  async function save(event) {
-    event.preventDefault();
+  async function sendChanges() {
     const url = `/api/attachments/${file.id}`;
     const body = {description: byId('afEditDescription').value};
     const category = byId('afEditCategory').value;
     if (category !== (file.category || '')) body.category = category || null;
+    await sendJson('PATCH', url, body);
+    const mediaChanges = AttachmentEditMedia.changes(file);
+    if (Object.keys(mediaChanges).length) {
+      await sendJson('PUT', `${url}/sync`, mediaChanges);
+      document.dispatchEvent(new Event('mediachanged'));
+    }
+  }
+  async function save(event) {
+    event.preventDefault();
+    const button = byId('afEditSave');
+    if (button.disabled) return;
+    button.disabled = true;  // one Save at a time
     try {
-      await sendJson('PATCH', url, body);
-      const mediaChanges = AttachmentEditMedia.changes(file);
-      if (Object.keys(mediaChanges).length) {
-        await sendJson('PUT', `${url}/sync`, mediaChanges);
-        document.dispatchEvent(new Event('mediachanged'));
-      }
+      await sendChanges();
       byId('afEdit').close();
+      button.disabled = false;
       await manager.reload();
     } catch (error) {
       byId('afEditError').textContent = error.message;
+      button.disabled = false;
     }
   }
 

@@ -15,7 +15,7 @@ window.AttachmentUploadTargets = (() => {
   }
 
   function noteText(scope) {
-    if (!scope) return 'Add flights / logs with Find more.';
+    if (!scope) return 'Choose them under "Add other flights / logs".';
     if (scope.note) return scope.note;
     const labels = scope.targets.slice(0, 3).map(target => target.label.replace(/ - flight /, ' #'));
     return labels.join(' · ') + (scope.targets.length > 3 ? ' · …' : '');
