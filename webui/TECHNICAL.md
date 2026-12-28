@@ -867,7 +867,8 @@ A module can add a key scope of its own ([Modules](#modules), **Key scopes**); s
 Routes that need a browser session keep refusing every key, old full keys included. Among them are the account routes
 that could give a key holder a sign-in or more rights: adding a user (`POST /api/admin/users`), a setup link
 (`POST /api/admin/users/<id>/setup-link`), changing an account's email (`PUT /api/admin/users/<id>`), removing a
-password (`DELETE /api/admin/users/<id>/password`), admin rights, names, merges and keys of other people.
+password (`DELETE /api/admin/users/<id>/password`), admin rights, names, aliases, merges and keys of other people.
+The list of People (`GET /api/admin/people`) and the text of an email (`GET /api/admin/mail/<id>`) need one too.
 
 `POST /api/keys` takes `scopes` (a list; the admin-only ones are refused for other people); without it the key gets
 only `read` (`read_only` is still accepted and makes no difference). `PUT /api/keys/<id>` (browser session) and, for
@@ -2554,7 +2555,8 @@ approval tick or options; instead a list of qualification types (`booking_thing_
 books directly is enough to skip approval); without rules everyone may. Administrators and the item's approvers
 plan without approval and decide the rest. **Who sees it** (`qualification_for`): `booking` (everyone, the default) or
 `viewing` (only who may plan, administrators and its approvers; `bookings.access`). In the agenda an item someone may
-not see has no tab.
+not see has no tab, and its routes (options, preparation, a slot) answer 404; the people of a slot's teams still see
+that slot.
 
 The checks start with **Time: daylight (UDP)** when `LOGDB_TIME_ZONE` is a Dutch zone (`daylight.py`): the slot must
 lie in the uniform daylight period, 15 minutes before sunrise to 15 minutes after sunset at De Bilt (one time for the
@@ -2649,7 +2651,8 @@ time (local times in `LOGDB_TIME_ZONE`, 30 minutes before and after), each to th
 flight's PIC, PAC or GCS operator, or whose aircraft flew it. Flights there that match no team are listed as *Other
 flights here*. The team's PIC, whoever added it, administrators and approvers link a flight to a team by hand or keep
 it out (`POST /api/operations/teams/<id>/flights`, `flight_id`, `action` link or unlink; a link takes the flight from
-any other team, also of another slot). These decisions (`operation_flight_links`) address a flight by log, ac_id and
+any other team, also of another slot). Only an approved team sets the operator, category and PIC of its flights.
+These decisions (`operation_flight_links`) address a flight by log, ac_id and
 parser flight number with its takeoff time, like the paper-record links, so they survive a re-parse and a renumbered
 flight drops its stale link. The slot dialog lists each team's flights (✕ keeps one out) and the other flights with
 *Link to …*; the flight page (`operation` in `/api/flights/<id>/detail`) shows **Flight plan**: the slot (a link that opens
@@ -2658,7 +2661,8 @@ it, `slot=` in the agenda URL), the team, its height and buffer and whether it w
 
 The preparation is taken when a team books, joins or is edited, and stored with it: the weather forecast for the slot
 (`weather.forecast_window`, Open-Meteo hourly, up to 16 days ahead, cached 30 minutes per position; later slots say so),
-the checks (the PIC's and crew's approved qualifications of the rule types valid on the slot's date, and the aircraft's
+the checks (the PIC's and crew's approved qualifications of the rule types valid on the slot's date, without their
+numbers and end dates, and the aircraft's
 fleet status: `Ready` or not set is fine) and the NOTAM check (`LOGDB_NOTAM_URL`, a tick and a reference). Fleet
 aircraft have no registration or insurance data, so these are not checked yet.
 
@@ -2721,7 +2725,8 @@ a disabled account or external crew get nothing. Daily summaries and the reminde
 `LOGDB_MAIL_DAILY_HOUR` (local time). A relay that cannot be reached is retried; a mail is marked failed after five
 attempts or at once when the relay refuses the address. Once-only mails (reminders, overlap and parse-error notices)
 are recorded in `mail_sent_keys`, so a reminder comes once per qualification, end date and step. Rows older than 90
-days are deleted, and the body of a sent account mail is cleared because it holds a one-time link. Admins see the
+days are deleted. The body of an account mail holds a one-time link: it is never shown, and cleared once the mail is
+sent or failed. Admins see the
 last 90 days in the **Audit log**, tab **Emails** (`GET /api/admin/mail`, `?status=sent|waiting|failed`; 20 rows per page with Rows per page and the pager below, `mailsize` in the URL; a row opens
 the mail). The tables are in `db.LOGBOOK_UNRELATED`.
 
@@ -3500,7 +3505,8 @@ copied from the account page:
    `cli_logins.address`, and its age), with a warning to allow only a login the user started just now. The user
    compares the code and presses **Allow** or **Deny**
    (`POST /api/cli-login/<user_code>` with JSON `{"approve": true}`, browser session only). Approval is never
-   automatic on opening the link, so a link sent by someone else cannot obtain a key.
+   automatic on opening the link, **Allow** works only after the page has been in view for a second, and other sites
+   cannot show the page in a frame, so a link sent by someone else cannot obtain a key.
 3. The client polls `POST /api/cli-login/token` with `device_code` and gets the RFC 8628 errors
    `authorization_pending`, `slow_down`, `access_denied` or `expired_token` until then. Once approved it receives,
    exactly once, a new API key of the approving user with the scopes `read logs:upload logs:edit`

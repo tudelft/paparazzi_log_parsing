@@ -113,6 +113,7 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    # account routes that can lead to a sign-in or more rights: browser session only, for every key
                    "admin_add_user", "admin_new_setup_link", "admin_update_user", "admin_remove_password",
                    "admin_set_admin", "admin_rename_user", "admin_merge_users", "admin_move_sso", "admin_set_external",
+                   "admin_add_alias", "admin_delete_alias",
                    "admin_set_user_operator", "admin_add_external", "admin_narrow_user_key", "admin_revoke_user_key",
                    "start_view_as", "stop_view_as", "grant_module_scope", "revoke_module_scope",
                    # other administration that needs a browser session (also for old full keys)

@@ -637,6 +637,7 @@ def admin_move_sso(user_id):
 @routes.get("/api/admin/people")
 def admin_people():
     """Users with their aliases, plus the names seen in logs that are not linked to any user yet."""
+    web.session_required()
     web.admin_required()
     con = web.conn()
     with_logs = people_with_logs(con)
@@ -821,6 +822,7 @@ def admin_set_external(user_id):
 
 @routes.post("/api/admin/aliases")
 def admin_add_alias():
+    web.session_required()
     web.admin_required()
     body = request.get_json(silent=True) or {}
     alias = (body.get("alias") or "").strip()
@@ -840,6 +842,7 @@ def admin_add_alias():
 
 @routes.delete("/api/admin/aliases")
 def admin_delete_alias():
+    web.session_required()
     web.admin_required()
     alias = ((request.get_json(silent=True) or {}).get("alias") or "").strip()
     con = web.conn()

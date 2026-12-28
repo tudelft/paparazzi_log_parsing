@@ -1005,6 +1005,14 @@ def no_cache_pages(resp):
     return resp
 
 
+@app.after_request
+def own_frames_only(resp):
+    """Other sites cannot show our pages in a frame. A page with a policy of its own (documents/safety.py) keeps it."""
+    if resp.mimetype == "text/html":
+        resp.headers.setdefault("Content-Security-Policy", "frame-ancestors 'self'")
+    return resp
+
+
 COMPRESSED_TYPES = {"application/json", "text/html", "text/css", "text/javascript", "application/javascript"}
 COMPRESSED_FILE_MAX = 2 << 20  # pages and scripts from disk; larger files are downloads
 
