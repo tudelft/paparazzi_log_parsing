@@ -33,7 +33,7 @@ import time
 import uuid
 import zipfile
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urlsplit
 from pathlib import Path
 
 from flask import Flask, Response, abort, g, jsonify, make_response, redirect, request, session
@@ -1012,6 +1012,25 @@ def cors_headers(resp):
             resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-Bulk-Reservation, X-Attachment-Metadata"
             resp.headers["Access-Control-Max-Age"] = "600"
     return resp
+
+
+@app.before_request
+def refuse_other_sites():
+    """Refuse changes that another site has a signed-in person's browser send (CSRF). SameSite=Lax does not stop hosts
+    under the same domain: a browser counts those as the same site. Requests without either header come from scripts,
+    and those with an API key do not depend on the browser's cookie."""
+    if request.method in ("GET", "HEAD", "OPTIONS"):
+        return None
+    if request.headers.get("Authorization", "")[:7].lower() == "bearer ":
+        return None
+    if request.endpoint in PUBLIC_ENDPOINTS and request.endpoint != "login":  # saml_acs: TU Delft posts its answer
+        return None
+    fetch_site, origin = request.headers.get("Sec-Fetch-Site"), request.headers.get("Origin")
+    if fetch_site:
+        allowed = fetch_site in ("same-origin", "none")
+    else:  # an old browser, or plain http
+        allowed = not origin or urlsplit(origin).netloc == request.host
+    return None if allowed else (jsonify(error="This request came from another site."), 403)
 
 
 @app.before_request

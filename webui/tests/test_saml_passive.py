@@ -16,6 +16,7 @@ import web
 class FakeAuth:
     def __init__(self, ok=True, reason=None):
         self.ok, self.reason, self.login_args = ok, reason, None
+        self.answers = "request-1"
 
     def login(self, return_to=None, is_passive=False):
         self.login_args = (return_to, is_passive)
@@ -29,6 +30,12 @@ class FakeAuth:
 
     def is_authenticated(self):
         return self.ok
+
+    def get_last_request_id(self):
+        return "request-1"
+
+    def get_last_response_in_response_to(self):
+        return self.answers
 
     def get_last_error_reason(self):
         return self.reason
@@ -48,6 +55,7 @@ class SamlPassiveTests(unittest.TestCase):
             saml_enabled=lambda: self.enabled,
             passive_enabled=lambda: self.enabled and self.passive,
             auth_for=self.auth_for,
+            over_https=lambda request: request.is_secure,
             identity_from_auth=lambda auth: {"subject": "s1", "email": "a@example.org"},
             metadata_url=lambda: "https://idp.example/metadata")
 
@@ -65,7 +73,7 @@ class SamlPassiveTests(unittest.TestCase):
         accounts.routes.register(self.app)  # the login routes; require_login comes from app.py
         namespace = dict(app=self.app, request=request, session=session, redirect=redirect, jsonify=jsonify, g=g,
                          urlencode=urlencode, SSO_CHECKED=accounts.SSO_CHECKED, conn=lambda: self,
-                         user_for_key=lambda key: None, scopes=None, profiles=None)
+                         user_for_key=lambda key: None, note_use=lambda user: None, scopes=None, profiles=None)
         tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
         nodes = [n for n in tree.body
                  if (isinstance(n, ast.FunctionDef) and n.name == "require_login")
@@ -144,6 +152,23 @@ class SamlPassiveTests(unittest.TestCase):
         with self.assertLogs(self.app.logger, "WARNING"):
             loc = self.location(self.client.post("/saml/acs", data={"RelayState": "/flights"}))
         self.assertEqual(loc, "/login?error=sso")
+
+    def test_over_https_only_the_browser_that_started_the_sign_in_gets_it(self):
+        def answer(client):
+            return self.location(client.post("/saml/acs", data={"RelayState": "/flights"}, base_url="https://localhost"))
+
+        with self.assertLogs(self.app.logger, "WARNING"):
+            self.assertEqual(answer(self.client), "/login?error=sso")
+        started = self.client.get("/login/tudelft", base_url="https://localhost").headers["Set-Cookie"]
+        for part in ("__Host-saml_requests=request-1", "Secure", "HttpOnly", "Path=/", "SameSite=None"):
+            self.assertIn(part, started)
+        with self.assertLogs(self.app.logger, "WARNING"):
+            self.assertEqual(answer(self.app.test_client()), "/login?error=sso")
+        self.assertEqual(self.logins, [])
+        self.assertEqual(answer(self.client), "/flights")
+        with self.assertLogs(self.app.logger, "WARNING"):  # the same answer again
+            self.assertEqual(answer(self.client), "/login?error=sso")
+        self.assertEqual(len(self.logins), 1)
 
     def test_relay_state_cannot_redirect_elsewhere(self):
         for relay in ("passive://evil.example", "//evil.example", "https://evil.example"):

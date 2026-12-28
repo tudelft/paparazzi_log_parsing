@@ -50,19 +50,6 @@ OCR_TOO_LONG = "OCR took too long; fill in the fields."
 QR_TOO_LONG = "Reading the QR code took too long; fill in the fields."
 
 
-def user_keys(con, user_id=None):
-    names = {}
-    for user in con.execute("SELECT id,username,display_name FROM users" + (" WHERE id=?" if user_id else ""),
-                            (user_id,) if user_id else ()):
-        names.setdefault(user["username"].casefold(), user["id"])
-        if user["display_name"]:
-            names.setdefault(user["display_name"].casefold(), user["id"])
-    for row in con.execute("SELECT user_id,alias FROM user_aliases" + (" WHERE user_id=?" if user_id else ""),
-                           (user_id,) if user_id else ()):
-        names[row["alias"].casefold()] = row["user_id"]
-    return names
-
-
 def crew_keys(con):
     """Explicit aliases override unique display names; login usernames are not implicit aliases."""
     names = {}

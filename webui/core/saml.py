@@ -102,13 +102,17 @@ def sp_urls(base):
     }
 
 
+def over_https(request):
+    """The site is served over https: SAML answers are then checked strictly."""
+    return request.is_secure or env_bool("COOKIE_SECURE")
+
+
 def settings_for(request, data_dir: Path):
     urls = sp_urls(request.url_root)
     key, cert = ensure_sp_certs(data_dir)
     idp = _load_idp(metadata_url())
-    https = request.is_secure or env_bool("COOKIE_SECURE")
     return {
-        "strict": https,
+        "strict": over_https(request),
         "debug": False,
         "sp": {
             "entityId": urls["entityId"],

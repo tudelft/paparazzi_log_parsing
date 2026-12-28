@@ -135,7 +135,10 @@ $('f').onsubmit = async e => {
   }
 };
 function safeNext() {
-  return next && next.startsWith('/') && !next.startsWith('//') && !next.startsWith('/profile') ? next : (next ? '/' : '/account?tab=profile');
+  if (!next) return '/account?tab=profile';
+  // browsers read a backslash as / and skip control characters, so /\host would leave the site
+  const isOwnPage = next.startsWith('/') && !next.startsWith('//') && !/[\\\x00-\x1f]/.test(next);
+  return isOwnPage && !next.startsWith('/profile') ? next : '/';
 }
 
 (async () => {
