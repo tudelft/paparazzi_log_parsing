@@ -102,6 +102,9 @@ SETTINGS = {
         "WORLD_CACHE_DAYS": ("90", "Days a copy in the 3D view's cache is used before it is fetched again"),
         "OVERPASS_URL": ("https://overpass-api.de/api/interpreter", "Overpass API for OpenStreetMap buildings in the 3D "
                                                                     "view (outside the Netherlands, where the 3D BAG is used)"),
+        "PARSE_TIMEOUT_S": ("900", "Longest time parsing one log may take (seconds); after it the log gets an error"),
+        "PARSE_MEMORY_MB": ("3072", "Most memory the parser of one log may use (MB, Linux only); with more the log "
+                                    "gets an error"),
         "PATH_RATE": ("5", "Flight path points stored per second (0 disables the map path)"),
         "ATTACHMENT_MAX_BYTES": ("10737418240", "Maximum original size per attachment in bytes (default: 10 GiB)"),
         "ATTACHMENT_CATEGORIES": ("Preparation & permits, Notes, Media, Data, Analysis, Archive", "Categories of attachments, comma-separated, "
@@ -345,7 +348,8 @@ def check():
         parse_categories(env("ATTACHMENT_CATEGORIES"))
     except ValueError as exc:
         errors.append(f"LOGDB_ATTACHMENT_CATEGORIES: {exc}")
-    for setting in ("BULK_MAX_PENDING", "BULK_MAX_BYTES", "LOCAL_MIN_FREE_BYTES"):
+    for setting in ("BULK_MAX_PENDING", "BULK_MAX_BYTES", "LOCAL_MIN_FREE_BYTES", "PARSE_TIMEOUT_S",
+                    "PARSE_MEMORY_MB"):
         if env_int(setting) <= 0:
             errors.append(f"LOGDB_{setting} must be positive")
     known = set(ALL) | CLIENT_ONLY | set(RETIRED)

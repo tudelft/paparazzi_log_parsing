@@ -862,15 +862,15 @@ class AttachmentTests(test_historical.AppTests):
                 self.assertEqual(archive.read("sample.log"), xml)
                 self.assertEqual(archive.getinfo("sample.data").compress_type, zipfile.ZIP_DEFLATED)
 
-            def parser(cmd, stdout, stderr):
+            def parser(cmd, folder, **limits):
                 parsed = Path(cmd[-1])
                 self.assertEqual(parsed.read_bytes(), raw)
                 self.assertEqual(parsed.with_suffix(".log").read_bytes(), xml)
-                stdout.write(b'{"aircraft":[]}')
-                return type("Result", (), dict(returncode=0))()
+                return {"aircraft": []}
 
-            with patch("subprocess.run", side_effect=parser):
+            with patch("logbook.parser_process.read_document", side_effect=parser) as read:
                 self.ns["parse_log"](log["id"])
+            read.assert_called_once()
             row = self.con.execute("SELECT status,error,paths_file FROM logs WHERE id=?", (log["id"],)).fetchone()
             self.assertEqual(row["status"], "done", row["error"])
             self.addCleanup((root / row["paths_file"]).unlink, missing_ok=True)

@@ -14,7 +14,8 @@ import re
 import struct
 import subprocess
 import threading
-from bisect import bisect_right
+import time
+from bisect import bisect_left, bisect_right
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -24,7 +25,8 @@ PARSER_NAME = "mav-log"
 PARSER_VERSION = "1.4.0"
 BLACKBOX_PARSER_NAME = "blackbox"
 BLACKBOX_PARSER_VERSION = "1.0.3"
-BLACKBOX_DECODE_TIMEOUT_S = 300
+BLACKBOX_DECODE_TIMEOUT_S = 300  # for all logs in one file together
+MAX_LINE_BYTES = 65536
 
 LOG_PX4 = "px4_ulog"
 LOG_AP = "ardupilot"
@@ -114,7 +116,7 @@ def sniff(path) -> str | None:
     """Return log_type for a PX4/ArduPilot/tlog/Blackbox file, or None for Paparazzi / unknown."""
     p = Path(path)
     try:
-        head = p.read_bytes()[:4096]
+        head = _head(p, 4096)
     except OSError:
         return None
     if not head:
@@ -134,6 +136,11 @@ def sniff(path) -> str | None:
     if looks_ap_text(head):
         return LOG_AP
     return None
+
+
+def _head(path, size):
+    with open(path, "rb") as file:
+        return file.read(size)
 
 
 def looks_blackbox(head: bytes) -> bool:
@@ -158,7 +165,7 @@ def looks_ap_text(head: bytes) -> bool:
 
 def looks_paparazzi_xml(path) -> bool:
     try:
-        head = Path(path).read_bytes()[:800].lstrip()
+        head = _head(path, 800).lstrip()
     except OSError:
         return False
     low = head.lower()
@@ -171,15 +178,23 @@ def parse(path, sha256=None, path_rate=5.0, log_type=None, blackbox_decode=None)
     kind = log_type or sniff(p)
     if kind is None:
         raise RuntimeError(f"not a PX4, ArduPilot, MAVLink or Blackbox log: {p.name}")
-    raw = p.read_bytes()
-    digest = sha256 or hashlib.sha256(raw).hexdigest()
+    size = p.stat().st_size
+    digest = sha256 or _sha256(p)
     if kind == LOG_PX4:
-        return _parse_ulog(p, digest, len(raw), path_rate)
+        return _parse_ulog(p, digest, size, path_rate)
     if kind == LOG_TLOG:
-        return _parse_tlog(p, digest, len(raw), path_rate)
+        return _parse_tlog(p, digest, size, path_rate)
     if kind in (LOG_BLACKBOX, LOG_BF, LOG_INDI):
-        return _parse_blackbox(p, digest, len(raw), path_rate, decoder=blackbox_decode)
-    return _parse_ardupilot(p, digest, len(raw), path_rate)
+        return _parse_blackbox(p, digest, size, path_rate, decoder=blackbox_decode)
+    return _parse_ardupilot(p, digest, size, path_rate)
+
+
+def _sha256(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as file:
+        while chunk := file.read(1024 * 1024):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 # ---------------------------------------------------------------------------------------------------------------------
@@ -502,6 +517,10 @@ def _merge_latest(streams):
     return out
 
 
+def _in_order(values):
+    return all(a <= b for a, b in zip(values, values[1:]))
+
+
 def _split_flights(samples, armed, t0_epoch, path_rate, *, airborne=None, strict_positions=False, local_fallback=False):
     """samples: list of (t, dict). armed: list of (t, bool)."""
     if not samples:
@@ -526,14 +545,23 @@ def _split_flights(samples, armed, t0_epoch, path_rate, *, airborne=None, strict
         segments = [(samples[0][0], t_end, True)]
     else:
         segments = []
+        airborne_times = [time_s for time_s, _ in airborne or []]
+        airborne_in_order = _in_order(airborne_times)
+
+        def flying_at(t):
+            """The last airborne state given up to time t; flying when there is none."""
+            if airborne_in_order:
+                index = bisect_right(airborne_times, t) - 1
+                return airborne[index][1] if index >= 0 else True
+            return next((flying for time_s, flying in reversed(airborne) if time_s <= t), True)
+
         state, start = False, None
         for t, on in armed:
             if on and not state:
                 start = t
                 state = True
             elif not on and state:
-                complete = airborne is None or not next(
-                    (flying for time_s, flying in reversed(airborne) if time_s <= t), True)
+                complete = airborne is None or not flying_at(t)
                 segments.append((start, t, complete))
                 state = False
                 start = None
@@ -544,9 +572,13 @@ def _split_flights(samples, armed, t0_epoch, path_rate, *, airborne=None, strict
 
     dt = (1.0 / path_rate) if path_rate and path_rate > 0 else None
     sample_times = [s[0] for s in samples]
+    in_order = _in_order(sample_times)
     flights = []
     for i, (t_a, t_b, complete) in enumerate(segments, start=1):
-        window = [s for s in samples if t_a <= s[0] <= t_b]
+        if in_order:
+            window = samples[bisect_left(sample_times, t_a):bisect_right(sample_times, t_b)]
+        else:
+            window = [s for s in samples if t_a <= s[0] <= t_b]
         if not window:
             continue
         if dt:
@@ -1168,7 +1200,7 @@ def _parse_ulog(path, digest, size, path_rate):
 def _parse_ardupilot(path, digest, size, path_rate):
     from pymavlink.DFReader import DFReader_binary, DFReader_text
 
-    head = Path(path).read_bytes()[:8]
+    head = _head(path, len(DF_HEAD))
     df = DFReader_binary(str(path)) if head.startswith(DF_HEAD) else DFReader_text(str(path))
     samples_map = {}
     armed_series = []
@@ -1508,7 +1540,7 @@ def _blackbox_headers(path, offset=0):
         if offset:
             handle.seek(offset)
         while True:
-            line = handle.readline()
+            line = handle.readline(MAX_LINE_BYTES)
             if not line:
                 break
             if line.startswith(b"H "):
@@ -1676,7 +1708,8 @@ def _blackbox_decode_cmd(decoder, path, index=None):
     return cmd
 
 
-def _iter_blackbox_csv(path, decoder, index=None, keep=BLACKBOX_KEEP):
+def _iter_blackbox_csv(path, decoder, index=None, keep=BLACKBOX_KEEP, end=None):
+    """`end`: when to stop at the latest (time.monotonic()), by default BLACKBOX_DECODE_TIMEOUT_S from now."""
     decoder = decoder or blackbox_decode_bin()
     if not (os.path.isfile(decoder) and os.access(decoder, os.X_OK)):
         raise RuntimeError(f"Blackbox decoder not found or not executable: {decoder} (build it in cpp/)")
@@ -1695,7 +1728,7 @@ def _iter_blackbox_csv(path, decoder, index=None, keep=BLACKBOX_KEEP):
         except OSError:
             pass
 
-    timer = threading.Timer(BLACKBOX_DECODE_TIMEOUT_S, _kill)
+    timer = threading.Timer(BLACKBOX_DECODE_TIMEOUT_S if end is None else max(0, end - time.monotonic()), _kill)
     timer.daemon = True
     timer.start()
     try:
@@ -1739,14 +1772,15 @@ def _iter_blackbox_csv(path, decoder, index=None, keep=BLACKBOX_KEEP):
 
 def _blackbox_row_streams(path, decoder, keep=BLACKBOX_KEEP):
     """(headers, rows) per log in the file; `keep`: the columns wanted (anything with `in`)."""
-    stream = _iter_blackbox_csv(path, decoder, keep=keep)
+    end = time.monotonic() + BLACKBOX_DECODE_TIMEOUT_S
+    stream = _iter_blackbox_csv(path, decoder, keep=keep, end=end)
     try:
         first = next(stream)
     except StopIteration as stop:
         listing = stop.value
         if listing:
             for index, offset, _size in listing:
-                yield _blackbox_headers(path, offset), _iter_blackbox_csv(path, decoder, index, keep)
+                yield _blackbox_headers(path, offset), _iter_blackbox_csv(path, decoder, index, keep, end)
             return
         raise RuntimeError(f"Blackbox log {Path(path).name} contained no frames") from stop
     def with_first():
