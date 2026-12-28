@@ -501,26 +501,8 @@ def start_workers():
     db.init(DB_PATH)
     con = conn()
     migrate_modules(con)
-    if fixed := media.correct_end_times(con):
-        app.logger.warning("moved %d video time(s) from the end of the recording to its start", fixed)
-    if filled := media.fill_gcs_times(con, flights.local_zone()):
-        app.logger.warning("read the start of %d PprzGCS video(s) from their name", filled)
     HAVE_PATH_GZ = "path_gz" in {r[1] for r in con.execute("PRAGMA table_info(flights)")}
-    backfill_gps_positions(con)
-    seed_drone_projects_from_defaults(con)
-    if marked := mark_default_names_shared(con):
-        app.logger.warning("marked default autopilot name(s) as shared: %s", ", ".join(marked))
-    con.commit()
-    relink_unlinked_aircraft(con)
-    if gone := remove_file_name_aliases(con):
-        app.logger.warning("removed %d aircraft alias(es) that were only a log file name", gone)
-    assign_open_flights(con)
-    links.auto_link(con, now())
-    if merged := attachments.merge_duplicates(con, STORAGE_DIR):
-        app.logger.warning("merged %d duplicate attachment(s)", merged)
-    requeue_no_gps_logs(con)
-    requeue_tlogs(con)
-    requeue_unarmed_tlogs(con)
+    repair_data(con)
     requeue_interrupted_logs(con)
     con.execute("UPDATE ingest SET status='accepted' WHERE status='hashing'")
     con.commit()
@@ -538,6 +520,38 @@ def start_workers():
     threading.Thread(target=repair_attachments, daemon=True, name="repair-attachments").start()
     for _ in range(max(1, INGEST_WORKERS)):
         threading.Thread(target=ingest_worker, daemon=True).start()
+
+
+def repair_data(con):
+    """The corrections of stored data at each start. One that fails, for example on a damaged log, is skipped with its
+    error in the service log: the server still starts, and tries it again at the next start."""
+    steps = (
+        (media.correct_end_times, "moved %s video time(s) from the end of the recording to its start"),
+        (lambda con: media.fill_gcs_times(con, flights.local_zone()),
+         "read the start of %s PprzGCS video(s) from their name"),
+        (backfill_gps_positions, None),
+        (seed_drone_projects_from_defaults, None),
+        (lambda con: ", ".join(mark_default_names_shared(con)), "marked default autopilot name(s) as shared: %s"),
+        (relink_unlinked_aircraft, None),
+        (remove_file_name_aliases, "removed %s aircraft alias(es) that were only a log file name"),
+        (assign_open_flights, None),
+        (lambda con: links.auto_link(con, now()), None),
+        (lambda con: attachments.merge_duplicates(con, STORAGE_DIR), "merged %s duplicate attachment(s)"),
+        (requeue_no_gps_logs, None),
+        (requeue_tlogs, None),
+        (requeue_unarmed_tlogs, None),
+        (clear_failed_uploads, "removed the files of %s failed upload(s)"),
+    )
+    for step, message in steps:
+        try:
+            result = step(con)
+            con.commit()
+        except Exception:  # noqa: BLE001 - the server has to start
+            con.rollback()
+            app.logger.exception("a correction of stored data failed; it runs again at the next start")
+            continue
+        if result and message:
+            app.logger.warning(message, result)
 
 
 def repair_attachments():
@@ -595,13 +609,27 @@ def ingest_stage(rel):
 def drop_stage(stage):
     """Delete a staging directory and its parents in STAGE_DIR once they are empty."""
     shutil.rmtree(stage, ignore_errors=True)
-    for parent in stage.parents:
-        if parent in (STAGE_DIR, LOCAL_STAGE_DIR):
-            break
+    drop_empty(stage.parent)
+
+
+def drop_empty(folder):
+    """Delete a folder in a staging directory and its parents there, as far as they are empty."""
+    while folder not in (STAGE_DIR, LOCAL_STAGE_DIR):
         try:
-            parent.rmdir()
+            folder.rmdir()
         except OSError:
             break
+        folder = folder.parent
+
+
+def drop_zip(stage, zip_path):
+    """Delete an uploaded ZIP and what was unpacked from it, but not the logs in it that wait in `stage` already."""
+    shutil.rmtree(stage / "unpacked", ignore_errors=True)
+    try:
+        zip_path.unlink(missing_ok=True)
+    except OSError as exc:
+        app.logger.warning("could not remove %s: %s", zip_path, exc)
+    drop_empty(stage)
 
 
 def insert_ingest(con, kind, name, stage_rel, data_name, log_name, size_bytes, user_id, reservation=None, tags=None):
@@ -669,9 +697,25 @@ def run_ingest(ingest_id):
     else:
         try:
             ingest_pair(con, row)
-        except OSError:
+        except Exception:
             drop_stage(ingest_stage(row["stage_dir"]))
             raise
+
+
+def clear_failed_uploads(con):
+    """Delete the files that failed uploads left behind. Returns how many uploads had any."""
+    cleared = 0
+    for row in con.execute("SELECT kind, stage_dir, data_name FROM ingest WHERE status='error'").fetchall():
+        stage = ingest_stage(row["stage_dir"])
+        zip_path = stage / row["data_name"]
+        if row["kind"] == "zip" and (zip_path.exists() or (stage / "unpacked").exists()):
+            drop_zip(stage, zip_path)
+        elif row["kind"] != "zip" and stage.exists():
+            drop_stage(stage)
+        else:
+            continue
+        cleared += 1
+    return cleared
 
 
 def enqueue_staged_log(con, parent_stage, name, src, user_id, companion=None, tags=None):
@@ -689,7 +733,11 @@ def enqueue_staged_log(con, parent_stage, name, src, user_id, companion=None, ta
         shutil.move(str(src), pair_dir / data_name)
         kind = "file"
     size = (pair_dir / data_name).stat().st_size
-    iid = insert_ingest(con, kind, name, pair_rel, data_name, log_name, size, user_id, tags=tags)
+    try:
+        iid = insert_ingest(con, kind, name, pair_rel, data_name, log_name, size, user_id, tags=tags)
+    except Exception:
+        drop_stage(pair_dir)
+        raise
     ingest_jobs.put(iid)
     return iid, size
 
@@ -699,11 +747,21 @@ def explode_zip(con, row):
     stage = ingest_stage(row["stage_dir"])
     zip_path = stage / row["data_name"]
     try:
-        zf = zipfile.ZipFile(zip_path)
+        queued = enqueue_zip(con, row, stage, zip_path)
     except zipfile.BadZipFile:
         set_ingest(con, row["id"], status="error", error="not a valid zip file")
-        drop_stage(stage)
         return
+    finally:
+        drop_zip(stage, zip_path)
+    if queued == 0:
+        set_ingest(con, row["id"], status="rejected", error="zip had no recognised log files")
+        return
+    set_ingest(con, row["id"], status="stored", error=None)
+
+
+def enqueue_zip(con, row, stage, zip_path):
+    """Unpack the ZIP into `stage` and queue the logs in it. Returns how many."""
+    zf = zipfile.ZipFile(zip_path)
     unpacked = stage / "unpacked"
     unpacked.mkdir(parents=True, exist_ok=True)
     found = {}
@@ -736,16 +794,7 @@ def explode_zip(con, row):
         if ".log" in parts and ".data" not in parts and mav_parse.sniff(parts[".log"][1]) is not None:
             enqueue_staged_log(con, row["stage_dir"], parts[".log"][0], parts[".log"][1], row["uploaded_by"], tags=row["tags"])
             n += 1
-    shutil.rmtree(unpacked, ignore_errors=True)
-    try:
-        zip_path.unlink(missing_ok=True)
-    except OSError:
-        pass
-    if n == 0:
-        set_ingest(con, row["id"], status="rejected", error="zip had no recognised log files")
-        drop_stage(stage)
-        return
-    set_ingest(con, row["id"], status="stored", error=None)
+    return n
 
 
 CO_UPLOADED = "already on the server, uploaded by someone else: added you as co-uploader"
@@ -789,7 +838,9 @@ def ingest_pair(con, row):
         db.retry_locked(add_uploader, con)
         co_uploaded = True
     if existing is not None:
-        if existing["log_path"] is None and log_src and log_src.is_file():
+        # Only next to a .data file: a log stored from a single .log file would be overwritten by it
+        if existing["log_path"] is None and existing["data_path"].lower().endswith(".data.gz") \
+                and log_src and log_src.is_file():
             stored = Path(existing["data_path"])
             stem = Path(stored.name.removesuffix(".gz")).stem
             log_rel = str(stored.parent / (stem + ".log.gz"))
@@ -2387,7 +2438,10 @@ def shift_iso(iso, days):
     dt = parse_iso_utc(iso)
     if dt is None:
         return iso
-    out = dt + timedelta(days=days)
+    try:
+        out = dt + timedelta(days=days)
+    except OverflowError:  # a damaged log with times thousands of years apart
+        return iso
     frac = ""
     if isinstance(iso, str) and "." in iso:
         tail = iso.rsplit(".", 1)[-1].rstrip("Z")
@@ -3229,10 +3283,12 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
         " f.preflight_by, f.preflight_at, f.preflight_special, f.tags, f.track_origin_place_id, l.parser_name,"
         " COALESCE(a.preflight_checks, '[]') NOT IN ('', '[]') AS has_pfc,"
         # the last answer to the checklist item "special" (special conditions of the location, airspace or weather)
-        " CASE WHEN a.preflight_checks LIKE '%special:%' THEN"  # few have one; reading every checklist took over a second
+        # few have one, and reading every checklist took over a second; as bytes, since a damaged log can hold
+        # characters that are not valid text
+        " CAST(CASE WHEN a.preflight_checks LIKE '%special:%' THEN"
         " (SELECT json_extract(j.value, '$.text') FROM json_each(CASE WHEN json_valid(a.preflight_checks)"
         "  THEN a.preflight_checks ELSE '[]' END) j WHERE json_extract(j.value, '$.text') LIKE 'special:%'"
-        "  ORDER BY CAST(j.key AS INTEGER) DESC LIMIT 1) END AS pfc_special,"
+        "  ORDER BY CAST(j.key AS INTEGER) DESC LIMIT 1) END AS BLOB) AS pfc_special,"
         " f.link_json, l.id AS log_id, l.name AS log_name, l.size_bytes, l.log_type, l.uploaded_by, l.uploaded_at, l.sha256, l.log_path IS NOT NULL AS has_log,"
         " l.project_id AS log_project_id, l.start_utc AS log_start_utc, l.date_override, l.date_estimated,"
         " (SELECT username FROM users u WHERE u.id = l.uploaded_by) AS uploaded_by_name"
@@ -3246,6 +3302,7 @@ def build_logbook_rows(hidden=False, hide_unlinked=False):
     prepared = []
     for r in cursor:
         d = dict(zip(columns, r))
+        d["pfc_special"] = (d["pfc_special"] or b"").decode("utf-8", "replace") or None
         d["takeoff"] = json.loads(d.pop("takeoff_json") or "null")
         d["landing"] = json.loads(d.pop("landing_json") or "null")
         for end in ("takeoff", "landing"):  # the GPS quality stored with each endpoint decides whether to use it

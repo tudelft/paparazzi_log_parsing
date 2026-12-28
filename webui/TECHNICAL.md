@@ -3451,6 +3451,10 @@ stopped or restarted process left there: unpacked logs, parser output, compressi
 start; logs that were queued or being parsed continue after a restart (also during **Re-parse outdated…**). Keep `WEB_DATA` on persistent local storage,
 not a RAM-backed `/tmp`. The local incoming directory is pending work, not disposable cache while
 uploads are queued. Stop uploaders and let ingestion drain before moving an installation.
+A failed upload leaves no files there: of a ZIP that fails halfway only the logs already queued from it stay. Files that
+earlier failures left are removed at start (`clear_failed_uploads`). The corrections of stored data at start
+(`repair_data`) run one by one; one that fails is written to the service log and tried again at the next start, and
+does not stop the server.
 
 `LOGDB_LOCAL_MIN_FREE_BYTES` defaults to 2147483648 (2 GiB). New bulk reservations check local disk
 space for twice the incoming pair size plus outstanding reservations and this headroom, returning
@@ -3569,7 +3573,7 @@ Logs are deduplicated by the SHA-256 of the `.data` file, so a file is stored on
 the first uploader uploads the same file (also under another name, also an admin), they are added to
 `log_uploaders` as **co-uploader** instead of being refused: having the file is evidence enough that they may
 see it. The ingest receipt is `duplicate` with `CO_UPLOADED` as message (plus ", missing .log added" when their
-upload supplies a `.log` the log lacked).
+upload supplies a `.log` the log lacked; only a log stored from a `.data` file takes one).
 
 - **Access.** Every uploader, first or co-, sees that log and its flights, also when the log or a flight is in a
   project they are not a member of (`uploader_clause` in `own_clause` / `flight_own_clause`). Before, the first

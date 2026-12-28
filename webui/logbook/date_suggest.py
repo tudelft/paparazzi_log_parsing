@@ -89,8 +89,10 @@ def date_in_name(name, undated):
     return None
 
 
-def _natural(name):
-    return [int(t) if t.isdigit() else t.casefold() for t in re.split(r"(\d+)", name)]
+def natural_order(name):
+    """Sort key of a file name with its numbers in order (log2 before log10): text and numbers in turn."""
+    parts = re.split(r"(\d{1,18})", name)
+    return [int(part) if index % 2 else part.casefold() for index, part in enumerate(parts)]
 
 
 def name_suggestions(con, undated):
@@ -109,7 +111,7 @@ def name_suggestions(con, undated):
     for log in logs.values():
         by_folder.setdefault(log["folder"], []).append(log)
     for folder in by_folder.values():
-        folder.sort(key=lambda l: _natural(l["file"]))
+        folder.sort(key=lambda l: natural_order(l["file"]))
     out = {}
     for log in logs.values():
         if not log["open"]:
@@ -192,9 +194,13 @@ def gcs_suggestions(con, undated):
         first, partner = matched[0]
         raw_day = date.fromisoformat(first["log_start"][:10]) if first["log_start"] else \
             datetime.fromtimestamp(first["start"], timezone.utc).date()
+        try:
+            day = (raw_day + timedelta(days=shift)).isoformat()
+        except OverflowError:  # a damaged log with times thousands of years apart
+            continue
         offset = round(_time_of_day_offset(first, partner), 1)
         out[log_id] = dict(
-            date=(raw_day + timedelta(days=shift)).isoformat(), source="gcs", gcs_log_id=partner["log_id"],
+            date=day, source="gcs", gcs_log_id=partner["log_id"],
             gcs_flight_id=partner["id"], flights=len(matched), offset_s=offset,
             reason=f"matches GCS log {partner['log_id']}: same aircraft, duration and time of day"
                    f" ({len(matched)} flight(s), offset {offset:+g} s)")

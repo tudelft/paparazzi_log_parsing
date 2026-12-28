@@ -6,13 +6,13 @@ app.py adds the routes (web.Routes).
 import json
 import math
 from pathlib import Path
-import re
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from flask import abort, g, jsonify, request
 
 from core import db
 from logbook import battery
+from logbook import date_suggest
 from logbook import historical
 from logbook import home
 from logbook import links
@@ -493,8 +493,7 @@ def flight_order_key(entry):
     number in the log: the order of the previous/next flight on the flight page, as in the logbook."""
     when = entry.get("takeoff_utc") or (entry["date_override"] + "T00:00:00Z" if entry.get("date_override") else "") \
         or entry.get("log_start_utc") or ""
-    name = [int(part) if part.isdigit() else part.casefold() for part in re.split(r"(\d+)", entry.get("log_name") or "")]
-    return when, [(isinstance(part, int), part) for part in name], entry.get("idx") or 0, entry["flight_id"]
+    return when, date_suggest.natural_order(entry.get("log_name") or ""), entry.get("idx") or 0, entry["flight_id"]
 
 
 def neighbour_flights(rows, entry):

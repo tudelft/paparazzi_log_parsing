@@ -1288,7 +1288,8 @@ std::string flight_plan_summary_json(const std::string &x, PlanInfo *plan = null
 // JSON string with the UTC time (ISO 8601) or null when unknown
 std::string utc_iso(double epoch)
 {
-  if (epoch < 0) { return "null"; }
+  const double year_10000 = 253402300800.0;  // later only in a damaged log, and no longer ISO 8601
+  if (!(epoch >= 0 && epoch < year_10000 - 1)) { return "null"; }
   time_t sec = static_cast<time_t>(epoch);
   int ms = static_cast<int>((epoch - sec) * 1000 + 0.5);
   if (ms == 1000) { sec++; ms = 0; }
