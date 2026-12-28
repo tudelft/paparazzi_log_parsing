@@ -27,20 +27,23 @@ routes = web.Routes()
 
 SETUP_HOURS = 48
 MAX_FAILURES, FAILURE_WINDOW_S = 8, 300
+USERNAME_MAX = 100  # longer than any real one (40 at most, see people.py)
 _failures: dict = {}
 _failures_lock = threading.Lock()
 
 
 def too_many_failures(key):
     with _failures_lock:
-        recent = [t for t in _failures.get(key, []) if time.time() - t < FAILURE_WINDOW_S]
-        _failures[key] = recent
-        return len(recent) >= MAX_FAILURES
+        return sum(time.time() - t < FAILURE_WINDOW_S for t in _failures.get(key, ())) >= MAX_FAILURES
 
 
 def note_failure(key):
+    now = time.time()
     with _failures_lock:
-        _failures.setdefault(key, []).append(time.time())
+        for old in [k for k, times in _failures.items() if now - times[-1] >= FAILURE_WINDOW_S]:
+            del _failures[old]  # anyone can try any name: keep only what still counts
+        recent = [t for t in _failures.get(key, ()) if now - t < FAILURE_WINDOW_S]
+        _failures[key] = [*recent, now]
 
 
 def password_ended(u):
@@ -358,8 +361,10 @@ def saml_sls():
 @routes.post("/login")
 def login():
     body = request.get_json(silent=True) or request.form
-    username = (body.get("username") or "").strip()
-    password = body.get("password") or ""
+    username, password = body.get("username") or "", body.get("password") or ""
+    if not isinstance(username, str) or not isinstance(password, str) or len(username) > USERNAME_MAX:
+        return jsonify(error="wrong username or password"), 401
+    username = username.strip()
     key = f"{request.remote_addr}|{username.lower()}"
     if too_many_failures(key):
         return jsonify(error="too many failed attempts, try again in a few minutes"), 429

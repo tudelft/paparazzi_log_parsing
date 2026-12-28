@@ -1621,7 +1621,8 @@ def compress_info_messages(path, batch=50, pause=0.05):
 
 
 HASH_LENGTH = 16
-CONFIG_NAME = {tag: re.compile(rf"<{tag}\b[^>]*?\bname\s*=\s*[\"']([^\"']*)", re.IGNORECASE)
+# [^<>] and the (?<!...) of ATTRIBUTE keep the search linear, also in XML that is not complete.
+CONFIG_NAME = {tag: re.compile(rf"<{tag}\b[^<>]*?\bname\s*=\s*[\"']([^\"']*)", re.IGNORECASE)
                for tag in ("airframe", "flight_plan")}
 
 
@@ -1632,7 +1633,7 @@ def config_names(config):
     return tuple(html.unescape(match.group(1)).strip()[:200] if match else "" for match in found)
 
 
-ATTRIBUTE = re.compile(r"""([\w:.-]+)(\s*=\s*(?:"[^"]*"|'[^']*'))""")
+ATTRIBUTE = re.compile(r"""(?<![\w:.-])([\w:.-]+)(\s*=\s*(?:"[^"]*"|'[^']*'))""")
 
 
 def lower_attribute_names(xml):

@@ -617,7 +617,8 @@ def model_format(name, data):
             text = data.decode("utf-8")
         except UnicodeDecodeError:
             return None
-        return ext if re.search(r"^\s*v\s", text, re.M) and re.search(r"^\s*f\s", text, re.M) else None
+        # [^\S\n]: spaces within the line only; \s would search a file of empty lines again from each of them
+        return ext if all(re.search(rf"^[^\S\n]*{letter}\s", text, re.M) for letter in "vf") else None
     return None
 
 
@@ -859,8 +860,9 @@ def get_drone_model(drone_id, name=None):
     return response
 
 
-SERVO_TAG = re.compile(r"<servo\b([^>]*)>", re.I)
-XML_ATTRIBUTE = re.compile(r'([A-Za-z_]+)\s*=\s*"([^"]*)"')
+# as db.ATTRIBUTE: never searched again from every character
+SERVO_TAG = re.compile(r"<servo\b([^<>]*)>", re.I)
+XML_ATTRIBUTE = re.compile(r'(?<![A-Za-z_])([A-Za-z_]+)\s*=\s*"([^"]*)"')
 
 
 def airframe_servos(xml):

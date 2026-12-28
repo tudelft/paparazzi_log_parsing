@@ -2,6 +2,7 @@
 import datetime
 import gzip
 import heapq
+import itertools
 import json
 import logging
 import os
@@ -181,6 +182,55 @@ def licence_number(raw):
 
 
 PDF_TEXT_BUDGET = 4 * MAX_EVIDENCE_BYTES  # decompressed bytes of all streams of one PDF together
+# Limits on the work for one PDF; a certificate stays far below them
+PDF_STRINGS_MAX = 1_000_000  # text strings read
+PDF_FONTS_MAX = 100  # fonts whose glyph codes are decoded
+PDF_FONT_CODES_MAX = 2 * 65536  # glyph codes per font
+PDF_GLYPH_BUDGET = 10 * 1024 * 1024  # hex digits decoded, over all fonts
+
+
+# Not regular expressions: those look for a missing end again from every start. These search each byte once.
+def between(data, start, end):
+    """The parts of data between start and the next end, not overlapping."""
+    at = data.find(start)
+    while at >= 0:
+        at += len(start)
+        stop = data.find(end, at)
+        if stop < 0:
+            return
+        yield data[at:stop]
+        at = data.find(start, stop + len(end))
+
+
+def pdf_strings(data):
+    """The literal strings of PDF data, without their brackets: from each ( to the next ) that is not escaped."""
+    backslash = ord("\\")
+    at = data.find(b"(")
+    while at >= 0:
+        close = at
+        escaped = True
+        while escaped:
+            close = data.find(b")", close + 1)
+            if close < 0:
+                return
+            first = close  # of the backslashes before the bracket: an odd number escapes it
+            while data[first - 1] == backslash:
+                first -= 1
+            escaped = (close - first) % 2 == 1
+        yield data[at + 1:close]
+        at = data.find(b"(", close + 1)
+
+
+def stream_starts(raw):
+    """(start, end) of the contents of each stream in a raw PDF. Streams do not overlap: with several starts before
+    one end, the last one counts."""
+    at = 0
+    while (end := raw.find(b"endstream", at)) >= 0:
+        starts = [found + len(word) for word in (b"stream\n", b"stream\r\n")
+                  if (found := raw.rfind(word, at, end)) >= 0]
+        if starts:
+            yield max(starts), end
+        at = end + len(b"endstream")
 
 
 def pdf_chunks(path, compressed):
@@ -194,14 +244,11 @@ def pdf_chunks(path, compressed):
     if not raw.startswith(b"%PDF-"):
         return []
     chunks, left = [raw], PDF_TEXT_BUDGET
-    for match in re.finditer(rb"stream\r?\n", raw):
+    for start, end in stream_starts(raw):
         if left <= 0:
             break
-        end = raw.find(b"endstream", match.end())
-        if end < 0:
-            continue
         try:
-            chunk = zlib.decompressobj().decompress(raw[match.end():end], left)
+            chunk = zlib.decompressobj().decompress(raw[start:end], left)
         except zlib.error:
             continue
         left -= len(chunk)
@@ -228,18 +275,28 @@ def pdf_texts(path, compressed, readable=False, chunks=None):
         chunks = pdf_chunks(path, compressed)
     if not chunks:
         return []
-    texts = []
+    texts, strings_left = [], PDF_STRINGS_MAX
     # Text is often split into several strings, e.g. [(NLD-RP-)-12(0123456789ab)]TJ: join the literals (for a
     # number without a space; readable text keeps the strings apart so a label and a date stay separate words).
     glue = b" " if readable else b""
     for chunk in chunks:
-        joined = glue.join(s[1:-1] for s in re.findall(rb"\((?:\\.|[^\\)])*\)", chunk))
+        strings = list(itertools.islice(pdf_strings(chunk), strings_left))
+        strings_left -= len(strings)
+        joined = glue.join(strings)
         texts += [joined] if readable else [chunk, joined]
-    content = [c for c in chunks if b"BT" in c and b"ET" in c]
-    for cmap in filter(None, (to_unicode(c) for c in chunks if b"beginbf" in c)):
+    fonts = [c for c in chunks if b"beginbf" in c][:PDF_FONTS_MAX]
+    if not fonts:
+        return texts
+    blocks = [glyphs for chunk in chunks for block in between(chunk, b"BT", b"ET")
+              if (glyphs := re.findall(rb"<([0-9A-Fa-f\s]+)>", block))]
+    digits_left = PDF_GLYPH_BUDGET
+    for cmap in filter(None, map(to_unicode, fonts)):
         # Decode every glyph string with each font's map: the one the number is set in yields it.
-        texts += [glue.decode().join(decode_glyphs(s, cmap) for s in re.findall(rb"<([0-9A-Fa-f\s]+)>", block)).encode()
-                  for chunk in content for block in re.findall(rb"BT(.*?)ET", chunk, re.S)]
+        for glyphs in blocks:
+            digits_left -= sum(map(len, glyphs))
+            if digits_left < 0:
+                return texts
+            texts.append(glue.decode().join(decode_glyphs(s, cmap) for s in glyphs).encode())
     return texts
 
 
@@ -363,23 +420,29 @@ def rotate_pgm(page, degrees, numpy):
 
 
 def to_unicode(cmap):
-    """Glyph code (bytes) to text from a ToUnicode CMap stream (bfchar and bfrange entries)."""
-    out = {}
+    """Glyph code (bytes) to text from a ToUnicode CMap stream (bfchar and bfrange entries). Codes are at most 4 bytes
+    and their texts 32 (a ligature is a few letters); at most PDF_FONT_CODES_MAX codes are read."""
+    out, left = {}, PDF_FONT_CODES_MAX
     hexes = lambda h: bytes.fromhex(h.decode())
-    for block in re.findall(rb"beginbfchar(.*?)endbfchar", cmap, re.S):
-        for src, dst in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]*)>", block):
+    for block in between(cmap, b"beginbfchar", b"endbfchar"):
+        for src, dst in re.findall(rb"<((?:[0-9A-Fa-f]{2}){1,4})>\s*<((?:[0-9A-Fa-f]{2}){0,32})>", block):
             out[hexes(src)] = hexes(dst).decode("utf-16-be", "replace")
-    for block in re.findall(rb"beginbfrange(.*?)endbfrange", cmap, re.S):
-        for lo, hi, dst in re.findall(rb"<([0-9A-Fa-f]+)>\s*<([0-9A-Fa-f]+)>\s*(<[0-9A-Fa-f]*>|\[[^\]]*\])", block):
+    for block in between(cmap, b"beginbfrange", b"endbfrange"):
+        for lo, hi, dst in re.findall(rb"<((?:[0-9A-Fa-f]{2}){1,4})>\s*<((?:[0-9A-Fa-f]{2}){1,4})>"
+                                      rb"\s*(<(?:[0-9A-Fa-f]{2}){0,32}>|\[[^\[\]]*\])", block):
             start, stop, width = int(lo, 16), int(hi, 16), len(lo) // 2
-            if stop - start > 65535:
+            if stop - start > 65535 or stop >> 8 * width:
                 continue
+            left -= max(stop - start + 1, 0)
+            if left < 0:
+                return out
             if dst.startswith(b"["):
-                targets = [hexes(d).decode("utf-16-be", "replace") for d in re.findall(rb"<([0-9A-Fa-f]*)>", dst)]
+                targets = [hexes(d).decode("utf-16-be", "replace")
+                           for d in re.findall(rb"<((?:[0-9A-Fa-f]{2}){0,32})>", dst)]
             else:
                 first = hexes(dst[1:-1])
-                base = int.from_bytes(first, "big") if first else 0
-                targets = [(base + k).to_bytes(max(len(first), 2), "big").decode("utf-16-be", "replace")
+                base, size = int.from_bytes(first, "big"), max(len(first), 2)
+                targets = [((base + k) % 256 ** size).to_bytes(size, "big").decode("utf-16-be", "replace")
                            for k in range(stop - start + 1)]
             for k, text in enumerate(targets[:stop - start + 1]):
                 out[(start + k).to_bytes(width, "big")] = text
