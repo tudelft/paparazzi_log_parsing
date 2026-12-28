@@ -1014,6 +1014,17 @@ def cors_headers(resp):
     return resp
 
 
+PUBLIC_BODY_MAX = 1 << 20  # a SAML answer, the largest one, is some 10 kB
+
+
+@app.before_request
+def limit_public_bodies():
+    """Anyone can post to the pages that need no sign-in, so they read a small body only (413 for a larger one). The
+    other routes refuse a request without a sign-in before reading its body, and set their own limits."""
+    if request.endpoint in PUBLIC_ENDPOINTS:
+        request.max_content_length = PUBLIC_BODY_MAX
+
+
 @app.before_request
 def refuse_other_sites():
     """Refuse changes that another site has a signed-in person's browser send (CSRF). SameSite=Lax does not stop hosts

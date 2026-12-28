@@ -1701,6 +1701,12 @@ people by username (person profiles CSV, qualification CSV, aircraft manager) ne
 from another site or another host of the same domain (`Sec-Fetch-Site`, else `Origin`; 403). Scripts send neither
 header, and requests with an API key are not checked.
 
+<a id="request-limits"></a>**Requests without a sign-in.** `limit_public_bodies` (`app.py`) reads at most 1 MiB of a
+body on the pages that need no sign-in (413 for more). The proxy settings that `install.sh` writes also limit the bodies
+on `/login`, `/saml/`, `/api/cli-login` and `/api/setup/` to 1 MiB, and pass them on only once they are complete, so
+that slowly sent ones do not keep the gunicorn threads busy. Set up the same in a proxy of your own; all other paths
+need unlimited, unbuffered bodies for uploads.
+
 **Silent check.** With `SAML_PASSIVE=1` (default) the first visit to `/login` in a browser session first asks TU Delft,
 without showing anything, whether the person is already signed in there (SAML `IsPassive`). If so they are signed in
 here without a click and return to the page they asked for; if not, TU Delft answers at once and the normal login page

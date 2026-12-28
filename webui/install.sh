@@ -471,6 +471,8 @@ nginx_has_http2_directive() {  # true for nginx 1.25.1 and newer
     [ -n "$v" ] && [ "$(printf '%s\n' 1.25.1 "$v" | sort -V | head -n1)" = 1.25.1 ]
 }
 
+# What needs no sign-in gets small bodies only, and those are read in full before they are passed on: otherwise a few
+# slowly sent ones keep all threads of the app busy. Same limit as PUBLIC_BODY_MAX in app.py.
 nginx_proxy() {
     cat <<EOF
         client_max_body_size 0;
@@ -478,26 +480,48 @@ nginx_proxy() {
         proxy_buffering off;
         proxy_read_timeout 3600s;
         proxy_send_timeout 3600s;
+        proxy_set_header Host \$host;
+        proxy_set_header X-Forwarded-For \$remote_addr;
+        proxy_set_header X-Forwarded-Proto \$scheme;
         location / {
             proxy_pass http://127.0.0.1:$PORT;
-            proxy_set_header Host \$host;
-            proxy_set_header X-Forwarded-For \$remote_addr;
-            proxy_set_header X-Forwarded-Proto \$scheme;
+        }
+        location ~ ^/(login|saml/|api/cli-login|api/setup/) {
+            client_max_body_size 1m;
+            proxy_request_buffering on;
+            proxy_pass http://127.0.0.1:$PORT;
         }
 EOF
 }
-case $PROXY in
-    1)
-        [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.orig ] && cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.orig
-        cat >/etc/caddy/Caddyfile <<EOF
+caddy_proxy() {  # $1: the option that reads the body first
+    cat <<EOF
 # Written by $WEBUI/install.sh
 $HOSTNAME_PUBLIC {
     encode gzip
-    reverse_proxy 127.0.0.1:$PORT {
-        flush_interval -1
+    @no_sign_in path /login /saml/* /api/cli-login* /api/setup/*
+    handle @no_sign_in {
+        request_body {
+            max_size 1MiB
+        }
+        reverse_proxy 127.0.0.1:$PORT {
+            $1
+        }
+    }
+    handle {
+        reverse_proxy 127.0.0.1:$PORT {
+            flush_interval -1
+        }
     }
 }
 EOF
+}
+# end proxy functions
+case $PROXY in
+    1)
+        [ -f /etc/caddy/Caddyfile ] && [ ! -f /etc/caddy/Caddyfile.orig ] && cp /etc/caddy/Caddyfile /etc/caddy/Caddyfile.orig
+        caddy_proxy "request_buffers 1MiB" >/etc/caddy/Caddyfile
+        # Caddy before 2.6.3 (Ubuntu 24.04 has 2.6.2) has another name for it
+        caddy adapt --config /etc/caddy/Caddyfile >/dev/null 2>&1 || caddy_proxy buffer_requests >/etc/caddy/Caddyfile
         systemctl disable --now nginx 2>/dev/null || true
         ;;
     2)
