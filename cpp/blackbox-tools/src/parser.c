@@ -34,6 +34,9 @@
 //Likewise for iteration count
 #define MAXIMUM_ITERATION_JUMP_BETWEEN_FRAMES (500 * 10)
 
+// Encodings that hold a group write up to this many values from the last field on, so leave room for them
+#define FIELD_GROUP_EXTRA 3
+
 union {
     float f;
     uint32_t u;
@@ -86,7 +89,7 @@ static void parseFieldNames(const char *line, flightLogFrameDef_t *frameDef)
 
     start = frameDef->namesLine;
 
-    while (!done && *start) {
+    while (!done && *start && frameDef->fieldCount < FLIGHT_LOG_MAX_FIELDS - FIELD_GROUP_EXTRA) {
         end = start;
 
         do {
@@ -132,6 +135,18 @@ static void parseCommaSeparatedIntegers(char *line, int *target, int maxCount)
     }
 }
 
+/**
+ * Store the field's position under the index written in its name (the 2 of "servo[2]"), when the array has that index.
+ */
+static void storeIndexedField(int *fields, int count, const char *indexText, int fieldIndex)
+{
+    int index = atoi(indexText);
+
+    if (index >= 0 && index < count) {
+        fields[index] = fieldIndex;
+    }
+}
+
 static void identifyMainFields(flightLog_t *log, flightLogFrameDef_t *frameDef)
 {
     int fieldIndex;
@@ -151,40 +166,22 @@ static void identifyMainFields(flightLog_t *log, flightLogFrameDef_t *frameDef)
             if (rcCommandIndex >= 0 && rcCommandIndex < 4) {
                 log->mainFieldIndexes.rcCommand[rcCommandIndex] = fieldIndex;
             }
-        } else if (startsWith(fieldName, "axis")) {
-            int axisIndex = atoi(fieldName + strlen("axisX["));
-
-            switch (fieldName[strlen("axis")]) {
-            case 'P':
-                log->mainFieldIndexes.pid[0][axisIndex] = fieldIndex;
-                break;
-            case 'I':
-                log->mainFieldIndexes.pid[1][axisIndex] = fieldIndex;
-                break;
-            case 'D':
-                log->mainFieldIndexes.pid[2][axisIndex] = fieldIndex;
-                break;
-            }
+        } else if (startsWith(fieldName, "axisP[")) {
+            storeIndexedField(log->mainFieldIndexes.pid[0], 3, fieldName + strlen("axisP["), fieldIndex);
+        } else if (startsWith(fieldName, "axisI[")) {
+            storeIndexedField(log->mainFieldIndexes.pid[1], 3, fieldName + strlen("axisI["), fieldIndex);
+        } else if (startsWith(fieldName, "axisD[")) {
+            storeIndexedField(log->mainFieldIndexes.pid[2], 3, fieldName + strlen("axisD["), fieldIndex);
         } else if (startsWith(fieldName, "gyroData[")) {
-            int axisIndex = atoi(fieldName + strlen("gyroData["));
-
-            log->mainFieldIndexes.gyroADC[axisIndex] = fieldIndex;
+            storeIndexedField(log->mainFieldIndexes.gyroADC, 3, fieldName + strlen("gyroData["), fieldIndex);
         } else if (startsWith(fieldName, "gyroADC[")) {
-            int axisIndex = atoi(fieldName + strlen("gyroADC["));
-
-            log->mainFieldIndexes.gyroADC[axisIndex] = fieldIndex;
+            storeIndexedField(log->mainFieldIndexes.gyroADC, 3, fieldName + strlen("gyroADC["), fieldIndex);
         } else if (startsWith(fieldName, "magADC[")) {
-            int axisIndex = atoi(fieldName + strlen("magADC["));
-
-            log->mainFieldIndexes.magADC[axisIndex] = fieldIndex;
+            storeIndexedField(log->mainFieldIndexes.magADC, 3, fieldName + strlen("magADC["), fieldIndex);
         } else if (startsWith(fieldName, "accSmooth[")) {
-            int axisIndex = atoi(fieldName + strlen("accSmooth["));
-
-            log->mainFieldIndexes.accSmooth[axisIndex] = fieldIndex;
+            storeIndexedField(log->mainFieldIndexes.accSmooth, 3, fieldName + strlen("accSmooth["), fieldIndex);
         } else if (startsWith(fieldName, "servo[")) {
-            int servoIndex = atoi(fieldName + strlen("servo["));
-
-            log->mainFieldIndexes.servo[servoIndex] = fieldIndex;
+            storeIndexedField(log->mainFieldIndexes.servo, FLIGHT_LOG_MAX_SERVOS, fieldName + strlen("servo["), fieldIndex);
         } else if (strcmp(fieldName, "vbatLatest") == 0) {
             log->mainFieldIndexes.vbatLatest = fieldIndex;
         } else if (strcmp(fieldName, "amperageLatest") == 0) {
@@ -233,9 +230,7 @@ static void identifyGPSFields(flightLog_t *log, flightLogFrameDef_t *frameDef)
         } else if (strcmp(fieldName, "GPS_ground_course") == 0) {
             log->gpsFieldIndexes.GPS_ground_course = i;
         } else if (startsWith(fieldName, "GPS_coord[")) {
-            int coordIndex = atoi(fieldName + strlen("GPS_coord["));
-
-            log->gpsFieldIndexes.GPS_coord[coordIndex] = i;
+            storeIndexedField(log->gpsFieldIndexes.GPS_coord, 2, fieldName + strlen("GPS_coord["), i);
         }
     }
 }
@@ -385,8 +380,13 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
         char *slashPos = strchr(fieldValue, '/');
 
         if (slashPos) {
-            log->frameIntervalPNum = atoi(fieldValue);
-            log->frameIntervalPDenom = atoi(slashPos + 1);
+            int num = atoi(fieldValue), denom = atoi(slashPos + 1);
+
+            // A rate below 1/1 makes no sense, and dividing by it fails: keep the previous one
+            if (num >= 1 && denom >= 1) {
+                log->frameIntervalPNum = num;
+                log->frameIntervalPDenom = denom;
+            }
         }
     } else if (strcmp(fieldName, "Data version") == 0) {
         log->private->dataVersion = atoi(fieldValue);
@@ -396,15 +396,11 @@ static size_t parseHeaderLine(flightLog_t *log, mmapStream_t *stream, ParserStat
         else
             log->sysConfig.firmwareType = FIRMWARE_TYPE_BASEFLIGHT;
     } else if (strcmp(fieldName, "Firmware revision") == 0) {
-        char fieldCopy[200];
-        strcpy(fieldCopy, fieldValue);
-        char* fcName = strtok(fieldCopy, " "); //Read firmware name
-        if (!strcmp(fcName, "Betaflight")) { //Version text location known for Betaflight firmware
-            char* fcVersion = strtok(NULL, " "); //Firmware version text
-            strcpy(log->private->fcVersion, fcVersion);
-        } else {
-            log->private->fcVersion[0] = 0; //Indicate that firmware version unknown
-        }
+        char firmwareName[32] = "", version[sizeof(log->private->fcVersion)] = "";
+
+        // Version text location known for Betaflight firmware; empty when the version is unknown
+        sscanf(fieldValue, "%31s %29s", firmwareName, version);
+        strcpy(log->private->fcVersion, strcmp(firmwareName, "Betaflight") == 0 ? version : "");
     } else if (strcmp(fieldName, "minthrottle") == 0) {
         log->sysConfig.minthrottle = atoi(fieldValue);
 
@@ -503,13 +499,13 @@ static int64_t applyPrediction(flightLog_t *log, int fieldIndex, int predictor, 
             value += previous[fieldIndex];
         break;
         case FLIGHT_LOG_FIELD_PREDICTOR_STRAIGHT_LINE:
-            if (!previous)
+            if (!previous || !previous2)
                 break;
 
             value += 2 * previous[fieldIndex] - previous2[fieldIndex];
         break;
         case FLIGHT_LOG_FIELD_PREDICTOR_AVERAGE_2:
-            if (!previous)
+            if (!previous || !previous2)
                 break;
 
             value += (previous[fieldIndex] + previous2[fieldIndex]) / 2;
@@ -693,7 +689,9 @@ static uint32_t countIntentionallySkippedFrames(flightLog_t *log)
         // Haven't parsed a frame yet so there's no frames to skip
         return 0;
     } else {
-        for (frameIndex = private->lastMainFrameIteration + 1; !shouldHaveFrame(log, frameIndex); frameIndex++) {
+        // A frame after a longer jump is rejected anyway, so do not count further than that
+        for (frameIndex = private->lastMainFrameIteration + 1;
+                count < MAXIMUM_ITERATION_JUMP_BETWEEN_FRAMES && !shouldHaveFrame(log, frameIndex); frameIndex++) {
             count++;
         }
     }
@@ -1359,7 +1357,9 @@ bool flightLogParse(flightLog_t *log, int logIndex, FlightLogMetadataReady onMet
             } else if (command == EOF) {
                 fprintf(stderr, "Data file contained no events\n");
                 break;
-            } 
+            } else if (parserState == PARSER_STATE_HEADER) {
+                streamReadByte(private->stream); // Skip a byte that belongs to no header line
+            }
             if (parserState == PARSER_STATE_TRANSITION) {
                 frameType = getFrameType(command);
 

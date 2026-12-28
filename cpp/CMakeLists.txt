@@ -39,7 +39,11 @@ target_link_libraries(blackbox_decode Threads::Threads)
 if(NOT WIN32)
   target_link_libraries(blackbox_decode m)
 endif()
-# Vendored upstream code is kept unchanged; silence its two known harmless warnings
+# The decoder keeps the end of the file (-1) in a char, which is unsigned on ARM Linux
+if(NOT MSVC)
+  target_compile_options(blackbox_decode PRIVATE -fsigned-char)
+endif()
+# Vendored upstream code is changed only where its README says so; silence its two known harmless warnings
 target_compile_options(blackbox_decode PRIVATE
   $<$<C_COMPILER_ID:GNU>:-Wno-discarded-qualifiers -Wno-unused-result>
   $<$<C_COMPILER_ID:Clang,AppleClang>:-Wno-incompatible-pointer-types-discards-qualifiers -Wno-unused-result>)

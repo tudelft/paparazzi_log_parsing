@@ -225,6 +225,7 @@ CREATE TABLE IF NOT EXISTS logs (
     log_type TEXT,                     -- onboard_sd | gcs | unknown (detected by the parser)
     parsed_at TEXT,
     parse_seconds REAL,
+    parse_starts INTEGER NOT NULL DEFAULT 0,  -- parses begun since the last one that finished
     start_utc TEXT, first_data_utc TEXT, end_utc TEXT, duration_s REAL,
     timing TEXT,                       -- JSON clock evidence; original clock is never overwritten
     date_estimated INTEGER NOT NULL DEFAULT 0 CHECK(date_estimated IN (0,1)),
@@ -1319,6 +1320,8 @@ def init(path):
         con.execute("ALTER TABLE ingest ADD COLUMN tags TEXT")
     if "paths_file" not in cols:
         con.execute("ALTER TABLE logs ADD COLUMN paths_file TEXT")
+    if "parse_starts" not in cols:
+        con.execute("ALTER TABLE logs ADD COLUMN parse_starts INTEGER NOT NULL DEFAULT 0")
     if "path_idx" not in {r[1] for r in con.execute("PRAGMA table_info(flights)")}:
         con.execute("ALTER TABLE flights ADD COLUMN path_idx INTEGER")
     fcols = {r[1] for r in con.execute("PRAGMA table_info(flights)")}

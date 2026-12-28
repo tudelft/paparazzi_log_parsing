@@ -589,6 +589,17 @@ struct LogHeader {
   bool has_logged_with = false;    // "<!-- logged with ... -->" comment, also only written by the ground station
 };
 
+// The start of a name or text from the configuration that the output repeats for every report or path point: far longer
+// than real ones, but a few very long ones cannot make the output huge
+std::string bounded(std::string text, size_t max_size = 200)
+{
+  if (text.size() <= max_size) { return text; }
+  // Not in the middle of a UTF-8 character
+  while (max_size > 0 && (static_cast<unsigned char>(text[max_size]) & 0xC0) == 0x80) { --max_size; }
+  text.resize(max_size);
+  return text;
+}
+
 // Paparazzi XML mixes name= / NAME= and ac_id= / AC_ID=. Match the attribute name ignoring case.
 std::string xml_attr(const std::string &line, size_t from, const char *key)
 {
@@ -744,7 +755,7 @@ LogHeader read_log_header(const std::string &log_file)
     if (!cap_tag.empty()) {
       cap_buf += line;
       cap_buf += '\n';
-      if (ind == cap_indent && l[0] == '<' && l[1] == '/' && cap_tag.compare(0, std::string::npos, l + 2, cap_tag.size()) == 0) {
+      if (ind == cap_indent && l[0] == '<' && l[1] == '/' && strncmp(l + 2, cap_tag.c_str(), cap_tag.size()) == 0) {
         AcConf &c = h.confs[cur_conf];
         if (cap_tag == "airframe") { c.airframe_xml = cap_buf; }
         else if (cap_tag == "flight_plan") { c.flight_plan_xml = cap_buf; }
@@ -800,7 +811,7 @@ LogHeader read_log_header(const std::string &log_file)
           std::vector<std::string> v;
           std::stringstream ss(vals);
           std::string item;
-          while (std::getline(ss, item, '|')) { v.push_back(item); }
+          while (std::getline(ss, item, '|')) { v.push_back(bounded(item)); }
           h.mode_names[fname] = v;
         }
       }
@@ -821,7 +832,7 @@ LogHeader read_log_header(const std::string &log_file)
         h.names[cur_conf] = name;
       }
     } else if (strncmp(l, "<servo ", 7) == 0) {
-      h.confs[cur_conf].servos.push_back(xml_attr(line, 0, "name"));
+      h.confs[cur_conf].servos.push_back(bounded(xml_attr(line, 0, "name")));
     } else if (strncmp(l, "<blocks>", 8) == 0) {
       in_blocks = true;
     } else if (strncmp(l, "</blocks>", 9) == 0) {
@@ -829,7 +840,7 @@ LogHeader read_log_header(const std::string &log_file)
     } else if (in_blocks) {
       AcConf &c = h.confs[cur_conf];
       if (strncmp(l, "<block ", 7) == 0) {
-        c.blocks.push_back(xml_attr(line, 0, "name"));
+        c.blocks.push_back(bounded(xml_attr(line, 0, "name")));
         c.stages.emplace_back();
         block_indent = ind;
       } else if (!c.stages.empty() && ind == block_indent + 2 && l[0] == '<' && l[1] != '/' &&
@@ -837,7 +848,7 @@ LogHeader read_log_header(const std::string &log_file)
         // direct child of a block: one stage (exceptions are not stages)
         std::string tag(l + 1, strcspn(l + 1, " />"));
         std::string wp = xml_attr(line, 0, "wp");
-        c.stages.back().push_back(wp.empty() ? tag : tag + " " + wp);
+        c.stages.back().push_back(bounded(wp.empty() ? tag : tag + " " + wp));
       }
     }
   }
@@ -863,11 +874,13 @@ std::string json_escape(const std::string &s)
 
 std::string xml_decode(std::string_view v)
 {
+  const size_t max_entity = 32;  // longest text looked at after a &, so that many of them stay quick
   std::string o;
   for (size_t i = 0; i < v.size(); i++) {
     if (v[i] != '&') { o += v[i]; continue; }
-    size_t e = v.find(';', i);
+    size_t e = v.substr(i, max_entity).find(';');
     if (e == std::string_view::npos) { o += v[i]; continue; }
+    e += i;
     std::string_view ent = v.substr(i + 1, e - i - 1);
     if (ent == "lt") { o += '<'; }
     else if (ent == "gt") { o += '>'; }
@@ -1012,7 +1025,9 @@ std::map<std::string, ChecklistItem> checklist_entries(const std::string &xml)
             space = false;
           }
         }
-        if (!name.empty() && !normalized.empty()) { entries[name] = ChecklistItem{normalized, help, optional}; }
+        if (!name.empty() && !normalized.empty()) {
+          entries[name] = ChecklistItem{bounded(normalized, 2000), bounded(help, 2000), optional};
+        }
         item_depth = 0;
       }
       if (depth == checklist_depth) { checklist_depth = 0; }
@@ -1060,9 +1075,9 @@ std::vector<SettingInfo> settings_entries(const std::string &x)
       for (auto it = stack.rbegin(); it != stack.rend(); ++it) {
         if (!it->empty()) { si.parent = *it; break; }
       }
-      si.var = attr_ci(at, "var");
-      si.shortname = attr_ci(at, "shortname");
-      si.unit = attr_ci(at, "unit");
+      si.var = bounded(attr_ci(at, "var"));
+      si.shortname = bounded(attr_ci(at, "shortname"));
+      si.unit = bounded(attr_ci(at, "unit"));
       si.has_unit = has_attr_ci(at, "unit");
       si.min = attr_ci(at, "min");
       si.values = attr_ci(at, "values");
@@ -1070,7 +1085,7 @@ std::vector<SettingInfo> settings_entries(const std::string &x)
     }
     if (!selfclose) {
       std::string n = attr_ci(at, "name");
-      stack.push_back(tag == "dl_settings" && !n.empty() ? n : "");
+      stack.push_back(tag == "dl_settings" && !n.empty() ? bounded(n) : "");
     }
   });
   return out;
@@ -1232,7 +1247,7 @@ std::string flight_plan_summary_json(const std::string &x, PlanInfo *plan = null
       if (!num_attr(at, "alt", walt) && num_attr(at, "height", height)) { walt = ground_alt + height; }
       if (plan) {
         PlanWp w;
-        w.name = attr_ci(at, "name");
+        w.name = bounded(attr_ci(at, "name"));
         w.has_xy = has_xy; w.has_geo = has_geo;
         w.x = has_xy ? wx : 0; w.y = has_xy ? wy : 0; w.lat = wlat; w.lon = wlon; w.alt = walt;
         plan->wps.push_back(w);

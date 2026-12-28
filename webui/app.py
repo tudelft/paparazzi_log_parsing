@@ -72,6 +72,7 @@ from core import scopes
 from core import mail
 from logbook import mav_parse
 from logbook import firmware
+from logbook import parser_process
 import modules
 import web
 from accounts import accounts
@@ -125,6 +126,7 @@ BLACKBOX_DECODE = str(env_path("BLACKBOX_DECODE"))
 PATH_RATE = env_float("PATH_RATE")
 # Parser binaries run in parallel; SQLite writes are still one-at-a-time (db.write_lock).
 WORKERS = env_int("WORKERS")
+MAX_PARSE_STARTS = 3
 INGEST_WORKERS = env_int("INGEST_WORKERS")
 
 PAGES_DIR = HERE / "static"
@@ -289,11 +291,11 @@ def parse_log(log_id):
         return
 
     def mark_parsing():
-        con.execute("UPDATE logs SET status='parsing', error=NULL WHERE id=?", (log_id,))
+        con.execute("UPDATE logs SET status='parsing', error=NULL, parse_starts=parse_starts+1 WHERE id=?", (log_id,))
         con.commit()
 
     db.retry_locked(mark_parsing, con)
-    out_path = new_paths = None
+    new_paths = None
     unpacked = None
     try:
         TMP_DIR.mkdir(parents=True, exist_ok=True)
@@ -309,19 +311,12 @@ def parse_log(log_id):
         data_path = Path(unpacked.name) / Path(row["data_path"]).name[:-3]
         kind = mav_parse.sniff(data_path)
         if kind:
-            doc = mav_parse.parse(data_path, sha256=row["sha256"], path_rate=PATH_RATE, log_type=kind,
-                                 blackbox_decode=BLACKBOX_DECODE)
+            cmd = parser_process.python_command(data_path.resolve(), sha256=row["sha256"], path_rate=PATH_RATE,
+                                                log_type=kind, blackbox_decode=BLACKBOX_DECODE)
         else:
-            cmd = [FASTREADER, "-r", str(PATH_RATE), "--sha256", row["sha256"], str(data_path)]
-            fd, out_path = tempfile.mkstemp(dir=TMP_DIR, suffix=".json")
-            with os.fdopen(fd, "wb") as out:
-                proc = subprocess.run(cmd, stdout=out, stderr=subprocess.PIPE)
-            if proc.returncode != 0:
-                raise RuntimeError(proc.stderr.decode(errors="replace").strip() or f"parser exit code {proc.returncode}")
-            with open(out_path, "rb") as f:
-                doc = json.load(f)
-            os.remove(out_path)
-            out_path = None
+            cmd = [FASTREADER, "-r", str(PATH_RATE), "--sha256", row["sha256"], str(data_path.resolve())]
+        doc = parser_process.read_document(cmd, TMP_DIR, timeout_s=env_int("PARSE_TIMEOUT_S"),
+                                           memory_bytes=env_int("PARSE_MEMORY_MB") * 1024 * 1024)
         firmware.enrich(doc, con, **firmware_lookup())
         seconds = time.time() - t0
         paths_rel = str(Path(row["data_path"]).parent / f"paths-{uuid.uuid4().hex[:12]}.json.gz")
@@ -346,7 +341,8 @@ def parse_log(log_id):
                 assign_paired_logs(con, log_id)
                 attachments.restore(con, log_id, kept_files)
                 technical_log.restore(con, log_id, kept_entries)
-                con.execute("UPDATE logs SET status='done', error=NULL, parsed_at=?, parse_seconds=? WHERE id=?",
+                con.execute("UPDATE logs SET status='done', error=NULL, parse_starts=0, parsed_at=?,"
+                            " parse_seconds=? WHERE id=?",
                             (now(), round(seconds, 3), log_id))
                 date_from_name(con, log_id)
                 links.auto_link(con, now())
@@ -371,7 +367,7 @@ def parse_log(log_id):
         msg = str(e)
 
         def mark_error():
-            con.execute("UPDATE logs SET status='error', error=? WHERE id=?", (msg[:2000], log_id))
+            con.execute("UPDATE logs SET status='error', error=?, parse_starts=0 WHERE id=?", (msg[:2000], log_id))
             name = (con.execute("SELECT name FROM logs WHERE id=?", (log_id,)).fetchone() or ["?"])[0]
             mail.notify_admins(con, f"Log {log_id} failed to parse", f"{name} could not be parsed:\n{msg[:500]}",
                                f"/logs#log{log_id}", key=f"parse-error:{log_id}:{hashlib.sha256(msg.encode()).hexdigest()[:12]}")
@@ -381,8 +377,6 @@ def parse_log(log_id):
     finally:
         if unpacked is not None:
             unpacked.cleanup()
-        if out_path and os.path.exists(out_path):
-            os.remove(out_path)
 
 
 def firmware_lookup():
@@ -406,9 +400,20 @@ def worker():
         db.activity.what = f"parsing log {log_id}"
         try:
             parse_log(log_id)
+        except Exception:  # noqa: BLE001 - the next logs still have to be parsed
+            app.logger.exception("parsing log %s", log_id)
         finally:
             db.activity.what = None
             jobs.task_done()
+
+
+def requeue_interrupted_logs(con):
+    """At the start of the server: queue the logs it was still parsing when it stopped. One that was being parsed at
+    MAX_PARSE_STARTS stops in a row gets an error instead, as it may be what stops the server."""
+    con.execute("UPDATE logs SET status='error', parse_starts=0, error=? WHERE status='parsing' AND parse_starts>=?",
+                (f"The server stopped {MAX_PARSE_STARTS} times while parsing this log. Parse it again to retry.",
+                 MAX_PARSE_STARTS))
+    con.execute("UPDATE logs SET status='queued' WHERE status='parsing'")
 
 
 def version_tuple(text):
@@ -516,7 +521,7 @@ def start_workers():
     requeue_no_gps_logs(con)
     requeue_tlogs(con)
     requeue_unarmed_tlogs(con)
-    con.execute("UPDATE logs SET status='queued' WHERE status IN ('queued', 'parsing')")
+    requeue_interrupted_logs(con)
     con.execute("UPDATE ingest SET status='accepted' WHERE status='hashing'")
     con.commit()
     for r in con.execute("SELECT id FROM logs WHERE status='queued' ORDER BY id"):

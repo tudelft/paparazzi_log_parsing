@@ -154,8 +154,8 @@ void streamRead(mmapStream_t *stream, void *buf, int len)
  */
 uint32_t streamReadBits(mmapStream_t *stream, int numBits)
 {
-    // Round up the bit count to get the byte count
-    int numBytes = (numBits + CHAR_BIT - 1) / CHAR_BIT;
+    // Round up the bit count to get the byte count, with the bits of the first byte that were read before
+    int numBytes = (numBits + (CHAR_BIT - 1 - stream->bitPos) + CHAR_BIT - 1) / CHAR_BIT;
 
     assert(numBits <= 32);
 

@@ -327,6 +327,15 @@ Altitude-range assessment uses one datum (accepted global altitude, or barometri
 when no global altitude is available). Missing GPS does not by itself prove an indoor flight.
 Deploy and reparse outdated uploads to update existing PX4 results. Paparazzi parsing is unchanged.
 
+<a id="parser-limits"></a>**Limits of a parser.** `parser_process.py` runs every parser (the Paparazzi parser, and
+`mav_parse.py` for the other formats) as a process of its own. A log that takes longer than `PARSE_TIMEOUT_S`, needs
+more memory than `PARSE_MEMORY_MB` (Linux only) or gives more than 128 MB of output gets the status `error` with the
+reason, and the next log is parsed. For a large log that is stopped, raise the setting and parse it again. When the
+server stops while parsing a log, it parses that log again at the next start; after three stops in a row the log gets an
+error instead (`logs.parse_starts`). The Paparazzi parser keeps 200 bytes of names that its output repeats (settings,
+waypoints, blocks, stages, modes, servos) and 2000 of checklist texts. MATLAB exports and charts stop reading a log after
+an hour.
+
 **Betaflight and INDIFlight Blackbox.** Parser `blackbox` 1.0.1 (separate from `mav-log`)
 runs `.bfl`/`.bbl` files through `blackbox_decode` (INDIFlight's field-aware build of
 Nicholas Sherlock's tools, built next to the Paparazzi parser) and then the INDIFlight
@@ -334,7 +343,7 @@ log-tools SI conversion (metres, motor 0–1, unit quaternions). CSV is streamed
 the logbook columns are kept, and path samples are taken at `path_rate`. Files that
 contain several logs (one per arming) are decoded with `--index` as separate flights,
 each with its own header block (start time, `motorOutput`, firmware). The decoder is
-killed if it produces no output for 300 s.
+killed after 300 s, counted for all logs in one file together.
 Stock Betaflight and INDIFlight share the same container; extra INDIFlight columns
 (EKF pose, pitot, RLS) are used when present. GPS coordinates come from merged G
 frames (degrees, at least five satellites); unsigned GPS altitude is read as signed
@@ -1465,6 +1474,8 @@ a missing parser, unwritable directories and http/https mismatches. `install.sh`
 | `SLOW_REQUEST_MS` | `2000` | Warn in the service log about slower requests and long waits for the write lock ([Slow pages](#slow-pages)); `0` off |
 | `WORKERS` | `1` | Logs parsed in parallel; increase only with sufficient RAM and temporary disk |
 | `INGEST_WORKERS` | `1` | Threads that hash, deduplicate and unzip uploads |
+| `PARSE_TIMEOUT_S` | `900` | Longest time parsing one log may take ([limits](#parser-limits)) |
+| `PARSE_MEMORY_MB` | `3072` | Most memory (MB) the parser of one log may use, on Linux |
 | `PATH_RATE` | `5` | Flight path points per second (`0`: no map path) |
 | `WORLD_CACHE_MB` | `2000` | Local disk (MB, `WEB_DATA/world_cache`) for the 3D view's map tiles, aerial photos and buildings ([3D world](#3d-world)) |
 | `WORLD_CACHE_DAYS` | `90` | Days a copy in the 3D view's cache is used before it is fetched again |

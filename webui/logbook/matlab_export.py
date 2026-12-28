@@ -47,6 +47,7 @@ from core import storage
 EXPORTER_VERSION = "5"
 # Raised when the same log exports differently with the same file format (part of the cached export id)
 EXPORT_REVISION = 2  # 2: module specific messages decoded
+DECODE_TIMEOUT_S = 3600  # for reading one log once, also the largest ones
 MARGIN_S = 10.0
 MESSAGE_CLASSES = ("telemetry", "ground", "datalink", "alert")  # lookup order of message names
 # Module specific messages: carrier message -> class of the messages of the modules in the log's messages.xml,
@@ -665,7 +666,7 @@ class DecodedLog:
         if only is not None:
             cmd.append("--skip-unknown")
         cmd.append("-")  # the .data is piped straight out of gzip storage: no uncompressed copy on disk
-        errors, feed_error = [], []
+        errors, feed_error, timed_out = [], [], threading.Event()
         with subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
                               text=False) as proc:
             def feed():
@@ -682,13 +683,26 @@ class DecodedLog:
                         pass
             feeder = threading.Thread(target=feed, daemon=True)
             feeder.start()
-            for raw in proc.stderr:
-                line = raw.decode("utf-8", "replace")
-                if line.startswith("progress "):
-                    progress(float(line.split()[1]))
-                elif line.strip():
-                    errors.append(line.strip())
-            feeder.join()
+
+            def stop():
+                timed_out.set()
+                proc.kill()
+
+            timer = threading.Timer(DECODE_TIMEOUT_S, stop)
+            timer.daemon = True
+            timer.start()
+            try:
+                for raw in proc.stderr:
+                    line = raw.decode("utf-8", "replace")
+                    if line.startswith("progress "):
+                        progress(float(line.split()[1]))
+                    elif line.strip():
+                        errors.append(line.strip())
+                feeder.join()
+            finally:
+                timer.cancel()
+        if timed_out.is_set():
+            raise ExportError("Reading the log took too long.")
         if feed_error and not isinstance(feed_error[0], BrokenPipeError):
             raise ExportError(f"Could not read the stored .data file ({feed_error[0]}).")
         if proc.returncode != 0:
@@ -1271,7 +1285,10 @@ def convert(fastreader, data_path, out_path, scope="log", progress=lambda fracti
                     shutil.copyfileobj(src, dst, 1 << 20)
             elif log_path:
                 shutil.copyfile(log_path, work / f"{stem}.log")
-        proc = subprocess.run([fastreader, str(plain)], capture_output=True)
+        try:
+            proc = subprocess.run([fastreader, str(plain)], capture_output=True, timeout=DECODE_TIMEOUT_S)
+        except subprocess.TimeoutExpired:
+            raise ExportError("Reading the log took too long.") from None
         if proc.returncode != 0:
             raise ExportError(proc.stderr.decode(errors="replace").strip() or f"parser exit code {proc.returncode}")
         flights, extras = parsed_inputs(json.loads(proc.stdout))
