@@ -32,7 +32,8 @@ def read_document(cmd, folder, *, timeout_s, memory_bytes):
             text = messages.read(MAX_MESSAGE_BYTES).decode(errors="replace").strip()
             raise RuntimeError(text or f"parser exit code {exit_code}")
         output.seek(0)
-        return json.load(output)
+        # A damaged log can hold bytes that are not valid text; json.load would keep some of them
+        return json.loads(output.read().decode("utf-8", "replace"))
 
 
 def python_command(path, *, sha256, path_rate, log_type, blackbox_decode):
@@ -90,7 +91,7 @@ def _size(file):
 
 def main():
     from logbook import mav_parse
-    document_out = os.fdopen(os.dup(1), "w")
+    document_out = os.fdopen(os.dup(1), "w", encoding="utf-8", errors="replace")
     os.dup2(2, 1)  # pymavlink prints to standard output
     try:
         document = mav_parse.parse(**json.loads(sys.argv[1]))
@@ -102,7 +103,7 @@ def main():
         os.lseek(2, 0, os.SEEK_SET)
         sys.exit(str(error) or type(error).__name__)
     with document_out:
-        json.dump(document, document_out)
+        json.dump(document, document_out, ensure_ascii=False)
 
 
 if __name__ == "__main__":
