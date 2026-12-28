@@ -1677,8 +1677,11 @@ SAML identity mapping accepts both `uid` / `UID` and `displayName` / `Displaynam
 the supported standard OID/URN names. A persistent NameID is the preferred subject identifier, but TU Delft sends a
 transient one (new at every sign-in), so then the NetID (`uid`) is the TU Delft ID; an account still holding an old
 transient ID (`_…`) gets the NetID at its next sign-in. `mail` supplies email.
-A login is matched, in order, to the account holding that TU Delft ID, an active account with the same email, or a
-unique display name/username/alias; otherwise a new account is made. The first match stores the ID on the account.
+A login is matched to the account holding that TU Delft ID, or else to an active account with the same email and no
+TU Delft ID yet (the match stores the ID on it); otherwise a new account is made. Names never match, as they are not
+unique: join the new account of somebody whose TU Delft email differs with **Merge into…** (below). When another
+account has the email, the new account is made without it. Over https the answer must also belong to a sign-in that
+the same browser started in the last hour (cookie `__Host-saml_requests`).
 At every sign-in the display name (`displayName`) and email (`mail`) follow TU Delft's; the old name stays a log
 alias, and a name that is another person's alias or an address another account has is not taken. Both are then
 read-only in Edit account once the account has signed in since (`saml_attributes_at` set; before that, a wrong
@@ -1693,6 +1696,10 @@ or while a local account still has a working password (`provider='local'`, a `pa
 `password_until`): its password sign-in asks for the username, so only a change of case is applied then. Everything
 else refers to people by user id; usernames are not log aliases, so log matching is unchanged. Imports that name
 people by username (person profiles CSV, qualification CSV, aircraft manager) need the new username afterwards.
+
+**Changes from other sites.** `refuse_other_sites` (`app.py`) refuses every POST, PUT and DELETE that a browser sends
+from another site or another host of the same domain (`Sec-Fetch-Site`, else `Origin`; 403). Scripts send neither
+header, and requests with an API key are not checked.
 
 **Silent check.** With `SAML_PASSIVE=1` (default) the first visit to `/login` in a browser session first asks TU Delft,
 without showing anything, whether the person is already signed in there (SAML `IsPassive`). If so they are signed in

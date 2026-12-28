@@ -18,7 +18,6 @@ from werkzeug.security import check_password_hash, generate_password_hash
 
 from core import db
 from core import mail
-from training import qualifications
 from core import saml
 from core import scopes
 import web
@@ -163,16 +162,14 @@ def login_saml_identity(ident):
     con = web.conn()
     row = con.execute("SELECT * FROM users WHERE subject=?", (subject,)).fetchone()
     if row is None and email:
-        row = con.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE AND is_active=1", (email,)).fetchone()
+        # never an account that has another TU Delft id; "_...": an old transient NameID, replaced below. Names do not
+        # count: they are not unique, so a newcomer could land in a namesake's account
+        row = con.execute("SELECT * FROM users WHERE email=? COLLATE NOCASE AND is_active=1"
+                          " AND (COALESCE(subject,'')='' OR substr(subject,1,1)='_')", (email,)).fetchone()
     if row is None:
-        names = qualifications.user_keys(con)
-        for key in (ident.get("display_name"), ident.get("username")):
-            uid = names.get((key or "").casefold()) if key else None
-            if uid:
-                row = con.execute("SELECT * FROM users WHERE id=? AND is_active=1 AND is_external=0", (uid,)).fetchone()
-                if row:
-                    break
-    if row is None:
+        if email and con.execute("SELECT 1 FROM users WHERE email=? COLLATE NOCASE", (email,)).fetchone():
+            current_app.logger.warning("new TU Delft account made without its email: another account has it")
+            email = None
         username = unique_username(con, ident.get("netid") or ident.get("username") or "user")
         cur = con.execute(
             "INSERT INTO users (username, display_name, email, password_hash, is_admin, provider, subject, created_at)"
@@ -265,6 +262,23 @@ def sync_saml_display_name(con, row, name):
     web.app_py.assign_open_flights(con)
 
 
+# The SAML requests this browser started: TU Delft's answer must belong to one of them, or somebody could sign another
+# person in to their own account. Not in the session: its cookie (SameSite=Lax) may not come with TU Delft's POST.
+# SameSite=None needs https, so plain http (development) skips the check. __Host-: other sites cannot set it.
+SAML_REQUESTS_COOKIE = "__Host-saml_requests"
+SAML_REQUESTS_MAX = 5  # sign-ins open at once, in several tabs
+SAML_REQUESTS_S = 3600
+
+
+def saml_requests():
+    return [r for r in request.cookies.get(SAML_REQUESTS_COOKIE, "").split(".") if r]
+
+
+def keep_saml_requests(answer, ids):
+    answer.set_cookie(SAML_REQUESTS_COOKIE, ".".join(ids[-SAML_REQUESTS_MAX:]), max_age=SAML_REQUESTS_S, path="/",
+                      secure=True, httponly=True, samesite="None")
+
+
 @routes.get("/login/tudelft")
 def saml_login():
     if not saml.saml_enabled():
@@ -274,10 +288,14 @@ def saml_login():
     try:
         auth = saml.auth_for(request, web.DATA_DIR)
         url = auth.login(return_to=PASSIVE_RELAY + target if passive else target, is_passive=passive)
+        request_id = auth.get_last_request_id()
     except Exception:
         current_app.logger.exception("SAML login start failed (metadata %s)", saml.metadata_url())
         return redirect(passive_fallback(target) if passive else "/login?error=sso")
-    return redirect(url)
+    answer = redirect(url)
+    if saml.over_https(request):
+        keep_saml_requests(answer, [*saml_requests(), request_id])
+    return answer
 
 
 @routes.post("/saml/acs")
@@ -300,6 +318,11 @@ def saml_acs():
                 " (silent check)" if passive else "", errors, auth.get_last_error_reason(), request.url,
                 request.is_secure, request.host)
             return redirect(fail)
+        started = saml_requests()
+        answered = auth.get_last_response_in_response_to() if saml.over_https(request) else None
+        if saml.over_https(request) and answered not in started:
+            current_app.logger.warning("SAML response rejected: this browser did not start the sign-in")
+            return redirect(fail)
         ident = saml.identity_from_auth(auth)
         user, err = login_saml_identity(ident)
     except Exception:
@@ -309,7 +332,10 @@ def saml_acs():
         current_app.logger.warning("SAML login refused for subject=%r email=%r: %s",
                            ident.get("subject"), ident.get("email"), err)
         return redirect(fail)
-    return redirect(target)
+    answer = redirect(target)
+    if answered:  # each request is answered once
+        keep_saml_requests(answer, [r for r in started if r != answered])
+    return answer
 
 
 @routes.get("/saml/metadata")

@@ -535,6 +535,28 @@ class UsernameTests(AppTests):
             user, _ = accounts.login_saml_identity(dict(subject="pilotnetid", email="new@example.test"))
         self.assertEqual((user["id"], user["email"]), (2, "new@example.test"))
 
+    def test_first_sso_sign_in_never_takes_a_namesakes_account(self):
+        self.con.execute("UPDATE users SET provider='saml',subject='first',display_name='Same Name',"
+                         "email='first@example.test' WHERE id=2")
+        self.con.execute("INSERT INTO user_aliases(user_id,alias) VALUES(3,'Known Alias')")
+        self.con.commit()
+
+        def sign_in(**ident):
+            with self.app.test_request_context():
+                user, error = accounts.login_saml_identity(ident)
+            self.assertIsNone(error)
+            return user
+
+        for number, name in enumerate(("Same Name", "Known Alias", "admin")):  # display name, alias, username
+            user = sign_in(subject=f"new{number}", display_name=name, username=name, email=f"new{number}@example.test")
+            self.assertNotIn(user["id"], (1, 2, 3), name)
+            self.assertFalse(user["is_admin"])
+        # nor an account with this email that has another TU Delft id: the new account is made without the email
+        user = sign_in(subject="second", display_name="Other", username="second", email="First@example.test")
+        self.assertNotEqual(user["id"], 2)
+        self.assertIsNone(user["email"])
+        self.assertEqual(self.con.execute("SELECT subject FROM users WHERE id=2").fetchone()[0], "first")
+
     def test_sso_sign_in_takes_the_netid_as_username(self):
         self.con.execute("UPDATE users SET email='pilot@example.test' WHERE id=2")
         self.con.execute("UPDATE users SET email='viewer@example.test' WHERE id=3")

@@ -173,7 +173,7 @@ async function load() {
     const keys = await api('/api/keys');
     window.keyList = keys;
     $('keys').innerHTML = keys.map(k => `<tr><td>${esc(k.name)} <span class="mute">· ${esc(scopeText(k))}</span>${k.expires_at ? ` <span class="mute">· until</span> ${fmt(k.expires_at).replace('title="', 'title="From a script login; expires ')}` : ''}</td><td><code>${esc(k.prefix)}…</code></td><td>${fmt(k.created_at)}</td><td>${fmt(k.last_used_at)}</td>
-      <td class="keys-act">${!k.scopes || k.scopes.length > 1 ? `<button class="sec" onclick="narrow(${k.id})">Narrow</button> ` : ''}<button class="danger" onclick="revoke(${k.id}, '${esc(k.name).replace(/'/g, '')}')">Revoke</button></td></tr>`).join('')
+      <td class="keys-act">${!k.scopes || k.scopes.length > 1 ? `<button class="sec" onclick="narrow(${k.id})">Narrow</button> ` : ''}<button class="danger" onclick="revoke(${k.id})">Revoke</button></td></tr>`).join('')
       || '<tr><td colspan="5" class="mute">No keys yet.</td></tr>';
   } catch (e) { $('err').textContent = e.message; }
 }
@@ -213,8 +213,9 @@ async function saveNarrow(ev) {
     load();
   } catch (e) { $('narrowErr').textContent = e.message; }
 }
-async function revoke(id, name) {
-  if (!confirm(`Revoke key "${name}"? Scripts using it stop working.`)) return;
+async function revoke(id) {
+  const key = window.keyList.find(k => k.id === id);
+  if (!confirm(`Revoke key "${key.name}"? Scripts using it stop working.`)) return;
   try { await api('/api/keys/' + id, {method: 'DELETE'}); load(); } catch (e) { $('err').textContent = e.message; }
 }
 $('usage').textContent = `python3 upload_logs.py ~/paparazzi/var/logs --server ${location.origin} --key <your key>`;
