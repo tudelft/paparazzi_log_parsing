@@ -1,5 +1,5 @@
 // Moves the 3D view to the time shown: the aircraft, setpoint, waypoints, sun and, with Follow, the camera.
-// From flight-*.js: D, view3d, SMOOTH_GAP, MapMarkers, Aircraft3d, Light3d, Setpoint3d, Waypoints3d.
+// From flight-*.js: D, view3d, SMOOTH_GAP, MapMarkers, Aircraft3d, Light3d, Setpoint3d, Standing3d, Waypoints3d.
 window.Update3d = (() => {
   const MAX_AGE_S = 5;  // an aircraft further than this from any sample is not shown
 
@@ -47,6 +47,7 @@ window.Update3d = (() => {
     const to = estimate && track.byIndex.get(estimate.after);
     if (!from || !to) return false;
     marker.position.lerpVectors(from.position, to.position, estimate.fraction);
+    if (marker.userData.hasAttitude) Standing3d.raise(marker);
     marker.visible = true;
     return true;
   }

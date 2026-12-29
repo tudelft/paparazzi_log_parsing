@@ -1,6 +1,6 @@
 // The aircraft in the 3D view: this flight's with its setpoint ghost, and the overlapping flights' ones.
 // From flight-*.js: D, view3d, activeTab, shownAt, AircraftModel, LayerColors, Attitude3d, Light3d,
-// Marks3d, Setpoint3d, Update3d. From model3d.js: Model3d.
+// Marks3d, Setpoint3d, Standing3d, Update3d. From model3d.js: Model3d.
 window.Aircraft3d = (() => {
   const DOT_SIZE = .9;  // of the size of a model
   const OTHER_DOT_SIZE = .75;
@@ -87,6 +87,7 @@ window.Aircraft3d = (() => {
     else marker.position.copy(from.position);
     const attitude = marker.userData.hasAttitude && Attitude3d.blend(around, measuredAttitude);
     if (attitude) marker.quaternion.copy(attitude);
+    if (marker.userData.hasAttitude) Standing3d.raise(marker);
     if (!marker.userData.moving?.length) return;
     marker.userData.actuators = to ? blendActuators(from.point.actuators, to.point.actuators, fraction)
       : from.point.actuators;

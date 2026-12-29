@@ -173,6 +173,9 @@ like the position target they grow a little when zooming in but stay 6–16 px (
 The aircraft in the 3D view is turned by the path point's `attitude.quaternion` (NED to body, `qi qx qy qz`) when the
 log has one, else by its ZYX `euler_deg` (yaw, pitch, roll); the setpoint outline likewise by `setpoint.quaternion`
 (parser 1.20.0, only from `AHRS_REF_QUAT`, the one setpoint logged as a quaternion), else its `euler_deg`.
+Near height 0 the aircraft is raised to stand on its lowest point instead of with its centre in the ground
+(`flight-3d-standing.js`); from twice that depth up its centre is on the path. A landing is drawn at the logged height,
+so drift of the INS height leaves the aircraft above (or on) the ground.
 
 <a id="flight-location"></a>**Location set by hand, project default location, tracks without GPS.** A flight's
 location can be set by hand (Edit flight → *Location*, `PUT /api/flights/<id>/location` with `place_id`, null = back
