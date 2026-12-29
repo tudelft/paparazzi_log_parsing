@@ -41,7 +41,7 @@ window.PersonSsoMove = (() => {
     const name = PersonState.nameOf(source);
     const others = PersonState.people.users.filter(canReceive).sort(PersonState.byName);
     $('ssoIntro').textContent = `The TU Delft sign-in now on ${name} moves to the account you pick, so the next TU `
-      + `Delft login goes there. ${name} keeps its records`
+      + `Delft login goes there. ${name} is signed out in every browser and keeps its records`
       + (source.has_password ? ' and its password.' : ' but cannot sign in until it gets a password.');
     $('ssoTo').innerHTML = '<option value="new">A new account</option>'
       + others.map(PersonMerge.accountOption).join('');

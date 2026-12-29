@@ -59,6 +59,30 @@ class SessionTests(AppTests):
             self.assertEqual(admin.post("/api/account/sign-out-everywhere").status_code, 403)
         self.assertTrue(self.signed_in(person))
 
+    def test_removing_a_sign_in_signs_the_person_out(self):
+        self.con.execute("UPDATE users SET subject='tudelft-id' WHERE id=2")
+        self.con.commit()
+        admin, other_person = self.browser("admin"), self.browser("viewer")
+        for sign_in in ("sso", "password"):  # after removing the first, the password still signs in again
+            person = self.browser()
+            response = admin.delete(f"/api/admin/users/2/{sign_in}")
+            self.assertEqual(response.status_code, 200, response.json)
+            self.assertEqual([self.signed_in(c) for c in (person, admin, other_person)], [False, True, True], sign_in)
+
+    def test_moving_the_tu_delft_sign_in_signs_the_old_account_out(self):
+        self.con.execute("UPDATE users SET subject='tudelft-id' WHERE id=2")
+        self.con.commit()
+        admin, old, target = self.browser("admin"), self.browser(), self.browser("viewer")
+        viewer_id = self.con.execute("SELECT id FROM users WHERE username='viewer'").fetchone()[0]
+        response = admin.post("/api/admin/users/2/sso-move", json={"to": viewer_id})
+        self.assertEqual(response.status_code, 200, response.json)
+        self.assertEqual([self.signed_in(c) for c in (old, admin, target)], [False, True, True])
+
+    def test_refused_removal_leaves_the_session(self):
+        admin = self.browser("admin")  # the only administrator
+        self.assertEqual(admin.delete("/api/admin/users/1/password").status_code, 400)
+        self.assertTrue(self.signed_in(admin))
+
     def test_sign_in_ends_after_the_maximum_even_when_used(self):
         client = self.browser()
         for days, expected in ((accounts.SESSION_MAX_DAYS - 1, True), (accounts.SESSION_MAX_DAYS + 1, False)):
