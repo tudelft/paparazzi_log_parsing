@@ -727,14 +727,21 @@ def register(app, connection, require_session, logbook=None):
             row = item(cid)
         return row
 
+    def books_slot(cid, booking_id):
+        row = cid.execute("SELECT s.place_id, s.external, p.booking_mode FROM operation_slots s"
+                          " JOIN places p ON p.id=s.place_id WHERE s.booking_id=?", (booking_id,)).fetchone()
+        provider = row and providers.of_slot(row)
+        return bool(provider) and provider.may_open(cid, row, g.user)
+
     def visible_item(cid, booking_id=None):
-        """The item, or 404 for who may not see it; a slot is also seen by the people of its teams."""
+        """The item, or 404 for who may not see it; a slot is also seen by the people of its teams and by
+        who books it at the location (Provider.may_open)."""
         thing = operations_item(cid)
         if bookings.access(cid, thing, g.user)[0]:
             return thing
         if booking_id is not None and (g.user["id"] in slot_people(cid, booking_id) or cid.execute(
                 "SELECT 1 FROM operation_teams WHERE booking_id=? AND ? IN (created_by, pic_id)",
-                (booking_id, g.user["id"])).fetchone()):
+                (booking_id, g.user["id"])).fetchone() or books_slot(cid, booking_id)):
             return thing
         raise BookingError("No such slot." if booking_id is not None else "No such bookable item.", 404)
 
@@ -1333,7 +1340,10 @@ def register(app, connection, require_session, logbook=None):
     def slot(cid, booking_id):
         return slot_json(cid, slot_row(cid, booking_id), operations_item(cid))
 
-    return signed_in, slot  # for booking providers (desk.Desk)
+    def visible(cid):
+        visible_item(cid)
+
+    return signed_in, slot, visible  # for booking providers (desk.Desk)
 
 
 # ---- the agenda's parts of the base pages (hooks, modules.HOOKS) and its administration routes outside the agenda

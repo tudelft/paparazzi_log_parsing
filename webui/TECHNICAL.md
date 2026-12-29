@@ -2555,8 +2555,8 @@ approval tick or options; instead a list of qualification types (`booking_thing_
 books directly is enough to skip approval); without rules everyone may. Administrators and the item's approvers
 plan without approval and decide the rest. **Who sees it** (`qualification_for`): `booking` (everyone, the default) or
 `viewing` (only who may plan, administrators and its approvers; `bookings.access`). In the agenda an item someone may
-not see has no tab, and its routes (options, preparation, a slot) answer 404; the people of a slot's teams still see
-that slot.
+not see has no tab, and its routes (options, preparation, a slot) answer 404; the people of a slot's teams, and who
+books it at the location (`Provider.may_open`), still see that slot.
 
 The checks start with **Time: daylight (UDP)** when `LOGDB_TIME_ZONE` is a Dutch zone (`daylight.py`): the slot must
 lie in the uniform daylight period, 15 minutes before sunrise to 15 minutes after sunset at De Bilt (one time for the
@@ -2630,8 +2630,9 @@ one).
 adds at the hook `booking_provider` (`modules/agenda/providers.py`). The agenda keeps the slots, teams, times and the
 status Requested or Booked; the provider has a `mode` (`places.booking_mode`, `operation_slots.external`) and does the
 rest: its settings of a location, what was chosen in Plan flight, booking and cancelling after a change (`event`), the
-booking in the slot dialog, background work. It uses only what `desk` (`modules/agenda/desk.py`) offers, not the
-agenda's own files. In the browser it adds its picker, bands and texts at `agenda.booking_provider` and its part of Edit location at
+booking in the slot dialog, who may open a slot because they book it there (`may_open`), background work. Its own
+routes that show a location's free times call `desk.visible`. It uses only what `desk`
+(`modules/agenda/desk.py`) offers, not the agenda's own files. In the browser it adds its picker, bands and texts at `agenda.booking_provider` and its part of Edit location at
 `locations.booking_provider`: each a function that returns an object with its `mode` and the members the page calls
 (`agenda-providers.js`, which also has the names the page gives to modules' scripts, and `locations.js`, in
 `modules/agenda/static/`). A mode without a loaded provider cannot be chosen, and the
