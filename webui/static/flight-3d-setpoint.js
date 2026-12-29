@@ -81,7 +81,8 @@ window.Setpoint3d = (() => {
     if (!dot.visible || !marker.visible || !TargetArrow.isShown()) return;
     const offset = dot.position.clone().sub(marker.position);
     if (TargetArrow.hasDistance()) {
-      setDistance(label, offset);
+      const lift = marker.userData.lift || 0;  // drawn above its path point, near the ground (Standing3d)
+      setDistance(label, offset.clone().setY(offset.y + lift));
       Marks3d.scaleLabel(label, camera, height);
       label.position.lerpVectors(marker.position, dot.position, .5);
       label.visible = true;
@@ -117,6 +118,7 @@ window.Setpoint3d = (() => {
     const offset = offsetAt(around);
     if (offset) {
       dot.position.copy(marker.position).add(offset);
+      dot.position.y -= marker.userData.lift || 0;  // from its path point
       dot.visible = true;
     }
     const attitude = marker.userData.hasAttitude && Attitude3d.blend(around, requestedAttitude);
