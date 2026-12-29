@@ -1281,25 +1281,46 @@ def register(app, connection, require_session, logbook=None):
                 mail_booked(cid, booking_id, ref)
         return jsonify(ok=True)
 
+    def check_may_link(cid, team, entry):
+        """A link sets the flight's PIC, operator and category. So a team's PIC or creator links flights they may
+        edit or that the team's people flew, and takes none from a team that is not theirs."""
+        people = {team["pic_id"], *(c["id"] for c in crew_of(cid, team["id"]))}
+        if not entry.get("can_edit_crew") and not people & flight_people(entry):
+            raise BookingError("Only who may edit this flight links it to a team that did not fly it.", 403)
+        decisions = flight_decisions(cid)
+        linked = {t for s in entry["sources"] for t, decision in decisions.get(s["flight_id"], [])
+                  if decision == "linked"}
+        for other in linked - {team["id"]}:
+            owners = cid.execute("SELECT created_by, pic_id FROM operation_teams WHERE id=?", (other,)).fetchone()
+            if g.user["id"] not in tuple(owners):
+                raise BookingError("This flight was linked to another team: ask that team's PIC, an approver or an"
+                                   " administrator.", 403)
+
     @app.post("/api/operations/teams/<int:team_id>/flights")
     def link_flight(team_id):
         """Link a flight to a team by hand ({flight_id, action: link}), which takes it from any other team, or keep a
-        flight out of a team ({action: unlink}). The team's PIC, whoever added it, administrators and approvers."""
+        flight out of a team ({action: unlink}). The team's PIC, whoever added it, administrators and approvers;
+        check_may_link says which flights the first two may link."""
         signed_in()
         body = request.get_json(silent=True) or {}
         if body.get("action") not in ("link", "unlink") or type(body.get("flight_id")) is not int:
             raise BookingError("Send flight_id and action link or unlink.")
         cid = connection()
-        if not any(body["flight_id"] in {s["flight_id"] for s in e.get("sources") or []} for e in logbook()):
+        entry = next((e for e in logbook()
+                      if body["flight_id"] in {s["flight_id"] for s in e.get("sources") or []}), None)
+        if entry is None:
             raise BookingError("No such flight.", 404)
         with db.write_lock, cid:
             cid.execute("BEGIN IMMEDIATE")
             row = cid.execute("SELECT * FROM operation_teams WHERE id=?", (team_id,)).fetchone()
             if row is None:
                 raise BookingError("No such team.", 404)
-            if g.user["id"] not in (row["created_by"], row["pic_id"]) and not g.user["is_admin"] \
-                    and not may_decide(cid, operations_item(cid)):
-                raise BookingError("Only the team's PIC, the person who added it, administrators and approvers link flights.", 403)
+            if not g.user["is_admin"] and not may_decide(cid, operations_item(cid)):
+                if g.user["id"] not in (row["created_by"], row["pic_id"]):
+                    raise BookingError("Only the team's PIC, the person who added it, administrators and approvers link"
+                                       " flights.", 403)
+                if body["action"] == "link":
+                    check_may_link(cid, row, entry)
             log_id, ac_id, idx, takeoff = links.flight_key(cid, body["flight_id"])
             key = (log_id, ac_id, idx)
             if body["action"] == "link":  # one team per flight

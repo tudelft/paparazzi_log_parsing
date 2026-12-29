@@ -705,6 +705,7 @@ def admin_set_admin(user_id):
 @routes.get("/api/admin/users/<int:user_id>/sso")
 def admin_user_sso(user_id):
     """Everything TU Delft sent at the person's last SSO sign-in (administrators only; see login_saml_identity)."""
+    web.session_required()
     web.admin_required()
     row = web.conn().execute("SELECT saml_attributes, saml_attributes_at FROM users WHERE id=?", (user_id,)).fetchone()
     if row is None:

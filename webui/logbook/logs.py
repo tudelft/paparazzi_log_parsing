@@ -638,7 +638,8 @@ def list_logs():
         " ORDER BY l.id DESC LIMIT ? OFFSET ?",
         (*params, limit, row_offset)).fetchall()
     logs = [{**web.app_py.log_dict(r), "row_type": "log", "can_delete": web.app_py.can_delete_log(con, r),
-             "can_edit_date": web.app_py.can_edit_log_date(con, r)} for r in rows]
+             "can_edit_date": web.app_py.can_edit_log_date(con, r),
+             "can_reparse": web.app_py.can_reparse_log(con, r)} for r in rows]
     for log in logs:
         log["kept_until"] = retention.while_kept(log_kept_until(con, log["id"])) if log["can_delete"] else None
     if page is not None:
@@ -655,6 +656,7 @@ def get_log(log_id):
     out["can_delete"] = web.app_py.can_delete_log(con, row)
     out["kept_until"] = retention.while_kept(log_kept_until(con, log_id)) if out["can_delete"] else None
     out["can_edit_date"] = web.app_py.can_set_log_date(con, row)
+    out["can_reparse"] = web.app_py.can_reparse_log(con, row)
     found = (date_suggestions(con) if out["can_edit_date"] and (not out["date_ok"] or row["date_estimated"])
              and not row["date_override"] else {})
     out["date_suggestion"] = found.get(log_id)
@@ -798,8 +800,10 @@ def download_both(log_id):
 # ---------------------------------------------------------------------------------------------------------------------
 @routes.post("/api/logs/<int:log_id>/reparse")
 def reparse(log_id):
+    """Parse a log again: who may edit it or one of its flights, and its uploaders."""
     con = web.conn()
-    web.app_py.visible_log(con, log_id, "id")
+    if not web.app_py.can_reparse_log(con, web.app_py.visible_log(con, log_id)):
+        return jsonify(error="Only who may edit this log or uploaded it can re-parse it."), 403
 
     def queue_one():
         n = con.execute("UPDATE logs SET status='queued' WHERE id=? AND status IN ('done','error')", (log_id,)).rowcount

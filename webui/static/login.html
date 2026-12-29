@@ -45,9 +45,9 @@ const q = new URLSearchParams(location.search);
 const next = (n => n && n.startsWith('/') && !n.startsWith('//') && !n.includes('\\') && !/[\x00-\x1f]/.test(n) ? n : '/home')(q.get('next'));
 if (next !== '/home') document.getElementById('sso').href = '/login/tudelft?' + new URLSearchParams({next});
 if (q.get('ready')) document.getElementById('note').textContent = 'Password saved. Sign in with it.';
-if (q.get('error')) document.getElementById('err').textContent = q.get('error') === 'sso'
-  ? 'TU Delft sign-in failed. Ask an admin if this site is registered as a service provider.'
-  : q.get('error');
+// Only our own texts, never one from the link
+if (q.get('error') === 'sso') document.getElementById('err').textContent =
+  'TU Delft sign-in failed. Ask an admin if this site is registered as a service provider.';
 // With TU Delft sign-in, that is the default and the local form opens on request (?local=1 keeps it open, so
 // Back and bookmarks return to it). Without it, or after setting a password, the local form shows directly.
 const $ = id => document.getElementById(id);

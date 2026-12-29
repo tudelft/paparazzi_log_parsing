@@ -45,6 +45,9 @@ window.LogbookLogRows = (() => {
       .map(([label, html]) => `<span class="mute">${label}</span><span>${html}</span>`).join('');
   }
 
+  const reparseHtml = log => `<button type="button" class="sec" data-reparse-log="${log.id}"
+    title="Parse this log again with the current parser">Re-parse</button>`;
+
   function detailHtml(log) {
     const canSetDate = !log.date_ok && log.can_edit_date;
     const oldParser = '<strong>It was parsed with an older parser:</strong> re-parsing may find flights.';
@@ -56,8 +59,7 @@ window.LogbookLogRows = (() => {
         <a class="btn sec" href="/api/logs/${log.id}/download" title="Download the log (all its files)">Download</a>
         ${canSetDate
           ? `<button type="button" class="sec" data-set-date="${esc(log.record_key)}">Set date…</button>` : ''}
-        <button type="button" class="sec" data-reparse-log="${log.id}"
-          title="Parse this log again with the current parser">Re-parse</button></div>
+        ${log.can_reparse ? reparseHtml(log) : ''}</div>
     </div>`;
   }
 

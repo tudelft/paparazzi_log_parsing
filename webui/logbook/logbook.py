@@ -203,7 +203,7 @@ def update_logbook_records():
                             con.execute("UPDATE flights SET preflight_by=NULL, preflight_at=NULL, preflight_special=NULL"
                                         " WHERE id=?", (identity,))
             if log_flights:  # the paper records linked to an entry carry its operator and category too
-                for record_id in {k["record_id"] for k in links.resolved(con) if k["same"] and k["flight_id"] in log_flights}:
+                for record_id in linked_records(con, log_flights):
                     if "operator_id" in changes:
                         con.execute("UPDATE flight_records SET operator_id=? WHERE id=?", (changes["operator_id"], record_id))
                     if "category" in changes:
@@ -213,6 +213,13 @@ def update_logbook_records():
         return jsonify(ok=True, updated=len(targets))
     except historical.RecordError as exc:
         return jsonify(error=str(exc)), exc.status
+
+
+def linked_records(con, flight_ids):
+    """The paper records linked as the same flight as one of these, of the projects where this user may edit."""
+    found = {k["record_id"] for k in links.resolved(con) if k["same"] and k["flight_id"] in flight_ids}
+    return [record_id for record_id in sorted(found) if historical.can_edit(con, g.user, con.execute(
+        "SELECT project_id FROM flight_records WHERE id=?", (record_id,)).fetchone()["project_id"])]
 
 
 @routes.get("/api/logbook")
@@ -539,7 +546,8 @@ def logs_without_flights():
             "id", "name", "log_type", "project_id", "project_name", "start_utc", "end_utc", "duration_s", "date_ok",
             "date_override", "date_estimated", "uploaded_at", "uploaded_by_name", "aircraft_names", "has_log",
             "size_bytes", "outdated", "parser_version")}
-            | {"can_edit_date": web.app_py.can_set_log_date(con, r), "can_edit_project": bool(g.user["is_admin"])})
+            | {"can_edit_date": web.app_py.can_set_log_date(con, r),
+               "can_reparse": web.app_py.can_reparse_log(con, r), "can_edit_project": bool(g.user["is_admin"])})
     log_tags = tags.of_logs(con, [d["id"] for d in out])  # its upload tags (it has no flights): Flight filters hide it
     for d in out:
         d["tags"], d["tags_hidden"] = log_tags.get(d["id"], ([], []))

@@ -1158,7 +1158,7 @@ def require_login():
             session.pop("view_as", None)
         else:
             g.real_user, g.user = user, target
-            if request.endpoint in VIEW_AS_BLOCKED:
+            if request.endpoint in VIEW_AS_BLOCKED or request.endpoint in MODULES.own_steps:
                 return jsonify(error="Not possible while viewing as another user: stop viewing as them first."), 403
             return None  # no profile prompt: that is the person's own step
     if (request.method == "GET" and not request.path.startswith("/api/") and request.path != "/profile"
@@ -2649,6 +2649,11 @@ def effective_flight_project(row):
     if row["project_id"] is not None:
         return row["project_id"]
     return row["log_project_id"] if "log_project_id" in row.keys() else None
+
+
+def can_reparse_log(con, log_row):
+    """Who may set the log's date, and whoever uploaded it."""
+    return is_uploader(con, log_row["id"], log_row["uploaded_by"]) or can_set_log_date(con, log_row)
 
 
 def can_edit_flight_project(con, row):

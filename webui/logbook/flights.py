@@ -633,7 +633,7 @@ def setting_value_name(setting, value):
 
 @routes.get("/api/flights/<int:flight_id>/path")
 def get_path(flight_id):
-    where, params = web.app_py.own_clause("l.")
+    where, params = web.app_py.flight_own_clause()
     row = web.conn().execute(
         "SELECT f.path_idx, l.paths_file, l.start_utc, l.date_override"
         + (", f.path_gz" if web.app_py.HAVE_PATH_GZ else "") +
