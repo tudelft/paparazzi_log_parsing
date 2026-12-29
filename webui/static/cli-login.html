@@ -54,7 +54,16 @@
 <script>
 const $ = id => document.getElementById(id);
 const pick = view => ['ask', 'confirm', 'done'].forEach(v => $(v).hidden = v !== view);
+const HOLD_MS = 1000;
 let current = null;
+let refused = false;
+let holdTimer = null;
+// Allow works only after the page was in view for a moment: a click or Enter meant for another window does not count.
+function holdAllow() {
+  clearTimeout(holdTimer);
+  $('allow').disabled = true;
+  if (!refused) holdTimer = setTimeout(() => { $('allow').disabled = false; }, HOLD_MS);
+}
 async function api(url, opt) {
   const r = await fetch(url, opt);
   const d = await r.json().catch(() => ({}));
@@ -72,12 +81,12 @@ async function show(code) {
     $('shown').textContent = d.user_code;
     $('days').textContent = d.key_days;
     if (d.does) $('does').textContent = `can only do this, as you: ${d.does},`;
-    $('allow').disabled = !!d.refused;
+    refused = !!d.refused;
     if (d.refused) $('err').textContent = `Not possible: ${d.refused}.`;
     const ago = d.age_s < 90 ? `${d.age_s} s` : `${Math.round(d.age_s / 60)} min`;
     $('origin').textContent = `Started ${ago} ago` + (d.address ? ` from ${d.address}.` : '.');
     pick('confirm');
-    $('allow').focus();
+    holdAllow();
   } catch (e) {
     pick('ask');
     $('code').value = code;
@@ -94,6 +103,7 @@ async function decide(approve) {
     history.replaceState(null, '', '/cli-login');  // the code is used up; Back does not offer it again
   } catch (e) { $('err').textContent = e.message; }
 }
+window.addEventListener('focus', holdAllow);
 $('allow').onclick = () => decide(true);
 $('deny').onclick = () => decide(false);
 $('f').onsubmit = e => { e.preventDefault(); if (!$('ask').hidden && $('code').value.trim()) show($('code').value.trim()); };

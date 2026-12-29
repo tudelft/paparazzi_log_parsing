@@ -125,7 +125,7 @@ def save_rules(con, thing_id, raw):
 def qualification_on(con, user_id, type_id, day):
     """The person's approved qualification of a type that is valid on `day` (the one valid longest), else the one
     that ended last before it (to say it expired), as (row, valid)."""
-    rows = con.execute("SELECT number, valid_from, valid_until FROM qualification_submissions WHERE user_id=?"
+    rows = con.execute("SELECT valid_from, valid_until FROM qualification_submissions WHERE user_id=?"
                        " AND type_id=? AND status='approved'", (user_id, type_id)).fetchall()
     valid = [r for r in rows if (r["valid_from"] or "") <= day and (r["valid_until"] is None or r["valid_until"] >= day)]
     if valid:
@@ -136,7 +136,7 @@ def qualification_on(con, user_id, type_id, day):
 
 def checks(con, thing_id, day, pic_id, crew_ids, drone_ids):
     """Red/green rows for a planned flight on `day`: the PIC and crew's qualifications of the rule types, and the
-    aircraft's fleet status. [{who, what, ok, detail}]"""
+    aircraft's fleet status. [{who, what, ok, detail}]. Others see these rows: no licence number and no end date."""
     types = rules(con, thing_id)
     out = []
     for uid in [pic_id, *crew_ids]:
@@ -147,10 +147,8 @@ def checks(con, thing_id, day, pic_id, crew_ids, drone_ids):
             if row is None:
                 continue
             found = found or valid
-            until = f"until {row['valid_until']}" if row["valid_until"] else "no end date"
-            number = f"No. {row['number']} · " if row["number"] else ""
             out.append(dict(who=name, what=t["name"], ok=valid,
-                            detail=number + until if valid else f"ended {row['valid_until']}, before {day}"))
+                            detail=f"valid on {day}" if valid else f"ended before {day}"))
         if uid == pic_id and types and not found:
             out.append(dict(who=name, what=" or ".join(t["name"] for t in types), ok=False,
                             detail=f"none valid on {day}"))
@@ -507,10 +505,12 @@ def flight_decisions(con):
     return out
 
 
-def slot_teams(con, booking_id):
-    """{team id: (people: PIC and crew, aircraft ids)} of a slot's teams that were not rejected."""
+def slot_teams(con, booking_id, approved=False):
+    """{team id: (people: PIC and crew, aircraft ids)} of a slot's teams that were not rejected; or
+    only of the approved ones."""
+    status = "status='approved'" if approved else "status!='rejected'"
     return {t["id"]: ({t["pic_id"], *(c["id"] for c in crew_of(con, t["id"]))}, {d["id"] for d in drones_of(con, t["id"])})
-            for t in con.execute("SELECT id, pic_id FROM operation_teams WHERE booking_id=? AND status!='rejected'"
+            for t in con.execute(f"SELECT id, pic_id FROM operation_teams WHERE booking_id=? AND {status}"
                                  " ORDER BY id", (booking_id,))}
 
 
@@ -613,38 +613,41 @@ def slot_flights(con, slot, rows):
 
 
 def chosen(con, rows):
-    """{flight id of a logbook entry: (operator id, category, authorisation id)} for the entries that belong to a team
-    (matched as in slot_flights) that chose an operator or category in Plan flight; for operators.apply and
-    categories.apply. Teams that chose nothing leave their flights to the next rule."""
+    """{flight id of a logbook entry: (operator id, category, authorisation id)} for the entries that belong to an
+    approved team (matched as in slot_flights) that chose an operator or category in Plan flight; for operators.apply
+    and categories.apply. Teams that chose nothing leave their flights to the next rule."""
     if not enabled():
         return {}
     settings = {r["id"]: (r["operator_id"], r["category"], r["authorisation_id"]) for r in con.execute(
         "SELECT id, operator_id, category, authorisation_id FROM operation_teams"
-        " WHERE status!='rejected' AND (operator_id IS NOT NULL OR category IS NOT NULL)")}
+        " WHERE status='approved' AND (operator_id IS NOT NULL OR category IS NOT NULL)")}
     return {fid: settings[tid] for fid, tid in matched_teams(con, rows, settings).items()}
 
 
 def booked_pics(con, rows):
-    """{flight id of a logbook entry: user id of the PIC of the team it belongs to} (matched as in slot_flights)."""
+    """{flight id of a logbook entry: user id of the PIC of the approved team it belongs to} (matched as in
+    slot_flights)."""
     if not enabled():
         return {}
-    pics = dict(con.execute("SELECT id, pic_id FROM operation_teams WHERE status!='rejected'").fetchall())
+    pics = dict(con.execute("SELECT id, pic_id FROM operation_teams WHERE status='approved'").fetchall())
     return {fid: pics[tid] for fid, tid in matched_teams(con, rows, pics).items()}
 
 
 def matched_teams(con, rows, wanted):
-    """{flight id of a logbook entry: team id} for the entries that belong to one of the wanted teams."""
+    """{flight id of a logbook entry: team id} for the entries that belong to one of the wanted teams. Only approved
+    teams take part: one that still waits neither gets a flight nor keeps it from an approved team."""
     if not wanted or not rows:
         return {}
     slots = con.execute(
         f"SELECT DISTINCT b.id, b.starts_at, b.ends_at, s.place_id FROM operation_teams o JOIN bookings b ON b.id=o.booking_id"
         f" JOIN operation_slots s ON s.booking_id=b.id WHERE b.status!='rejected'"
         f" AND o.id IN ({','.join('?' * len(wanted))})", tuple(wanted)).fetchall()
-    decisions = flight_decisions(con)
+    approved = {r[0] for r in con.execute("SELECT id FROM operation_teams WHERE status='approved'")}
+    decisions = {fid: [d for d in ds if d[0] in approved] for fid, ds in flight_decisions(con).items()}
     telemetry = [e for e in rows if e.get("source_type") == "telemetry" and e.get("flight_id")]
     out = {}
     for slot in slots:
-        teams = slot_teams(con, slot["id"])
+        teams = slot_teams(con, slot["id"], approved=True)
         first, last = slot_window(slot["starts_at"], slot["ends_at"])
         linked_here = {fid for fid, ds in decisions.items() for t, d in ds if d == "linked" and t in teams}
         for e in telemetry:
@@ -723,6 +726,17 @@ def register(app, connection, require_session, logbook=None):
             ensure_item(cid)
             row = item(cid)
         return row
+
+    def visible_item(cid, booking_id=None):
+        """The item, or 404 for who may not see it; a slot is also seen by the people of its teams."""
+        thing = operations_item(cid)
+        if bookings.access(cid, thing, g.user)[0]:
+            return thing
+        if booking_id is not None and (g.user["id"] in slot_people(cid, booking_id) or cid.execute(
+                "SELECT 1 FROM operation_teams WHERE booking_id=? AND ? IN (created_by, pic_id)",
+                (booking_id, g.user["id"])).fetchone()):
+            return thing
+        raise BookingError("No such slot." if booking_id is not None else "No such bookable item.", 404)
 
     def may_decide(cid, thing):
         return bookings.can_approve(cid, thing, g.user)
@@ -932,8 +946,8 @@ def register(app, connection, require_session, logbook=None):
         decide = may_decide(cid, thing)
         teams = [team_json(cid, r, thing, decide) for r in team_rows(cid, slot["id"])
                  if r["status"] != "rejected" or g.user["id"] in (r["created_by"], r["pic_id"]) or decide]
-        mine = any(t["can_edit"] and g.user["id"] in (t["created_by"], t["pic_id"]) for t in teams)
         live = [t for t in teams if t["status"] != "rejected"]
+        only_mine = len(live) <= 1 and any(g.user["id"] in (t["created_by"], t["pic_id"]) for t in live or teams)
         by_team, other = slot_flights(cid, slot, logbook()) if flights and logbook else ({}, [])
         for t in teams:
             t["flights"] = by_team.get(t["id"], [])
@@ -953,7 +967,7 @@ def register(app, connection, require_session, logbook=None):
                     geometry=place_geometry(cid, slot["place_id"]), other_flights=other, external=external,
                     end=slot["ends_at"], user_id=slot["user_id"], teams=teams,
                     can_join=decide or rule_for(cid, thing["id"], g.user["id"]) is not None,  # also beside your own teams
-                    can_move=bool(g.user["is_admin"]) or decide or (len(live) <= 1 and mine), can_decide=decide,
+                    can_move=bool(g.user["is_admin"]) or decide or only_mine, can_decide=decide,
                     can_cancel=bool(g.user["is_admin"]) or decide
                     or bool(live) and all(g.user["id"] in (t["created_by"], t["pic_id"]) for t in live))
 
@@ -962,7 +976,7 @@ def register(app, connection, require_session, logbook=None):
         """What Plan flight offers: bookable locations, your projects, people, aircraft and whether you may book."""
         signed_in()
         cid = connection()
-        thing = operations_item(cid)
+        thing = visible_item(cid)
         rule = "direct" if may_decide(cid, thing) else rule_for(cid, thing["id"], g.user["id"])
         projects = [p for p in projects_for(cid, g.user) if not p.pop("archived_at")]  # archived: not offered
         allowed = {p["id"] for p in projects}
@@ -987,7 +1001,7 @@ def register(app, connection, require_session, logbook=None):
         signed_in()
         cid = connection()
         body = request.get_json(silent=True) or {}
-        thing = operations_item(cid)
+        thing = visible_item(cid)
         place = bookable_place(cid, body.get("place_id"))
         start, end = parse_time_window(body)
         pic = active_person(cid, body.get("pic_id", g.user["id"]), "PIC")
@@ -1042,8 +1056,9 @@ def register(app, connection, require_session, logbook=None):
     def get_slot(booking_id):
         signed_in()
         cid = connection()
+        thing = visible_item(cid, booking_id)
         providers.by_mode_answers("refresh", cid, booking_id)  # a slot booked elsewhere: look there now and then
-        return jsonify(slot_json(cid, slot_row(cid, booking_id), operations_item(cid), flights=True))
+        return jsonify(slot_json(cid, slot_row(cid, booking_id), thing, flights=True))
 
     @app.post("/api/operations/<int:booking_id>/teams")
     def join_slot(booking_id):

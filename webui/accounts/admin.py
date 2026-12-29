@@ -165,11 +165,14 @@ def activity_counts(con, since):
 
 @routes.get("/api/admin/mail/<int:mail_id>")
 def admin_mail_body(mail_id):
+    """The text of one mail; never of an account mail, which holds a one-time sign-in link."""
+    web.session_required()
     web.admin_required()
     row = web.conn().execute("SELECT subject, body, kind FROM mail_outbox WHERE id=?", (mail_id,)).fetchone()
     if row is None:
         return jsonify(error="no such email"), 404
-    return jsonify(subject=row["subject"], body=row["body"] or "(not kept: it held a one-time sign-in link)")
+    return jsonify(subject=row["subject"], body="(not shown: account emails hold a one-time sign-in link)"
+                   if row["kind"] == "account" else row["body"])
 
 
 @routes.get("/api/admin/storage")

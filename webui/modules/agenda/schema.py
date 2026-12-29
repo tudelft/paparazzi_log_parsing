@@ -5,6 +5,9 @@ that has them already, and its once-only data fixes keep their names in data_mig
 The agenda's columns of places (bookable, max_height_m, flight_area, booking_*) stay in db.py: the
 locations of the base keep them.
 """
+import json
+import re
+
 from core import db
 
 TABLES = """
@@ -171,6 +174,22 @@ def add_columns(con, table, columns):
     for column, ddl in columns:
         if column not in have:
             con.execute(f"ALTER TABLE {table} ADD COLUMN {column} {ddl}")
+
+
+def shorten_checks(con):
+    """Take licence numbers and end dates out of the checks stored with a team: operations.checks no longer has them."""
+    for team_id, stored in con.execute("SELECT id, preparation FROM operation_teams"
+                                       " WHERE preparation IS NOT NULL").fetchall():
+        preparation = json.loads(stored)
+        for check in preparation.get("checks") or []:
+            check["detail"] = shorter_detail(check.get("detail") or "")
+        con.execute("UPDATE operation_teams SET preparation=? WHERE id=?", (json.dumps(preparation), team_id))
+
+
+def shorter_detail(detail):
+    if re.fullmatch(r"(No\. .* · )?(until \d{4}-\d\d-\d\d|no end date)", detail):
+        return "valid"
+    return re.sub(r"^ended \d{4}-\d\d-\d\d, before ", "ended before ", detail)
 
 
 def upgrade(con):

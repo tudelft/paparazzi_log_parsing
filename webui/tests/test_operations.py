@@ -15,7 +15,9 @@ FORECAST = {"timezone": "Europe/Amsterdam", "fetched_at": "now", "note": None,
             "hours": [{"time": f"{DAY}T10:00", "wind_speed_ms": 5.0, "wind_gusts_ms": 8.0}]}
 
 
-class OperationsTests(AgendaAppTests):
+class OperationsAppTests(AgendaAppTests):
+    """Outdoor operations switched on, with one bookable location."""
+
     def setUp(self):
         super().setUp()
         env = patch.dict(os.environ, LOGDB_OPERATIONS="1", LOGDB_NOTAM_URL="https://notam.example.org")
@@ -47,6 +49,23 @@ class OperationsTests(AgendaAppTests):
         r = self.client.put(f"/api/admin/booking-things/{item}", json={"name": "Outdoor operations", "rules": rules})
         self.assertEqual(r.status_code, 200, r.json)
 
+    def flight(self, ident, local, pic=None, log=None):
+        """A logged flight over the location (52, 4) taking off at a local time of DAY (LOGDB_TIME_ZONE)."""
+        from zoneinfo import ZoneInfo
+        log = log or ident
+        if not self.con.execute("SELECT 1 FROM logs WHERE id=?", (log,)).fetchone():
+            self.con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by,project_id,log_type)"
+                             " VALUES(?,?,?,'test.data','done','now',2,1,'onboard_sd')", (log, f"log{log}", f"sha{log}"))
+            self.con.execute("INSERT INTO aircraft(id,log_id,drone_id,name,ac_id) VALUES(?,?,1,'Drone',7)", (log, log))
+        at = datetime.datetime.fromisoformat(f"{DAY}T{local}").replace(tzinfo=ZoneInfo("Europe/Amsterdam"))
+        utc = at.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
+        self.con.execute("INSERT INTO flights(id,aircraft_id,idx,duration_s,takeoff_utc,landing_utc,takeoff_lat,takeoff_lon,"
+                         "landed,verdict,has_gps_position,pic_user_id) VALUES(?,?,?,300,?,?,52,4,1,'flight',1,?)",
+                         (ident, log, ident, utc, utc, pic))
+        self.con.commit()
+
+
+class OperationsTests(OperationsAppTests):
     def test_off_without_the_switch(self):
         with patch.dict(os.environ, LOGDB_OPERATIONS="0"):
             self.assertEqual(self.client.get("/api/operations/options").status_code, 404)
@@ -215,21 +234,6 @@ class OperationsTests(AgendaAppTests):
             "projects": [1], "height_m": 50, "flight_area": own}).json["status"], "approved")
         self.assertEqual(self.con.execute("SELECT buffer_inside FROM operation_teams").fetchone()[0], 0)
         self.assertTrue(self.client.get(f"/api/operations/{r.json['id']}").json["teams"][0]["own_area"])
-
-    def flight(self, ident, local, pic=None, log=None):
-        """A logged flight over the location (52, 4) taking off at a local time of DAY (LOGDB_TIME_ZONE)."""
-        from zoneinfo import ZoneInfo
-        log = log or ident
-        if not self.con.execute("SELECT 1 FROM logs WHERE id=?", (log,)).fetchone():
-            self.con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by,project_id,log_type)"
-                             " VALUES(?,?,?,'test.data','done','now',2,1,'onboard_sd')", (log, f"log{log}", f"sha{log}"))
-            self.con.execute("INSERT INTO aircraft(id,log_id,drone_id,name,ac_id) VALUES(?,?,1,'Drone',7)", (log, log))
-        at = datetime.datetime.fromisoformat(f"{DAY}T{local}").replace(tzinfo=ZoneInfo("Europe/Amsterdam"))
-        utc = at.astimezone(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%S.000Z")
-        self.con.execute("INSERT INTO flights(id,aircraft_id,idx,duration_s,takeoff_utc,landing_utc,takeoff_lat,takeoff_lon,"
-                         "landed,verdict,has_gps_position,pic_user_id) VALUES(?,?,?,300,?,?,52,4,1,'flight',1,?)",
-                         (ident, log, ident, utc, utc, pic))
-        self.con.commit()
 
     def test_drone_zones(self):
         # an ED-269 file: a prohibited circle of 50 m on the location and a conditional square 1 km north (in feet)

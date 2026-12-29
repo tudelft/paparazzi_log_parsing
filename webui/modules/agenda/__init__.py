@@ -23,6 +23,7 @@ def register(core):
     # its tables: created by db.py until it became a module, so these steps change nothing in an existing database
     core.migration("tables", schema.TABLES)
     core.migration("columns-from-before", schema.upgrade)
+    core.migration("checks-without-numbers", schema.shorten_checks)
     core.logbook_unrelated(*schema.LOGBOOK_UNRELATED)
     core.nav("/agenda", "Agenda", after="/")  # after Logbook
     # its parts of base pages: page scripts at their page hooks (window.Modules)

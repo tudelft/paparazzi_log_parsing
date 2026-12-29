@@ -45,7 +45,7 @@ ENDPOINTS = {
               "admin_add_project", "admin_update_project", "admin_delete_project", "admin_import_projects",
               "admin_set_member", "admin_add_drone", "admin_update_drone", "admin_delete_drone",
               "admin_set_drone_projects", "admin_import_drones", "admin_add_drone_alias", "admin_delete_drone_alias",
-              "admin_link_drone_board", "admin_drone_board", "admin_add_alias", "admin_delete_alias",
+              "admin_link_drone_board", "admin_drone_board",
               "admin_accept_date_suggestions", "admin_delete_user", "reparse_outdated", "reparse_unknown_dates",
               "retry_firmware_commits",
               "admin_tag", "admin_merge_tag", "admin_category_rule"},

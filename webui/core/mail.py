@@ -464,6 +464,12 @@ def recipient(row, users):
     return row["to_addr"] if row["user_id"] is None else users.get(row["user_id"])
 
 
+def clear_account_bodies(con):
+    """Account mails hold a one-time link: their text goes once they are sent, or failed for good."""
+    con.execute("UPDATE mail_outbox SET body='' WHERE kind='account' AND body!='' AND (sent_at IS NOT NULL"
+                " OR attempts>=?)", (MAX_ATTEMPTS,))
+
+
 def send_due(con, connect=smtp, digests=False):
     """Send the queued immediate mails, and with digests=True one summary per person of the daily ones."""
     rows = con.execute("SELECT * FROM mail_outbox WHERE sent_at IS NULL AND attempts<? AND digest IN (0, ?)"
@@ -559,7 +565,7 @@ def _loop(connect_db, daily_jobs=(), round_jobs=()):
             send_due(con, digests=daily)
             if daily:
                 last_day = local.date()
-            con.execute("UPDATE mail_outbox SET body='' WHERE kind='account' AND sent_at IS NOT NULL")  # one-time links
+            clear_account_bodies(con)
             con.execute("DELETE FROM mail_outbox WHERE created_at<?", (
                 (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=90)).strftime("%Y-%m-%dT%H:%M:%SZ"),))
             con.commit()

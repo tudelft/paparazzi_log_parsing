@@ -232,8 +232,6 @@ class MailTests(AgendaAppTests):
                          [("Pilot <pic@example.org>", "sent"), ("Viewer <viewer@example.org>", "failed"),
                           ("Pilot <pic@example.org>", "sent")])
         self.assertEqual(self.client.get("/api/admin/mail?status=failed").json["total"], 1)
-        self.con.execute("UPDATE mail_outbox SET body='' WHERE kind='account' AND sent_at IS NOT NULL")
-        self.con.commit()
         body = self.client.get(f"/api/admin/mail/{log['mails'][0]['id']}").json["body"]
         self.assertNotIn("secret", body)
         server = self.client.get("/api/admin/server").json  # the Server tab of Statistics

@@ -375,7 +375,7 @@ class AgendaSchemaTests(AgendaAppTests):
             con.execute("INSERT INTO data_migrations(name, done_at) VALUES (?, 'now')", (name,))
         con.commit()
         registry = self.ns["MODULES"]
-        self.assertEqual(registry.migrate(con), 2)
+        self.assertEqual(registry.migrate(con), 3)
         self.assertEqual(registry.migrate(con), 0)  # once
         self.assertEqual(con.execute("SELECT colour FROM booking_things").fetchall(), [("#123456",)])
         self.assertEqual(con.execute("SELECT COUNT(*) FROM bookings").fetchone()[0], 1)
