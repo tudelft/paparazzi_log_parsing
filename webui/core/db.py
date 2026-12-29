@@ -204,6 +204,7 @@ CREATE TABLE IF NOT EXISTS users (
     home_cards TEXT,                                -- Home page cards (JSON {order, off}, app.py); NULL: the default
     saml_attributes TEXT,              -- JSON: every attribute of the last TU Delft sign-in (admins only)
     saml_attributes_at TEXT,           -- when those were received
+    session_key TEXT,                  -- in the cookie of each signed-in browser; a new one signs out everywhere
     UNIQUE (provider, subject)
 );
 CREATE TABLE IF NOT EXISTS logs (
@@ -1272,6 +1273,8 @@ def init(path):
     if "last_used" not in ucols:  # last use of the website; starts at the last sign-in
         con.execute("ALTER TABLE users ADD COLUMN last_used TEXT")
         con.execute("UPDATE users SET last_used=last_login")
+    if "session_key" not in ucols:  # filled at the next sign-in; sessions from before it end (accounts.session_user)
+        con.execute("ALTER TABLE users ADD COLUMN session_key TEXT")
     fcols = {r[1] for r in con.execute("PRAGMA table_info(flights)")}
     for col in ("pic_user_id", "pac_user_id", "gcs_user_id"):
         if col not in fcols:
@@ -1529,7 +1532,8 @@ LOGBOOK_UNRELATED = {
 # Columns the logbook never reads in tables it does read: a sign-in (SSO data, password) would otherwise empty the
 # logbook cache each time. Modules add theirs (core.logbook_unrelated).
 LOGBOOK_UNRELATED_COLUMNS = {
-    "users": {"last_login", "last_used", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash", "password_until"},
+    "users": {"last_login", "last_used", "home_cards", "saml_attributes", "saml_attributes_at", "password_hash",
+              "password_until", "session_key"},
     "logs": {"timing"},  # clock evidence and firmware commits; "Find firmware commits" writes it log after log
     "aircraft": {"airframe_name", "flight_plan_name", "airframe_hash", "flight_plan_hash"},
     "flights": {"configuration_id", "configuration_parts"},

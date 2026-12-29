@@ -1495,7 +1495,7 @@ a missing parser, unwritable directories and http/https mismatches. `install.sh`
 | `LOCAL_MIN_FREE_BYTES` | `2147483648` | Local staging/decompression headroom (2 GiB; parser output needs extra space) |
 | `FASTREADER` | `../cpp/build/paparazzi_log_parsing` | Parser binary |
 | `BLACKBOX_DECODE` | `../cpp/build/blackbox_decode` | Betaflight/INDIFlight Blackbox decoder |
-| `SESSION_HOURS` | `12` | How long a login lasts |
+| `SESSION_HOURS` | `12` | A login ends after this many hours without use, and always after 30 days ([sessions](#sessions)) |
 | `SECRET_KEY` | generated in `<WEB_DATA>/secret_key` | Session signing key |
 
 Relative paths are relative to `webui/`.
@@ -1532,11 +1532,19 @@ flights or other linked information. This clears unused setup/reset links and pr
 sign-ins; existing sessions and API keys are not revoked. **Set password** can restore local sign-in
 later. The last administrator's login method cannot be removed.
 
+<a id="sessions"></a>**Sessions.** The session cookie holds the account's session key (`users.session_key`, random, made
+at the first sign-in) and the time of signing in; `accounts.session_user` checks both on every request. A new key signs
+the account out everywhere (`accounts.end_sessions`): after changing the password (the browser it is changed in stays
+signed in), when a setup or reset link is used, after `app.py set-password`, and with **Sign out everywhere** on My
+account (`POST /api/account/sign-out-everywhere`, not while viewing as someone). **Sign out** only ends the session of
+that browser. A login ends after `LOGDB_SESSION_HOURS` without use, and always 30 days after signing in
+(`SESSION_MAX_DAYS`). API keys are separate: revoke them under **API keys**.
+
 To end password sign-in on a date (for example for a guest or a student whose project ends), an admin sets
 **Password valid until** in **Edit account** on People (`PUT /api/admin/users/<id>` with `password_until`,
 `YYYY-MM-DD` or `null`; browser session only). The password works up to and including that day (UTC); after it,
 `/login` refuses the password with a message to ask an admin. TU Delft SSO sign-in is not affected, and the profile,
-flights, existing sessions (until `LOGDB_SESSION_HOURS`) and API keys stay. Setting a new password does not clear
+flights, existing [sessions](#sessions) and API keys stay. Setting a new password does not clear
 the date; clear or move it to allow password sign-in again. An end date on the last administrator's only login method
 is refused. An ended password no longer counts as *Local* in the
 sign-in labels and the *Local password* filter.
@@ -1847,11 +1855,13 @@ list): name and serial (admins), status, manager, current user, comments and 3D 
 per line; removed and added ones go through `DELETE`/`POST /api/admin/drone-aliases`) and project periods
 (`PUT /api/admin/drones/<id>/projects`); the details are one `PUT /api/drones/<id>` with only the changed fields.
 <a id="technical-log"></a>**Technical log, Configuration and Documents (#312).** Three tabs of `/aircraft/<id>`
-(`static/aircraft-*.js`, `fleet/technical_log.py`, `configuration.py`, `aircraft_documents.py`; what they share,
-such as access, is in `aircraft_shared.py`). Who may open the aircraft page sees them, linked flights only when the
-user may see those. Entries and parts are added by who may edit the aircraft's details and by who may add or edit
-its flights (`can_add`); an entry is changed by its author or an editor of the aircraft; documents are managed by its
-editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
+(`static/aircraft-*.js`, `fleet/technical_log.py`, `configuration.py`, `aircraft_documents.py`; what they share, such
+as access, is in `aircraft_shared.py`). Who may open the aircraft page sees them: administrators, its responsible
+person, and members of a project the aircraft is or was in or that has a logged flight of it (`visible_drone`). Paper
+records and logs without a project give no access. Linked flights show only when the user may see those. Entries and
+parts are added by who may edit the aircraft's details and by who may add flights to its current project or edit a
+flight of it in one of their projects (`can_add`); an entry is changed by its author or an editor of the aircraft;
+documents are managed by its editors (`can_edit`). Files are in `LOG_DIR/aircraft-files`.
 - **Technical log** (`technical_log`): one kind of entry, with a date, text, files and an optional flight. An open
   issue may ground the aircraft: its status becomes Maintenance, and Ready is refused (409) until a later entry
   resolves it; an editor of the aircraft can give back the earlier status with that entry. A changed status writes
@@ -3806,6 +3816,9 @@ of the flight after it.
 Missing evidence leaves it unresolved; matching generic names alone is insufficient. Specifically linked conflicting
 aircraft still cannot merge. Identity is inherited only in the merged read model, with an
 explanation on the flight page; no inferred global alias or permanent SD assignment is created.
+A recording under a shared name also takes the project of the linked recording of the same flight
+(`paired_flight_project`), when both have the same board, or the same aircraft ID and takeoffs within 2 km, or a person
+joined them, and its uploader may add logs to that project. Otherwise it stays without a project until one is set by hand.
 With `HIDE_UNLINKED_AIRCRAFT=1`, uniquely resolved merged flights remain visible and standalone
 unresolved recordings remain hidden from overviews.
 
@@ -3824,7 +3837,8 @@ not an API key. No raw-log reparse is needed to mark names or update assignments
 
 **Paper flight records.** In the Logbook, choose **Manage ▾ → Import CSV…** (admins) or **Add paper record…**. Admins and members
 with **full** access to the selected project can create, edit and delete these records; other project
-members can read them. Select an existing aircraft, PIC and project, then enter the date, total flight
+members can read them. Select an existing aircraft, PIC and project (for non-administrators the aircraft is or was in
+that project), then enter the date, total flight
 time in minutes and flight count. An individual flight has count 1 and an optional UTC takeoff time.
 A daily summary has a count and a combined duration, with no fabricated individual takeoff times; its
 optional takeoff time is the **first takeoff of the session** (used for sorting and for suggesting logs).

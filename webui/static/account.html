@@ -76,7 +76,8 @@
 <main>
   <div id="err"></div>
   <nav class="page-tabs" id="accountTabs" aria-label="My account"></nav>
-  <section class="card" data-pane="account"><div class="kv" id="info"></div></section>
+  <section class="card" data-pane="account"><div class="kv" id="info"></div>
+    <p style="margin:12px 0 0"><button type="button" class="sec" onclick="signOutEverywhere()" title="Ends your sign-in in every browser, this one too">Sign out everywhere</button></p></section>
   <section class="card" id="homeCard" data-pane="account" hidden>
     <div style="display:flex;align-items:center;gap:8px 12px;flex-wrap:wrap"><h2 style="margin:0">Home page</h2>
       <label>Weather location <select id="homePlace"></select></label><span class="mute" id="homeSaved" role="status"></span></div>
@@ -219,6 +220,16 @@ async function revoke(id) {
   try { await api('/api/keys/' + id, {method: 'DELETE'}); load(); } catch (e) { $('err').textContent = e.message; }
 }
 $('usage').textContent = `python3 upload_logs.py ~/paparazzi/var/logs --server ${location.origin} --key <your key>`;
+async function signOutEverywhere() {
+  if (!confirm('Sign out in every browser, this one too? Your API keys keep working.')) return;
+  try {
+    await api('/api/account/sign-out-everywhere', {method: 'POST'});
+  } catch (e) {
+    $('err').textContent = e.message;
+    return;
+  }
+  logout();
+}
 $('passwordForm').onsubmit = async ev => {
   ev.preventDefault();
   $('passwordStatus').textContent = '';
@@ -232,7 +243,7 @@ $('passwordForm').onsubmit = async ev => {
     await api('/api/account/password', {method:'POST', headers:{'Content-Type':'application/json'},
       body:JSON.stringify({current_password:$('currentPassword').value, password:$('password').value})});
     ev.target.reset();
-    $('passwordStatus').textContent = 'Password changed.';
+    $('passwordStatus').textContent = 'Password changed. Your other browsers are signed out.';
   } catch (e) { $('passwordStatus').textContent = e.message; }
   finally { button.disabled = false; }
 };

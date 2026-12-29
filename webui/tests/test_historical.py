@@ -5,6 +5,7 @@ import os
 import re
 import sqlite3
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -12,6 +13,14 @@ from unittest.mock import patch
 import web
 from core import db
 from logbook import historical
+
+
+def sign_in(client, con, uid):
+    """Give the test client the session accounts.start_session makes, keeping what else is in it."""
+    con.execute("UPDATE users SET session_key='key of ' || id WHERE id=? AND session_key IS NULL", (uid,))
+    con.commit()
+    with client.session_transaction() as session:
+        session.update(uid=uid, key=f"key of {uid}", since=int(time.time()))
 
 
 class AppTests(unittest.TestCase):
@@ -53,6 +62,7 @@ class AppTests(unittest.TestCase):
         self.con.executemany("INSERT INTO project_members(project_id,user_id,role) VALUES (1,?,?)",
                              [(2, "full"), (3, "view"), (5, "add")])
         self.con.execute("INSERT INTO drones(id,name,unique_id,created_at) VALUES (1,'Drone','UID','now')")
+        self.con.execute("UPDATE drones SET default_project_id=1")
         self.con.execute("INSERT INTO places(id,name,indoor,shape) VALUES (1,'Field',0,?)",
                          (json.dumps({"type": "circle", "center": [52, 4], "radius_m": 100}),))
         self.con.commit()
@@ -68,8 +78,7 @@ class AppTests(unittest.TestCase):
         self.con.close()
 
     def sign_in(self, uid):
-        with self.client.session_transaction() as session:
-            session["uid"] = uid
+        sign_in(self.client, self.con, uid)
 
     def create(self, **changes):
         return self.client.post("/api/historical", json={**self.body, **changes})
@@ -480,7 +489,8 @@ class HistoricalTests(AppTests):
             self.assertEqual(logbook(), (2, "built"))  # a commit the logbook may show invalidates
             file_con = self.ns["_file_conn"]()
             file_con.execute("INSERT INTO api_keys (user_id, name, key_hash, prefix, created_at) VALUES (2,'k','h','p','n')")
-            file_con.execute("UPDATE users SET last_login='now', saml_attributes='{}', password_hash='x' WHERE id=2")  # a sign-in
+            file_con.execute("UPDATE users SET last_login='now', saml_attributes='{}', password_hash='x'"
+                             " WHERE id=2")  # a sign-in
             file_con.commit()
             file_con.execute("INSERT INTO logs(id,name,sha256,data_path,status,uploaded_at,uploaded_by)"
                              " VALUES (900,'x.data','900','x','error','now',1)")
@@ -499,7 +509,7 @@ class HistoricalTests(AppTests):
                              " VALUES (2, 901, 'approved', 'now')")
             file_con.commit()
             self.assertEqual(logbook(), (2, "built"))  # the PIC's qualifications give category_check
-            self.sign_in(1)
+            sign_in(self.client, file_con, 1)
             self.assertEqual(logbook(), (2, "built"))  # per user
             self.sign_in(2)
             self.assertEqual(logbook(), (2, "response cached"))

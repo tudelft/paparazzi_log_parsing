@@ -11,7 +11,7 @@ from unittest.mock import patch
 from documents import document_import
 
 from . import test_qualifications as tq
-from .test_historical import AppTests
+from .test_historical import AppTests, sign_in
 
 PDF = tq.PDF
 
@@ -419,8 +419,7 @@ class DocumentImportTests(AppTests):
         self.con.execute("UPDATE users SET is_admin=1 WHERE id=3")
         self.con.commit()
         other = self.app.test_client()  # another administrator makes it admin-only; the row stays a replace
-        with other.session_transaction() as session:
-            session["uid"] = 3
+        sign_in(other, self.con, 3)
         self.assertEqual(other.put(f"/api/admin/documents/{doc['id']}",
                                    json=dict(doc, admin_only=True)).status_code, 200)
         done = self.commit(r.json["token"])

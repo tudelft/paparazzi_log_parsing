@@ -104,7 +104,8 @@ class ApiKeyScopeTests(AgendaAppTests):  # with the agenda, so its routes are ch
                    "delete_log", "edit_booking", "flight_weather", "forget_flight_link", "historical_record",
                    "narrow_key", "new_calendar_link", "reject_drone_request", "remove_calendar_link", "request_drone",
                    "request_matlab_bulk", "review_qualification", "save_own_profile", "save_person_profile",
-                   "setup_password", "submit_qualification", "read_qualification_evidence", "submit_training",
+                   "setup_password", "sign_out_everywhere", "submit_qualification",
+                   "read_qualification_evidence", "submit_training",
                    "unlink_attachment", "edit_attachment",
                    "revoke_this_key",  # not refused: any key may revoke itself (scopes.ANY_KEY)
                    "update_logbook_records",

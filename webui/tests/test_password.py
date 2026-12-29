@@ -42,6 +42,7 @@ class PasswordTests(unittest.TestCase):
         self.uid, self.admin, self.key = 1, False, False
         self.failures = []
         self.app = Flask(__name__)
+        self.app.secret_key = "test"
 
         @self.app.before_request
         def user():

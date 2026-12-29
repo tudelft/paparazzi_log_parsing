@@ -13,6 +13,7 @@ from catalogs import choices
 from core import countries
 from core import db
 from logbook import flights
+from fleet import aircraft_shared
 from fleet import ground_risk
 from logbook import historical
 from logbook import links
@@ -464,9 +465,9 @@ def detail(kind, item_id):
     """Overview of one person, aircraft, project or location: its details, the flights and log files the
     current user may see (same rules as the logbook), from which the page builds the totals.
 
-    Non-admins get 404 for items they have no access to: projects they are not in, and people, aircraft and
-    locations that do not appear on any flight they can see (people sharing a project, aircraft whose default
-    project they are in, and aircraft they are the responsible person of are also allowed)."""
+    Non-admins get 404 for items they have no access to: projects they are not in, aircraft that
+    aircraft_shared.visible_drone refuses, and people and locations that do not appear on any flight they can see
+    (people sharing a project are also allowed)."""
     if kind not in DETAIL_KINDS:
         abort(404)
     con = web.conn()
@@ -474,6 +475,8 @@ def detail(kind, item_id):
     mine = my_project_ids(con, g.user["id"])
     if kind == "projects" and not admin and item_id not in mine:
         abort(404)
+    if kind == "aircraft":
+        aircraft_shared.visible_drone(con, item_id)
     item = {"people": lambda: detail_person(con, item_id, admin, mine),
             "aircraft": lambda: detail_aircraft(con, item_id, admin, mine),
             "projects": lambda: detail_project(con, item_id),
@@ -484,14 +487,9 @@ def detail(kind, item_id):
                if flight_matches(kind, item_id, f)]
     log_ids = {s["log_id"] for f in flights for s in f["sources"]}
     logs = detail_logs(con, kind, item_id, log_ids)
-    if not admin and not flights:
+    if not admin and not flights and kind != "aircraft":
         allowed = (kind == "projects" and item_id in mine) or (
             kind == "people" and (item_id == g.user["id"] or my_project_ids(con, item_id) & mine))
-        if kind == "aircraft":
-            drone_pids = {p["project_id"] for p in item.get("projects") or []}
-            if item.get("default_project_id"):
-                drone_pids.add(item["default_project_id"])
-            allowed = bool(drone_pids & mine) or bool(logs) or item.get("manager_id") == g.user["id"]
         if not allowed:
             abort(404)
     out = []

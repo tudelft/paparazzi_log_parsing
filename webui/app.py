@@ -100,7 +100,7 @@ from fleet import places
 from catalogs import projects
 from logbook import records
 from logbook import world
-from accounts.accounts import SSO_CHECKED, note_use, user_for_key, view_as_target
+from accounts.accounts import SSO_CHECKED, note_use, session_user, user_for_key, view_as_target
 from web import admin_required, session_required
 from core.config import env, env_bool, env_float, env_int, env_path, parse_categories
 
@@ -1138,8 +1138,7 @@ def require_login():
                            "API keys with scopes cannot do this; use a signed-in browser"), 403
         g.user, g.via_key, g.key_scopes = user, True, allowed
         return None
-    uid = session.get("uid")
-    user = conn().execute("SELECT * FROM users WHERE id=? AND is_active=1 AND is_external=0", (uid,)).fetchone() if uid else None
+    user = session_user(conn())
     if user is None:
         checked = session.get(SSO_CHECKED)
         session.clear()
@@ -1176,7 +1175,8 @@ def require_login():
 # An administrator's browser session can stand in for another active account: g.user becomes that person (so every
 # page, list and change follows their access and is recorded in their name) and g.real_user is the administrator.
 # Credentials stay out of reach: changing the password, managing API keys and approving script sign-ins are refused.
-VIEW_AS_BLOCKED = {"change_password", "create_key", "narrow_key", "revoke_all_keys", "delete_key", "cli_login_decide",
+VIEW_AS_BLOCKED = {"change_password", "sign_out_everywhere", "create_key", "narrow_key", "revoke_all_keys",
+                   "delete_key", "cli_login_decide",
                    "dismiss_home_message",  # dismissing a Home message is the person's own step
                    "module_scopes_list", "grant_module_scope", "revoke_module_scope"}
 
@@ -1330,10 +1330,12 @@ def cli(argv):
             notify_new_admin(con, con.execute("SELECT id FROM users WHERE username=?", (a.username,)).fetchone()[0], None)
         print(f"Created {'admin ' if a.admin else ''}user {a.username}")
     elif a.cmd == "set-password":
-        if not con.execute("SELECT 1 FROM users WHERE username=?", (a.username,)).fetchone():
+        u = con.execute("SELECT id FROM users WHERE username=?", (a.username,)).fetchone()
+        if not u:
             sys.exit("No such user")
-        con.execute("UPDATE users SET password_hash=? WHERE username=?", (ask_password(), a.username))
-        print("Password changed")
+        con.execute("UPDATE users SET password_hash=? WHERE id=?", (ask_password(), u["id"]))
+        accounts.end_sessions(con, u["id"])
+        print("Password changed; signed out everywhere")
     elif a.cmd == "list-users":
         for u in con.execute("SELECT * FROM users ORDER BY id"):
             print(f"{u['id']:3} {u['username']:20} {u['provider']:6} {'admin' if u['is_admin'] else '     '} "
@@ -1943,11 +1945,33 @@ def different_boards(uid, other):
     return bool(uid and other) and len(uid) == len(other) and uid.lower() != other.lower()
 
 
+def same_place(f, other):
+    """What the logbook asks of a recording under a shared name before it joins another one (merge_sources): the same
+    autopilot board, or the same aircraft ID with both takeoffs close together."""
+    boards = [dict(board=(r["mcu_uid"] or "").lower(), simulation=json.loads(r["simulation"] or "null"))
+              for r in (f, other)]
+    if _same_board(*boards):
+        return True
+    ends = (f["takeoff_lat"], f["takeoff_lon"]), (other["takeoff_lat"], other["takeoff_lon"])
+    return (f["ac_id"] is not None and f["ac_id"] == other["ac_id"]
+            and all(valid_gps_location(*end) for end in ends) and _km(*ends[0], *ends[1]) <= 2)
+
+
+def may_add_to(con, user_id, project_id):
+    """Whether this person may add logs to the project (outside a request: role_on is for the signed-in user)."""
+    return con.execute(
+        "SELECT 1 FROM users u WHERE u.id=? AND (u.is_admin=1 OR EXISTS(SELECT 1 FROM project_members m"
+        f" WHERE m.user_id=u.id AND m.project_id=? AND m.role IN ({','.join('?' * len(ADD_ROLES))})))",
+        (user_id, project_id, *ADD_ROLES)).fetchone() is not None
+
+
 def paired_flight_project(con, f):
     """Project of the linked recording of the same flight, for a recording under a shared (ambiguous) airframe name
     that is not linked to an aircraft itself: the logbook takes its aircraft from that partner (merge_sources),
     so its project, and the log's project for access, follow it too. A split decision keeps them apart, and so do two
-    different autopilot boards: that is another aircraft flying at the same time."""
+    different autopilot boards: that is another aircraft flying at the same time. Overlapping in time is not enough:
+    they were recorded at the same place (same_place) or joined by a person, and the uploader may add to that project.
+    Otherwise the recording waits for a project set by hand."""
     if f["drone_id"] or not con.execute("SELECT 1 FROM ambiguous_drone_names WHERE name=TRIM(?) COLLATE NOCASE",
                                         (f["name"] or "",)).fetchone():
         return None
@@ -1959,7 +1983,7 @@ def paired_flight_project(con, f):
     best = None
     for other in con.execute(
             "SELECT f.id, f.idx, a.ac_id, a.log_id, a.mcu_uid, f.project_id, f.takeoff_utc, f.landing_utc, f.duration_s,"
-            " l.start_utc, l.date_override"
+            " f.takeoff_lat, f.takeoff_lon, a.simulation, l.start_utc, l.date_override"
             " FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id"
             " WHERE a.drone_id IS NOT NULL AND f.project_id IS NOT NULL AND a.log_id!=? AND l.log_type!=?"
             " AND f.takeoff_utc BETWEEN ? AND ?",
@@ -1974,14 +1998,17 @@ def paired_flight_project(con, f):
         if g_start > end + SAME_FLIGHT_SLACK_S or g_end < start - SAME_FLIGHT_SLACK_S:
             continue
         mine, theirs = (f["log_id"], f["ac_id"], f["idx"]), (other["log_id"], other["ac_id"], other["idx"])
-        if con.execute("SELECT 1 FROM source_links WHERE same=0 AND ((a_log_id=? AND a_ac_id=? AND a_idx=?"
-                       " AND b_log_id=? AND b_ac_id=? AND b_idx=?) OR (a_log_id=? AND a_ac_id=? AND a_idx=?"
-                       " AND b_log_id=? AND b_ac_id=? AND b_idx=?))", (*mine, *theirs, *theirs, *mine)).fetchone():
-            continue  # a person split these recordings
+        decided = con.execute("SELECT same FROM source_links WHERE (a_log_id=? AND a_ac_id=? AND a_idx=?"
+                              " AND b_log_id=? AND b_ac_id=? AND b_idx=?) OR (a_log_id=? AND a_ac_id=? AND a_idx=?"
+                              " AND b_log_id=? AND b_ac_id=? AND b_idx=?)", (*mine, *theirs, *theirs, *mine)).fetchone()
+        if not (decided["same"] if decided else same_place(f, other)):  # a person split or joined them, or the place
+            continue
         score = abs(g_start - start) + abs(g_end - end)
         if best is None or score < best[0]:
             best = (score, other["project_id"])
-    return live_project(con, best[1]) if best else None
+    if best is None or not may_add_to(con, f["uploaded_by"], best[1]):
+        return None
+    return live_project(con, best[1])
 
 
 def assign_log_flights(con, log_id, kept=None):
@@ -1992,7 +2019,8 @@ def assign_log_flights(con, log_id, kept=None):
         return
     for f in con.execute(
             "SELECT f.id, f.idx, f.project_id, f.project_source, f.takeoff_utc, f.landing_utc, f.duration_s, a.ac_id,"
-            " a.drone_id, a.pic, a.gcs, a.name, a.mcu_uid, a.log_id, l.log_type, l.uploaded_by,"
+            " a.drone_id, a.pic, a.gcs, a.name, a.mcu_uid, a.simulation, a.log_id, l.log_type, l.uploaded_by,"
+            " f.takeoff_lat, f.takeoff_lon,"
             " l.start_utc AS log_start_utc, l.date_override"
             " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id"
             " WHERE a.log_id=?", (log_id,)):

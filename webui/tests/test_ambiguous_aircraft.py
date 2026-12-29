@@ -114,7 +114,47 @@ class AmbiguousAircraftTests(AppTests):
         self.con.execute("UPDATE flights SET project_id=NULL, project_source=NULL")
         self.con.execute("UPDATE flights SET project_id=2, project_source='timeline' WHERE id=2")
         self.con.execute("UPDATE logs SET project_id=NULL WHERE id=1")
+        self.con.execute("INSERT OR IGNORE INTO project_members(project_id,user_id,role)"
+                         " SELECT 2, uploaded_by, 'add' FROM logs WHERE id=1")
         self.con.commit()
+
+    def assigned_project(self):
+        self.con.commit()
+        self.ns["assign_open_flights"](self.con)
+        return self.con.execute("SELECT f.project_id, l.project_id FROM flights f, logs l"
+                                " WHERE f.id=1 AND l.id=1").fetchone()
+
+    def test_project_needs_an_uploader_who_may_add_to_it(self):
+        for change in ("DELETE FROM project_members WHERE project_id=2",
+                       "UPDATE project_members SET role='view' WHERE project_id=2",
+                       "UPDATE logs SET uploaded_by=NULL WHERE id=1"):
+            with self.subTest(change=change):
+                self.unassign()
+                self.con.execute(change)
+                self.assertEqual(tuple(self.assigned_project()), (None, None))
+                self.con.execute("UPDATE logs SET uploaded_by=2 WHERE id=1")
+                self.con.execute("DELETE FROM project_members WHERE project_id=2")
+
+    def test_project_needs_the_same_place_or_board(self):
+        board = "0011" * 6
+        far, none, other_id = ("UPDATE flights SET takeoff_lat=52.1 WHERE id=1",
+                               "UPDATE flights SET takeoff_lat=NULL, takeoff_lon=NULL WHERE id=1",
+                               "UPDATE aircraft SET ac_id=8 WHERE log_id=1")
+        for change, uid, project in ((far, None, None), (none, None, None), (other_id, None, None),
+                                     (far, board, 2), (none, board, 2)):
+            with self.subTest(change=change, uid=uid):
+                self.unassign()
+                self.con.execute("UPDATE flights SET takeoff_lat=52, takeoff_lon=4")
+                self.con.execute("UPDATE aircraft SET ac_id=7, mcu_uid=?", (uid,))
+                self.con.execute(change)
+                self.assertEqual(tuple(self.assigned_project()), (project, project))
+
+    def test_recordings_joined_by_hand_share_the_project_without_a_position(self):
+        self.unassign()
+        self.con.execute("UPDATE flights SET takeoff_lat=NULL, takeoff_lon=NULL WHERE id=1")
+        self.con.execute("INSERT INTO source_links(a_log_id,a_ac_id,a_idx,b_log_id,b_ac_id,b_idx,same,created_at)"
+                         " VALUES (1,7,1,2,7,1,1,'now')")
+        self.assertEqual(tuple(self.assigned_project()), (2, 2))
 
     def test_unlinked_shared_name_takes_the_project_of_its_linked_recording(self):
         self.unassign()
