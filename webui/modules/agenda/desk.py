@@ -28,6 +28,7 @@ class Desk:
     notify = staticmethod(mail.notify)
     notify_admins = staticmethod(mail.notify_admins)
 
-    def __init__(self, signed_in, slot):
+    def __init__(self, signed_in, slot, visible):
         self.signed_in = signed_in  # (): refuses the request without a sign-in or without Outdoor operations
         self.slot = slot  # (con, booking id): the slot as its dialog gets it (place_id, external, ...); 404 when gone
+        self.visible = visible  # (con): 404 for a signed-in person who may not see Outdoor operations

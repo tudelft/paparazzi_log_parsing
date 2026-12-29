@@ -17,9 +17,10 @@ def register(core):
     bp = core.blueprint(api_keys=True)
     bookings.register(bp, core.conn, core.require_session, core.page)
     core.public("calendar_feed")  # the private calendar feed: its link carries a secret token instead of a sign-in
-    signed_in, slot = operations.register(bp, core.conn, core.require_session, core.logbook_rows)
+    signed_in, slot, visible = operations.register(bp, core.conn, core.require_session, core.logbook_rows)
     operations.register_admin(bp, core.conn, core.require_admin)
-    providers.use(core, Desk(signed_in, slot))  # booking providers: the booking_provider hook of the loaded modules
+    # booking providers: the booking_provider hook of the loaded modules
+    providers.use(core, Desk(signed_in, slot, visible))
     # its tables: created by db.py until it became a module, so these steps change nothing in an existing database
     core.migration("tables", schema.TABLES)
     core.migration("columns-from-before", schema.upgrade)

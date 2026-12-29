@@ -48,6 +48,11 @@ class Provider:
         decide: the user may approve teams): at least mode, provider, status and book_by."""
         return None
 
+    def may_open(self, con, slot, user):
+        """Whether someone who may not see Outdoor operations still opens this slot (place_id, external, booking_mode),
+        e.g. because they book it there."""
+        return False
+
     # ---- elsewhere
     def flight_booking(self, con, place, entry):
         """What was booked at a location (operations.place_geometry) during a flight without a planned slot, or None."""
