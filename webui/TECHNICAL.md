@@ -2660,7 +2660,10 @@ routes that show a location's free times call `desk.visible`. It uses only what 
 (`modules/agenda/desk.py`) offers, not the agenda's own files. In the browser it adds its picker, bands and texts at `agenda.booking_provider` and its part of Edit location at
 `locations.booking_provider`: each a function that returns an object with its `mode` and the members the page calls
 (`agenda-providers.js`, which also has the names the page gives to modules' scripts, and `locations.js`, in
-`modules/agenda/static/`). A mode without a loaded provider cannot be chosen, and the
+`modules/agenda/static/`). On Outdoor operations it can also show the bookings made there without a slot
+(`outside(days)`: blocks `{start, end, title, text, tag, isGone, tooltip, open()}`, dashed in the week, struck through
+when gone) and a slot's own tag instead of Requested or Booked (`slotTag(booking)`: `{text, title}`); both are
+optional. A mode without a loaded provider cannot be chosen, and the
 server does not start while a location still uses one (`providers.check`): load the provider's module again, or first set
 the location to another way of booking. A provider keeps its settings and state in the database itself, and in a
 database made when only some modes were allowed it widens that check (`db.widen_check`).

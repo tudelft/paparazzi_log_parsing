@@ -166,6 +166,12 @@
   .op-st.rejected { background:color-mix(in srgb, var(--err) 15%, transparent); color:var(--err); }
   .bk .op-tag { display:inline-block; font-size:10px; font-weight:600; border-radius:8px; padding:0 6px; margin-top:2px;
     background:color-mix(in srgb, var(--warn) 20%, var(--card)); color:var(--warn); }
+  .bk .op-tag.none { background:var(--chip); color:var(--mute); }
+  .bk .op-tag.gone { background:color-mix(in srgb, var(--err) 18%, var(--card)); color:var(--err); }
+  .bk.outside { --c:var(--mute); background:color-mix(in srgb, var(--mute) 9%, var(--card)); border:1px dashed var(--mute);
+    border-left-width:4px; }
+  .bk.outside.gone { opacity:.6; background:var(--card); }
+  .bk.outside.gone b { text-decoration:line-through; }
   .bk .op-tag.booked { background:color-mix(in srgb, var(--ok) 20%, var(--card)); color:var(--ok); }
   .op-ext { display:grid; grid-template-columns:max-content 1fr; gap:4px 14px; font-size:13px; margin:0 0 12px; }
   .op-ext dt { color:var(--mute); } .op-ext dd { margin:0; }

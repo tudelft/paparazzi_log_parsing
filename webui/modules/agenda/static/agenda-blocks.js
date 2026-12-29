@@ -1,7 +1,8 @@
 // One booking as a block in a day of the Agenda page: its HTML, tooltip and place.
 // A piece is the part of a booking on one day: {booking, column, startHour, endHour, lane, laneCount}; AgendaGrid makes
 // them.
-// From agenda-state.js: AgendaState. From agenda-dates.js: AgendaDates. From agenda-providers.js: HOUR.
+// From agenda-state.js: AgendaState. From agenda-dates.js: AgendaDates. From agenda-providers.js: AgendaProviders,
+// HOUR.
 window.AgendaBlocks = (() => {
   const {state, item} = AgendaState;
   const {clockOf, spaced} = AgendaDates;
@@ -15,11 +16,12 @@ window.AgendaBlocks = (() => {
     rejected: '<span class="state">Rejected</span>',
   };
 
+  // colour: of the item; a booking outside the logbook has the one of its class
   function blockStyle(piece, hasStrip) {
     const width = hasStrip ? WIDTH_WITH_STRIP_PERCENT : FULL_WIDTH_PERCENT;
-    const colour = item(piece.booking.thing_id).colour || 'var(--acc)';
+    const colour = piece.booking.outside ? '' : `--c:${esc(item(piece.booking.thing_id).colour || 'var(--acc)')};`;
     const height = Math.max((piece.endHour - piece.startHour) * HOUR - GAP_PX, MIN_HEIGHT_PX);
-    return `--c:${esc(colour)};top:${piece.startHour * HOUR}px;height:${height}px;
+    return `${colour}top:${piece.startHour * HOUR}px;height:${height}px;
       left:calc(${piece.lane / piece.laneCount * width}% + 2px);width:calc(${width / piece.laneCount}% - 4px)`;
   }
 
@@ -27,7 +29,10 @@ window.AgendaBlocks = (() => {
 
   // ---- An Outdoor operations slot: its location, teams and PICs; opens the slot (it cannot be moved here)
 
-  function externalTagHtml(operation) {
+  function externalTagHtml(booking) {
+    const {operation} = booking;
+    const tag = AgendaProviders.slotTag(booking);
+    if (tag) return `<span class="op-tag gone" title="${esc(tag.title)}">${esc(tag.text)}</span>`;
     if (operation.external_status === 'booked') {
       const number = operation.external_ref ? ' · ' + esc(operation.external_ref) : '';
       return `<span class="op-tag booked" title="Booked externally">Booked${number}</span>`;
@@ -47,7 +52,18 @@ window.AgendaBlocks = (() => {
         data-id="${booking.id}" data-op="1" title="${esc(listText([operation.place, teams, when, waiting]))}"
         style="${blockStyle(piece, hasStrip)}">
         <b>${STATE_LABELS[booking.status] || ''}${esc(operation.place)}</b><span>${esc(teams)}</span>
-        ${waitingTag}${externalTagHtml(operation)}
+        ${waitingTag}${externalTagHtml(booking)}
+      </div>`;
+  }
+
+  // ---- A booking at a location booked elsewhere, without a slot here (AgendaProviders.outside)
+
+  function outsideHtml(piece, index, hasStrip) {
+    const {outside} = piece.booking;
+    return `<div role="button" tabindex="0" class="bk outside${outside.isGone ? ' gone' : ''}" data-piece="${index}"
+        title="${esc(outside.tooltip)}" style="${blockStyle(piece, hasStrip)}">
+        <b>${esc(outside.title)}</b><span>${esc(outside.text)}</span>
+        <span class="op-tag${outside.isGone ? ' gone' : ' none'}">${esc(outside.tag)}</span>
       </div>`;
   }
 
@@ -119,6 +135,7 @@ window.AgendaBlocks = (() => {
 
   // index: the piece's place in the list of the grid; bookings: all that are shown
   function html(piece, index, bookings, hasStrip) {
+    if (piece.booking.outside) return outsideHtml(piece, index, hasStrip);
     return piece.booking.operation ? slotHtml(piece, hasStrip) : bookingHtml(piece, index, bookings, hasStrip);
   }
 
