@@ -69,6 +69,14 @@ window.AgendaGrid = (() => {
     return AgendaProviders.all.map(provider => provider.freeBands(days));
   }
 
+  // Bookings there without a slot, as bookings of the agenda ({start, end, outside: the provider's block})
+  function outsideOf(days) {
+    if (!state.data.things.some(AgendaState.isOperations)) return [];
+    const blocks = AgendaProviders.outside(days);  // also on All: the slots' tags come with them
+    if (!AgendaState.isOperations(AgendaState.tabItem())) return [];
+    return blocks.map(block => ({start: block.start, end: block.end, outside: block}));
+  }
+
   function gridHtml(days, pieces, bookings, today) {
     const canBook = AgendaState.canBookHere();
     const freeBands = freeBandsOf(days);
@@ -91,10 +99,16 @@ window.AgendaGrid = (() => {
 
   // ---- What the blocks and columns do
 
-  function bindBlock(block, pieces) {
+  function opener(block, pieces) {
     const id = Number(block.dataset.id);
+    if (block.classList.contains('outside')) return pieces[block.dataset.piece].booking.outside.open;
+    if (block.dataset.op) return () => AgendaSlot.open(id);
+    return () => AgendaBooking.open(id);
+  }
+
+  function bindBlock(block, pieces) {
     const column = block.parentNode;
-    const open = () => block.dataset.op ? AgendaSlot.open(id) : AgendaBooking.open(id);
+    const open = opener(block, pieces);
     block.onclick = event => {
       event.stopPropagation();
       if (!block.dataset.dragged) open();
@@ -132,7 +146,7 @@ window.AgendaGrid = (() => {
   function paint(bookings, scrollToMorning) {
     const week = $('week');
     const days = AgendaState.daysShown();
-    const pieces = piecesOf(bookings, days);
+    const pieces = piecesOf([...bookings, ...outsideOf(days)], days);
     week.style.gridTemplateColumns = `44px repeat(${days.length}, minmax(84px, 1fr))`;
     week.style.minWidth = MIN_WIDTHS[state.view] || '0';
     const scrollBefore = $('scroll').scrollTop;
