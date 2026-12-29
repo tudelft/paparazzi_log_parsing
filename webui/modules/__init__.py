@@ -263,6 +263,11 @@ class Core:
         other page waits for it. The name of its view function."""
         self._registry.profile_steps.add(f"{self.name}.{endpoint}")
 
+    def own_step(self, endpoint):
+        """A route of the module that is the person's own, such as one that gives a secret link: refused to an
+        administrator who views as them (LOGDB_VIEW_AS). The name of its view function."""
+        self._registry.own_steps.add(f"{self.name}.{endpoint}")
+
     def script(self, filename, pages):
         """A script of the module's static/ folder that base pages load before their own code (theme.js), on the pages
         whose path is one of `pages` or starts with one of them and "/" (e.g. ["/home", "/flight"]). It adds to a page
@@ -358,6 +363,7 @@ class Registry:
         self.key_scopes = {}  # LOGDB_KEY_SCOPES: scope -> dict(module, role: the admin scope it needs, does: in words)
         self.key_routes = {}  # endpoint -> the key scope that reaches it (Core.key_route)
         self.profile_steps = set()  # endpoints reachable while a profile is incomplete (Core.profile_step)
+        self.own_steps = set()  # endpoints refused while viewing as someone (Core.own_step)
 
     def loaded(self, name):
         return any(m.name == name for m in self.modules)

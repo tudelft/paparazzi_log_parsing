@@ -33,6 +33,9 @@ class FlightPlotTests(test_message_series.LogTests):
         self.con.execute("UPDATE aircraft SET drone_id=2 WHERE id=1")
         self.assertEqual(self.names(), ["Motors now"])
         self.con.execute("UPDATE flights SET project_id=2 WHERE id=10")
+        self.con.commit()
+        self.assertEqual(self.client.get("/api/flights/10/plots").status_code, 404)  # no longer of their project
+        self.sign_in(1)
         self.assertEqual(self.names(), [])
 
     def test_only_managers_and_who_may_edit_the_aircraft(self):

@@ -307,18 +307,26 @@ def add_links(con, attachment_id, targets):
                     (attachment_id, t["id"]))
 
 
-def supersede(con, attachment_id, filename, targets, stamp):
+def may_replace(user, uploaded_by, target_):
+    """Upload access adds files and replaces one's own; a file of someone else is replaced with Edit or more."""
+    return target_["can_edit"] or uploaded_by == user["id"]
+
+
+def supersede(con, user, attachment_id, filename, targets, stamp):
     """A new upload replaces, per target, the current file with the same name (other content): the old link stays,
     marked as an earlier version. Of NO_EARLIER_VERSIONS files the old link is removed instead (`prune` then deletes
-    the file when nothing links it). Returns the superseded files as
+    the file when nothing links it). A file this user may not replace (`may_replace`) stays current beside the new one.
+    Returns the superseded files as
     {id, filename, uploaded_at}."""
     replaced = {}
     for t in targets:
         column = COLUMNS[t["kind"]]
         for row in con.execute(
-                f"SELECT x.id AS link_id,a.id,a.filename,a.uploaded_at FROM attachment_links x"
+                f"SELECT x.id AS link_id,a.id,a.filename,a.uploaded_at,a.uploaded_by FROM attachment_links x"
                 f" JOIN attachments a ON a.id=x.attachment_id WHERE x.{column}=? AND x.superseded_by IS NULL"
                 f" AND a.id<>? AND a.filename=? COLLATE NOCASE", (t["id"], attachment_id, filename)).fetchall():
+            if not may_replace(user, row["uploaded_by"], t):
+                continue
             if NO_EARLIER_VERSIONS.search(filename):
                 con.execute("DELETE FROM attachment_links WHERE id=?", (row["link_id"],))
             else:
@@ -903,7 +911,8 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                 targets = checked_targets(con, g.user, metadata.get("targets"))
                 stamp = timestamp()
                 # The same file (name and content) that this user can already see: link it, store nothing new.
-                for same in con.execute("SELECT id FROM attachments WHERE sha256=? AND size_bytes=? AND filename=? COLLATE NOCASE"
+                for same in con.execute("SELECT id,uploaded_by FROM attachments"
+                                        " WHERE sha256=? AND size_bytes=? AND filename=? COLLATE NOCASE"
                                         " ORDER BY id", (sha, size, filename)).fetchall():
                     try:
                         visible(con, g.user, same["id"])
@@ -911,9 +920,11 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                         continue
                     add_links(con, same["id"], targets)
                     for t in targets:  # an earlier version uploaded again becomes current again
+                        if not may_replace(g.user, same["uploaded_by"], t):
+                            continue
                         con.execute(f"UPDATE attachment_links SET superseded_by=NULL,superseded_at=NULL"
                                     f" WHERE attachment_id=? AND {COLUMNS[t['kind']]}=?", (same["id"], t["id"]))
-                    replaced = supersede(con, same["id"], filename, targets, stamp)
+                    replaced = supersede(con, g.user, same["id"], filename, targets, stamp)
                     # an existing category stays; a missing one is filled in
                     con.execute("UPDATE attachments SET category=? WHERE id=? AND category IS NULL",
                                 (category, same["id"]))
@@ -928,7 +939,7 @@ def register(app, connection, root, require_session, timestamp, max_bytes, offic
                     (filename, description, relative, int(compressed), size, stored, sha, g.user["id"], stamp,
                      category))
                 add_links(con, cur.lastrowid, targets)
-                replaced = supersede(con, cur.lastrowid, filename, targets, stamp)
+                replaced = supersede(con, g.user, cur.lastrowid, filename, targets, stamp)
                 inherit_category(con, cur.lastrowid, replaced)
             final = None
             cleanup = bool(replaced and NO_EARLIER_VERSIONS.search(filename))

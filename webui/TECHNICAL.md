@@ -60,6 +60,7 @@ so a page that hangs is waiting for a free thread or doing slow work, not for th
 A streamed download is timed until its response starts.
 
 After an update that changes the parser version, use **Manage ▾ → Re-parse outdated…** on the Logs page (admins).
+A single log is re-parsed (**Re-parse**) by who may edit it or its flights and by its uploaders.
 Re-parsing keeps flight numbers (`flights.id`, used in `/flight/<number>`, `pprz_fetch` and the Python client): a flight
 with the same aircraft ID and flight index whose takeoff moved at most 60 s keeps its number (`db.store_parsed`). Other
 flights get a new number above every number of that log, so a dropped number never points at another flight.
@@ -868,7 +869,8 @@ Routes that need a browser session keep refusing every key, old full keys includ
 that could give a key holder a sign-in or more rights: adding a user (`POST /api/admin/users`), a setup link
 (`POST /api/admin/users/<id>/setup-link`), changing an account's email (`PUT /api/admin/users/<id>`), removing a
 password (`DELETE /api/admin/users/<id>/password`), admin rights, names, aliases, merges and keys of other people.
-The list of People (`GET /api/admin/people`) and the text of an email (`GET /api/admin/mail/<id>`) need one too.
+The list of People (`GET /api/admin/people`), the text of an email (`GET /api/admin/mail/<id>`), a person's profile
+(`GET /api/users/<id>/profile`) and what TU Delft sent at their sign-in (`GET /api/admin/users/<id>/sso`) need one too.
 
 `POST /api/keys` takes `scopes` (a list; the admin-only ones are refused for other people); without it the key gets
 only `read` (`read_only` is still accepted and makes no difference). `PUT /api/keys/<id>` (browser session) and, for
@@ -884,7 +886,8 @@ API keys can upload files (`POST /api/attachments`) and link an existing file to
 Removing links (and so deleting files) requires a browser session.
 An upload whose name (ignoring case) and content (SHA-256 and size) match a file the user can already see is not
 stored again: the existing file is linked and the response is HTTP 200 with `duplicate: true` (a new file is 201).
-A file whose name matches a current file on a target but whose content differs supersedes it there:
+A file whose name matches a current file on a target but whose content differs supersedes it there, when the user may
+edit that target or uploaded the earlier file (with only Upload access, a file of someone else stays current beside it):
 the old link stays with `superseded_by`/`superseded_at` set, the list returns it with `superseded`, and the pages
 fold it under "Show earlier versions". Removing the newer file's link on that target makes the earlier version
 current again; other targets are unaffected. Each of a file's `links` has `superseded` (true or false) for its own
@@ -972,7 +975,8 @@ browser viewers break under a sandbox). Video and audio get `default-src 'none';
 stops the browser's player. Video and audio are stored uncompressed, so range requests (seeking) always work.
 
 **No earlier versions.** Of files named `*transcript.json|txt` (`NO_EARLIER_VERSIONS`) only the newest upload stays:
-uploading one with the same name again replaces it on that flight and deletes the older file once nothing links it, so
+uploading one with the same name again (by who may replace it, as above) replaces it on that flight and deletes the
+older file once nothing links it, so
 what was left out of a later one does not stay readable.
 
 <a id="media-sync"></a>**Media sync** (`logbook/media.py`, routes in `logbook/attachments.py`; on the page
@@ -1555,8 +1559,8 @@ require an administrator browser session, not an API key.
 Off by default; `LOGDB_VIEW_AS=1` enables it. An administrator opens a person's page and clicks **View as** (shown
 only for other active accounts that can sign in). Until **Stop viewing as** in the band above the header, every page,
 list and change uses that person's access and is recorded in their name, including their private qualification
-evidence and My account. Changing the password, managing API keys and approving script sign-ins are refused, and
-the profile prompt is skipped. Start and stop are written to the server log (administrator and person). It only
+evidence and My account. Changing the password, managing API keys, approving script sign-ins and the
+person's calendar link are refused, and the profile prompt is skipped. Start and stop are written to the server log (administrator and person). It only
 works in the administrator's browser session (`POST /api/view-as/<id>`, `POST /api/view-as/stop`), never with an
 API key, and ends when the setting is switched off, the administrator loses admin rights, the person can no
 longer sign in, or the administrator signs out.
@@ -2652,7 +2656,8 @@ time (local times in `LOGDB_TIME_ZONE`, 30 minutes before and after), each to th
 flight's PIC, PAC or GCS operator, or whose aircraft flew it. Flights there that match no team are listed as *Other
 flights here*. The team's PIC, whoever added it, administrators and approvers link a flight to a team by hand or keep
 it out (`POST /api/operations/teams/<id>/flights`, `flight_id`, `action` link or unlink; a link takes the flight from
-any other team, also of another slot). Only an approved team sets the operator, category and PIC of its flights.
+any other team, also of another slot). The first two link only flights they may edit or that the team's people flew, and
+take none that was linked by hand to a team that is not theirs. Only an approved team sets the operator, category and PIC of its flights.
 These decisions (`operation_flight_links`) address a flight by log, ac_id and
 parser flight number with its takeoff time, like the paper-record links, so they survive a re-parse and a renumbered
 flight drops its stale link. The slot dialog lists each team's flights (✕ keeps one out) and the other flights with
@@ -3254,7 +3259,8 @@ A module has a `register(core)` function and optionally `LOGDB_API = 1` (the ver
   `<module>.<function>`), registered after the built-in routes. Every route needs a signed-in user (as everywhere);
   `core.public(function)` exempts one that checks something else itself (the agenda's calendar feed, by secret
   token), and `core.profile_step(function)` one that must work while the person's profile is still incomplete
-  ([Person profiles](#person-profiles)). API keys are refused unless `api_keys=True`; then the [key scopes](#api-key-scopes) apply (`read` for GET,
+  ([Person profiles](#person-profiles)). `core.own_step("function")` refuses one to an administrator who
+  [views as](#view-as-another-user) the person, such as a secret link. API keys are refused unless `api_keys=True`; then the [key scopes](#api-key-scopes) apply (`read` for GET,
   every change refused to a scoped key). Files in the package's `static/` folder are served at `/modules/<name>/`;
   `core.page(file)` serves one of them as a page. Pages use `/theme.css` and `/theme.js` like the built-in pages and
   follow the [UI rule](#ui-rule).

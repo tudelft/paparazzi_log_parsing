@@ -74,12 +74,15 @@ window.LogsDetail = (() => {
     return `<button type="button" class="ext-item" role="menuitem" disabled title="${why}">Delete log…</button>`;
   }
 
-  const moreMenuHtml = log => `<span class="menu-wrap"><button type="button" class="sec" aria-haspopup="menu"
-      aria-expanded="false" aria-label="More actions for log ${log.id}" title="Rare actions">⋯</button>
-    <div class="menu-pop" role="menu" hidden>
-      <button type="button" class="ext-item" role="menuitem" data-log-action="reparse">Re-parse</button>
-      ${deleteHtml(log)}
-    </div></span>`;
+  const REPARSE = '<button type="button" class="ext-item" role="menuitem" data-log-action="reparse">Re-parse</button>';
+
+  function moreMenuHtml(log) {
+    const items = (log.can_reparse ? REPARSE : '') + deleteHtml(log);
+    if (!items) return '';
+    return `<span class="menu-wrap"><button type="button" class="sec" aria-haspopup="menu"
+        aria-expanded="false" aria-label="More actions for log ${log.id}" title="Rare actions">⋯</button>
+      <div class="menu-pop" role="menu" hidden>${items}</div></span>`;
+  }
 
   function actionsHtml(log) {
     const edit = LogsEditDialog.canEdit(log)

@@ -566,8 +566,7 @@ def register(app, connection, require_session, now):
     @app.get("/api/users/<int:user_id>/profile")
     def person_profile(user_id):
         """A person's profile: admins see all of it, their supervisors all but the number."""
-        if not enabled():
-            abort(404)
+        signed_in()
         c = con()
         admin = bool(g.user["is_admin"])
         supervisor = c.execute("SELECT 1 FROM user_supervisors WHERE user_id=? AND supervisor_id=?",

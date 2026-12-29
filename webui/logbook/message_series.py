@@ -392,7 +392,7 @@ def plots_of(messages):
 # ---------------------------------------------------------------------------------------------------------------------
 def flight_log(flight_id):
     """The log, times, project and aircraft of a flight this user may see, or 404."""
-    where, params = web.app_py.own_clause("l.")
+    where, params = web.app_py.flight_own_clause()
     row = web.conn().execute(
         "SELECT l.sha256, l.size_bytes, l.log_type, l.data_path, l.log_path, a.ac_id, a.drone_id,"
         " f.takeoff_time_s, f.landing_time_s, COALESCE(f.project_id, l.project_id) AS project_id FROM flights f JOIN aircraft a ON a.id = f.aircraft_id JOIN logs l ON l.id = a.log_id"

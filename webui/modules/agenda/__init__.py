@@ -17,6 +17,8 @@ def register(core):
     bp = core.blueprint(api_keys=True)
     bookings.register(bp, core.conn, core.require_session, core.page)
     core.public("calendar_feed")  # the private calendar feed: its link carries a secret token instead of a sign-in
+    for endpoint in ("calendar_link", "new_calendar_link", "remove_calendar_link"):  # shows or replaces that token
+        core.own_step(endpoint)
     signed_in, slot, visible = operations.register(bp, core.conn, core.require_session, core.logbook_rows)
     operations.register_admin(bp, core.conn, core.require_admin)
     # booking providers: the booking_provider hook of the loaded modules

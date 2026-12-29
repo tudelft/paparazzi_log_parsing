@@ -885,7 +885,7 @@ def airframe_servos(xml):
 @routes.get("/api/drones/<int:drone_id>/actuators")
 def drone_actuators(drone_id):
     """For the 3D model editor: the servos of the aircraft's newest logged airframe (Paparazzi; with their limits as
-    starting values) and its newest flights, to test the moving parts with."""
+    starting values) and its newest flights that this user may see, to test the moving parts with."""
     web.session_required()
     con = web.conn()
     row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
@@ -900,9 +900,11 @@ def drone_actuators(drone_id):
         servos = airframe_servos(((db.unpack(config) or {}).get("xml") or {}).get("airframe"))
         if servos:
             break
+    where, params = web.app_py.flight_own_clause()
     flights = [dict(id=r["id"], takeoff_utc=r["takeoff_utc"]) for r in con.execute(
-        "SELECT f.id, f.takeoff_utc FROM flights f JOIN aircraft a ON a.id = f.aircraft_id WHERE a.drone_id=?"
-        " ORDER BY f.takeoff_utc DESC LIMIT 20", (drone_id,))]
+        "SELECT f.id, f.takeoff_utc FROM flights f JOIN aircraft a ON a.id = f.aircraft_id"
+        f" JOIN logs l ON l.id = a.log_id WHERE a.drone_id=? AND {where}"
+        " ORDER BY f.takeoff_utc DESC LIMIT 20", (drone_id, *params))]
     return jsonify(servos=servos, flights=flights)
 
 
