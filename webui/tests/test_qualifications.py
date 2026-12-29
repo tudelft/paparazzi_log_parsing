@@ -15,7 +15,7 @@ from training import qualifications
 from core import db
 from core import storage
 import web
-from .test_historical import AppTests
+from .test_historical import AppTests, sign_in
 
 PDF = b"%PDF-1.4\nTest evidence\n%%EOF\n"
 PNG = b"\x89PNG\r\n\x1a\n" + b"test"
@@ -1330,8 +1330,7 @@ class ReadEvidenceTests(AppTests):
         # the tests' database belongs to one thread: the second request is sent while the first is being read
         real, during = qualifications.read_evidence, {}
         other = self.app.test_client()
-        with other.session_transaction() as session:
-            session["uid"] = 1
+        sign_in(other, self.con, 1)
 
         def busy(*args, **kwargs):
             if not during:

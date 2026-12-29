@@ -40,6 +40,16 @@ def flights_of(drone_id):
     return [row for row in web.app_py.logbook_rows(copy=False) if row.get("drone_id") == drone_id]
 
 
+def has_project_flight(con, drone_id, roles=None):
+    """Whether a logged flight or log of the aircraft is in a project of this user (with one of roles). Paper records
+    and logs without a project do not count: anyone can make those for any aircraft."""
+    allowed = f" AND m.role IN ({','.join('?' * len(roles))})" if roles else ""
+    return con.execute(
+        "SELECT 1 FROM aircraft a JOIN logs l ON l.id=a.log_id LEFT JOIN flights f ON f.aircraft_id=a.id AND f.hidden=0"
+        f" JOIN project_members m ON m.project_id={web.app_py.flight_project_expr()} AND m.user_id=?{allowed}"
+        " WHERE a.drone_id=? LIMIT 1", (g.user["id"], *(roles or ()), drone_id)).fetchone() is not None
+
+
 def run_start(values, is_same):
     """The index from which on all values are the same as the last one."""
     start = len(values) - 1
@@ -63,7 +73,8 @@ def unchanged(steps, is_same):
 
 
 def visible_drone(con, drone_id):
-    """The aircraft, or 404 for who may not open its page (the rules of /api/detail/aircraft)."""
+    """The aircraft, or 404 for who may not see its technical log, configuration and documents: administrators, its
+    manager, and members of a project the aircraft is or was in, or that has a flight of it."""
     drone = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
     if drone is None:
         abort(404)
@@ -73,11 +84,7 @@ def visible_drone(con, drone_id):
         "SELECT 1 FROM project_members WHERE user_id=? AND (project_id IS ? OR project_id IN"
         " (SELECT project_id FROM drone_projects WHERE drone_id=?))",
         (g.user["id"], drone["default_project_id"], drone_id)).fetchone()
-    if in_project or flights_of(drone_id):
-        return drone
-    where, params = web.app_py.own_clause("l.")
-    if not con.execute(f"SELECT 1 FROM aircraft a JOIN logs l ON l.id=a.log_id WHERE a.drone_id=? AND {where}",
-                       (drone_id, *params)).fetchone():
+    if not in_project and not has_project_flight(con, drone_id):
         abort(404)
     return drone
 
@@ -89,13 +96,13 @@ def can_edit(con, drone):
 
 def can_add(con, drone):
     """Who may write in the technical log and change parts: also who may add flights to a project the aircraft is in
-    now, or edit one of its flights (its pilots)."""
+    now, or edit a flight of it in one of their projects (its pilots)."""
     if can_edit(con, drone):
         return True
     projects = web.app_py.drone_current_projects(con, drone)
     if any(web.app_py.role_on(con, project) in web.app_py.ADD_ROLES for project in projects):
         return True
-    return any(row.get("can_edit_comment") for row in flights_of(drone["id"]))
+    return has_project_flight(con, drone["id"], web.app_py.EDIT_ROLES)
 
 
 def drone_to_change(con, drone_id, allowed):

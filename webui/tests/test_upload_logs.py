@@ -15,7 +15,7 @@ from unittest.mock import Mock, patch
 import upload_logs as upload
 from core import config
 from logbook import logs
-from .test_historical import AppTests
+from .test_historical import AppTests, sign_in
 
 
 class UploadScriptTests(unittest.TestCase):
@@ -629,8 +629,7 @@ class UploadStatusTests(AppTests):
                 local.con.row_factory = sqlite3.Row
                 try:
                     client = self.app.test_client()
-                    with client.session_transaction() as session:
-                        session["uid"] = 1 if index % 2 else 2
+                    sign_in(client, local.con, 1 if index % 2 else 2)
                     barrier.wait(timeout=10)
                     response = client.post("/api/upload-reservations",
                                            json={"token": f"{index:032x}", "size_bytes": 100})

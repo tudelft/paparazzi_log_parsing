@@ -121,7 +121,7 @@ SETTINGS = {
     },
     "Login": {
         "COOKIE_SECURE": ("0", "1 when the site is served over https (cookies are then only sent over https)"),
-        "SESSION_HOURS": ("12", "How long a login lasts"),
+        "SESSION_HOURS": ("12", "A login ends after this many hours without use, and always after 30 days"),
         "SECRET_KEY": (None, "Session signing key (default: generated once in WEB_DATA/secret_key)"),
     },
     "Email": {

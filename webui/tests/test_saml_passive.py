@@ -73,6 +73,7 @@ class SamlPassiveTests(unittest.TestCase):
         accounts.routes.register(self.app)  # the login routes; require_login comes from app.py
         namespace = dict(app=self.app, request=request, session=session, redirect=redirect, jsonify=jsonify, g=g,
                          urlencode=urlencode, SSO_CHECKED=accounts.SSO_CHECKED, conn=lambda: self,
+                         session_user=lambda con: {"id": 1} if session.get("uid") == 1 else None,
                          user_for_key=lambda key: None, note_use=lambda user: None, scopes=None, profiles=None)
         tree = ast.parse((Path(__file__).resolve().parents[1] / "app.py").read_text())
         nodes = [n for n in tree.body
@@ -93,9 +94,6 @@ class SamlPassiveTests(unittest.TestCase):
 
     def tearDown(self):
         self.pages.cleanup()
-
-    def execute(self, sql, params=()):  # conn() for require_login: user 1 exists and is active
-        return SimpleNamespace(fetchone=lambda: {"id": 1} if params == (1,) else None)
 
     def auth_for(self, req, data_dir):
         if self.start_fails:

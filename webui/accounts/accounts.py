@@ -5,6 +5,7 @@ Local passwords plus TU Delft NetID SAML 2.0 (IdP metadata: https://login.tudelf
 app.py adds the routes (web.Routes); the request checks that use these (require_login) stay in app.py.
 """
 import hashlib
+import hmac
 import json
 import secrets
 import sqlite3
@@ -26,6 +27,7 @@ from core.config import env_bool
 routes = web.Routes()
 
 SETUP_HOURS = 48
+SESSION_MAX_DAYS = 30  # sign in again this long after signing in, however often the site is used
 MAX_FAILURES, FAILURE_WINDOW_S = 8, 300
 USERNAME_MAX = 100  # longer than any real one (40 at most, see people.py)
 _failures: dict = {}
@@ -61,6 +63,36 @@ def sign_in_label(u):
     sso = bool(u["subject"]) or u["provider"] == "saml"
     password = bool(u["password_hash"]) and not password_ended(u)
     return ("TU Delft + password" if password else "TU Delft sign-in") if sso else "Password" if password else "No sign-in yet"
+
+
+def start_session(con, user_id):
+    """Sign this browser in. Its cookie carries the account's session key: end_sessions replaces that key, which ends
+    every session made with the old one. An account without a key (new, or never signed in) gets one here."""
+    con.execute("UPDATE users SET session_key=? WHERE id=? AND session_key IS NULL", (secrets.token_hex(16), user_id))
+    con.commit()
+    key = con.execute("SELECT session_key FROM users WHERE id=?", (user_id,)).fetchone()["session_key"]
+    session.clear()
+    session.permanent = True
+    session.update(uid=user_id, key=key, since=int(time.time()))
+
+
+def end_sessions(con, user_id):
+    """Sign the account out everywhere: gives it a new session key, returned for the browser that stays signed in."""
+    key = secrets.token_hex(16)
+    con.execute("UPDATE users SET session_key=? WHERE id=?", (key, user_id))
+    return key
+
+
+def session_user(con):
+    """The account signed in with this browser session, or None: no session, ended (end_sessions), too old
+    (SESSION_MAX_DAYS), or the account can no longer sign in."""
+    uid, key, since = (session.get(name) for name in ("uid", "key", "since"))
+    if not uid or not key or not since or time.time() - since > SESSION_MAX_DAYS * 86400:
+        return None
+    user = con.execute("SELECT * FROM users WHERE id=? AND is_active=1 AND is_external=0", (uid,)).fetchone()
+    if user is None or not hmac.compare_digest(user["session_key"] or "", key):
+        return None
+    return user
 
 
 def user_public(u):
@@ -204,9 +236,7 @@ def login_saml_identity(ident):
     con.execute("UPDATE users SET last_login=?, saml_attributes=?, saml_attributes_at=? WHERE id=?",
                 (stamp, sent if len(sent) <= SAML_ATTRIBUTES_MAX else None, stamp, row["id"]))
     con.commit()
-    session.clear()
-    session.permanent = True
-    session["uid"] = row["id"]
+    start_session(con, row["id"])
     return row, None
 
 
@@ -380,9 +410,7 @@ def login():
     con = web.conn()
     con.execute("UPDATE users SET last_login=? WHERE id=?", (web.now(), user["id"]))
     con.commit()
-    session.clear()
-    session.permanent = True
-    session["uid"] = user["id"]
+    start_session(con, user["id"])
     return jsonify(user=user_public(user))
 
 
@@ -450,8 +478,19 @@ def change_password():
                 (generate_password_hash(password), g.user["id"]))
     con.execute("UPDATE password_setup_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
                 (web.now(), g.user["id"]))
+    session["key"] = end_sessions(con, g.user["id"])  # signs out the other browsers, not this one
     con.commit()
     return jsonify(ok=True)
+
+
+@routes.post("/api/account/sign-out-everywhere")
+def sign_out_everywhere():
+    """End all browser sessions of the account, this one too. API keys stay."""
+    web.session_required()
+    con = web.conn()
+    end_sessions(con, g.user["id"])
+    con.commit()
+    return logout()
 
 
 @routes.get("/api/keys")
@@ -806,5 +845,6 @@ def setup_password(token):
         "UPDATE users SET password_hash=?, provider=CASE WHEN provider='log' THEN 'local' ELSE provider END WHERE id=?",
         (generate_password_hash(password), row["user_id"]))
     con.execute("UPDATE password_setup_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL", (web.now(), row["user_id"]))
+    end_sessions(con, row["user_id"])
     con.commit()
     return jsonify(ok=True, username=row["username"])

@@ -124,6 +124,18 @@ def validate(con, user, body):
     return out
 
 
+def check_aircraft(con, user, values, row=None):
+    """A new or changed aircraft or project of a paper record: the aircraft is or was in that project. Administrators
+    may choose any."""
+    if user["is_admin"] or row is not None and all(values[key] == row[key] for key in ("drone_id", "project_id")):
+        return
+    if not con.execute(
+            "SELECT 1 FROM drones d WHERE d.id=? AND (d.default_project_id=? OR EXISTS(SELECT 1 FROM drone_projects p"
+            " WHERE p.drone_id=d.id AND p.project_id=?))",
+            (values["drone_id"], values["project_id"], values["project_id"])).fetchone():
+        raise RecordError("This aircraft is not in the project. Ask an administrator to add it first.", 403)
+
+
 def special_value(value):
     """The last-minute risk assessment (LMRA): special conditions of the location, airspace or weather and their
     mitigation (optional text), or None."""

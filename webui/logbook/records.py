@@ -84,6 +84,7 @@ def create_historical():
         with db.write_lock, con:
             con.execute("BEGIN IMMEDIATE")
             values = historical.validate(con, g.user, request.get_json(silent=True))
+            historical.check_aircraft(con, g.user, values)
             historical.require_preflight(con, values)
             check_record_choice(con, values)
             record_id = historical.store(con, values, g.user["id"], web.now())
@@ -129,6 +130,7 @@ def historical_record(record_id):
                                                   dict(row), reason, g.user, web.now())
                     con.execute("DELETE FROM flight_records WHERE id=?", (record_id,))
                 else:
+                    historical.check_aircraft(con, g.user, values, row)
                     check_record_choice(con, values, row)
                     historical.store(con, values, g.user["id"], web.now(), record_id)
                     set_record_tags(con, record_id, request.get_json(silent=True))
