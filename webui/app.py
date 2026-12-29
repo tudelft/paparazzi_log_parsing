@@ -83,6 +83,7 @@ from logbook import flight_plots, message_series
 from fleet import aircraft_documents
 from fleet import configuration
 from fleet import named_configurations
+from fleet import servo_units
 from fleet import software
 from fleet import fleet
 from fleet import technical_log
@@ -537,6 +538,7 @@ def repair_data(con):
         (assign_open_flights, None),
         (lambda con: links.auto_link(con, now()), None),
         (lambda con: attachments.merge_duplicates(con, STORAGE_DIR), "merged %s duplicate attachment(s)"),
+        (servo_units.correct_saved_parts, "the moving parts of %s 3D model(s) had servo values, now pprz units"),
         (requeue_no_gps_logs, None),
         (requeue_tlogs, None),
         (requeue_unarmed_tlogs, None),
@@ -3692,7 +3694,7 @@ def other_recordings(con, flight_ids):
     for fid in flight_ids:
         r = con.execute(
             "SELECT f.path_idx, f.takeoff_time_s, f.takeoff_utc, a.id AS aircraft_pk, a.info_messages, a.info_messages_gz, l.log_type,"
-            " l.paths_file, l.start_utc, l.date_override" + (", f.path_gz" if HAVE_PATH_GZ else "") +
+            " l.paths_file, l.log_path, a.config_gz, l.start_utc, l.date_override" + (", f.path_gz" if HAVE_PATH_GZ else "") +
             " FROM flights f JOIN aircraft a ON a.id=f.aircraft_id JOIN logs l ON l.id=a.log_id WHERE f.id=?",
             (fid,)).fetchone()
         if r is None:
@@ -3705,7 +3707,9 @@ def other_recordings(con, flight_ids):
         out.append(dict(
             label=LOG_LABELS.get(r["log_type"], "other log"),
             base=takeoff - r["takeoff_time_s"] if takeoff is not None and r["takeoff_time_s"] is not None else None,
-            path=flight_path(r["paths_file"], r["path_idx"], days, r["path_gz"] if HAVE_PATH_GZ else None),
+            path=servo_units.path_in_pprz(
+                flight_path(r["paths_file"], r["path_idx"], days, r["path_gz"] if HAVE_PATH_GZ else None),
+                r["log_path"], r["config_gz"]),
             messages=db.info_messages(r), changes=apply_clock_to_obj(changes, days)))
     return out
 

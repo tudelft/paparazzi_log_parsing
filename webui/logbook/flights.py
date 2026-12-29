@@ -20,6 +20,7 @@ from logbook import tags
 from logbook import weather
 from fleet import configuration
 from fleet import recording_links
+from fleet import servo_units
 from fleet import technical_log
 from fleet import fleet, places
 import web
@@ -565,6 +566,7 @@ def flight_detail(flight_id):
     config = db.unpack(row["config_gz"]) or {}
     days = web.app_py.clock_shift_days(row["log_start_utc"], row["date_override"])
     path = web.app_py.flight_path(row["paths_file"], row["path_idx"], days, row["path_gz"] if web.app_py.HAVE_PATH_GZ else None)
+    path = servo_units.path_in_pprz(path, row["log_path"], row["config_gz"])
     web.app_py.apply_clock_to_obj(changes, days)
     takeoff = web.app_py.utc_epoch(web.app_py.shift_iso(row["takeoff_utc"], days))
     own = dict(takeoff_time_s=row["takeoff_time_s"], landing_time_s=row["landing_time_s"],
@@ -635,7 +637,7 @@ def setting_value_name(setting, value):
 def get_path(flight_id):
     where, params = web.app_py.flight_own_clause()
     row = web.conn().execute(
-        "SELECT f.path_idx, l.paths_file, l.start_utc, l.date_override"
+        "SELECT f.path_idx, l.paths_file, l.log_path, a.config_gz, l.start_utc, l.date_override"
         + (", f.path_gz" if web.app_py.HAVE_PATH_GZ else "") +
         " FROM flights f JOIN aircraft a ON a.id = f.aircraft_id"
         f" JOIN logs l ON l.id = a.log_id WHERE f.id=? AND {where}", (flight_id, *params)).fetchone()
@@ -643,6 +645,7 @@ def get_path(flight_id):
         abort(404)
     path = web.app_py.flight_path(row["paths_file"], row["path_idx"], web.app_py.clock_shift_days(row["start_utc"], row["date_override"]),
                        row["path_gz"] if web.app_py.HAVE_PATH_GZ else None)
+    path = servo_units.path_in_pprz(path, row["log_path"], row["config_gz"])
     if has_local_track(path):
         path = place_local_track(path, track_origin(web.conn(), flight_id))
     return web.app_py.gzip_json(jsonify(path))

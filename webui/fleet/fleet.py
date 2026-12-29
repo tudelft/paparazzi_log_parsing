@@ -17,6 +17,7 @@ from flask import Response, abort, g, jsonify, request
 from core import db
 from fleet import aircraft_shared
 from fleet import recording_links
+from fleet import servo_units
 from fleet import technical_log
 from logbook import historical
 from core import mail
@@ -860,32 +861,10 @@ def get_drone_model(drone_id, name=None):
     return response
 
 
-# as db.ATTRIBUTE: never searched again from every character
-SERVO_TAG = re.compile(r"<servo\b([^<>]*)>", re.I)
-XML_ATTRIBUTE = re.compile(r'(?<![A-Za-z_])([A-Za-z_]+)\s*=\s*"([^"]*)"')
-
-
-def airframe_servos(xml):
-    """The servos of a Paparazzi airframe in ACTUATORS order: name and min, neutral, max (None when not numbers)."""
-    out = []
-    for match in SERVO_TAG.finditer(xml or ""):
-        attrs = dict(XML_ATTRIBUTE.findall(match.group(1)))
-        if not attrs.get("name"):
-            continue
-        def number(key):
-            try:
-                value = float(attrs.get(key, ""))
-            except ValueError:
-                return None
-            return value if math.isfinite(value) else None
-        out.append(dict(name=attrs["name"], min=number("min"), neutral=number("neutral"), max=number("max")))
-    return out
-
-
 @routes.get("/api/drones/<int:drone_id>/actuators")
 def drone_actuators(drone_id):
-    """For the 3D model editor: the servos of the aircraft's newest logged airframe (Paparazzi; with their limits as
-    starting values) and its newest flights that this user may see, to test the moving parts with."""
+    """For the 3D model editor: the servos of the aircraft's newest logged airframe (Paparazzi; with their limits in
+    pprz units, as starting values) and its newest flights that this user may see, to test the moving parts with."""
     web.session_required()
     con = web.conn()
     row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
@@ -897,7 +876,7 @@ def drone_actuators(drone_id):
     for (config,) in con.execute(
             "SELECT a.config_gz FROM aircraft a JOIN logs l ON l.id = a.log_id WHERE a.drone_id=?"
             " AND a.config_gz IS NOT NULL ORDER BY COALESCE(l.start_utc, l.uploaded_at) DESC LIMIT 5", (drone_id,)):
-        servos = airframe_servos(((db.unpack(config) or {}).get("xml") or {}).get("airframe"))
+        servos = servo_units.servos_of(config)
         if servos:
             break
     where, params = web.app_py.flight_own_clause()
@@ -905,7 +884,24 @@ def drone_actuators(drone_id):
         "SELECT f.id, f.takeoff_utc FROM flights f JOIN aircraft a ON a.id = f.aircraft_id"
         f" JOIN logs l ON l.id = a.log_id WHERE a.drone_id=? AND {where}"
         " ORDER BY f.takeoff_utc DESC LIMIT 20", (drone_id, *params))]
-    return jsonify(servos=servos, flights=flights)
+    return jsonify(servos=[servo_units.pprz_limits(servo) for servo in servos], flights=flights)
+
+
+@routes.post("/api/drones/<int:drone_id>/model-parts-in-pprz")
+def model_parts_in_pprz(drone_id):
+    """The moving parts of a description file from before these had pprz units, corrected as the saved ones were
+    (servo_units.correct_saved_parts). Saves nothing."""
+    web.session_required()
+    con = web.conn()
+    row = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
+    if row is None:
+        return jsonify(error="no such aircraft"), 404
+    if not web.app_py.can_edit_drone_details(con, row):
+        abort(403)
+    parts = (request.get_json(silent=True) or {}).get("parts")
+    if not isinstance(parts, list) or len(parts) > MODEL_PARTS_MAX:
+        return jsonify(error=f"at most {MODEL_PARTS_MAX} parts"), 400
+    return jsonify(parts=servo_units.parts_in_pprz(parts, servo_units.airframes_of(con, drone_id)))
 
 
 @routes.put("/api/admin/drones/<int:drone_id>")

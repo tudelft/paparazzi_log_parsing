@@ -3,6 +3,7 @@
 // ModelEditorState, ModelEditorValues, ModelEditorView.
 window.ModelEditorDescription = (() => {
   const {AXES, areAcross, parseCurve} = ModelEditorValues;
+  const UNITS = 'pprz';  // of the actuator values; files without it can have servo values (1100 to 1900)
   const FIELDS = ['actuator', 'motion', 'axis', 'pivot', 'min', 'neutral', 'max', 'angle_min', 'angle_max', 'curve',
     'on'];
 
@@ -20,7 +21,7 @@ window.ModelEditorDescription = (() => {
       ModelEditorDialog.showError('Choose different axes for the nose and up.');
       return;
     }
-    const text = JSON.stringify({model: name, axes, parts: parts.map(describePart)}, null, 2) + '\n';
+    const text = JSON.stringify({model: name, axes, units: UNITS, parts: parts.map(describePart)}, null, 2) + '\n';
     const link = document.createElement('a');
     link.download = `${(name || 'model').replace(/\.[^.]*$/, '')}.json`;
     link.href = URL.createObjectURL(new Blob([text], {type: 'application/json'}));
@@ -114,9 +115,25 @@ window.ModelEditorDescription = (() => {
     return {parts, missing};
   }
 
+  // The parts of a file from before the units were in it, corrected by the server with the aircraft's airframes
+  async function inPprz(editor, parts) {
+    const response = await fetch(`/api/drones/${editor.aircraft.id}/model-parts-in-pprz`, {
+      method: 'POST',
+      headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({parts}),
+    }).catch(() => null);
+    return response?.ok ? (await response.json()).parts : null;
+  }
+
   // files: the part files given with it
   async function apply(editor, description, files) {
-    const {parts, missing} = await readParts(editor, description.parts, files);
+    const described = description.units === UNITS ? description.parts : await inPprz(editor, description.parts);
+    if (ModelEditorFiles.isClosed(editor)) return;
+    if (!described) {
+      ModelEditorDialog.showError('The units of the description could not be checked. Load it again.');
+      return;
+    }
+    const {parts, missing} = await readParts(editor, described, files);
     if (ModelEditorFiles.isClosed(editor)) return;
     ModelEditorView.stopPicking();  // these are other parts
     const [nose, up] = String(description.axes || '').split(',');

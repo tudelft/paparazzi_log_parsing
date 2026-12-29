@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from accounts import accounts
 from core import db
-from fleet import fleet
+from fleet import fleet, servo_units
 from training import qualifications
 
 from .test_historical import AppTests
@@ -69,8 +69,8 @@ class CraftedFileTests(unittest.TestCase):
             with self.subTest(text[:9]):
                 db.contents_hash(text)
                 db.config_names({"xml": {"airframe": text}})
-                fleet.airframe_servos(text)
-                fleet.airframe_servos(f"<servo {text[1:]}>")
+                servo_units.airframe_servos(text)
+                servo_units.airframe_servos(f"<servo {text[1:]}>")
         self.assertIsNone(fleet.model_format("a.obj", b"\n" * SIZE))
         self.assertEqual(fleet.model_format("a.obj", b"# cube\n\n  v 0 0 0\r\n\tf 1 2 3\n"), "obj")
 
@@ -78,7 +78,7 @@ class CraftedFileTests(unittest.TestCase):
         xml = """<airframe a="1" NAME = 'Quad'><servo NO="0" name="S1" min="1" neutral="2" max="3"/></airframe>"""
         self.assertEqual(db.config_names({"xml": {"airframe": xml}})[0], "Quad")
         self.assertIn("name = 'Quad'><servo no=\"0\" name=", db.lower_attribute_names(xml))
-        self.assertEqual([s["name"] for s in fleet.airframe_servos(xml)], ["S1"])
+        self.assertEqual([s["name"] for s in servo_units.airframe_servos(xml)], ["S1"])
 
 
 class PublicBodyTests(AppTests):

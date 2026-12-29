@@ -18,7 +18,7 @@ window.ModelEditorState = (() => {
     partTemplates: new Map(),  // the loaded new part files, by key
     lastKey: 0,
 
-    servos: [],  // of the airframe: {name, min, neutral, max}
+    servos: [],  // of the airframe: {name, min, neutral, max}, in pprz units
     flights: [],
     ranges: {},  // the lowest and highest value of each actuator in the tested flights: {name: {min, max}}
     testValues: {},  // of the Test sliders, by part number

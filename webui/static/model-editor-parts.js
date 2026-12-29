@@ -15,14 +15,18 @@ window.ModelEditorParts = (() => {
     return servos.find(servo => servo.name.toLowerCase() === name) || servos.find(isLike);
   }
 
-  // {min, neutral, max} for its actuator: the limits of the servo, else the range in the tested flights, else 0 to 1
+  // {min, neutral, max} for its actuator: the limits of the servo (pprz units), else the range in the tested flights,
+  // else 0 to 1. A rotor stands still at 0, also when its motor's lowest command is lower
   function limitsFor(part) {
     const {servos, ranges} = ModelEditorState.current;
     const servo = servos.find(({name}) => name === part.actuator);
     const hasLimits = servo && servo.min != null && servo.max != null;
     const limits = hasLimits ? servo : ranges[part.actuator] || {min: 0, max: 1};
-    const middle = part.motion === 'spin' ? null : (limits.min + limits.max) / 2;
-    return {min: limits.min, neutral: limits.neutral ?? middle, max: limits.max};
+    if (part.motion === 'spin') {
+      const stopped = limits.max > 0 ? Math.max(limits.min, 0) : limits.min;
+      return {min: stopped, neutral: null, max: limits.max};
+    }
+    return {min: limits.min, neutral: limits.neutral ?? (limits.min + limits.max) / 2, max: limits.max};
   }
 
   // Which of its limits were typed. Of a saved part this is not known: those that are not of its actuator
