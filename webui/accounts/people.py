@@ -20,8 +20,8 @@ from accounts import profiles
 from catalogs import operators
 from training import qualifications
 import web
-from accounts.accounts import (SETUP_HOURS, SSO_EMAIL_LOCKED, key_json, password_ended, set_key_scopes, sso_email_locked,
-                      sso_synced, unique_username)
+from accounts.accounts import (SETUP_HOURS, SSO_EMAIL_LOCKED, end_sessions, key_json, password_ended, set_key_scopes,
+                      sso_email_locked, sso_synced, unique_username)
 from core.config import env_bool
 
 routes = web.Routes()
@@ -223,6 +223,7 @@ def admin_remove_password(user_id):
         con.execute("UPDATE users SET password_hash=NULL WHERE id=?", (user_id,))
         con.execute("UPDATE password_setup_tokens SET used_at=? WHERE user_id=? AND used_at IS NULL",
                     (web.now(), user_id))
+        end_sessions(con, user_id)
     return jsonify(ok=True)
 
 
@@ -248,6 +249,7 @@ def admin_remove_sso(user_id):
         con.execute("UPDATE users SET subject=NULL, provider='local', saml_attributes=NULL, saml_attributes_at=NULL"
                     " WHERE id=?", (user_id,))
         qualifications.audit(con, user_id, g.user["id"], "sso_removed", {})
+        end_sessions(con, user_id)
     return jsonify(ok=True)
 
 
@@ -631,6 +633,7 @@ def admin_move_sso(user_id):
         qualifications.audit(con, target_id, g.user["id"], "sso_moved", {
             "from_user": dict(id=user_id, name=src["display_name"] or src["username"]),
             "moved_email": bool(email), "moved_display_name": bool(name)})
+        end_sessions(con, user_id)
     return jsonify(ok=True, user_id=target_id)
 
 

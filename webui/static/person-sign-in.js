@@ -58,7 +58,7 @@ window.PersonSignIn = (() => {
   function askRemovePassword(id) {
     const user = PersonState.find(id);
     const question = `Remove password sign-in for ${boldHtml(user.username)}? The profile and all linked information are
-      kept. Unused password links stop working. Existing sessions and API keys are not revoked.`;
+      kept. Unused password links stop working. The person is signed out in every browser; API keys keep working.`;
     askRemove('Remove password', question, `/api/admin/users/${id}/password`, async () => {
       $('setupBox').hidden = true;
       $('setupUrl').value = '';
@@ -71,7 +71,8 @@ window.PersonSignIn = (() => {
     const question = `Remove the TU Delft sign-in of ${boldHtml(PersonState.nameOf(user))}? The account and everything
       linked to it stay; it becomes a local account whose name and email can be edited. Use Set password… for a normal
       login. The saved TU Delft data is removed. A later TU Delft sign-in with the same email address links this account
-      again, so change the email if that should not happen. Existing sessions and API keys are not revoked.`;
+      again, so change the email if that should not happen. The person is signed out in every browser; API keys keep
+      working.`;
     askRemove('Remove TU Delft sign-in', question, `/api/admin/users/${id}/sso`, PersonState.reload);
   }
 

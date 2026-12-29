@@ -1531,17 +1531,18 @@ generate a one-time, 48-hour link for a local account and share it privately.
 Generating a link does not change the password until it is used; a new link replaces older links.
 SAML/TU Delft passwords remain managed by the identity provider. API keys cannot manage passwords.
 Admins can also **Remove password** (⋯) without deleting the profile,
-flights or other linked information. This clears unused setup/reset links and prevents new password
-sign-ins; existing sessions and API keys are not revoked. **Set password** can restore local sign-in
+flights or other linked information. This clears unused setup/reset links, prevents new password
+sign-ins and signs the person out everywhere; API keys are not revoked. **Set password** can restore local sign-in
 later. The last administrator's login method cannot be removed.
 
-<a id="sessions"></a>**Sessions.** The session cookie holds the account's session key (`users.session_key`, random, made
-at the first sign-in) and the time of signing in; `accounts.session_user` checks both on every request. A new key signs
-the account out everywhere (`accounts.end_sessions`): after changing the password (the browser it is changed in stays
-signed in), when a setup or reset link is used, after `app.py set-password`, and with **Sign out everywhere** on My
-account (`POST /api/account/sign-out-everywhere`, not while viewing as someone). **Sign out** only ends the session of
-that browser. A login ends after `LOGDB_SESSION_HOURS` without use, and always 30 days after signing in
-(`SESSION_MAX_DAYS`). API keys are separate: revoke them under **API keys**.
+<a id="sessions"></a>**Sessions.** The session cookie holds the account's session key (`users.session_key`, random,
+made at the first sign-in) and the time of signing in; `accounts.session_user` checks both on every request. A new key
+signs the account out everywhere (`accounts.end_sessions`): after changing the password (the browser it is changed in
+stays signed in), when a setup or reset link is used, after `app.py set-password`, when an administrator removes the
+password or removes or moves the TU Delft sign-in, and with **Sign out everywhere** on My account
+(`POST /api/account/sign-out-everywhere`, not while viewing as someone). **Sign out** only ends the session of that
+browser. A login ends after `LOGDB_SESSION_HOURS` without use, and always 30 days after signing in (`SESSION_MAX_DAYS`). API keys
+are separate: revoke them under **API keys**.
 
 To end password sign-in on a date (for example for a guest or a student whose project ends), an admin sets
 **Password valid until** in **Edit account** on People (`PUT /api/admin/users/<id>` with `password_until`,
@@ -1751,7 +1752,8 @@ Delft ID it lacks (both then work), plus email, display name, default project an
 own admin rights. Refused: your own account as the one removed, internal with external, two different TU Delft IDs,
 and removing the last administrator. **Move TU Delft sign-in…** (`POST /api/admin/users/<id>/sso-move`, `to` or a
 new `username`) puts the ID on another account without one, or on a new account, so the next login goes there; the
-old account stays a local account (its password, if any, still works) and can hand over its email/display name.
+old account is signed out everywhere and stays a local account (its password, if any, still works); it can hand over
+its email/display name.
 **Remove TU Delft sign-in…** (`DELETE /api/admin/users/<id>/sso`) drops the ID and the saved TU Delft data without
 another account: the account keeps everything else and becomes a local one (name and email editable; *Set password…*
 gives it a normal login). Not for the last administrator's only way to sign in. A later TU Delft sign-in with the same
