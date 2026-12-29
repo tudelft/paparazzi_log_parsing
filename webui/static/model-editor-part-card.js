@@ -9,8 +9,9 @@ window.ModelEditorPartCard = (() => {
   const SHAPE_HELP = 'Linear: through the lowest, neutral and highest value; Curve: straight between points of value '
     + 'and angle';
   const AXIS_HELP = "The axis it turns around: of the file, or the part's own (as set in the file)";
-  const CURVE_HELP = 'Points of actuator value and angle (degrees), e.g. 1000:-30, 1500:0, 2000:45; straight between '
+  const CURVE_HELP = 'Points of actuator value and angle (degrees), e.g. -9600:-30, 0:0, 9600:45; straight between '
     + 'them, the end angles beyond';
+  const UNITS_HELP = ', as in the log: Paparazzi has -9600 to 9600, not the servo values of the airframe';
   const ANGLE_MIN_HELP = 'Angle at the lowest value (degrees; the sign sets the direction)';
 
   const isSpin = part => part.motion === 'spin';
@@ -101,17 +102,17 @@ window.ModelEditorPartCard = (() => {
 
   function spinValuesHtml(part) {
     return `<div class="me-line">Value
-        ${numberHtml('min', part.min, 'Lowest value', 'Lowest actuator value (stopped)')}
-        ${numberHtml('max', part.max, 'Highest value', 'Highest actuator value (full speed)')}
+        ${numberHtml('min', part.min, 'Lowest value', `Actuator value when stopped${UNITS_HELP}`)}
+        ${numberHtml('max', part.max, 'Highest value', `Actuator value at full speed${UNITS_HELP}`)}
         <span>stopped … full speed</span>
       </div>`;
   }
 
   function tiltValuesHtml(part) {
     return `<div class="me-line">Value
-        ${numberHtml('min', part.min, 'Lowest value', 'Lowest actuator value')}
+        ${numberHtml('min', part.min, 'Lowest value', `Lowest actuator value${UNITS_HELP}`)}
         ${numberHtml('neutral', part.neutral, 'Neutral value', 'Value at rest (0°)')}
-        ${numberHtml('max', part.max, 'Highest value', 'Highest actuator value')}
+        ${numberHtml('max', part.max, 'Highest value', `Highest actuator value${UNITS_HELP}`)}
         <span>lowest · neutral · highest</span>
       </div>
       <div class="me-line">Angle

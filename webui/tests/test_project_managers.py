@@ -322,8 +322,8 @@ class ProjectManagerTests(AppTests):
                          (log, db.pack({"xml": {"airframe": airframe}})))
         self.con.commit()
         servos = self.client.get("/api/drones/1/actuators").json["servos"]
-        self.assertEqual(servos, [{"name": "AILERON_LEFT", "min": 1100, "neutral": 1500, "max": 1900},
-                                  {"name": "MOTOR", "min": 1000, "neutral": 1000, "max": 2000}])
+        self.assertEqual(servos, [{"name": "AILERON_LEFT", "min": -9600, "neutral": 0, "max": 9600},
+                                  {"name": "MOTOR", "min": 0, "neutral": 0, "max": 9600}])
         self.sign_in(3)
         self.assertEqual(self.client.get("/api/drones/1/actuators").status_code, 403)
         self.sign_in(4)

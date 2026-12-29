@@ -1909,6 +1909,16 @@ documents are managed by its editors (`can_edit`). Files are in `LOG_DIR/aircraf
   `"checklist"` (no longer by hand).
 - **Documents** (`drone_documents`): a title, a file and an optional last valid day.
 
+<a id="servo-units"></a>**Servo units** (`fleet/servo_units.py`). `ACTUATORS` has pprz units (-9600 to 9600) since June
+2024. In older logs it has the values sent to the servos (such as 1100 to 1900), which newer firmware logs as
+`ACTUATORS_RAW`: a log whose `.log` file has no such message is an old one. The flight page converts the actuators of
+an old log when it reads them, with the `min`/`neutral`/`max` of the `<servo>` in that log's own airframe (stored paths
+stay as logged, as do MATLAB exports; without the airframe's limits nothing is converted). Moving parts of a 3D model
+used to start with servo values: once per database (`model_parts_in_pprz`) each saved part gets pprz units when its
+lowest and highest value (or the ends of its curve) are its servo's limits, or when all its values lie around the range
+of a servo without 0 in it. Other parts were typed in pprz units and stay. A description file without `units` gets the
+same correction when it is loaded (`POST /api/drones/<id>/model-parts-in-pprz`, which saves nothing).
+
 <a id="aircraft-3d-model"></a>**3D model.** Built-in quad or plane, Auto (guessed per flight from the airspeed), or an
 uploaded model (`model_3d` `custom`). **Edit model…** (`static/model-editor.js` and its parts `model-editor-*.js`, joined
 in the order of `MODEL_EDITOR_PARTS` in `logbook/pages.py`) opens its own dialog: a preview to
@@ -1924,19 +1934,20 @@ a part file in the same coordinates as the model (**Part file…**), moved by on
 `actuators`). **Tilt** turns it around **Axis** (of the file, or for an object its own axis as set in the file) through
 **Pivot** (file coordinates; empty: an object's origin, a part file's middle; **⌖** picks it on the model): the angle
 goes linearly from 0° at the neutral value to the angle at the lowest or highest value, or with **Curve** straight
-between points of value and angle (`curve`, 2 to 20 `[value, angle]`, typed as `1000:-30, 1500:0, 2000:45`; the end
+between points of value and angle (`curve`, 2 to 20 `[value, angle]`, typed as `-9600:-30, 0:0, 9600:45`; the end
 angles beyond them), for a non-linear linkage. **Spin** turns it at up to five
 turns per second at the highest value, along a curve (command fraction ^1.5: half command 35 %) so faster and slower
 rotors differ clearly (a visual hint, not the real rotor speed; faster would alias at normal frame rates). A part inside another moving part (a
 rotor in a tilting motor) follows it; so does a part set to **Moves with** another (`on`, that part's index), for
 objects side by side in the file and part files (an aileron on a tilting wing; no circles). A new part guesses its actuator from its name and starts with that servo's
-`min`/`neutral`/`max` from the newest airframe of the aircraft's logs (Paparazzi, `GET /api/drones/<id>/actuators`),
+limits in the newest airframe of the aircraft's logs (Paparazzi, `GET /api/drones/<id>/actuators`), in the pprz units
+of the log: -9600/0/9600, or from 0 for a motor that rests at its lowest value;
 else the range in the tested flight, else 0–1, and ±25°; all editable. Each part has a test slider, and **Test with**
 plays the actuators of one of the aircraft's last 20 flights. Another actuator brings its own `min`/`neutral`/`max`,
 except for those typed by hand (of a saved part: those that differ from its actuator's) and a part with a curve. Closing
 asks first when there are changes. Save sends everything at once
 (`POST /api/drones/<id>/model`: optional `file`, `axes`, `parts`, part files as `part:<key>` named by the part's
-`upload`; 30 MB together). **⋯ → Download description** saves the axes and parts as JSON (`{"axes", "parts"}`, each
+`upload`; 30 MB together). **⋯ → Download description** saves the axes and parts as JSON (`{"axes", "units": "pprz", "parts"}`, each
 part with `node` or `file_name` and the fields above); **Load description…**, or dropping a description with the model
 and its part files, sets them again (part files by name; objects or files not found are left out and named). Files are stored by content as `LOG_DIR/models/<sha256>.<ext>` (removed once no aircraft
 uses them) and served to signed-in browsers from `GET /api/drones/<id>/model[/<file>]`; **Remove** (`DELETE`) goes back
@@ -4373,7 +4384,7 @@ ignored because the ground station keeps reporting the silence at the end of a l
 `flights.link_json`. The flight page shows it as one short **Datalink** line (mean ping · longest gap, ground or uplink · weakest
 signal) with the full summary on hover, and offers Ping, Longest link gap and Signal series
 and Datalink and Signal strength chart presets.
-Actuator commands (`ACTUATORS`, raw values, named after the airframe's servos or `ACT_<n>`) appear as an
+Actuator commands (`ACTUATORS`, in [pprz units](#servo-units), named after the airframe's servos or `ACT_<n>`) appear as an
 **Actuators** series group and chart preset when the log has them. The logbook marks a flight with **(link)** when the longest gap is at least 3 s or at
 least 5% of the frames were bad. Parser 1.12.2 adds the aircraft's own `DATALINK_REPORT`, so SD logs have
 link data too: `uplink_lost_time` per point (**Uplink silence**) and per flight the longest uplink gap (counted once
