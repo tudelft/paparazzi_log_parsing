@@ -7,6 +7,7 @@ window.ChartPointer = (() => {
   const MARK_PX = 6;  // a mark on the time axis this close to the pointer shows
   const TIP_GAP_PX = 12;
   const MAX_OTHER_GAP_S = 2;  // an overlapping flight shows with a point this close in time
+  const dashedSwatch = color => `background:none;height:0;border-top:2px dashed ${color};vertical-align:middle`;
   const ZOOM_OUT = 1.25;
   const ZOOM_IN = .8;
   let drag = null;  // {canvas, fromX, toX, moved}
@@ -81,7 +82,8 @@ window.ChartPointer = (() => {
     return series.lines().map(({path, values, name, maxGap}, line) => {
       const i = nearestSample(path, time);
       const value = Math.abs(path[i].time_s - time) <= maxGap ? values[i] : null;
-      return rowHtml('background:' + colors[line], esc(`${series.label} ${name}`.trim()), value, series.unit);
+      const swatch = series.isTarget ? dashedSwatch(colors[line]) : 'background:' + colors[line];
+      return rowHtml(swatch, esc(`${series.label} ${name}`.trim()), value, series.unit);
     });
   }
 
@@ -91,7 +93,7 @@ window.ChartPointer = (() => {
     for (const other of Overlap.loaded()) {
       const point = other.samples[nearestSample(other.samples, time)];
       if (Math.abs(point.time_s - time) > MAX_OTHER_GAP_S) continue;
-      const swatch = `background:none;height:0;border-top:2px dashed ${other.color};vertical-align:middle`;
+      const swatch = dashedSwatch(other.color);
       const aircraft = esc(other.info.aircraft || 'Unknown aircraft');
       for (const series of keys.map(key => Series.all[key])) {
         const value = series.val(point);

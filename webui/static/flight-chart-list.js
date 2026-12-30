@@ -2,8 +2,8 @@
 // A chart: {canvas, head, block, keys, kind (of Series.KINDS, or none: over time), title}. The keys of an
 // X/Y chart are [X, Y], '' when not chosen yet. A discharge chart also has tiles (the figures beside it).
 // From flight-*.js: D, activeTab, shownAt, BatteryDialog, ChartExport, ChartHead, ChartPlot, ChartPointer,
-// ChartScale, DischargeChart, FlightModes, MessageDialog, MessageSeries, SavedPlotsDialog, Series, SpectrumChart,
-// TimeSlider, XyChart. From training-drag.js: TrainingDrag.
+// ChartScale, DischargeChart, FilterMenu, FlightModes, MessageDialog, MessageSeries, SavedPlotsDialog, Series,
+// SeriesFilter, SpectrumChart, TimeSlider, XyChart. From training-drag.js: TrainingDrag.
 window.Charts = (() => {
   const MAX_CHARTS = 8;
   const charts = [];
@@ -44,6 +44,7 @@ window.Charts = (() => {
 
   function renderHeads() {
     charts.forEach(renderHead);
+    FilterMenu.update();
   }
 
   function bindHead(chart) {
@@ -54,6 +55,8 @@ window.Charts = (() => {
       }
       const name = event.target.closest('[data-rename]');
       if (name) askName(name);
+      const filter = event.target.closest('[data-filter]');
+      if (filter) FilterMenu.open(chart, filter.dataset.filter, keys => setKeys(chart, keys));
       const drop = event.target.closest('[data-drop]');
       if (drop) setKeys(chart, chart.keys.filter(key => key !== drop.dataset.drop));
       if (event.target.closest('[data-save-plot]')) {
@@ -69,10 +72,11 @@ window.Charts = (() => {
       const {value: key, dataset: {axis}} = event.target;
       const isAxis = axis != null;
       const use = isAxis ? ([picked]) => setAxis(chart, Number(axis), picked) : picked => addSeries(chart, picked);
+      const withFilter = chart.kind === Series.SPECTRUM ? key : MessageSeries.withDefault(key);
       if (key === ChartHead.ANY_MESSAGE) {
         renderHead(chart);  // back to the choice before, for who closes the dialog
         MessageDialog.open(use, {isSingle: isAxis, action: 'Add to chart'});
-      } else use([key]);
+      } else use([withFilter]);
     };
   }
 
@@ -113,6 +117,12 @@ window.Charts = (() => {
     return div;
   }
 
+  // An X/Y chart has two; a spectrum is of the logged values
+  function keysFor(kind, keys) {
+    if (kind === Series.XY) return [keys[0] || '', keys[1] || ''];
+    return kind === Series.SPECTRUM ? keys.map(SeriesFilter.baseOf) : [...keys];
+  }
+
   // kind: of Series.KINDS, or none for a chart over time; title and savedId: of a saved plot
   function add(keys, kind, title, savedId) {
     if (charts.length >= MAX_CHARTS) return;
@@ -122,7 +132,7 @@ window.Charts = (() => {
     const tip = createDiv('chartTip');
     const head = createDiv('chartOpts');
     const plot = createDiv('chartCanvas', canvas, selection, hover, tip);
-    const chart = {canvas, head, keys: kind === Series.XY ? [keys[0] || '', keys[1] || ''] : [...keys]};
+    const chart = {canvas, head, keys: keysFor(kind, keys)};
     Object.assign(chart, {kind, title, savedId});
     if (isDischarge(chart)) {
       chart.tiles = createDiv('battery-tiles');
@@ -180,8 +190,9 @@ window.Charts = (() => {
   }
 
   function renderAddMenu() {
-    const optionHtml = (preset, i) => canAddPreset(preset) ? `<option value="${i}">${esc(preset[0])}</option>` : '';
-    $('addChart').innerHTML = '<option value="">+ Add chart</option>' + Series.presets.map(optionHtml).join('');
+    const names = Series.sortedPresets().filter(canAddPreset).map(([name]) => esc(name));
+    $('addChart').innerHTML = '<option value="">+ Add chart</option>'
+      + names.map(name => `<option value="${name}">${name}</option>`).join('');
     $('addMessage').hidden = !MessageSeries.isOffered();
     const more = [$('addChart'), $('addMessage'), ...$('savedPlotsMenu').querySelectorAll('[data-plot]')];
     for (const control of more) control.disabled = charts.length >= MAX_CHARTS;
@@ -190,7 +201,7 @@ window.Charts = (() => {
   $('addChart').onchange = () => {
     const choice = $('addChart').value;
     $('addChart').value = '';
-    const preset = choice && Series.presets[+choice];
+    const preset = Series.sortedPresets().find(([name]) => name === choice);
     if (!preset) return;
     const keys = preset[1];
     if (Series.KINDS.includes(keys)) add([], keys);

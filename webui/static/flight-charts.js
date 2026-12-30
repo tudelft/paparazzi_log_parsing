@@ -1,7 +1,7 @@
 // Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
 // per unit, the battery's alarm levels, the marks of modules and the time shown.
-// From flight-*.js: D, viewT0, spanT(), rel(), ChartScale, FlightBattery, FlightModes, LineColors, Overlap,
-// PlotAxes, Series.
+// From flight-*.js: D, viewT0, spanT(), rel(), ChartScale, FlightBattery, FlightModes, LineColors, MessageSeries,
+// Overlap, PlotAxes, Series.
 window.ChartPlot = (() => {
   // Pixels around the plot; the time slider has the same sides
   const LEFT = 58;
@@ -11,6 +11,8 @@ window.ChartPlot = (() => {
   const {TICKS} = PlotAxes;
   const CELL_UNIT = 'V/cell';
   const COMPASS_UNIT = '° from';
+  const ANGLE_UNIT = '°';
+  const HALF_TURN = 180;
   const ZOOMED_MARGIN = .08;  // of the values, above and below them
   const MAX_GAP_S = 5;  // a longer gap in an overlapping flight breaks its line
   const LABEL_HEIGHT = 12;
@@ -108,7 +110,7 @@ window.ChartPlot = (() => {
     const colors = LineColors.of(keys);
     for (const key of keys) {
       const series = Series.all[key];
-      const lines = linesOf(series, colors[key]);
+      const lines = linesOf(key, colors[key]);
       const range = rangeOf(lines, plot);
       if (!range) continue;
       if (!isZoomed && !series.noZero) includeZero(range);
@@ -121,6 +123,7 @@ window.ChartPlot = (() => {
       axis.lines.push(...lines);
     }
     for (const axis of axes) {
+      axis.lines.sort((a, b) => (a.alpha ?? 1) - (b.alpha ?? 1));  // the faint ones behind the others
       if (isZoomed) addMargin(axis);
       if (axis.unit === COMPASS_UNIT && !isZoomed) Object.assign(axis, {low: 0, high: 360});  // 0, 90, 180, 270, 360
       else PlotAxes.round(axis);
@@ -130,12 +133,21 @@ window.ChartPlot = (() => {
 
   // This flight's line, then the overlapping flights' (dashed, in their map colour) on the same axis. A series of a
   // message has its own lines, of this flight only, in the colours they have in this chart.
-  function linesOf(series, colors) {
-    if (series.lines) return series.lines().map((line, i) => ({...line, color: colors[i]}));
+  function linesOf(key, colors) {
+    const series = Series.all[key];
+    if (series.lines) return messageLines(key, series, colors);
     const own = {path: D.path, values: D.path.map(series.val), color: series.color};
     const others = Overlap.loaded().map(({samples, color}) =>
       ({path: samples, values: samples.map(series.val), color, isOther: true, maxGap: MAX_GAP_S}));
     return [own, ...others];
+  }
+
+  // With a filter also the logged lines, in the colours of the filtered ones
+  function messageLines(key, series, colors) {
+    const colorOf = ({name}) => colors[series.ownLines.findIndex(line => line.name === name)] || colors[0];
+    const isTurning = series.unit === ANGLE_UNIT;
+    return [...MessageSeries.linesBehind(key), ...series.lines()]
+      .map(line => ({...line, color: colorOf(line), isTurning, isDashed: series.isTarget}));
   }
 
   // The lowest and highest value in the time shown; null without any
@@ -230,8 +242,14 @@ window.ChartPlot = (() => {
 
   // ---- Lines and labels
 
+  function lineWidth(isOther, alpha) {
+    if (alpha != null) return 1;
+    return isOther ? 1.25 : 1.5;
+  }
+
   // Also the parts to the points just outside the time shown, cut off at the edges
-  function drawLine(plot, axis, {path, values, color, isOther, maxGap}) {
+  // isTurning: an angle that goes from 180° to -180°, without a line between them
+  function drawLine(plot, axis, {path, values, color, alpha, isOther, isDashed, isTurning, maxGap}) {
     const {ctx, t0, t1, right, bottom} = plot;
     const perSecond = (right - LEFT) / (t1 - t0 || 1);
     const isBeside = i => path[i + 1]?.time_s < t0 || path[i - 1]?.time_s > t1;
@@ -240,8 +258,9 @@ window.ChartPlot = (() => {
     ctx.rect(LEFT, TOP - 1, right - LEFT, bottom - TOP + 2);
     ctx.clip();
     ctx.strokeStyle = color;
-    ctx.lineWidth = isOther ? 1.25 : 1.5;
-    ctx.setLineDash(isOther ? [5, 3] : []);
+    ctx.globalAlpha = alpha ?? 1;
+    ctx.lineWidth = lineWidth(isOther, alpha);
+    ctx.setLineDash(isOther || isDashed ? [5, 3] : []);
     ctx.beginPath();
     let isStarted = false;
     for (let i = 0; i < path.length; i++) {
@@ -251,6 +270,7 @@ window.ChartPlot = (() => {
         continue;
       }
       if (maxGap && i && t - path[i - 1].time_s > maxGap) isStarted = false;
+      if (isTurning && Math.abs(values[i] - values[i - 1]) > HALF_TURN) isStarted = false;
       const x = LEFT + (t - t0) * perSecond;
       const y = valueY(plot, axis, values[i]);
       if (isStarted) ctx.lineTo(x, y);

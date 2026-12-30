@@ -28,12 +28,14 @@ PROTOCOL = """<configuration>
   <field name="position" type="float[]" unit="rad" alt_unit="deg" alt_unit_coef="10"/></message>
  <message name="GPS_INT" id="8"><field name="alt" type="int32" unit="mm" alt_unit="m" alt_unit_coef="0.001"/>
   <field name="values" type="int16[]"/><field name="note" type="char[]"/></message>
+ <message name="AHRS_REF_QUAT" id="9">QUATERNIONS</message>
  <message name="INFO_MSG" id="1"><field name="msg" type="char[]"/></message>
 </msg_class>
 </protocol>
 <aircraft name="Quad" ac_id="5"></aircraft>
 </configuration>
-"""
+""".replace("QUATERNIONS", "".join(f'<field name="{which}_q{part}" type="int32"/>' for which in ("ref", "body")
+                                    for part in "ixyz"))
 ROWS = [
     "90.0 5 ESC 0 1 1 10",  # long before takeoff
     "100.00 5 ESC 0 1000 2 10", "100.01 5 ESC 1 1100 3 10",
@@ -42,6 +44,7 @@ ROWS = [
     "101.0 5 SERVO_TELEMETRY 0,1 10,255 0.5,0.7", "102.0 5 SERVO_TELEMETRY 1,0 0,0 0.8,0.6",
     '103.0 5 GPS_INT 1500 1,2 "a"', '104.0 5 GPS_INT 2500 3,4 "b"', '105.0 5 INFO_MSG "hello"',
     "106.0 5 ESC_NODES 900 2 1", "106.01 5 ESC_NODES 0 6 1", "106.02 5 ESC_NODES 800 3 2",
+    "107.0 5 AHRS_REF_QUAT 32768 0 0 0 23170 23170 0 0",
     "300.0 5 ESC 0 1 1 10"]
 
 
@@ -89,13 +92,15 @@ class MessageSeriesTests(LogTests):
         found = self.ready("/api/flights/10/messages")
         self.assertEqual(found["status"], "ready")
         rows = {m["name"]: m["rows"] for m in found["messages"]}
-        self.assertEqual(rows, {"ESC": 6, "SERVO_TELEMETRY": 2, "GPS_INT": 2, "ESC_NODES": 3})  # INFO_MSG has nothing to draw
+        self.assertEqual(rows, {"ESC": 6, "SERVO_TELEMETRY": 2, "GPS_INT": 2, "ESC_NODES": 3, "AHRS_REF_QUAT": 1})  # INFO_MSG has nothing to draw
         fields = {m["name"]: [(f["name"], f["unit"]) for f in m["fields"]] for m in found["messages"]}
         self.assertEqual(fields["GPS_INT"], [("alt", "m"), ("values", "")])
         self.assertEqual(fields["SERVO_TELEMETRY"], [("position", "deg")])
         self.assertEqual([f for f, _ in fields["ESC"]], ["rpm", "amps", "bat_volts"])
-        plots = {p["key"]: p for p in found["plots"]}
+        plots = {p["key"]: p for p in found["plots"] if p["group"] != "Attitude"}
         self.assertEqual(sorted(plots), ["motor_current", "motor_power", "motor_rpm", "servo_position"])
+        self.assertEqual((plots["motor_rpm"]["filter"], plots["motor_rpm"]["message"]), ("median0.2", "ESC"))
+        self.assertEqual(sum(p["group"] == "Attitude" for p in found["plots"]), 9)
         self.assertEqual(plots["motor_power"]["fields"], ["bat_volts", "amps"])  # no power field in this form
 
     def test_a_line_per_motor_thinned_to_the_flight(self):
@@ -119,6 +124,25 @@ class MessageSeriesTests(LogTests):
         group, = self.ready("/api/flights/10/messages/GPS_INT")["groups"]
         self.assertIsNone(group["id"])
         self.assertEqual(group["fields"], {"alt": [[1.5, 2.5]], "values": [[1, 3], [2, 4]]})
+
+    def test_angles_of_the_quaternions(self):
+        group, = self.ready("/api/flights/10/messages/AHRS_REF_QUAT")["groups"]
+        self.assertEqual([round(group["fields"][name][0][0], 2) for name in ("roll", "target_roll", "error_roll")],
+                         [90, 0, -90])
+
+    def test_filtered_values(self):
+        url = "/api/flights/10/messages/ESC/filtered?fields=rpm&filter="
+        whole = self.ready(url + "median0.2")
+        self.assertEqual([(g["id"], list(g["fields"])) for g in whole["groups"]], [(0, ["value"]), (1, ["value"])])
+        self.assertEqual(whole["groups"][0]["t"], [90.0, 100.05, 100.3])  # as without a filter
+        self.ns["FASTREADER"] = "/nonexistent"  # the read for the filter also keeps the logged line behind it
+        self.assertEqual(len(self.ready("/api/flights/10/messages/ESC")["groups"]), 2)
+        group, = self.ready(url + "low1&from=100.02&to=100.3")["groups"]
+        self.assertEqual(group["t"], [100.05, 100.3])
+        power = self.ready("/api/flights/10/messages/ESC/filtered?fields=amps,bat_volts&filter=low1")
+        self.assertEqual(power["groups"][1]["fields"]["value"], [[30]])
+        self.assertEqual(self.client.get(url + "high5").status_code, 400)
+        self.assertEqual(self.client.get(url.replace("rpm", "nothing") + "low5").status_code, 404)
 
     def test_every_value_of_a_part_of_the_flight(self):
         whole = self.ready("/api/flights/10/messages/ESC?from=0&to=1000")

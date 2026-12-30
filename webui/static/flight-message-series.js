@@ -1,7 +1,8 @@
 // The values of messages in the raw log, as series for the charts: the ready-made plots (motor RPM, ...) and any
 // field of any message. The server reads the log for them the first time (logbook/message_series.py), so they are only
-// fetched when a chart shows them. Keys, also in links: plot:<name> and msg:<MESSAGE>.<field>.
-// From flight-*.js: flightId, Charts, LineColors, MessageDetail, Series.
+// fetched when a chart shows them. Keys, also in links: plot:<name> and msg:<MESSAGE>.<field>, and with a filter
+// (flight-filters.js) as plot:<name>~<filter>, a series of its own.
+// From flight-*.js: flightId, Charts, LineColors, MessageDetail, Series, SeriesFilter.
 window.MessageSeries = (() => {
   const ASK_AGAIN_MS = 1500;
   const MAX_WAIT_MS = 30000;  // for the start of an answer; then the request is sent again
@@ -10,7 +11,9 @@ window.MessageSeries = (() => {
   const FIELD_KEY = /^msg:(\w+)\.(\w+)$/;
   const MIN_GAP_S = 5;  // a longer time without values breaks the line, unless the message comes that rarely
   const GAP_INTERVALS = 4;
-  const answers = {};  // {message name: promise of its groups}
+  const FAINT = .25;  // the logged line behind the filtered one
+  const answers = {};  // {path: promise of {groups, logged_hz}}; path: of a message, with or without a filter
+  const rates = {};  // {message name: how many values a second the log has}, once known
   const watchers = {};  // {path: [onProgress]} of what is being read: several series can wait for the same message
   let listing = null;  // promise of the messages and plots of this log
   let list = null;  // {status, plots, messages}, once known
@@ -72,59 +75,106 @@ window.MessageSeries = (() => {
     return listing;
   }
 
-  function groupsOf(message, onProgress) {
-    watch('/' + message, onProgress);
-    answers[message] ??= askForAll('/' + message).then(answer => answer.groups);
-    answers[message].catch(() => delete answers[message]);
-    return answers[message];
+  function answerOf(path, onProgress) {
+    watch('/' + path, onProgress);
+    answers[path] ??= askForAll('/' + path);
+    answers[path].catch(() => delete answers[path]);
+    return answers[path];
   }
 
   // ---- Series
 
+  // Those with the same chart are one choice in "+ Add chart"
   function addPlots(plots) {
+    const charts = new Map();
     for (const plot of plots) {
       const key = 'plot:' + plot.key;
-      ofKey(key).unit = plot.unit;
+      ofKey(key).unit = niceUnit(plot.unit);
       Series.setLabel(key, plot.name);
-      Series.addToGroup(plot.group, key);
+      Series.addToGroup(plot.group, key, plot.replaces);
+      const chart = plot.chart || plot.name;
+      charts.set(chart, [...(charts.get(chart) || []), withDefault(key)]);
     }
+    charts.forEach((keys, name) => Series.addPreset(name, keys.filter(ofKey)));
+  }
+
+  // The key with the filter that a ready-made plot has when it is added to a chart
+  function withDefault(key) {
+    const filter = list?.plots.find(plot => 'plot:' + plot.key === key)?.filter;
+    return filter ? `${key}~${filter}` : key;
   }
 
   // The series of a key, made when it is new; undefined when it is not a key of a message
   function ofKey(key) {
     if (Series.all[key]) return Series.all[key];
+    const {base, filter, isValid} = SeriesFilter.split(key);
+    if (!isValid || !isKey(base)) return undefined;
+    const series = filter ? {...ofKey(base), filter} : newSeries(base);
+    Object.assign(series, {
+      unit: SeriesFilter.unitOf(series.unit, filter),
+      state: 'new',  // then reading, ready or failed
+      note: '',
+      ownLines: [],
+      lines: () => linesNow(key),
+    });
+    if (filter?.kind === 'slope') series.noZero = true;
+    Series.all[key] = series;
+    return series;
+  }
+
+  function newSeries(key) {
     const field = key.match(FIELD_KEY);
-    if (!field && !PLOT_KEY.test(key)) return undefined;
-    const series = {
+    return {
       label: field ? `${field[1]}.${field[2]}` : key.match(PLOT_KEY)[1].replaceAll('_', ' '),
       unit: '',
       color: LineColors.at(0),
       noZero: Boolean(field),
       val: () => null,  // not of a path point
-      state: 'new',  // then reading, ready or failed
-      note: '',
-      ownLines: [],
     };
-    series.lines = () => {
-      read(key);
-      if (!series.ownLines.length) return series.ownLines;
-      const {source} = series;
-      return MessageDetail.linesFor(key, source.message, series.ownLines, groups => linesOf(groups, source));
-    };
-    Series.all[key] = series;
-    return series;
   }
+
+  // The lines for the time shown; starts reading them the first time
+  function linesNow(key) {
+    read(key);
+    const {ownLines, source} = Series.all[key];
+    if (!ownLines.length) return ownLines;
+    return MessageDetail.linesFor(key, source.path, ownLines, groups => linesOf(groups, source));
+  }
+
+  // The logged lines that show faintly behind those of a filtered series
+  function linesBehind(key) {
+    const {base, filter} = SeriesFilter.split(key);
+    if (!SeriesFilter.showsLogged(filter)) return [];
+    return Series.all[base].lines().map(line => ({...line, alpha: FAINT}));
+  }
+
+  // Messages have m/s2: the same axis as m/s² of the ready-made plots
+  const niceUnit = unit => unit.replace(/\/s2$/, '/s²');
 
   // {message, fields, scale, unit} of a key, from the list of this log
   function sourceOf(key) {
-    const field = key.match(FIELD_KEY);
-    if (!field) return list.plots.find(plot => 'plot:' + plot.key === key);
+    const {base} = SeriesFilter.split(key);
+    const field = base.match(FIELD_KEY);
+    if (!field) {
+      const plot = list.plots.find(({key: name}) => 'plot:' + name === base);
+      return plot && {...plot, unit: niceUnit(plot.unit)};
+    }
     const message = list.messages.find(({name}) => name === field[1]);
     const found = message?.fields.find(({name}) => name === field[2]);
-    return found && {message: message.name, fields: [found.name], scale: 1, unit: found.unit};
+    return found && {message: message.name, fields: [found.name], scale: 1, unit: niceUnit(found.unit)};
   }
 
-  const isKey = key => PLOT_KEY.test(key) || FIELD_KEY.test(key);
+  // Where its values are: path, and the fields in the answer
+  function withPath(source, filter) {
+    if (!filter) return {...source, path: source.message};
+    const query = `fields=${source.fields}&filter=${SeriesFilter.toText(filter)}`;
+    return {...source, path: `${source.message}/filtered?${query}`, fields: ['value']};
+  }
+
+  function isKey(key) {
+    const {base} = SeriesFilter.split(key);
+    return PLOT_KEY.test(base) || FIELD_KEY.test(base);
+  }
 
   // Whether this log has the values of a key; false while the list is not there
   const has = key => list != null && sourceOf(key) != null;
@@ -145,9 +195,13 @@ window.MessageSeries = (() => {
       await start(showProgress);
       const source = sourceOf(key);
       if (!source) throw new Error('This log does not have these values.');
-      series.source = source;
-      series.unit = source.unit;
-      series.ownLines = linesOf(await groupsOf(source.message, showProgress), source);
+      series.source = withPath(source, series.filter);
+      series.unit = SeriesFilter.unitOf(source.unit, series.filter);
+      series.fixedColor = source.color;
+      series.isTarget = source.is_target;
+      const answer = await answerOf(series.source.path, showProgress);
+      if (answer.logged_hz) rates[source.message] = answer.logged_hz;
+      series.ownLines = linesOf(answer.groups, series.source);
       series.color = series.ownLines[0]?.color || series.color;
       series.state = 'ready';
       setNote(series, series.ownLines.length ? '' : 'No values in this flight');
@@ -208,9 +262,17 @@ window.MessageSeries = (() => {
   // Whether the values for the time shown are still on their way
   function isBusy(key) {
     const {state, source} = Series.all[key];
-    return state === 'new' || state === 'reading' || (state === 'ready' && MessageDetail.isWaiting(source.message));
+    if (state === 'new' || state === 'reading') return true;
+    if (state === 'ready' && MessageDetail.isWaiting(source.path)) return true;
+    const {base, filter} = SeriesFilter.split(key);
+    return SeriesFilter.showsLogged(filter) && isBusy(base);
   }
 
+  // How many values a second the log has; undefined while no filter was used
+  const loggedHz = key => rates[Series.all[key].source?.message];
+
   const isOffered = () => list != null && list.messages.length > 0;
-  return {ask, has, isBusy, isKey, isOffered, lineName, ofKey, read, retry, start};
+  return {
+    ask, has, isBusy, isKey, isOffered, lineName, linesBehind, loggedHz, ofKey, read, retry, start, withDefault,
+  };
 })();

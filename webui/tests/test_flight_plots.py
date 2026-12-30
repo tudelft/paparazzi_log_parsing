@@ -70,6 +70,7 @@ class FlightPlotTests(test_message_series.LogTests):
         plot = self.client.get("/api/flights/10/plots").json["plots"][0]
         self.assertEqual(plot["series"], ["msg:ESC.amps=Motor current", "gs"])  # each once
         self.assertEqual(flight_plots.messages_of(plot["series"]), {"ESC"})
+        self.assertEqual(flight_plots.messages_of(["msg:ESC.amps~low5-only=Current"]), {"ESC", "ESC.npz"})
 
     def test_wrong_input(self):
         for fields in (dict(series=["gs=" + "x" * 160]), dict(series=["gs=<b>"]), dict(name=" "),

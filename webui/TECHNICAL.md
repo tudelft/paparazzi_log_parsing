@@ -1251,12 +1251,32 @@ message is read from the log again and kept with every value (`<MESSAGE>.npz`, u
 comes from that file. A part has every value, or when a line would have more than 4000, the last value of every step
 (`rate` in the answer says how many a second). The page asks from 400 s of flight shown, also for some time on both
 sides, and says above the charts what they have. Values of the flight path (height, speed, attitude) stay at 5 a second.
-`logbook/plots.json` has the ready-made plots (motor RPM, current and power, servo position and current): per plot the
-sources in order of preference, each a message and the fields to multiply, with an optional `unit` and `scale`. These
+`logbook/plots.json` has the ready-made plots (motor RPM, current and power, servos, attitude, acceleration, gyro):
+per plot the sources in order of preference, each a message and the fields to multiply, with an optional `unit` and
+`scale`. Plots with the same `chart` are one choice in **+ Add chart**; `filter` is the one a plot has when it is added,
+`color` its fixed colour, `is_target` makes its line dashed, and `replaces` is the value of the flight path that it
+comes in place of in the menus (only for logs that have the message; old links keep working). These
 are applied after the stored values, so a changed plot needs no new read (a new message in it is read when it is
 asked for). In links to a view the charts have the keys `plot:<key>` and `msg:<MESSAGE>.<field>`.
 Values of the flight path have fixed colours; every line of a message gets one that its chart does not have yet, so the
 same message can have another colour in another chart (`flight-line-colors.js`; after 12 lines the colours repeat).
+
+**Filters.** Every line of a message can have a filter (`flight-filters.js`, its menu in `flight-filter-menu.js`). It is
+part of the key, so links, saved plots, sets and exports have it without anything more: `plot:motor_rpm~median0.2`,
+`msg:INS.ins_xdd~low5-only`. `low` is a low-pass (Hz), `median` a median over so many seconds, `slope` the change per
+second after a low-pass (Hz); `-only` leaves out the logged line behind it. A key without one is unfiltered, so plots
+saved before filters existed did not change. The server filters every logged value, before it takes fewer for the
+chart (`logbook/value_filters.py`), because thinned values show vibration as slow movements that are not there:
+`GET /api/flights/<id>/messages/<NAME>/filtered?fields=<field>&filter=low5` (several fields: their product; with
+`from` and `to` for a part). No filter shifts a line in time, and none works across a pause in the log. The first time,
+the message is read with every value, which can take a while for a large log. A spectrum always has the logged values.
+The defaults in `plots.json` come from real logs: a median of 0.2 s for the RPM (single wrong values from the
+ESCs), 5 Hz for accelerations and 15 Hz for the gyro (vibration of the motors at 100 to 250 Hz). Currents, power and
+servos have none: their fast changes are real.
+
+**Target and measured attitude.** `AHRS_REF_QUAT` has both as quaternions; `logbook/attitude.py` adds the angles as
+fields of that message (`roll`, `target_roll`, `error_roll`, …, in degrees). The error is the rotation from the measured
+to the target attitude, about the axes of the aircraft, so it has no jumps at ±180° and is right at a steep pitch.
 
 **X/Y charts and spectra.** Both are for the time the charts show, and of this flight only. An X/Y chart
 (`flight-xy-chart.js`) is made in the browser from the values that the charts over time have: a dot per value of Y, with

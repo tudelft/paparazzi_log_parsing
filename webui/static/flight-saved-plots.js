@@ -31,7 +31,7 @@ window.SavedPlots = (() => {
 
   // Without the list of messages, only the values of the path
   async function readMessageList(saved) {
-    if (saved.some(({series}) => series.some(MessageSeries.isKey))) await MessageSeries.start().catch(() => {});
+    if (saved.some(({series}) => Series.split(series).keys.some(MessageSeries.isKey))) await MessageSeries.start().catch(() => {});
   }
 
   // The default plots this log has values for

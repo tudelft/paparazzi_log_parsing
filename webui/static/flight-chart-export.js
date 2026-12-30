@@ -3,7 +3,7 @@
 // The export is a column of blocks {height, draw(ctx, top)}, on one image or on A4 pages.
 // All charts together also have the logo of the site at the top, and the logos and text of the footer of the pages.
 // From theme-*.js: SITE. From flight-*.js: D, view3d, rel(), fmtTime(), spanT(), Charts, FlightBattery, FlightModes,
-// LineColors, MessageSeries, Overlap, PdfPages, Series, SpectrumChart, ViewSwitch.
+// LineColors, MessageSeries, Overlap, PdfPages, Series, SeriesFilter, SpectrumChart, ViewSwitch.
 window.ChartExport = (() => {
   const SCALE = 2;  // image pixels per pixel here
   const PAGE_WIDTH = 1000;
@@ -181,9 +181,11 @@ window.ChartExport = (() => {
   function legendOf(keys) {
     const colors = LineColors.of(keys);
     return keys.flatMap(key => {
-      const {label, note, ownLines} = Series.all[key];
+      const {label: name, note, ownLines, filter, isTarget: isDashed} = Series.all[key];
+      const label = filter ? `${name} (${SeriesFilter.longText(filter)})` : name;
       if (!ownLines?.length) return [{color: colors[key][0], text: note ? `${label} (${note})` : label}];
-      return ownLines.map((line, i) => ({color: colors[key][i], text: `${i ? '' : label} ${line.name}`.trim()}));
+      const textOf = (line, i) => `${i ? '' : label} ${line.name}`.trim();
+      return ownLines.map((line, i) => ({color: colors[key][i], text: textOf(line, i), isDashed}));
     });
   }
 
@@ -239,11 +241,12 @@ window.ChartExport = (() => {
   // The battery's figures, under the title of the discharge curve
   const figureItems = () => FlightBattery.figures().map(({name, value}) => ({text: `${name}: ${value}`}));
 
-  function drawLegendItem(ctx, {color, text, x}, top) {
-    if (color) {
-      ctx.fillStyle = color;
-      ctx.fillRect(MARGIN + x, top + 3, SWATCH, SWATCH);
-    }
+  function drawLegendItem(ctx, {color, text, x, isDashed}, top) {
+    if (color) ctx.fillStyle = color;
+    if (color && isDashed) {
+      ctx.fillRect(MARGIN + x, top + 6, 4, 2);
+      ctx.fillRect(MARGIN + x + 6, top + 6, 4, 2);
+    } else if (color) ctx.fillRect(MARGIN + x, top + 3, SWATCH, SWATCH);
     write(ctx, text, MARGIN + x + (color ? SWATCH + 5 : 0), top + 1, {size: 12});
   }
 

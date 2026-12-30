@@ -1,5 +1,5 @@
 // The values a chart can show (of a path point), their groups in "+ Add" and the charts in "+ Add chart".
-// From flight-*.js: D, alt(), gs(), MessageSeries.
+// From flight-*.js: D, alt(), gs(), MessageSeries, SeriesFilter.
 window.Series = (() => {
   const euler = (point, angle) => point.attitude?.euler_deg?.[angle] ?? null;
   const acceleration = (point, axis) => point.ins?.acceleration_ned_ms2?.[axis] ?? null;
@@ -102,12 +102,16 @@ window.Series = (() => {
 
   const MAX_NAME = 40;
   const NOT_IN_NAME = /[;,"'<>&\x00-\x1f]/g;  // as in logbook/flight_plots.py: these separate the series in a link
+  const {baseOf} = SeriesFilter;  // a series keeps its name with another filter
   const ownNames = {};
 
-  // The label of the log or of this page, which shows when the user gave no name
+  // The label of the log or of this page, which shows when the user gave no name; also with each filter
   function setLabel(key, label) {
-    all[key].fullLabel = label;
-    all[key].label = ownNames[key] || label;
+    const base = baseOf(key);
+    for (const other of Object.keys(all).filter(one => baseOf(one) === base)) {
+      all[other].fullLabel = label;
+      all[other].label = ownNames[base] || label;
+    }
   }
 
   const fullLabel = key => all[key].fullLabel ?? all[key].label;
@@ -117,8 +121,8 @@ window.Series = (() => {
     if (!find(key)) return;
     const label = fullLabel(key);
     const cleaned = name.replace(NOT_IN_NAME, ' ').replace(/\s+/g, ' ').trim().slice(0, MAX_NAME);
-    if (cleaned && cleaned !== label) ownNames[key] = cleaned;
-    else delete ownNames[key];
+    if (cleaned && cleaned !== label) ownNames[baseOf(key)] = cleaned;
+    else delete ownNames[baseOf(key)];
     setLabel(key, label);
   }
 
@@ -126,15 +130,31 @@ window.Series = (() => {
   const forgetNames = () => Object.keys(ownNames).forEach(key => rename(key, ''));
 
   // For split()
-  const toEntry = key => ownNames[key] ? `${key}=${ownNames[key]}` : key;
+  function toEntry(key) {
+    const name = ownNames[baseOf(key)];
+    return name ? `${key}=${name}` : key;
+  }
 
-  // Adds a series to "+ Add", and as a chart of its own to "+ Add chart"
-  function addToGroup(name, key) {
+  // Adds a series to "+ Add"; replaced: the key it comes in place of, which links can still have
+  function addToGroup(name, key, replaced) {
     let group = groups.find(([other]) => other === name);
     if (!group) groups.push(group = [name, []]);
     if (group[1].includes(key)) return;
-    group[1].push(key);
-    presets.splice(presets.indexOf(EMPTY_PRESET), 0, [fullLabel(key), [key]]);
+    group[1] = [...group[1].filter(other => other !== replaced), key];
+  }
+
+  // Adds a chart to "+ Add chart", in place of the one with that name
+  function addPreset(name, keys) {
+    const at = presets.findIndex(([other]) => other === name);
+    if (at < 0) presets.splice(presets.indexOf(EMPTY_PRESET), 0, [name, keys]);
+    else presets[at] = [name, keys];
+  }
+
+  // By name, with those to fill in yourself at the end
+  function sortedPresets() {
+    const end = presets.indexOf(EMPTY_PRESET);
+    const byName = ([a], [b]) => a.localeCompare(b, undefined, {sensitivity: 'base'});
+    return [...presets.slice(0, end).sort(byName), ...presets.slice(end)];
   }
 
   // Actuator commands (ACTUATORS, named after the airframe's servos, else ACT_<n>) become one series each: raw values,
@@ -149,7 +169,7 @@ window.Series = (() => {
     names.sort((a, b) => a.localeCompare(b, undefined, {numeric: true}));  // ACT_2 before ACT_10
     const keys = names.map(addActuator);
     groups.push(['Actuators', keys]);
-    presets.splice(presets.indexOf(EMPTY_PRESET), 0, ['Actuators', keys]);
+    addPreset('Actuators', keys);
   }
 
   function addActuator(name, i) {
@@ -169,7 +189,7 @@ window.Series = (() => {
 
   return {
     DEFAULTS, DISCHARGE, KINDS, MAX_NAME, SPECTRUM, XY,
-    addToGroup, all, find, forgetNames, fullLabel, groups, isAvailable, presets, rename, renameAll, setLabel, setup,
-    split, toEntry, usesBatterySettings,
+    addPreset, addToGroup, all, find, forgetNames, fullLabel, groups, isAvailable, rename, renameAll, setLabel, setup,
+    sortedPresets, split, toEntry, usesBatterySettings,
   };
 })();

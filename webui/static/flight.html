@@ -307,6 +307,19 @@
   .chip-series button { background:none; padding:0 6px; color:var(--mute); line-height:1.2; }
   .chip-series button:hover { color:var(--err); }
   .chip-series button.chip-name, .chartOpts .chip-name { background:none; padding:0; color:inherit; font:inherit; cursor:text; }
+  .chip-series .sw.is-dashed { width:14px; height:2px; border-radius:0; background:repeating-linear-gradient(90deg, var(--c) 0 4px, transparent 4px 6px); }
+  .chartOpts button.chip-filter { background:none; color:var(--mute); padding:0 4px; font-size:12px; line-height:1.4; }
+  .chartOpts button.chip-filter:hover { color:var(--acc); }
+  .chartOpts button.chip-filter.is-on { background:var(--chip); color:var(--txt); border-radius:9px; padding:0 7px; }
+  .chip-filter svg { vertical-align:-1px; }
+  .filter-pop { width:270px; padding:10px 12px; font-size:13px; }
+  .filter-pop label { display:flex; align-items:center; gap:7px; min-height:28px; margin:0; } .filter-pop label[hidden] { display:none; }
+  .filter-pop input:is([type=radio], [type=checkbox]) { width:auto; margin:0; }
+  .filter-pop .amount { margin-left:auto; display:flex; align-items:center; gap:5px; } .filter-pop .amount span { width:16px; color:var(--mute); }
+  .filter-pop .amount input { width:68px; padding:2px 5px; font:inherit; text-align:right; }
+  .filter-pop .amount input:invalid { border-color:var(--err); }
+  .filter-pop .foot { border-top:1px solid var(--line); margin-top:6px; padding-top:6px; }
+  .filter-pop small { display:block; color:var(--mute); font-size:12px; line-height:1.4; }
   .chip-series button.chip-name:hover, .chartOpts .chip-name:hover { color:var(--acc); }
   .chip-input { font:inherit; width:12em; padding:0 4px; border:1px solid var(--acc); border-radius:4px; background:var(--card); color:var(--txt); }
   .chartOpts select, #addChart, #heightScale { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
@@ -758,6 +771,7 @@
       <span class="mute" id="plotDefaultHint"></span></span></label>
     <label class="plot-choice" id="plotReplaceRow"><input type="checkbox" id="plotReplace"> <span>Replace its charts with those on the page now
       <span class="mute">Charts of the set that this log has no values for are then no longer in it.</span></span></label>
+    <p class="mute" id="plotFilters"></p>
     <p class="mute" id="plotRemoved" role="status"></p>
     <p class="dialog-error" id="plotError" role="alert"></p>
     <div class="row"><button type="submit" class="primary" id="plotSave">Save</button> <button type="button" class="sec" onclick="$('plotDialog').close()">Cancel</button></div>
@@ -801,6 +815,7 @@
 <script src="/flight-overview-sources.js"></script>
 <script src="/flight-overview.js"></script>
 <script src="/flight-time.js"></script>
+<script src="/flight-filters.js"></script>
 <script src="/flight-series.js"></script>
 <script src="/flight-line-colors.js"></script>
 <script src="/flight-message-series.js"></script>
@@ -852,6 +867,7 @@
 <script src="/flight-xy-chart.js"></script>
 <script src="/flight-spectrum-chart.js"></script>
 <script src="/flight-chart-head.js"></script>
+<script src="/flight-filter-menu.js"></script>
 <script src="/training-drag.js"></script>
 <script src="/flight-chart-list.js"></script>
 <script src="/flight-battery.js"></script>
