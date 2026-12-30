@@ -1296,8 +1296,9 @@ by itself. Links, saved plots and sets have it behind the key: `msg:ESC.temperat
 replaces all charts and so also all names.
 
 **Saved plots.** A chart can be saved for a project, an aircraft, or that aircraft in that project
-(`logbook/flight_plots.py`, table `flight_plots`): a name, and the kind and keys of its chart, as in a link. Only project
-managers and admins save plots for a project; for an aircraft alone, whoever may edit its details. The page lists them
+(`logbook/flight_plots.py`, table `flight_plots`): a name, and the kind and keys of its chart, as in a link. Members
+who may edit the project's flights (`EDIT_ROLES`) and admins save, change and delete its plots, defaults included; for an
+aircraft alone, whoever may edit its details. The page lists them
 in **Saved plots ▾**; those with `is_default` open with every such flight, except from a link that names its charts, and
 without the values the log does not have (at most 8 charts together). After the first parse of a log the messages of
 its default plots are read right away, in a thread of their own so that people do not wait for it. Older logs are read

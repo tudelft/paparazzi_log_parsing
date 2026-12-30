@@ -44,9 +44,28 @@ class FlightPlotTests(test_message_series.LogTests):
         self.con.commit()
         self.assertEqual(self.add(["height"], project_id=None, drone_id=1).status_code, 403)
 
-    def test_only_managers_and_who_may_edit_the_aircraft(self):
+    def set_role(self, user_id, role):
+        self.con.execute("UPDATE project_members SET role=? WHERE user_id=? AND project_id=1", (role, user_id))
+        self.con.commit()
+
+    def test_members_who_may_edit_save_for_the_project(self):
+        for role in ("edit", "full"):
+            self.set_role(2, role)
+            self.sign_in(2)
+            self.assertEqual(self.add(["height"], is_default=True).status_code, 201, role)
+            self.assertEqual(self.add_set(["gs"], is_default=True).status_code, 201, role)
+            plot = self.client.get("/api/flights/10/plots").json["plots"][0]
+            self.assertTrue(plot["can_edit"], role)
+            self.assertEqual(self.client.put(f"/api/flight-plots/{plot['id']}", json=dict(name="X")).status_code, 200)
+            self.assertEqual(self.client.delete(f"/api/flight-plots/{plot['id']}").status_code, 200)
+        self.assertEqual(self.add(["height"], project_id=2).status_code, 403)  # not their project
+
+    def test_not_who_only_sees_or_adds_and_who_may_edit_the_aircraft(self):
         self.add(["height"])
-        self.sign_in(2)  # full, not manager
+        self.set_role(2, "view")
+        self.sign_in(2)
+        self.assertEqual(self.add(["height"]).status_code, 403)
+        self.set_role(2, "add")
         found = self.client.get("/api/flights/10/plots").json
         self.assertEqual((found["targets"], [p["can_edit"] for p in found["plots"]]), ([], [False]))
         self.assertEqual(self.add(["height"]).status_code, 403)
@@ -136,7 +155,7 @@ class FlightPlotTests(test_message_series.LogTests):
         defaults = [r["name"] for r in self.con.execute("SELECT name FROM flight_plot_sets WHERE is_default ORDER BY id")]
         self.assertEqual(defaults, ["Aircraft", "Project", "Both"])
 
-    def test_sets_only_from_managers_and_with_good_input(self):
+    def test_sets_only_from_who_may_edit_and_with_good_input(self):
         for charts in ([], [["gs"]] * 9, [[]], [["a;b"]]):
             self.assertEqual(self.add_set(*charts).status_code, 400, charts)
         for charts in ("gs", ["gs"], [dict(name=5, series=["gs"])], [dict(name="x" * 61, series=["gs"])]):
@@ -144,6 +163,7 @@ class FlightPlotTests(test_message_series.LogTests):
         self.assertEqual(self.add_set(["gs"], project_id=[1]).status_code, 403)
         self.add_set(["gs"])
         self.assertEqual(self.client.put("/api/flight-plot-sets/1", json=dict(name="X", charts=[])).status_code, 400)
+        self.set_role(2, "add")
         self.sign_in(2)
         self.assertEqual(self.add_set(["gs"]).status_code, 403)
         self.assertEqual(self.client.put("/api/flight-plot-sets/1", json=dict(name="X")).status_code, 404)

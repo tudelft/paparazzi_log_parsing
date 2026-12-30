@@ -111,9 +111,9 @@ def prepare(con, log_id):
 # Who may change them
 # ---------------------------------------------------------------------------------------------------------------------
 def can_edit(con, project_id, drone_id):
-    """Of a project: its managers and administrators. Of an aircraft alone: who may change the aircraft's details."""
+    """Of a project: who may edit its flights. Of an aircraft alone: who may change the aircraft's details."""
     if project_id is not None:
-        return web.app_py.manages_project(con, project_id)
+        return web.app_py.role_on(con, project_id) in web.app_py.EDIT_ROLES
     drone = con.execute("SELECT * FROM drones WHERE id=?", (drone_id,)).fetchone()
     return drone is not None and web.app_py.can_edit_drone_details(con, drone)
 
