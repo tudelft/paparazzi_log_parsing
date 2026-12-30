@@ -73,8 +73,7 @@ window.Scene3d = (() => {
 
   function createView(renderer, origin, flights, lastLook) {
     const element = $('map3d');
-    renderer.setPixelRatio(devicePixelRatio || 1);
-    renderer.setSize(element.clientWidth, element.clientHeight);
+    Resolution3d.setSize(renderer, element.clientWidth, element.clientHeight);
     element.replaceChildren(renderer.domElement);
     element.insertAdjacentHTML('beforeend', hintHtml());
     const scene = new THREE.Scene();
@@ -83,8 +82,11 @@ window.Scene3d = (() => {
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     keepAboveGround(controls, camera);
     const view = {renderer, scene, camera, controls, origin, toLocal: Track3d.localFrame(origin)};
+    const resolution = Resolution3d.watch(view, element);
     view.render = () => {
-      if (view3d === view) drawFrame(view, element.clientHeight);
+      if (view3d !== view) return;
+      drawFrame(view, element.clientHeight);
+      resolution.drawn();
     };
     controls.addEventListener('change', view.render);
     const box = addTracks(view, flights);
@@ -203,7 +205,7 @@ window.Scene3d = (() => {
 
   function fitTo({renderer, scene, camera, render}, {clientWidth, clientHeight}) {
     if (!clientWidth) return;
-    renderer.setSize(clientWidth, clientHeight);
+    Resolution3d.setSize(renderer, clientWidth, clientHeight);
     camera.aspect = clientWidth / clientHeight;
     camera.updateProjectionMatrix();
     Marks3d.scaleLabels(scene, camera, clientHeight);
