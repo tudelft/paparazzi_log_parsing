@@ -84,7 +84,7 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   attitude error.
   **+ Add chart** › **X/Y chart** draws one value against another (motor current against RPM), and **Spectrum** shows
   the frequencies in messages (vibration in the gyro), both for the time the charts show.
-  **Save plot…** above a chart (project managers, and whoever may edit the aircraft) keeps it for the project or
+  **Save plot…** above a chart (for who may edit the project's flights or the aircraft) keeps it for the project or
   aircraft: as a choice in **Saved plots ▾** or as a default that opens with every flight. **Save as** in that dialog
   puts the chart in place of a saved plot, for example with other lines or names.
   **Saved plots ▾** › **Save all charts as a set…** keeps all charts together under one name. A default set opens with
