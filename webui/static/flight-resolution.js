@@ -1,4 +1,4 @@
-// Keeps a three.js view (the 3D view, a 360° video) smooth on a weak GPU, often a laptop with a sharp screen: draws
+// Keeps a three.js view (3D view, 360° video, 3D model dialog) smooth on a weak GPU, often a laptop with a sharp screen: draws
 // fewer pixels when frames take too long. A computer that keeps up, or a small view, stays at the full resolution of
 // the screen. Uses no globals of the page.
 window.AutoResolution = (() => {
@@ -16,11 +16,12 @@ window.AutoResolution = (() => {
     return [...values].sort((a, b) => a - b)[values.length >> 1];
   }
 
-  // For a view of this kind ('3d', '360') that fills `element`; redraw() draws it. Returns:
+  // For a view of this kind ('3d', '360', 'model') that fills `element`; redraw() draws it. With hasCssSize the page's
+  // styles give the canvas its size on the screen. Returns:
   // - fit(): sets the size of the drawing to that of the element (which clears it)
   // - drawn(): to call after each drawing, measures the frames while the view moves
   // - stop(): when the view is closed
-  function create({kind, renderer, element, redraw}) {
+  function create({kind, renderer, element, redraw, hasCssSize = false}) {
     let maxPixels = lastLimits[kind] ?? Infinity;
     let lastDrawn = 0;
     let lastFrame = null;  // null while nothing is measured
@@ -36,7 +37,7 @@ window.AutoResolution = (() => {
 
     function fit() {
       renderer.setPixelRatio(Math.min(fullRatio(), Math.max(ratioFor(maxPixels), lowestRatio())));
-      renderer.setSize(element.clientWidth, element.clientHeight);
+      renderer.setSize(element.clientWidth, element.clientHeight, !hasCssSize);
     }
 
     function drawn() {

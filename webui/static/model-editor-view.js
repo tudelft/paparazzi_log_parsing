@@ -1,7 +1,8 @@
 // The preview of the 3D model dialog (three.js): the model with its moving parts, a grid and an arrow at the nose, the
 // marks of the part in focus, and picking a pivot on the model.
-// From theme-base.js: loadThemeScript(). From model3d.js: Model3d, THREE. From model-editor-*.js: ModelEditorDialog,
-// ModelEditorFlight, ModelEditorPanel, ModelEditorParts, ModelEditorState, ModelEditorValues.
+// From theme-base.js: loadThemeScript(). From model3d.js: Model3d, THREE. From flight-resolution.js, loaded here on
+// other pages than the flight page: AutoResolution. From model-editor-*.js: ModelEditorDialog, ModelEditorFlight,
+// ModelEditorPanel, ModelEditorParts, ModelEditorState, ModelEditorValues.
 window.ModelEditorView = (() => {
   const CONTROLS_URL = 'https://unpkg.com/three@0.147.0/examples/js/controls/OrbitControls.js';
   const CLICK_MOVE_PX = 4;  // moved further with the button down: turning the view, not a click
@@ -39,7 +40,6 @@ window.ModelEditorView = (() => {
 
   function createView() {
     const renderer = new THREE.WebGLRenderer({antialias: true});
-    renderer.setPixelRatio(devicePixelRatio || 1);
     $('meView').prepend(renderer.domElement);
     const scene = createScene();
     const light = Model3d.lights(renderer, scene);  // as in the flight's 3D view, the sun high on the right
@@ -48,14 +48,21 @@ window.ModelEditorView = (() => {
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.target.set(0, 0, 0);
-    return {renderer, scene, camera, controls, light, ...createMarks(scene), model: null, markedPart: null,
-      pressedAt: null};
+    const resolution = AutoResolution.create({
+      kind: 'model',
+      renderer,
+      element: $('meView'),
+      redraw: () => renderer.render(scene, camera),
+      hasCssSize: true,
+    });
+    return {renderer, scene, camera, controls, resolution, light, ...createMarks(scene), model: null,
+      markedPart: null, pressedAt: null};
   }
 
-  function fitToDialog({renderer, camera}) {
+  function fitToDialog({resolution, camera}) {
     const {clientWidth: width, clientHeight: height} = $('meView');
     if (!width || !height) return;
-    renderer.setSize(width, height, false);
+    resolution.fit();
     camera.aspect = width / height;
     camera.updateProjectionMatrix();
   }
@@ -72,11 +79,13 @@ window.ModelEditorView = (() => {
       showMarks();
     }
     view.renderer.render(view.scene, view.camera);
+    view.resolution.drawn();
   }
 
   async function start(editor) {
     await Model3d.prepare();
     if (!THREE.OrbitControls) await loadThemeScript(CONTROLS_URL);
+    if (!window.AutoResolution) await loadThemeScript('/flight-resolution.js');
     if (ModelEditorState.current !== editor) return;
     const view = createView();
     editor.view = view;
@@ -96,8 +105,9 @@ window.ModelEditorView = (() => {
     if (!editor) return;
     stopPicking();
     if (!editor.view) return;
-    const {frame, resize, light, renderer} = editor.view;
+    const {frame, resize, resolution, light, renderer} = editor.view;
     cancelAnimationFrame(frame);
+    resolution.stop();
     resize.disconnect();
     light.dispose();
     renderer.dispose();
