@@ -24,7 +24,8 @@ function selectTab(name) {
 // The map is built when first shown; after that it takes the size it has now
 function showPath() {
   MediaPanels.start();
-  MessageSeries.start().catch(() => {});  // without the list, the charts have no messages to offer
+  // Without the list, the charts have no messages to offer and the 3D view has no acceleration
+  MessageSeries.start().then(Motion3d.renderMenu, () => {});
   SavedPlots.start(!ViewLink.hasCharts).catch(console.error);
   if (!map) {
     FlightMap.build();

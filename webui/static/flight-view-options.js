@@ -1,8 +1,8 @@
 // The options of View ▾ kept in the address, most of them of the 3D view: heights stretched (?zx=5), height lines
 // (?lines=1), ground (?ground=map), buildings (?buildings=0), aircraft model (?model=quad|plane|dot) and the setpoint
-// (?ghost=1: the requested attitude and position target).
-// From flight-*.js: D, view3d, shownAt, show(), mapPos(), geographicPosition(), Aircraft3d, Ground3d, Scene3d,
-// TargetArrow, Waypoints3d. From world3d.js: World3d.
+// (?ghost=1: the requested attitude and position target). The arrows of the aircraft are in flight-3d-motion.js.
+// From flight-*.js: D, view3d, shownAt, show(), mapPos(), geographicPosition(), Aircraft3d, Ground3d, Motion3d,
+// Scene3d, TargetArrow, Waypoints3d. From world3d.js: World3d.
 window.ViewOptions = (() => {
   const HEIGHT_SCALES = [2, 5, 10];
 
@@ -46,6 +46,7 @@ window.ViewOptions = (() => {
     $('setpointColorBox').hidden = $('ghostBox').hidden;
     $('ghost').checked = getParam('ghost') === '1';
     TargetArrow.renderMenu();
+    Motion3d.renderMenu();
   }
 
   // The aerial photo is of the Netherlands only

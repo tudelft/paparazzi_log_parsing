@@ -177,6 +177,16 @@ Near height 0 the aircraft is raised to stand on its lowest point instead of wit
 (`flight-3d-standing.js`); from twice that depth up its centre is on the path. A landing is drawn at the logged height,
 so drift of the INS height leaves the aircraft above (or on) the ground.
 
+<a id="motion-arrows"></a>**Velocity and acceleration in 3D** (`flight-3d-motion.js`). **View ▾ → 3D → Arrows** draws each as an arrow from
+the aircraft with its value at the tip. Both are off by default, are kept in the address (`?velocity=1`,
+`?acceleration=1`) and so in a link to the view, and have their own colour. The velocity is `ins.velocity_ned_ms` of the
+path. The acceleration is that of the **Acceleration** plot: the logged `INS` message through the 5 Hz low-pass of the
+server (`flight-acceleration.js`, [Filters](#flight-chart-filters)), because the path's 5 values a second show motor
+vibration as slow movements. It is without gravity, so about 0 in a hover. A log without these values does not have the
+choice. 10 m/s and 5 m/s² are 4 times the radius of the aircraft as drawn, and at least 120 pixels when zoomed out. With
+**Height ×** the direction is that of the stretched path; the length and the value stay the true ones. On an estimated
+part of the path there are no arrows.
+
 <a id="flight-location"></a>**Location set by hand, project default location, tracks without GPS.** A flight's
 location can be set by hand (Edit flight → *Location*, `PUT /api/flights/<id>/location` with `place_id`, null = back
 to GPS; for several entries the logbook's **Change…**, `place_id` in `PUT /api/logbook/records`, which also sets a
@@ -1262,7 +1272,7 @@ asked for). In links to a view the charts have the keys `plot:<key>` and `msg:<M
 Values of the flight path have fixed colours; every line of a message gets one that its chart does not have yet, so the
 same message can have another colour in another chart (`flight-line-colors.js`; after 12 lines the colours repeat).
 
-**Filters.** Every line of a message can have a filter (`flight-filters.js`, its menu in `flight-filter-menu.js`). It is
+<a id="flight-chart-filters"></a>**Filters.** Every line of a message can have a filter (`flight-filters.js`, its menu in `flight-filter-menu.js`). It is
 part of the key, so links, saved plots, sets and exports have it without anything more: `plot:motor_rpm~median0.2`,
 `msg:INS.ins_xdd~low5-only`. `low` is a low-pass (Hz), `median` a median over so many seconds, `slope` the change per
 second after a low-pass (Hz); `-only` leaves out the logged line behind it. A key without one is unfiltered, so plots

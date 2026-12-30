@@ -179,9 +179,11 @@ window.MessageSeries = (() => {
   // Whether this log has the values of a key; false while the list is not there
   const has = key => list != null && sourceOf(key) != null;
 
-  // Starts reading its values, the first time
+  // Starts reading its values, the first time; the promise ends when they are there or failed (its note says why)
   function read(key) {
-    if (Series.all[key].state === 'new') load(key, Series.all[key]);
+    const series = Series.all[key];
+    if (series.state === 'new') series.loading = load(key, series);
+    return series.loading;
   }
 
   async function load(key, series) {
