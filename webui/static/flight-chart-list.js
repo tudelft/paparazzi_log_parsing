@@ -67,11 +67,12 @@ window.Charts = (() => {
     chart.head.onchange = event => {
       if (!event.target.matches('select')) return;
       const {value: key, dataset: {axis}} = event.target;
-      const use = axis == null ? picked => addSeries(chart, picked) : picked => setAxis(chart, Number(axis), picked);
+      const isAxis = axis != null;
+      const use = isAxis ? ([picked]) => setAxis(chart, Number(axis), picked) : picked => addSeries(chart, picked);
       if (key === ChartHead.ANY_MESSAGE) {
         renderHead(chart);  // back to the choice before, for who closes the dialog
-        MessageDialog.open(use);
-      } else use(key);
+        MessageDialog.open(use, {isSingle: isAxis, action: 'Add to chart'});
+      } else use([key]);
     };
   }
 
@@ -90,10 +91,11 @@ window.Charts = (() => {
     setKeys(chart, chart.keys.map((old, i) => i === axis ? key : old));
   }
 
-  function addSeries(chart, key) {
-    if (!Series.find(key) || chart.keys.includes(key)) return;
-    MessageSeries.retry(key);
-    setKeys(chart, [...chart.keys, key]);
+  function addSeries(chart, keys) {
+    const added = keys.filter(key => Series.find(key) && !chart.keys.includes(key));
+    if (!added.length) return;
+    added.forEach(MessageSeries.retry);
+    setKeys(chart, [...chart.keys, ...added]);
   }
 
   function setKeys(chart, keys) {
@@ -197,15 +199,15 @@ window.Charts = (() => {
     showNewest();
   };
 
-  $('addMessage').onclick = () => MessageDialog.open(addMessageChart);
+  $('addMessage').onclick = () => MessageDialog.open(addMessageChart, {action: 'Add chart'});
 
   // A new chart comes below the others, which can be off the screen
   const showNewest = () => charts[charts.length - 1].block.scrollIntoView({block: 'nearest', behavior: 'smooth'});
 
-  function addMessageChart(key) {
-    Series.find(key);
-    MessageSeries.retry(key);
-    add([key]);
+  function addMessageChart(keys) {
+    keys.forEach(Series.find);
+    keys.forEach(MessageSeries.retry);
+    add(keys);
     redraw();
     showNewest();
   }

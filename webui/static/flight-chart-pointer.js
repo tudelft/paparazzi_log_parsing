@@ -1,7 +1,7 @@
 // The pointer on a chart over time: hovering shows the values at that moment, a click goes there, dragging sideways and
 // Ctrl (⌘) + wheel zoom, a double click shows the whole flight. The numbers of an axis: flight-chart-scale.js.
 // From flight-*.js: D, playing, rel(), show(), nearestIndex(), nearestSample(), spanT(), zoomCharts(), resetZoom(),
-// isZoomWheel(), ChartPlot, Overlap, Series.
+// isZoomWheel(), ChartPlot, LineColors, Overlap, Series.
 window.ChartPointer = (() => {
   const DRAG_PX = 6;  // a press that moves less is a click
   const MARK_PX = 6;  // a mark on the time axis this close to the pointer shows
@@ -68,19 +68,20 @@ window.ChartPointer = (() => {
   }
 
   function valueRows(point, keys) {
+    const colors = LineColors.of(keys);
     return keys.flatMap(key => {
       const series = Series.all[key];
-      if (series.lines) return lineRows(series, point.time_s);
+      if (series.lines) return lineRows(series, colors[key], point.time_s);
       return rowHtml('background:' + series.color, esc(series.label), series.val(point), series.unit);
     });
   }
 
   // A row for each line of a message's series, with its value nearest to that moment
-  function lineRows(series, time) {
-    return series.lines().map(({path, values, color, name, maxGap}) => {
+  function lineRows(series, colors, time) {
+    return series.lines().map(({path, values, name, maxGap}, line) => {
       const i = nearestSample(path, time);
       const value = Math.abs(path[i].time_s - time) <= maxGap ? values[i] : null;
-      return rowHtml('background:' + color, esc(`${series.label} ${name}`.trim()), value, series.unit);
+      return rowHtml('background:' + colors[line], esc(`${series.label} ${name}`.trim()), value, series.unit);
     });
   }
 
