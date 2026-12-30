@@ -1,7 +1,7 @@
 // Draws a chart over time: the mode colours, the lines of this flight and of the overlapping flights, an axis
 // per unit, the battery's alarm levels, the marks of modules and the time shown.
-// From flight-*.js: D, viewT0, spanT(), rel(), ChartScale, FlightBattery, FlightModes, Overlap, PlotAxes,
-// Series.
+// From flight-*.js: D, viewT0, spanT(), rel(), ChartScale, FlightBattery, FlightModes, LineColors, Overlap,
+// PlotAxes, Series.
 window.ChartPlot = (() => {
   // Pixels around the plot; the time slider has the same sides
   const LEFT = 58;
@@ -105,8 +105,10 @@ window.ChartPlot = (() => {
   function findAxes(keys, plot) {
     const isZoomed = viewT0 != null;
     const axes = [];
-    for (const series of keys.map(key => Series.all[key]).filter(Boolean)) {
-      const lines = linesOf(series);
+    const colors = LineColors.of(keys);
+    for (const key of keys) {
+      const series = Series.all[key];
+      const lines = linesOf(series, colors[key]);
       const range = rangeOf(lines, plot);
       if (!range) continue;
       if (!isZoomed && !series.noZero) includeZero(range);
@@ -127,9 +129,9 @@ window.ChartPlot = (() => {
   }
 
   // This flight's line, then the overlapping flights' (dashed, in their map colour) on the same axis. A series of a
-  // message has its own lines, of this flight only.
-  function linesOf(series) {
-    if (series.lines) return series.lines();
+  // message has its own lines, of this flight only, in the colours they have in this chart.
+  function linesOf(series, colors) {
+    if (series.lines) return series.lines().map((line, i) => ({...line, color: colors[i]}));
     const own = {path: D.path, values: D.path.map(series.val), color: series.color};
     const others = Overlap.loaded().map(({samples, color}) =>
       ({path: samples, values: samples.map(series.val), color, isOther: true, maxGap: MAX_GAP_S}));

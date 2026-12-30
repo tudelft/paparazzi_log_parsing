@@ -317,6 +317,11 @@
   #plotList h3 { margin:14px 0 6px; font-size:14px; }
   .plot-row > div { flex:1; min-width:0; overflow-wrap:anywhere; }
   .message-fields button { font-size:12px; padding:2px 8px; }
+  .message-fields button[aria-pressed="true"] { background:var(--acc); color:#fff; } .message-fields button[aria-pressed="true"] .mute { color:inherit; }
+  #messageFooter { display:flex; align-items:flex-end; gap:12px; margin-top:12px; } #messageFooter[hidden] { display:none; }
+  #messageChosen { display:flex; flex-wrap:wrap; gap:6px; flex:1; min-width:0; max-height:84px; overflow:auto; font-size:13px; }
+  #messageChosen .chip-series { min-width:0; overflow-wrap:anywhere; }
+  #messageAdd { flex:none; } #messageAdd:disabled { opacity:.5; cursor:default; }
   #chartBar { gap:8px; margin:14px 0 0; padding-top:12px; border-top:1px solid var(--line); font-size:13px; } #chartBar h2 { margin:0 4px 0 0; }
   #chartBar button.sec { font-size:13px; }
   #addChart { width:8.5em; } .chartOpts .add-series { width:5.5em; }  /* not as wide as their longest choice */
@@ -671,7 +676,7 @@
     <div class="bar" id="chartBar">
       <h2>Charts</h2>
       <select id="addChart" aria-label="Add a chart"></select>
-      <button type="button" class="sec" id="addMessage" hidden title="A new chart with any field of any message in this log">+ Any message…</button>
+      <button type="button" class="sec" id="addMessage" hidden title="A new chart with any fields of any messages in this log">+ Any message…</button>
       <span class="show-wrap" id="savedPlotsWrap" hidden><button type="button" class="sec" id="savedPlotsBtn" aria-haspopup="true" aria-expanded="false"
         title="Charts kept for the project or aircraft of this flight">Saved plots ▾</button>
         <div class="menu-pop" id="savedPlotsMenu" hidden></div></span>
@@ -732,6 +737,7 @@
   <div class="dialog-header"><h2 id="messageTitle">Any message</h2><button type="button" onclick="$('messageDialog').close()">Close</button></div>
   <input type="search" id="messageSearch" placeholder="Search a message or field" aria-label="Search a message or field">
   <div id="messageList"></div>
+  <div id="messageFooter"><div id="messageChosen"></div><button type="button" class="primary" id="messageAdd"></button></div>
 </dialog>
 <dialog class="entry-dialog" id="plotListDialog" aria-labelledby="plotListTitle">
   <div class="dialog-header"><h2 id="plotListTitle">Saved plots and sets</h2><button type="button" onclick="$('plotListDialog').close()">Close</button></div>
@@ -792,6 +798,7 @@
 <script src="/flight-overview.js"></script>
 <script src="/flight-time.js"></script>
 <script src="/flight-series.js"></script>
+<script src="/flight-line-colors.js"></script>
 <script src="/flight-message-series.js"></script>
 <script src="/flight-message-detail.js"></script>
 <script src="/flight-link.js"></script>

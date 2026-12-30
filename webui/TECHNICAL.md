@@ -1254,6 +1254,8 @@ sides, and says above the charts what they have. Values of the flight path (heig
 sources in order of preference, each a message and the fields to multiply, with an optional `unit` and `scale`. These
 are applied after the stored values, so a changed plot needs no new read (a new message in it is read when it is
 asked for). In links to a view the charts have the keys `plot:<key>` and `msg:<MESSAGE>.<field>`.
+Values of the flight path have fixed colours; every line of a message gets one that its chart does not have yet, so the
+same message can have another colour in another chart (`flight-line-colors.js`; after 12 lines the colours repeat).
 
 **X/Y charts and spectra.** Both are for the time the charts show, and of this flight only. An X/Y chart
 (`flight-xy-chart.js`) is made in the browser from the values that the charts over time have: a dot per value of Y, with

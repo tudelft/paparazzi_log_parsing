@@ -3,7 +3,7 @@
 // vibration shows beside the slow movements of the flight. Hover shows the values.
 // A chart is one of flight-chart-list.js with shown: its keys; `geom` is added here: what the pointer needs of the
 // last drawing.
-// From flight-*.js: spanT(), Charts, MessageSeries, PlotAxes, Series.
+// From flight-*.js: spanT(), Charts, LineColors, MessageSeries, PlotAxes, Series.
 window.SpectrumChart = (() => {
   // Pixels around the plot
   const LEFT = 58;
@@ -63,24 +63,16 @@ window.SpectrumChart = (() => {
   // Whether the spectrum for the time shown is still on its way
   const isBusy = key => MessageSeries.isBusy(key) || spectra[key]?.wanted !== spectra[key]?.shown;
 
-  // ---- Colours: each line its own, also with the same motors or sensors in several series
-
-  function colorsOf(keys, key) {
-    const countOf = other => Series.all[other].ownLines.length;
-    const first = keys.slice(0, keys.indexOf(key)).reduce((sum, other) => sum + countOf(other), 0);
-    return Series.all[key].ownLines.map((_, i) => MessageSeries.colorAt(first + i));
-  }
-
   // [{label, unit, color, step, values}] of every series
   function allLines(keys) {
+    const colors = LineColors.of(keys);
     return keys.flatMap(key => {
       const {label, unit, ownLines} = Series.all[key];
-      const colors = colorsOf(keys, key);
       return spectrumOf(key).lines.map(line => ({
         ...line,
         label: `${label} ${line.name}`.trim(),
         unit,
-        color: colors[ownLines.findIndex(({name}) => name === line.name)],
+        color: colors[key][ownLines.findIndex(({name}) => name === line.name)],
       }));
     });
   }
@@ -205,5 +197,5 @@ window.SpectrumChart = (() => {
     canvas.addEventListener('pointerleave', () => { hover.style.display = tip.style.display = 'none'; });
   }
 
-  return {bindPointer, colorsOf, draw, isBusy};
+  return {bindPointer, draw, isBusy};
 })();

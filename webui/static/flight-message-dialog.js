@@ -1,12 +1,16 @@
-// "Any message…": the dialog to pick a field of any message in the log for a chart.
+// "Any message…": the dialog to pick fields of any message in the log for a chart. A click chooses a field, or takes it
+// off again; the choice stays while searching for the next one. An axis of an X/Y chart takes one field, at once.
 // From flight-*.js: MessageSeries.
 window.MessageDialog = (() => {
   const OPEN_UP_TO = 3;  // so few messages found: their fields show at once
   let messages = [];
-  let onPick = null;  // gets the key of the chosen series
+  const chosen = new Set();  // keys of series, in the order they were chosen
+  let onPick = null;  // gets the keys of the chosen series
+  let isSingle = false;
 
   function fieldHtml(message, {name, unit}) {
-    return `<button type="button" class="sec" data-field="msg:${esc(message.name)}.${esc(name)}">${esc(name)}`
+    const key = `msg:${message.name}.${name}`;
+    return `<button type="button" class="sec" data-field="${esc(key)}" aria-pressed="${chosen.has(key)}">${esc(name)}`
       + (unit ? ` <span class="mute">${esc(unit)}</span>` : '') + '</button>';
   }
 
@@ -32,9 +36,42 @@ window.MessageDialog = (() => {
       || '<p class="mute">No message with that name or field.</p>';
   }
 
-  async function open(callback) {
+  function chosenHtml(key) {
+    const label = esc(key.slice('msg:'.length));
+    return `<span class="chip-series">${label}<button type="button" data-field="${esc(key)}"
+      aria-label="Remove ${label}">×</button></span>`;
+  }
+
+  function renderChosen() {
+    $('messageChosen').innerHTML = [...chosen].map(chosenHtml).join('')
+      || '<span class="mute">Choose one or more fields</span>';
+    $('messageAdd').disabled = !chosen.size;
+  }
+
+  // The list keeps its place and the messages that are open
+  function toggle(key) {
+    if (!chosen.delete(key)) chosen.add(key);
+    for (const button of $('messageList').querySelectorAll('[data-field]')) {
+      button.setAttribute('aria-pressed', chosen.has(button.dataset.field));
+    }
+    renderChosen();
+  }
+
+  function finish(keys) {
+    $('messageDialog').close();
+    onPick(keys);
+  }
+
+  // callback([key, ...]); isSingle: a click on a field is the answer; action: the text of the button that adds them
+  async function open(callback, options) {
     onPick = callback;
+    isSingle = Boolean(options.isSingle);
+    chosen.clear();
+    $('messageAdd').textContent = options.action;
+    $('messageFooter').hidden = isSingle;
+    renderChosen();
     $('messageSearch').value = '';
+    if (messages.length) render();
     $('messageDialog').showModal();
     $('messageSearch').focus();
     messages = (await MessageSeries.start()).messages;
@@ -42,12 +79,13 @@ window.MessageDialog = (() => {
   }
 
   $('messageSearch').oninput = render;
-  $('messageList').onclick = event => {
-    const button = event.target.closest('[data-field]');
-    if (!button) return;
-    $('messageDialog').close();
-    onPick(button.dataset.field);
+  $('messageDialog').onclick = event => {
+    const key = event.target.closest('[data-field]')?.dataset.field;
+    if (!key) return;
+    if (isSingle) finish([key]);
+    else toggle(key);
   };
+  $('messageAdd').onclick = () => finish([...chosen]);
 
   return {open};
 })();

@@ -3,7 +3,7 @@
 // The export is a column of blocks {height, draw(ctx, top)}, on one image or on A4 pages.
 // All charts together also have the logo of the site at the top, and the logos and text of the footer of the pages.
 // From theme-*.js: SITE. From flight-*.js: D, view3d, rel(), fmtTime(), spanT(), Charts, FlightBattery, FlightModes,
-// MessageSeries, Overlap, PdfPages, Series, SpectrumChart, ViewSwitch.
+// LineColors, MessageSeries, Overlap, PdfPages, Series, SpectrumChart, ViewSwitch.
 window.ChartExport = (() => {
   const SCALE = 2;  // image pixels per pixel here
   const PAGE_WIDTH = 1000;
@@ -178,13 +178,12 @@ window.ChartExport = (() => {
   }
 
   // The names of the lines: of a message also each motor or sensor, which the page shows at the pointer.
-  // colors: when they are not those of the series
-  function legendOf(keys, colors) {
+  function legendOf(keys) {
+    const colors = LineColors.of(keys);
     return keys.flatMap(key => {
-      const {label, color, note, ownLines} = Series.all[key];
-      if (!ownLines?.length) return [{color, text: note ? `${label} (${note})` : label}];
-      return ownLines.map((line, i) => (
-        {color: colors?.[i] || line.color, text: `${i ? '' : label} ${line.name}`.trim()}));
+      const {label, note, ownLines} = Series.all[key];
+      if (!ownLines?.length) return [{color: colors[key][0], text: note ? `${label} (${note})` : label}];
+      return ownLines.map((line, i) => ({color: colors[key][i], text: `${i ? '' : label} ${line.name}`.trim()}));
     });
   }
 
@@ -215,7 +214,7 @@ window.ChartExport = (() => {
   function legendItems({keys, kind}) {
     if (kind === Series.DISCHARGE) return figureItems();
     if (kind === Series.XY) return legendOf(keys.slice(1));
-    if (kind === Series.SPECTRUM) return keys.flatMap(key => legendOf([key], SpectrumChart.colorsOf(keys, key)));
+    if (kind === Series.SPECTRUM) return legendOf(keys);
     return [...legendOf(keys), ...overlapLegend(keys)];
   }
 

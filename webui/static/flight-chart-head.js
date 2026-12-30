@@ -1,7 +1,7 @@
 // The line above a chart: its series (× takes one off), the choices to add one, and the buttons of the chart.
 // flight-chart-list.js handles the clicks: data-drop, data-rename, data-axis, data-save-plot, data-save-image,
 // data-remove-chart, data-move-chart. The last two are not shown when there is one chart (flight.html).
-// From flight-*.js: FlightBattery, MessageSeries, SavedPlots, Series, SpectrumChart.
+// From flight-*.js: FlightBattery, LineColors, MessageSeries, SavedPlots, Series.
 window.ChartHead = (() => {
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
 
@@ -79,9 +79,9 @@ window.ChartHead = (() => {
       + `<button type="button" data-drop="${key}" aria-label="Remove ${esc(label)}">×</button></span>`;
   }
 
-  function timeColors(key) {
-    const {color, ownLines} = Series.all[key];
-    return ownLines?.length ? ownLines.map(line => line.color) : [color];
+  function chipsHtml(keys) {
+    const colors = LineColors.of(keys);
+    return keys.map(key => chipHtml(key, colors[key])).join('');
   }
 
   const optionHtml = (key, chosen) =>
@@ -135,11 +135,11 @@ window.ChartHead = (() => {
     const isNew = key => Series.isAvailable(key) && !shown.includes(key);
     if (kind === Series.SPECTRUM) {
       return titleHtml(title || 'Spectrum')
-        + shown.map(key => chipHtml(key, SpectrumChart.colorsOf(shown, key))).join('')
+        + chipsHtml(shown)
         + addSeriesHtml(key => isNew(key) && MessageSeries.isKey(key));
     }
     return titleHtml(title)
-      + shown.map(key => chipHtml(key, timeColors(key))).join('')
+      + chipsHtml(shown)
       + addSeriesHtml(isNew)
       + (shown.length ? '' : '<span class="mute">Add a series to show it here</span>')
       + (Series.usesBatterySettings(shown) ? FlightBattery.buttonHtml() : '');

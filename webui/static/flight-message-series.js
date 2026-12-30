@@ -1,7 +1,7 @@
 // The values of messages in the raw log, as series for the charts: the ready-made plots (motor RPM, ...) and any
 // field of any message. The server reads the log for them the first time (logbook/message_series.py), so they are only
 // fetched when a chart shows them. Keys, also in links: plot:<name> and msg:<MESSAGE>.<field>.
-// From flight-*.js: flightId, Charts, MessageDetail, Series.
+// From flight-*.js: flightId, Charts, LineColors, MessageDetail, Series.
 window.MessageSeries = (() => {
   const ASK_AGAIN_MS = 1500;
   const MAX_WAIT_MS = 30000;  // for the start of an answer; then the request is sent again
@@ -10,8 +10,6 @@ window.MessageSeries = (() => {
   const FIELD_KEY = /^msg:(\w+)\.(\w+)$/;
   const MIN_GAP_S = 5;  // a longer time without values breaks the line, unless the message comes that rarely
   const GAP_INTERVALS = 4;
-  const COLORS = ['#1f6feb', '#cf222e', '#1a7f37', '#8250df', '#e36209', '#0891b2', '#d63384', '#9a6700',
-    '#57606a', '#0a7d6f', '#6639ba', '#bc4c00'];
   const answers = {};  // {message name: promise of its groups}
   const watchers = {};  // {path: [onProgress]} of what is being read: several series can wait for the same message
   let listing = null;  // promise of the messages and plots of this log
@@ -100,7 +98,7 @@ window.MessageSeries = (() => {
     const series = {
       label: field ? `${field[1]}.${field[2]}` : key.match(PLOT_KEY)[1].replaceAll('_', ' '),
       unit: '',
-      color: COLORS[0],
+      color: LineColors.at(0),
       noZero: Boolean(field),
       val: () => null,  // not of a path point
       state: 'new',  // then reading, ready or failed
@@ -185,15 +183,13 @@ window.MessageSeries = (() => {
           path,
           name: lineName(id, element, columns[0].length),
           values: path.map((_, i) => productAt(columns.map(column => column[element]?.[i]), scale)),
-          color: colorAt(lines.length),
+          color: LineColors.at(lines.length),
           maxGap: maxGapOf(t),
         });
       });
     }
     return lines;
   }
-
-  const colorAt = i => COLORS[i % COLORS.length];
 
   // Of an element of a motor or sensor
   const lineName = (id, element, elements) =>
@@ -216,5 +212,5 @@ window.MessageSeries = (() => {
   }
 
   const isOffered = () => list != null && list.messages.length > 0;
-  return {ask, colorAt, has, isBusy, isKey, isOffered, lineName, ofKey, read, retry, start};
+  return {ask, has, isBusy, isKey, isOffered, lineName, ofKey, read, retry, start};
 })();
