@@ -1135,8 +1135,9 @@ load order. `flight-base.js`, the first one, holds the shared state (`D`: the fl
 `getParam()` and `setParam()` for the address; `flight-page.js`, the last one, loads the flight and starts them. While loading, a
 file may only use what earlier ones define. The choices of **View ▾** are kept in the address (`flight-view-options.js`) or in
 the browser (`flight-view-prefs.js`, `flight-show-menu.js`). The 3D view is `flight-3d-scene.js` (builds it, and
-lists the state its parts share in `view3d`) with a `flight-3d-*.js` file per part. When its frames take too long (a weak
-GPU with a sharp screen), `flight-3d-resolution.js` draws fewer pixels, as long as that helps.
+lists the state its parts share in `view3d`) with a `flight-3d-*.js` file per part. When the frames of the
+3D view or a 360° video take too long (a weak GPU with a sharp screen), `flight-resolution.js` draws fewer pixels, as
+long as that helps.
 
 The page appears in one go: `<main class="loading">` (`theme.css`; also on Home) keeps the content hidden until the script
 takes the class away, at the latest after 10 s. The videos load when Path & charts is first opened
