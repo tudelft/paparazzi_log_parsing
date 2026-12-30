@@ -226,6 +226,8 @@
   #showMenu .key, #videoMenu .key { display:inline-flex; gap:2px; }
   #showMenu .kinds { display:grid; grid-template-columns:auto auto; gap:3px 12px; border-top:1px solid var(--line); padding-top:4px; margin-top:2px; }
   #showMenu .kinds select { justify-self:start; }
+  #showMenu .kinds .wide { grid-column:1 / -1; }
+  #showMenu .kinds .wide:empty { display:none; }
   #showMenu .kinds [hidden] { display:none; }
   #showMenu .pair, #videoMenu .pair { display:flex; gap:6px; }
   #showMenu select, #videoMenu select { font:inherit; font-size:13px; padding:2px 6px; border:1px solid var(--line); border-radius:12px; background:var(--card); color:var(--txt); }
@@ -383,7 +385,7 @@
   #showMenu input.swatch { width:20px; height:18px; padding:0; border:1px solid var(--line); border-radius:4px; background:none; cursor:pointer; }
   #showMenu input.swatch::-webkit-color-swatch-wrapper { padding:1px; }
   #showMenu input.swatch::-webkit-color-swatch { border:0; border-radius:3px; }
-  #showMenu #carrotArrow + input.swatch { margin-left:4px; }
+  #showMenu :is(#carrotBox, #motionBox) input.swatch { margin-left:4px; }
   #showMenu button.link { justify-self:start; border:0; background:none; padding:0; color:var(--accent, #1f6feb); font:inherit; cursor:pointer; }
   #showMenu button.link:hover { text-decoration:underline; }
   #showMenu .whole { grid-column:1 / -1; }
@@ -639,6 +641,9 @@
             <label title="Buildings around the flight: measured heights (3D BAG) in the Netherlands, else OpenStreetMap; and the location's own 3D model when it has one"><input type="checkbox" id="buildings3d" checked> Buildings</label>
             <button type="button" class="sec" id="placeModelBtn" hidden title="Line the location's 3D model up with the flight path: drag it over the ground, turn it with the ring, raise it with the arrow (administrators)">Place 3D model…</button>
             <label id="heightLinesBox" title="Thin lines from the paths and waypoints down to the ground, to read the height"><input type="checkbox" id="heightLines"> Height lines</label>
+            <span class="kinds" id="motionBox" hidden><span class="wide">Arrows</span>
+              <label id="velocityBox" title="An arrow from the aircraft in the direction it moves, longer when faster, with the speed (the logged INS velocity)"><input type="checkbox" id="velocityArrow"> Velocity<input type="color" class="swatch" data-color="velocity" aria-label="Colour of the velocity arrow" title="Colour of the arrow"></label>
+              <label id="accelerationBox" title="An arrow from the aircraft in the direction it accelerates, without gravity: none in a hover (the logged INS message, through a low-pass of 5 Hz)"><input type="checkbox" id="accelerationArrow"> Acceleration<input type="color" class="swatch" data-color="acceleration" aria-label="Colour of the acceleration arrow" title="Colour of the arrow"></label><span class="mute wide" id="accelerationNote"></span></span>
 </div>
           </div>
           <button type="button" class="link whole" id="defaultView" hidden title="All options of this menu, the colours and the instruments back to their defaults; the charts and the zoom stay">Default view</button>
@@ -835,6 +840,8 @@
 <script src="/flight-3d-standing.js"></script>
 <script src="/flight-3d-model.js"></script>
 <script src="/flight-3d-setpoint.js"></script>
+<script src="/flight-acceleration.js"></script>
+<script src="/flight-3d-motion.js"></script>
 <script src="/flight-3d-aircraft.js"></script>
 <script src="/flight-3d-light.js"></script>
 <script src="/flight-3d-ground.js"></script>

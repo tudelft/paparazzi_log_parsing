@@ -1,6 +1,6 @@
-// The colours of the path, aircraft, waypoints and setpoint (View ▾ → Colours), kept in this browser. A copied link
-// carries changed colours (?colors=path-ff0000.arrow-00aa00): they show on the page it opens, without changing that
-// browser's own choice.
+// The colours of the path, aircraft, waypoints, setpoint and arrows (View ▾ → Colours), kept in this browser. A copied
+// link carries changed colours (?colors=path-ff0000.arrow-00aa00): they show on the page it opens, without changing
+// that browser's own choice.
 // From flight-*.js: D, map, view3d, shownAt, show(), FlightMap, Scene3d, ViewPrefs.
 window.LayerColors = (() => {
   const DEFAULTS = {
@@ -9,6 +9,8 @@ window.LayerColors = (() => {
     waypoints: '#8250df',
     setpoint: '#f0a020',
     arrow: '#f0a020',
+    velocity: '#12b5cb',
+    acceleration: '#e5399f',
   };
   const TEXT_SHADE = .75;  // of a colour, to read as text
   const swatches = document.querySelectorAll('#showMenu [data-color]');

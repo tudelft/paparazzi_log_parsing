@@ -4,7 +4,8 @@
 // - origin {lat, lon} and toLocal(lat, lon, height): the local metres of Track3d
 // - main (track of this flight), others [{track, color, model, file, marker}] (overlapping flights)
 // - size of the flight, aircraftRadius, shadowReach (all in metres), groundBox
-// - light, sky, sunDirection (Light3d); target: the position target (Setpoint3d)
+// - light, sky, sunDirection (Light3d); target: the position target (Setpoint3d); motion: the arrows
+//   of Motion3d
 // - set later: marker, ghost, spinFrame (Aircraft3d), ground, land, buildings (Ground3d), place (Place3d), plan,
 //   planDots, movedWaypoints (Waypoints3d)
 // From flight-*.js: D, shownAt, IS_TOUCH, ZOOM_KEY, mapPos(), geographicPosition(), LayerColors, Overlap, PathWindow,
@@ -155,6 +156,7 @@ window.Scene3d = (() => {
     view.sky = World3d.sky(scene, size);
     Track3d.drawEnds(scene, main, Math.max(view.aircraftRadius * .2, MIN_END_DOT_M));
     view.target = Setpoint3d.createTarget(scene, size);
+    view.motion = Motion3d.create(scene);
   }
 
   function addLight(view) {
@@ -220,6 +222,7 @@ window.Scene3d = (() => {
     land?.near(controls.target, camera.position.distanceTo(controls.target));  // sharp ground where looked at
     Marks3d.scaleDots([...(plan?.visible ? planDots : []), target.dot], camera, height);
     Setpoint3d.aimArrow(camera, height);
+    Motion3d.aim(camera, height);
     renderer.render(scene, camera);
   }
 

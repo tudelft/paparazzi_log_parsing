@@ -68,11 +68,12 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
 - **Path & charts** opens in **3D** (or **Map**) with a play bar: **▶** (0.1×–30×), **Follow**, the time slider and the
   flight modes, which zoom with the charts (drag or Ctrl/⌘ + scroll on a chart; on its numbers to zoom vertically).
   Ctrl/⌘ + scroll also zooms the map, the 3D view and 360° videos; in fullscreen scroll alone does. **View ▾** sets how
-  much of the path shows (all, or only around the time shown), the flight plan, model, ground, buildings and events (which
-  kinds, and from which message level), and **Default view** there puts it all back; **+ Add chart** chooses what is
+  much of the path shows (all, or only around the time shown), the flight plan, model, ground, buildings, arrows for
+  the velocity and acceleration (3D) and events (which kinds, and from which message level), and **Default view** there puts it all back; **+ Add chart** chooses what is
   plotted (also **Battery**); **Overlapping flights ▾** adds aircraft that flew at the same time; **🔗 Link to this
   view** copies a link to exactly this view. Details: [3D world](TECHNICAL.md#3d-world),
-  [aircraft model](TECHNICAL.md#aircraft-3d-model), [setpoint](TECHNICAL.md#setpoint).
+  [aircraft model](TECHNICAL.md#aircraft-3d-model), [setpoint](TECHNICAL.md#setpoint),
+  [velocity and acceleration](TECHNICAL.md#motion-arrows).
   Under the play bar are the main values at the time shown; **All values ▾** shows the rest.
   **+ Any message…** above the charts makes a chart of any fields of any messages in a Paparazzi log, such as the RPM of
   each motor: click the fields, also of several messages, then **Add chart**. **+ Add** above a chart has it too. Zoomed

@@ -1,5 +1,6 @@
-// Moves the 3D view to the time shown: the aircraft, setpoint, waypoints, sun and, with Follow, the camera.
-// From flight-*.js: D, view3d, SMOOTH_GAP, MapMarkers, Aircraft3d, Light3d, Setpoint3d, Standing3d, Waypoints3d.
+// Moves the 3D view to the time shown: the aircraft, its arrows, setpoint, waypoints, sun and, with Follow, the camera.
+// From flight-*.js: D, view3d, SMOOTH_GAP, MapMarkers, Aircraft3d, Light3d, Motion3d, Setpoint3d, Standing3d,
+// Waypoints3d.
 window.Update3d = (() => {
   const MAX_AGE_S = 5;  // an aircraft further than this from any sample is not shown
 
@@ -14,6 +15,7 @@ window.Update3d = (() => {
     // between the samples that carry a setpoint (often logged less often than the position), as smooth as the aircraft
     main.setpoints ||= main.samples.filter(sample => sample.point.setpoint);
     Setpoint3d.place(isEstimated ? null : samplesAround(main.setpoints, t));
+    Motion3d.place(isEstimated ? null : samplesAround(main.samples, t), t);
     Waypoints3d.move(t);
     Light3d.follow(view3d);
     if ($('follow').checked && marker.visible) moveCamera(view3d);
