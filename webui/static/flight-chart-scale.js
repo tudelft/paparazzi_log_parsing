@@ -1,13 +1,13 @@
-// The vertical zoom of a chart over time: dragging up or down over the numbers of an axis shows that part of it, the
-// wheel zooms around the pointer, a double click makes it automatic again. Axes on the same side go together. A scale
-// stays when the time shown changes; it belongs to a chart and a unit.
-// From flight-*.js: shownAt, updateResetZoom(), Charts, ChartPlot, PlotAxes.
+// The vertical zoom of a chart over time: dragging up or down over the numbers of an axis shows that part of it,
+// Ctrl (⌘) + wheel zooms around the pointer, a double click makes it automatic again. Axes on the same side go together.
+// A scale stays when the time shown changes; it belongs to a chart and a unit.
+// From flight-*.js: shownAt, ZOOM_KEY, isZoomWheel(), updateResetZoom(), Charts, ChartPlot, PlotAxes.
 window.ChartScale = (() => {
   const DRAG_PX = 6;  // a press that moves less does nothing
   const ZOOM_OUT = 1.25;
   const ZOOM_IN = .8;
   const MAX_ZOOM = 1000;  // times the automatic scale
-  const TIP = 'Drag up or down over the numbers, or scroll, to zoom vertically · double-click: automatic';
+  const TIP = `Drag up or down over the numbers, or ${ZOOM_KEY} + scroll, to zoom vertically · double-click: automatic`;
   const scales = new Map();  // canvas -> {unit: {low, high}}: the axes that are not automatic
   const drawn = new WeakMap();  // canvas -> the axes as last drawn, with `automatic`: the height of their own range
 
@@ -126,6 +126,7 @@ window.ChartScale = (() => {
   }
 
   function zoomByWheel(event, canvas, side) {
+    if (!isZoomWheel(event)) return;  // scrolls the page
     event.preventDefault();
     const factor = event.deltaY > 0 ? ZOOM_OUT : ZOOM_IN;
     for (const axis of axesOn(canvas, side)) {

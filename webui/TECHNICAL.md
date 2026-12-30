@@ -4409,9 +4409,10 @@ position get the other log's nearest position within 2.5 s (position source "SD 
 takeoff and landing the other log's points fill gaps of more than 1.5 s. The map says how many points came from the
 other log; distances stay this log's own. Wind speed and
 direction come from the per-point `wind` estimate. Hovering shows the exact values at that time; axes use four
-rounded steps (wind direction 0–360°). Click moves the map marker; drag or scroll zooms (on a touch screen: tap,
-drag sideways, double-tap for all). Over the numbers of an axis it zooms vertically (`flight-chart-scale.js`; charts
-over time only, not on a touch screen); double-click there for the automatic scale.
+rounded steps (wind direction 0–360°). Click moves the map marker; drag or Ctrl (⌘) + scroll zooms, scroll
+alone moves the page (on a touch screen: tap, drag sideways, double-tap for all). Over the numbers of an axis
+it zooms vertically (`flight-chart-scale.js`; charts over time only, not on a touch screen); double-click there for the
+automatic scale.
 
 **Database.** `logs` (hash, files, status, parser version) → `aircraft` (crew, goal, versions, messages, config) →
 `flights` (takeoff/landing, index into the paths file) and `setting_changes`.
