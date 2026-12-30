@@ -1137,7 +1137,8 @@ file may only use what earlier ones define. The choices of **View ▾** are kept
 the browser (`flight-view-prefs.js`, `flight-show-menu.js`). The 3D view is `flight-3d-scene.js` (builds it, and
 lists the state its parts share in `view3d`) with a `flight-3d-*.js` file per part. When the frames of the
 3D view, a 360° video or the 3D model dialog take too long (a weak GPU with a sharp screen), `flight-resolution.js`
-draws fewer pixels, as long as that helps.
+draws fewer pixels, as long as that helps. The map and the 3D view zoom with Ctrl (⌘) + scroll, as the charts do; scroll
+alone moves the page and shows a note, except in fullscreen, where it zooms (`flight-wheel-zoom.js`).
 
 The page appears in one go: `<main class="loading">` (`theme.css`; also on Home) keeps the content hidden until the script
 takes the class away, at the latest after 10 s. The videos load when Path & charts is first opened

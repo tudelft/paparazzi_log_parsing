@@ -7,8 +7,9 @@
 // - light, sky, sunDirection (Light3d); target: the position target (Setpoint3d)
 // - set later: marker, ghost, spinFrame (Aircraft3d), ground, land, buildings (Ground3d), place (Place3d), plan,
 //   planDots, movedWaypoints (Waypoints3d)
-// From flight-*.js: D, shownAt, IS_TOUCH, mapPos(), geographicPosition(), LayerColors, Overlap, PathWindow, ViewLink,
-// ViewSwitch, AutoResolution and the other flight-3d-*.js files. From other files: Model3d, World3d, MediaSync.
+// From flight-*.js: D, shownAt, IS_TOUCH, ZOOM_KEY, mapPos(), geographicPosition(), LayerColors, Overlap, PathWindow,
+// ViewLink, ViewSwitch, AutoResolution and the other flight-3d-*.js files.
+// From other files: Model3d, World3d, MediaSync.
 window.Scene3d = (() => {
   const FIELD_OF_VIEW_DEG = 45;
   const NEAR_M = .1;
@@ -112,7 +113,7 @@ window.Scene3d = (() => {
 
   function hintHtml() {
     const gestures = IS_TOUCH ? 'Drag to rotate · two fingers to pan and zoom'
-      : 'Drag to rotate · right-drag to pan · scroll to zoom';
+      : `Drag to rotate · right-drag to pan · <span class="zoom-key">${ZOOM_KEY} + </span>scroll to zoom`;
     return `<span class="hint">${gestures} · height above the first recorded position</span>`;
   }
 
