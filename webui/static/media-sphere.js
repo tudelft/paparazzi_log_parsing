@@ -1,6 +1,6 @@
 // The 360° view of a video window: the video on the inside of a sphere (three.js, as the 3D view). Drag to look,
 // scroll to zoom. Look (Video ▾): with the aircraft, fixed north, or free.
-// From flight-*.js: D, nearestIndex(), Attitude3d, ThreeLibrary.
+// From flight-*.js: D, nearestIndex(), Attitude3d, AutoResolution, ThreeLibrary.
 window.MediaSphere = (() => {
   const START_ZOOM = 80, MIN_ZOOM = 25, MAX_ZOOM = 110;  // the angle of view from top to bottom [°]
   const MAX_PITCH = 1.5;                                  // [rad]
@@ -52,6 +52,7 @@ window.MediaSphere = (() => {
     camera.rotation.order = 'YXZ';
     let zoom = START_ZOOM, yaw = 0, pitch = 0;
     let look = MediaFiles.lookOf(panel.file);
+    const resolution = AutoResolution.create({kind: '360', renderer, element: body, redraw: () => draw()});
 
     function draw(time = MediaSync.time) {
       ball.quaternion.identity();
@@ -61,6 +62,7 @@ window.MediaSphere = (() => {
       }
       camera.rotation.set(pitch, yaw, 0);
       renderer.render(scene, camera);
+      resolution.drawn();
     }
     // In a window wider than 16:9 the angle of view is made smaller, so the picture is never wider than it is at 16:9:
     // a wide strip would stretch the sides.
@@ -72,8 +74,7 @@ window.MediaSphere = (() => {
     function resize() {
       const width = body.clientWidth, height = body.clientHeight;
       if (!width || !height) return;
-      renderer.setPixelRatio(body.ownerDocument.defaultView?.devicePixelRatio || 1);  // of the screen it is on
-      renderer.setSize(width, height);
+      resolution.fit();
       camera.aspect = width / height;
       applyZoom();
       draw();
@@ -112,6 +113,7 @@ window.MediaSphere = (() => {
     }
     function dispose() {
       cancelAnimationFrame(frame);
+      resolution.stop();
       ball.material.map.dispose();
       ball.geometry.dispose();
       ball.material.dispose();

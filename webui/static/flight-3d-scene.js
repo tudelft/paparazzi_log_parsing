@@ -1,5 +1,6 @@
 // Builds and closes the 3D view. Sets view3d (flight-base.js), the state the flight-3d-*.js files share:
-// - renderer, scene, camera, controls (OrbitControls), resize (observer), render(): draws a frame
+// - renderer, scene, camera, controls (OrbitControls), resize (observer), resolution (AutoResolution),
+//   render(): draws a frame
 // - origin {lat, lon} and toLocal(lat, lon, height): the local metres of Track3d
 // - main (track of this flight), others [{track, color, model, file, marker}] (overlapping flights)
 // - size of the flight, aircraftRadius, shadowReach (all in metres), groundBox
@@ -7,7 +8,7 @@
 // - set later: marker, ghost, spinFrame (Aircraft3d), ground, land, buildings (Ground3d), place (Place3d), plan,
 //   planDots, movedWaypoints (Waypoints3d)
 // From flight-*.js: D, shownAt, IS_TOUCH, mapPos(), geographicPosition(), LayerColors, Overlap, PathWindow, ViewLink,
-// ViewSwitch and the other flight-3d-*.js files. From other files: Model3d, World3d, MediaSync.
+// ViewSwitch, AutoResolution and the other flight-3d-*.js files. From other files: Model3d, World3d, MediaSync.
 window.Scene3d = (() => {
   const FIELD_OF_VIEW_DEG = 45;
   const NEAR_M = .1;
@@ -57,6 +58,7 @@ window.Scene3d = (() => {
     Placing3d.stop();
     cancelAnimationFrame(view3d.spinFrame);
     view3d.resize.disconnect();
+    view3d.resolution.stop();
     view3d.light.dispose();
     view3d.renderer.dispose();
     view3d = null;
@@ -73,7 +75,6 @@ window.Scene3d = (() => {
 
   function createView(renderer, origin, flights, lastLook) {
     const element = $('map3d');
-    Resolution3d.setSize(renderer, element.clientWidth, element.clientHeight);
     element.replaceChildren(renderer.domElement);
     element.insertAdjacentHTML('beforeend', hintHtml());
     const scene = new THREE.Scene();
@@ -82,11 +83,12 @@ window.Scene3d = (() => {
     const controls = new THREE.OrbitControls(camera, renderer.domElement);
     keepAboveGround(controls, camera);
     const view = {renderer, scene, camera, controls, origin, toLocal: Track3d.localFrame(origin)};
-    const resolution = Resolution3d.watch(view, element);
+    view.resolution = AutoResolution.create({kind: '3d', renderer, element, redraw: () => view.render()});
+    view.resolution.fit();
     view.render = () => {
       if (view3d !== view) return;
       drawFrame(view, element.clientHeight);
-      resolution.drawn();
+      view.resolution.drawn();
     };
     controls.addEventListener('change', view.render);
     const box = addTracks(view, flights);
@@ -203,9 +205,9 @@ window.Scene3d = (() => {
     controls.update();
   }
 
-  function fitTo({renderer, scene, camera, render}, {clientWidth, clientHeight}) {
+  function fitTo({resolution, scene, camera, render}, {clientWidth, clientHeight}) {
     if (!clientWidth) return;
-    Resolution3d.setSize(renderer, clientWidth, clientHeight);
+    resolution.fit();
     camera.aspect = clientWidth / clientHeight;
     camera.updateProjectionMatrix();
     Marks3d.scaleLabels(scene, camera, clientHeight);
