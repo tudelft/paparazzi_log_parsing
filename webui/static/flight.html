@@ -80,10 +80,10 @@
   #map3d .place-bar .err { color:var(--err); }
   #map3d .place-bar .acts { margin-left:auto; display:flex; gap:6px; }
   #map3d .hint { position:absolute; left:8px; bottom:6px; font-size:12px; color:var(--mute); background:var(--card); padding:1px 6px; border-radius:4px; opacity:.9; pointer-events:none; }
-  body.fs #map3d .zoom-key { display:none; }  /* there the wheel alone zooms */
-  #map::after, #map3d::after { content:attr(data-zoom-note); position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:1000;
+  body.fs .zoom-key, body.second .zoom-key { display:none; }  /* there the wheel alone zooms */
+  [data-zoom-note]::after { content:attr(data-zoom-note); position:absolute; left:50%; top:50%; transform:translate(-50%,-50%); z-index:1000;
     padding:8px 14px; border-radius:6px; background:rgba(0,0,0,.7); color:#fff; font-size:15px; white-space:nowrap; pointer-events:none; opacity:0; transition:opacity .2s; }
-  #map.zoom-note::after, #map3d.zoom-note::after { opacity:1; }
+  .zoom-note::after { opacity:1; }
   .view-switch { display:inline-flex; border:1px solid var(--line); border-radius:6px; overflow:hidden; }
   .view-switch button { border:0; border-radius:0; padding:3px 10px; background:var(--card); color:var(--txt); }
   .view-switch button[aria-pressed="true"] { background:var(--acc); color:#fff; }
