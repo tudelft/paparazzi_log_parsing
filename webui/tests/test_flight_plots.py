@@ -38,8 +38,13 @@ class FlightPlotTests(test_message_series.LogTests):
         self.sign_in(1)
         self.assertEqual(self.names(), [])
 
-    def test_only_managers_and_who_may_edit_the_aircraft(self):
+    def test_project_managers_save_for_an_aircraft_that_is_in_their_project_now(self):
+        self.assertEqual(self.add(["height"], project_id=None, drone_id=1).status_code, 201)
+        self.con.execute("UPDATE drones SET default_project_id=2")
+        self.con.commit()
         self.assertEqual(self.add(["height"], project_id=None, drone_id=1).status_code, 403)
+
+    def test_only_managers_and_who_may_edit_the_aircraft(self):
         self.add(["height"])
         self.sign_in(2)  # full, not manager
         found = self.client.get("/api/flights/10/plots").json
