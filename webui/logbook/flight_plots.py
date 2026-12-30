@@ -2,7 +2,8 @@
 
 A saved plot is a chart with a name: the keys of its series (as in links to a view: height, plot:motor_rpm,
 msg:ESC.temperature), after its kind when it is not over time (xy, spectrum). A series can have a name of its own:
-msg:ESC.temperature=Motor temperature. It counts for the flights of a
+msg:ESC.temperature=Motor temperature. A filter comes before it: plot:motor_rpm~median0.2=Speed (value_filters.py; the
+page adds -only when the logged line does not show behind it). It counts for the flights of a
 project, of an aircraft, or of that aircraft in that project.
 A default one opens with every such flight, and its messages are read right after an upload (prepare).
 A set is all charts of the page together, with a name; the same rules count for it. Its charts are its own: changing or
@@ -67,14 +68,16 @@ def key_of(entry):
 
 
 def messages_of(series):
-    """The messages that the series of a plot are made of."""
+    """The messages that the series of a plot are made of; with every value (<message>.npz) for one with a filter."""
     sources = {"plot:" + plot["key"]: plot["sources"] for plot in message_series.PLOTS}
     out = set()
     for key in map(key_of, series):
+        key, has_filter, _ = key.partition("~")
         field = FIELD_KEY.fullmatch(key)
-        if field:
-            out.add(field[1])
-        out.update(source["message"] for source in sources.get(key, ()))
+        found = [field[1]] if field else [source["message"] for source in sources.get(key, ())]
+        out.update(found)
+        if has_filter:
+            out.update(message + message_series.EVERY_VALUE for message in found)
     return out
 
 

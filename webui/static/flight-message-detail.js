@@ -8,18 +8,19 @@ window.MessageDetail = (() => {
   const MAX_SHOWN_S = 400;  // a longer part does not get more values than the whole flight has
   const MIN_ZOOMED = .5;  // a thinned part is fetched again when less than this part of it is left in view
   const HINT = $('chartHint').textContent;
-  // {message: {part, wanted, timer, isBusy}}; part: {from, to, span, rate, groups, lines: {key: lines}, error}
+  // By path of the values: a message, or one with a filter (flight-message-series.js).
+  // {path: {part, wanted, timer, isBusy}}; part: {from, to, span, rate, groups, lines: {key: lines}, error}
   const messages = {};
-  const drawn = new Set();  // the messages in the charts since the zoom changed
+  const drawn = new Set();  // the paths in the charts since the zoom changed
   let drawnView = '';
 
   // The lines of a series for the time shown: ownLines, with finer values where they are there
-  function linesFor(key, message, ownLines, toLines) {
+  function linesFor(key, path, ownLines, toLines) {
     noteView();
     if (!isFine()) return ownLines;
-    drawn.add(message);
-    const state = messages[message] ??= {part: null, wanted: null, timer: null, isBusy: false};
-    if (!isGood(state.part)) askSoon(message, state);
+    drawn.add(path);
+    const state = messages[path] ??= {part: null, wanted: null, timer: null, isBusy: false};
+    if (!isGood(state.part)) askSoon(path, state);
     showHint();
     if (!covers(state.part) || state.part.error) return ownLines;
     return state.part.lines[key] ??= finerLines(ownLines, toLines(state.part.groups));
@@ -51,17 +52,17 @@ window.MessageDetail = (() => {
     });
   }
 
-  // ---- From the server, one request at a time for each message
+  // ---- From the server, one request at a time for each path
 
-  function askSoon(message, state) {
+  function askSoon(path, state) {
     const wanted = spanT().join();
     if (state.wanted === wanted) return;
     state.wanted = wanted;
     clearTimeout(state.timer);
-    state.timer = setTimeout(() => fetchPart(message, state), WAIT_MS);
+    state.timer = setTimeout(() => fetchPart(path, state), WAIT_MS);
   }
 
-  async function fetchPart(message, state) {
+  async function fetchPart(path, state) {
     state.timer = null;
     if (state.isBusy) return;  // it looks again when it is done
     if (!isFine()) {
@@ -71,9 +72,10 @@ window.MessageDetail = (() => {
     const [shownFrom, shownTo] = spanT();
     const span = shownTo - shownFrom;
     const part = {from: shownFrom - BESIDE * span, to: shownTo + BESIDE * span, span, lines: {}};
+    const separator = path.includes('?') ? '&' : '?';
     state.isBusy = true;
     try {
-      const {groups, rate} = await MessageSeries.ask(`/${message}?from=${part.from}&to=${part.to}`);
+      const {groups, rate} = await MessageSeries.ask(`/${path}${separator}from=${part.from}&to=${part.to}`);
       Object.assign(part, {groups, rate});
     } catch (error) {
       part.error = error.message;
@@ -85,8 +87,8 @@ window.MessageDetail = (() => {
   }
 
   // Whether finer values are still on their way, for the time shown
-  const isWaiting = message => {
-    const state = messages[message];
+  const isWaiting = path => {
+    const state = messages[path];
     return isFine() && state != null && (state.isBusy || state.timer != null);
   };
 
@@ -107,10 +109,10 @@ window.MessageDetail = (() => {
 
   function hintText() {
     if (!drawn.size) return HINT;
-    const parts = [...drawn].map(message => messages[message].part);
+    const parts = [...drawn].map(path => messages[path].part);
     const failed = parts.find(part => covers(part) && part.error);
     if (failed) return `No finer values: ${failed.error}`;
-    if (![...drawn].every(message => isGood(messages[message].part))) return 'Reading finer values…';
+    if (![...drawn].every(path => isGood(messages[path].part))) return 'Reading finer values…';
     const rates = parts.map(part => part.rate).filter(rate => rate != null);
     if (!rates.length) return 'Messages: every logged value';
     return `Messages: at most ${Math.round(Math.min(...rates))} values a second; zoom in for more`;

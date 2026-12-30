@@ -77,6 +77,11 @@ and your projects. **Customize** chooses and orders the cards; choose the weathe
   **+ Any message…** above the charts makes a chart of any fields of any messages in a Paparazzi log, such as the RPM of
   each motor: click the fields, also of several messages, then **Add chart**. **+ Add** above a chart has it too. Zoomed
   in, these charts get up to every logged value.
+  The funnel beside a line of these charts chooses its filter: **Low-pass**, **Median** (against spikes) or
+  **Derivative**, with the logged line faintly behind it if you like. Links, saved plots, sets and exports keep it.
+  Motor RPM, acceleration and gyro rates have a filter when you add them; **No filter** there takes it off.
+  **+ Add chart** also has the target attitude (dashed) with the measured one (solid, in the same colour), and the
+  attitude error.
   **+ Add chart** › **X/Y chart** draws one value against another (motor current against RPM), and **Spectrum** shows
   the frequencies in messages (vibration in the gyro), both for the time the charts show.
   **Save plot…** above a chart (project managers, and whoever may edit the aircraft) keeps it for the project or

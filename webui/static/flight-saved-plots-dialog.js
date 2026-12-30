@@ -1,6 +1,6 @@
 // The dialogs of saved plots and sets: "Save plot…" of a chart, "Save all charts as a set…" (both also to change
 // one) and "Manage…" (the list).
-// From flight-*.js: flightId, Charts, SavedPlots, Series.
+// From flight-*.js: flightId, Charts, SavedPlots, Series, SeriesFilter.
 window.SavedPlotsDialog = (() => {
   // What to save. {charts} of a set. Of a chart: {series}, its kind, if any, and its keys; {allSeries}, also those
   // without values in this flight, to replace a plot with. {}: only the name and default change.
@@ -22,6 +22,8 @@ window.SavedPlotsDialog = (() => {
     $('plotName').value = name;
     $('plotDefault').checked = isDefault;
     $('plotError').textContent = '';
+    $('plotFilters').textContent = content.series ? filtersText() : '';
+    $('plotFilters').hidden = !$('plotFilters').textContent;
     $('plotRemoved').textContent = edited && content.series ? removedText() : '';
     $('plotRemoved').hidden = !$('plotRemoved').textContent;
     if (!$('plotDialog').open) $('plotDialog').showModal();
@@ -47,12 +49,18 @@ window.SavedPlotsDialog = (() => {
     openForm(edited?.name ?? name.slice(0, $('plotName').maxLength), edited?.is_default ?? false);
   }
 
+  function filtersText() {
+    const filtered = Series.split(content.series).keys.map(key => Series.all[key]).filter(series => series?.filter);
+    const texts = filtered.map(({label, filter}) => `${label} · ${SeriesFilter.longText(filter)}`);
+    return texts.length ? `Saved with it: ${texts.join(', ')}` : '';
+  }
+
   // A chart opened without the lines that this log lacks would drop them from the plot
   function removedText() {
-    const {keys} = Series.split(content.allSeries);
+    const keys = Series.split(content.allSeries).keys.map(SeriesFilter.baseOf);
     const {keys: old, names} = Series.split(edited.series);
-    const removed = old.filter(key => !keys.includes(key))
-      .map(key => names[key] || Series.all[key]?.label || key.replace('msg:', ''));
+    const removed = old.filter(key => !keys.includes(SeriesFilter.baseOf(key)))
+      .map(key => names[key] || Series.all[key]?.label || SeriesFilter.baseOf(key).replace('msg:', ''));
     return removed.length ? `No longer in the plot: ${removed.join(', ')}` : '';
   }
 

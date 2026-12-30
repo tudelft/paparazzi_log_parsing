@@ -58,7 +58,8 @@ window.XyChart = (() => {
     const start = path[next - 1].time_s;
     const interval = path[next].time_s - start;
     if (interval > maxGap) return null;
-    const isWrapped = unit.startsWith('°') && Math.abs(after - before) > HALF_TURN;  // from 359° to 0°
+    const isAngle = unit.startsWith('°') && !unit.includes('/s');
+    const isWrapped = isAngle && Math.abs(after - before) > HALF_TURN;  // from 359° to 0°
     return isWrapped ? before : before + (after - before) * (time - start) / interval;
   }
 

@@ -1,5 +1,5 @@
 [
-  {"key": "motor_rpm", "group": "Motors", "name": "Motor RPM", "unit": "rpm", "sources": [
+  {"key": "motor_rpm", "group": "Motors", "name": "Motor RPM", "unit": "rpm", "filter": "median0.2", "sources": [
     {"message": "ESC_TELEMETRY", "fields": ["rpm"]},
     {"message": "ESC", "fields": ["rpm"]}]},
   {"key": "motor_current", "group": "Motors", "name": "Motor current", "unit": "A", "sources": [
@@ -12,5 +12,43 @@
   {"key": "servo_position", "group": "Servos", "name": "Servo position", "sources": [
     {"message": "SERVO_TELEMETRY", "fields": ["position"]}]},
   {"key": "servo_current", "group": "Servos", "name": "Servo current", "unit": "A", "sources": [
-    {"message": "SERVO_TELEMETRY", "fields": ["current"]}]}
+    {"message": "SERVO_TELEMETRY", "fields": ["current"]}]},
+
+  {"key": "roll", "group": "Attitude", "chart": "Roll and pitch, target and measured", "name": "Roll measured", "unit": "°",
+    "color": "#cf222e", "sources": [{"message": "AHRS_REF_QUAT", "fields": ["roll"]}]},
+  {"key": "roll_target", "group": "Attitude", "chart": "Roll and pitch, target and measured", "name": "Roll target", "unit": "°",
+    "color": "#cf222e", "is_target": true, "sources": [{"message": "AHRS_REF_QUAT", "fields": ["target_roll"]}]},
+  {"key": "pitch", "group": "Attitude", "chart": "Roll and pitch, target and measured", "name": "Pitch measured", "unit": "°",
+    "color": "#1a7f37", "sources": [{"message": "AHRS_REF_QUAT", "fields": ["pitch"]}]},
+  {"key": "pitch_target", "group": "Attitude", "chart": "Roll and pitch, target and measured", "name": "Pitch target", "unit": "°",
+    "color": "#1a7f37", "is_target": true, "sources": [{"message": "AHRS_REF_QUAT", "fields": ["target_pitch"]}]},
+  {"key": "yaw", "group": "Attitude", "chart": "Yaw, target and measured", "name": "Yaw measured", "unit": "°",
+    "color": "#8250df", "sources": [{"message": "AHRS_REF_QUAT", "fields": ["yaw"]}]},
+  {"key": "yaw_target", "group": "Attitude", "chart": "Yaw, target and measured", "name": "Yaw target", "unit": "°",
+    "color": "#8250df", "is_target": true, "sources": [{"message": "AHRS_REF_QUAT", "fields": ["target_yaw"]}]},
+  {"key": "roll_error", "group": "Attitude", "chart": "Attitude error", "name": "Roll error", "unit": "° error",
+    "color": "#cf222e", "sources": [{"message": "AHRS_REF_QUAT", "fields": ["error_roll"]}]},
+  {"key": "pitch_error", "group": "Attitude", "chart": "Attitude error", "name": "Pitch error", "unit": "° error",
+    "color": "#1a7f37", "sources": [{"message": "AHRS_REF_QUAT", "fields": ["error_pitch"]}]},
+  {"key": "yaw_error", "group": "Attitude", "chart": "Attitude error", "name": "Yaw error", "unit": "° error",
+    "color": "#8250df", "sources": [{"message": "AHRS_REF_QUAT", "fields": ["error_yaw"]}]},
+
+  {"key": "accel_north", "group": "Acceleration", "chart": "Acceleration", "name": "Accel north", "unit": "m/s²",
+    "replaces": "accN", "filter": "low5-only", "color": "#0891b2", "sources": [{"message": "INS", "fields": ["ins_xdd"]}]},
+  {"key": "accel_east", "group": "Acceleration", "chart": "Acceleration", "name": "Accel east", "unit": "m/s²",
+    "replaces": "accE", "filter": "low5-only", "color": "#d63384", "sources": [{"message": "INS", "fields": ["ins_ydd"]}]},
+  {"key": "accel_down", "group": "Acceleration", "chart": "Acceleration", "name": "Accel down", "unit": "m/s²",
+    "replaces": "accD", "filter": "low5-only", "color": "#57606a", "sources": [{"message": "INS", "fields": ["ins_zdd"]}]},
+  {"key": "imu_accel_x", "group": "IMU", "chart": "IMU acceleration", "name": "IMU accel x", "filter": "low5-only",
+    "sources": [{"message": "IMU_ACCEL_SCALED", "fields": ["ax"]}]},
+  {"key": "imu_accel_y", "group": "IMU", "chart": "IMU acceleration", "name": "IMU accel y", "filter": "low5-only",
+    "sources": [{"message": "IMU_ACCEL_SCALED", "fields": ["ay"]}]},
+  {"key": "imu_accel_z", "group": "IMU", "chart": "IMU acceleration", "name": "IMU accel z", "filter": "low5-only",
+    "sources": [{"message": "IMU_ACCEL_SCALED", "fields": ["az"]}]},
+  {"key": "gyro_p", "group": "IMU", "chart": "Gyro rates", "name": "Gyro roll rate", "filter": "low15-only",
+    "sources": [{"message": "IMU_GYRO_SCALED", "fields": ["gp"]}]},
+  {"key": "gyro_q", "group": "IMU", "chart": "Gyro rates", "name": "Gyro pitch rate", "filter": "low15-only",
+    "sources": [{"message": "IMU_GYRO_SCALED", "fields": ["gq"]}]},
+  {"key": "gyro_r", "group": "IMU", "chart": "Gyro rates", "name": "Gyro yaw rate", "filter": "low15-only",
+    "sources": [{"message": "IMU_GYRO_SCALED", "fields": ["gr"]}]}
 ]

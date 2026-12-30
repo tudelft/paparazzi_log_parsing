@@ -1,7 +1,7 @@
 // The line above a chart: its series (× takes one off), the choices to add one, and the buttons of the chart.
 // flight-chart-list.js handles the clicks: data-drop, data-rename, data-axis, data-save-plot, data-save-image,
-// data-remove-chart, data-move-chart. The last two are not shown when there is one chart (flight.html).
-// From flight-*.js: FlightBattery, LineColors, MessageSeries, SavedPlots, Series.
+// data-filter, data-remove-chart, data-move-chart. The last two are not shown when there is one chart (flight.html).
+// From flight-*.js: FlightBattery, LineColors, MessageSeries, SavedPlots, Series, SeriesFilter.
 window.ChartHead = (() => {
   const ANY_MESSAGE = 'any-message';  // the choice that opens MessageDialog
 
@@ -72,16 +72,20 @@ window.ChartHead = (() => {
     field.select();
   }
 
-  function chipHtml(key, colors) {
-    const {label, note} = Series.all[key];
-    const swatches = colors.map(color => `<span class="sw" style="--c:${color}"></span>`).join('');
+  const filterHtml = key => MessageSeries.isKey(key) ? SeriesFilter.buttonHtml(key, Series.all[key].label) : '';
+
+  function chipHtml(key, colors, hasFilter) {
+    const {label, note, isTarget} = Series.all[key];
+    const swatchClass = isTarget ? 'sw is-dashed' : 'sw';
+    const swatches = colors.map(color => `<span class="${swatchClass}" style="--c:${color}"></span>`).join('');
     return `<span class="chip-series">${swatches}${nameButtonHtml(key, label)}${noteHtml(note)}`
+      + (hasFilter ? filterHtml(key) : '')
       + `<button type="button" data-drop="${key}" aria-label="Remove ${esc(label)}">×</button></span>`;
   }
 
-  function chipsHtml(keys) {
+  function chipsHtml(keys, hasFilter = true) {
     const colors = LineColors.of(keys);
-    return keys.map(key => chipHtml(key, colors[key])).join('');
+    return keys.map(key => chipHtml(key, colors[key], hasFilter)).join('');
   }
 
   const optionHtml = (key, chosen) =>
@@ -108,11 +112,14 @@ window.ChartHead = (() => {
   // The choice of X (0) or Y (1); a field of any message is not in the groups
   function axisHtml(key, axis) {
     const name = 'XY'[axis];
-    const isInGroup = Series.groups.some(([, keys]) => keys.includes(key));
+    const {base} = SeriesFilter.split(key);
+    const isInGroup = Series.groups.some(([, keys]) => keys.includes(base));
     return `<label class="chart-axis">${name} <select data-axis="${axis}" aria-label="${name} of this chart">`
       + '<option value="">Choose…</option>'
-      + (key && !isInGroup ? optionHtml(key, key) : '')
-      + `${choicesHtml(Series.isAvailable, key)}</select></label>${key ? nameButtonHtml(key, '✎') : ''}${noteHtml(Series.all[key]?.note)}`;
+      + (key && !isInGroup ? optionHtml(base, base) : '')
+      + `${choicesHtml(Series.isAvailable, base)}</select></label>`
+      + (key ? nameButtonHtml(key, '✎') + filterHtml(key) : '')
+      + noteHtml(Series.all[key]?.note);
   }
 
   function buttonsHtml(chart) {
@@ -132,10 +139,11 @@ window.ChartHead = (() => {
     if (kind === Series.DISCHARGE) return titleHtml('Discharge curve') + FlightBattery.buttonHtml();
     if (kind === Series.XY) return titleHtml(title) + keys.map(axisHtml).join('');
     const shown = shownKeys(chart);
-    const isNew = key => Series.isAvailable(key) && !shown.includes(key);
+    const shownBases = shown.map(SeriesFilter.baseOf);
+    const isNew = key => Series.isAvailable(key) && !shownBases.includes(key);
     if (kind === Series.SPECTRUM) {
       return titleHtml(title || 'Spectrum')
-        + chipsHtml(shown)
+        + chipsHtml(shown, false)
         + addSeriesHtml(key => isNew(key) && MessageSeries.isKey(key));
     }
     return titleHtml(title)
