@@ -1040,7 +1040,7 @@ closing it puts the video back, and leaving the page closes it. With two screens
 manage windows (`getScreenDetails`, Chrome and Edge) and then opens on the other screen; without that the browser
 may keep it on the page's screen. Browsers allow a window only within seconds of a press, so after a long drag the
 window asks to click ⧉. Phones and tablets use the browser's picture in picture instead (not for 360°). **Brightness** and **Contrast** in a video's ⋯ (`static/media-picture.js`) are a CSS filter on the `<video>` or 360° canvas, also in a window of its own but not in the browser's picture in picture; remembered per video in this browser (`localStorage`, `flightVideoPicture`). **Keep offline** (Video ▾ for the chosen videos, or a video's ⋯) streams `GET /view` of the whole file into the browser's Cache Storage (`replay-videos`, asking for persistent storage) with its progress; a kept video then plays from a local blob URL, also an open window. Copies stay until **Remove**; attachment responses themselves stay `no-store` (making them cacheable stalled replay, webui-v5.72.0). Needs a secure context (HTTPS or localhost). While paused or scrubbing it seeks to the newest time once the previous seek is done. 360° video is the inside of a three.js sphere (VideoTexture, drag to
-look, scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
+look, Ctrl (⌘) + scroll to zoom): *With the aircraft* looks along the video's forward direction (the heading for an onboard
 camera), *Fixed north* turns the picture back by the logged attitude (FlowState off, camera level and facing forward),
 *Free* for ground cameras. Photos: an onboard photo is placed on the path at its time (no GPS needed), a ground photo
 where it was taken (EXIF GPS, else a point picked in Edit file, else no marker); markers on the map and in 3D, and
@@ -1137,8 +1137,9 @@ file may only use what earlier ones define. The choices of **View ▾** are kept
 the browser (`flight-view-prefs.js`, `flight-show-menu.js`). The 3D view is `flight-3d-scene.js` (builds it, and
 lists the state its parts share in `view3d`) with a `flight-3d-*.js` file per part. When the frames of the
 3D view, a 360° video or the 3D model dialog take too long (a weak GPU with a sharp screen), `flight-resolution.js`
-draws fewer pixels, as long as that helps. The map and the 3D view zoom with Ctrl (⌘) + scroll, as the charts do; scroll
-alone moves the page and shows a note, except in fullscreen, where it zooms (`flight-wheel-zoom.js`).
+draws fewer pixels, as long as that helps. The map, the 3D view and the 360° videos zoom with Ctrl (⌘) + scroll, as the
+charts do; scroll alone moves the page and shows a note, except in fullscreen and in a video's own window, where it
+zooms (`flight-wheel-zoom.js`).
 
 The page appears in one go: `<main class="loading">` (`theme.css`; also on Home) keeps the content hidden until the script
 takes the class away, at the latest after 10 s. The videos load when Path & charts is first opened

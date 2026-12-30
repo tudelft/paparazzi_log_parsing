@@ -1,6 +1,6 @@
 // The 360° view of a video window: the video on the inside of a sphere (three.js, as the 3D view). Drag to look,
-// scroll to zoom. Look (Video ▾): with the aircraft, fixed north, or free.
-// From flight-*.js: D, nearestIndex(), Attitude3d, AutoResolution, ThreeLibrary.
+// Ctrl (⌘) + scroll to zoom. Look (Video ▾): with the aircraft, fixed north, or free.
+// From flight-*.js: D, IS_TOUCH, ZOOM_KEY, nearestIndex(), Attitude3d, AutoResolution, ThreeLibrary, WheelZoom.
 window.MediaSphere = (() => {
   const START_ZOOM = 80, MIN_ZOOM = 25, MAX_ZOOM = 110;  // the angle of view from top to bottom [°]
   const MAX_PITCH = 1.5;                                  // [rad]
@@ -29,10 +29,16 @@ window.MediaSphere = (() => {
     }
     // The texture is decoded from sRGB (createBall): without this the picture is much darker than the video
     if ('outputEncoding' in renderer) renderer.outputEncoding = THREE.sRGBEncoding;
-    hint.textContent = 'Drag to look · scroll to zoom';
+    hint.innerHTML = hintHtml();
     body.prepend(renderer.domElement);
     panel.view360 = createView(panel, body, renderer);
     panel.view360.resize();
+    WheelZoom.bind(body);
+  }
+
+  function hintHtml() {
+    if (IS_TOUCH) return 'Drag to look';
+    return `Drag to look · <span class="zoom-key">${ZOOM_KEY} + </span>scroll to zoom`;
   }
 
   function createBall(video) {
