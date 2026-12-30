@@ -76,8 +76,8 @@ function rel(time) {
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
 
-// A chart zooms with this key and the wheel; the wheel alone scrolls the page. Pinching on a touchpad gives the browser
-// Ctrl + wheel as well.
+// A chart, the map and the 3D view zoom with this key and the wheel; the wheel alone scrolls the page
+// (flight-wheel-zoom.js for the last two). Pinching on a touchpad gives the browser Ctrl + wheel as well.
 const ZOOM_KEY = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
 const isZoomWheel = event => event.ctrlKey || event.metaKey;
 $('chartHint').textContent = IS_TOUCH
