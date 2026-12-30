@@ -1,7 +1,7 @@
 // The pointer on a chart over time: hovering shows the values at that moment, a click goes there, dragging sideways and
-// the wheel zoom, a double click shows the whole flight. The numbers of an axis: flight-chart-scale.js.
+// Ctrl (⌘) + wheel zoom, a double click shows the whole flight. The numbers of an axis: flight-chart-scale.js.
 // From flight-*.js: D, playing, rel(), show(), nearestIndex(), nearestSample(), spanT(), zoomCharts(), resetZoom(),
-// ChartPlot, Overlap, Series.
+// isZoomWheel(), ChartPlot, Overlap, Series.
 window.ChartPointer = (() => {
   const DRAG_PX = 6;  // a press that moves less is a click
   const MARK_PX = 6;  // a mark on the time axis this close to the pointer shows
@@ -153,9 +153,10 @@ window.ChartPointer = (() => {
     if (playing) playing.t = D.path[i].time_s;
   }
 
-  // ---- Wheel: zooms around the time at the pointer
+  // ---- Ctrl (⌘) + wheel: zooms around the time at the pointer
 
   function zoomByWheel(event, canvas) {
+    if (!isZoomWheel(event)) return;  // scrolls the page
     event.preventDefault();
     if (!D || D.path.length < 2 || !ChartPlot.isDrawn()) return;
     const [from, to] = spanT();

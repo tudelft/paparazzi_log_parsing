@@ -75,7 +75,14 @@ function rel(time) {
 // ---- Touch screens (phones, tablets): gesture hints that do not mention a mouse
 
 const IS_TOUCH = matchMedia('(pointer: coarse)').matches;
-if (IS_TOUCH) $('chartHint').textContent = 'Drag sideways on a graph to zoom · tap to pick a time · double-tap for all';
+
+// A chart zooms with this key and the wheel; the wheel alone scrolls the page. Pinching on a touchpad gives the browser
+// Ctrl + wheel as well.
+const ZOOM_KEY = /Mac/.test(navigator.platform) ? '⌘' : 'Ctrl';
+const isZoomWheel = event => event.ctrlKey || event.metaKey;
+$('chartHint').textContent = IS_TOUCH
+  ? 'Drag sideways on a graph to zoom · tap to pick a time · double-tap for all'
+  : `Drag or ${ZOOM_KEY} + scroll on a graph to zoom, on its numbers to zoom vertically`;
 
 // ---- The user
 
